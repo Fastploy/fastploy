@@ -1,4 +1,4 @@
-import { IconPlayerStop as Stop } from "@tabler/icons-react";
+import { IconPlayerStopFilled as Stop } from "@tabler/icons-react";
 import { appContracts } from "@/shared/contracts/app";
 import type { AppJobRun } from "@/shared/model/app-job.model";
 import { Button } from "@/web/components/ui/button";

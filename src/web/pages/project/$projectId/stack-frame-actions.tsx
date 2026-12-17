@@ -1,4 +1,4 @@
-import { IconDots as MoreHorizontal, IconTrash as Trash } from "@tabler/icons-react";
+import { IconDotsFilled as MoreHorizontal, IconTrashFilled as Trash } from "@tabler/icons-react";
 import { appContracts } from "@/shared/contracts/app";
 import {
     DropdownMenu,

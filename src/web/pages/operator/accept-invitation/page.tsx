@@ -1,4 +1,5 @@
-import { IconUsersGroup } from "@tabler/icons-react";
+import { ProductIcon } from "@/web/components/custom/product-icons";
+
 import { usePermissions } from "@/web/lib/permissions/use-permissions";
 import { OperatorAuthCard } from "../operator-auth";
 import AcceptButton from "./accept-button";
@@ -9,7 +10,7 @@ export default function PlatformInvitationPage() {
     if (!me) return <OperatorAuthCard loading />;
     return (
         <OperatorAuthCard
-            icon={IconUsersGroup}
+            icon={ProductIcon.team}
             title="Join the platform team"
             lede={
                 <>

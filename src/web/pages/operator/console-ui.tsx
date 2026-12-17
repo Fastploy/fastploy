@@ -3,10 +3,9 @@ import {
     IconChevronRight,
     IconCircleCheckFilled,
     IconCircleXFilled,
-    IconDots,
-    IconHelp,
-    IconShield,
-    IconX,
+    IconDotsFilled,
+    IconHelpFilled,
+    IconShieldFilled,
 } from "@tabler/icons-react";
 import type { ReactNode } from "react";
 import { describeStatus } from "@/shared/status/registry";
@@ -39,7 +38,7 @@ export function HelpDot({ tip, sub }: { tip: string; sub?: string }) {
     return (
         <Tip tip={tip} sub={sub}>
             <button type="button" className="help-dot focus-visible:focus-ring" aria-label={tip}>
-                <IconHelp aria-hidden />
+                <IconHelpFilled aria-hidden />
             </button>
         </Tip>
     );
@@ -224,7 +223,7 @@ export function Word({ mark, tone, children }: { mark: ReactNode; tone?: "danger
 
 const dot = (tone: "ok" | "danger" | "off") => <span className={cn("dot", tone)} aria-hidden />;
 const check = <IconCircleCheckFilled className="ok-text" aria-hidden />;
-const cross = <IconX aria-hidden />;
+const cross = <IconCircleXFilled className="danger-text" aria-hidden />;
 
 /** The mark a state word leads with, for pages with states of their own (an update's run and its steps). */
 export function StateMark({ kind }: { kind: "off" | "check" | "cross" | "busy" }) {
@@ -360,7 +359,7 @@ export function RowMenu({ label, children }: { label: string; children: ReactNod
                 <Tip tip={label}>
                     <DropdownMenuTrigger asChild>
                         <button type="button" className="icon-btn sm focus-visible:focus-ring" aria-label={label}>
-                            <IconDots aria-hidden />
+                            <IconDotsFilled aria-hidden />
                         </button>
                     </DropdownMenuTrigger>
                 </Tip>
@@ -384,7 +383,7 @@ export function RoleChip({ role, email, canManage }: { role: string; email: stri
             }
         >
             <button type="button" className="chip chip-sq focus-visible:focus-ring">
-                <IconShield aria-hidden />
+                <IconShieldFilled aria-hidden />
                 {role}
             </button>
         </Tip>

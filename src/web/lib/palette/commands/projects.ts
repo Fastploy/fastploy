@@ -1,4 +1,4 @@
-import { IconPlus } from "@tabler/icons-react";
+import { IconCirclePlusFilled } from "@tabler/icons-react";
 import { projectPath } from "@/shared/utils/dashboard-paths.utils";
 import { ProductIcon } from "@/web/components/custom/product-icons";
 import { type ListedCommand, registerCommands } from "../registry";
@@ -10,7 +10,7 @@ registerCommands("projects", {
             id: "projects:new",
             label: "New Project",
             group: "Create",
-            icon: IconPlus,
+            icon: IconCirclePlusFilled,
             keywords: ["create"],
             href: "/projects?new=project",
             allowed: ({ can }) => can.manageOrganization,
@@ -21,7 +21,7 @@ registerCommands("projects", {
                 id: `project:${id}`,
                 label: name,
                 group: "Projects",
-                icon: ProductIcon.project,
+                icon: ProductIcon.projects,
                 href: projectPath(id),
                 allowed: ({ canReadProject }) => canReadProject(id),
             }),

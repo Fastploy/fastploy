@@ -1,11 +1,10 @@
 import {
-    IconBan,
-    IconFlame,
+    IconBanFilled,
+    IconFlameFilled,
     IconHistory,
-    IconKey,
-    IconLock,
-    IconLogin2,
-    IconTerminal2,
+    IconKeyFilled,
+    IconLockFilled,
+    IconTerminal2Filled,
     type TablerIcon,
 } from "@tabler/icons-react";
 import type { OutputOf } from "@/shared/api/client";
@@ -19,13 +18,13 @@ const EVENTS_SHOWN = 6;
 
 /** The mark of an activity's kind, read from its action name such as `security.firewall.add`. */
 const glyphs: [string, TablerIcon][] = [
-    ["firewall", IconFlame],
-    ["lockdown", IconLock],
-    ["terminal", IconTerminal2],
-    ["key", IconKey],
-    ["sign", IconLogin2],
-    ["block", IconBan],
-    ["countr", IconBan],
+    ["firewall", IconFlameFilled],
+    ["lockdown", IconLockFilled],
+    ["terminal", IconTerminal2Filled],
+    ["key", IconKeyFilled],
+    ["sign", IconKeyFilled],
+    ["block", IconBanFilled],
+    ["countr", IconBanFilled],
 ];
 
 /** The Compute's Security activity history, newest first: what changed, on which Server, by whom. */

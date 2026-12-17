@@ -1,7 +1,7 @@
 import {
     IconAlertCircleFilled,
     IconCircleCheckFilled,
-    IconCircleDashed,
+    IconCircleDotFilled,
     IconPlayerStopFilled,
 } from "@tabler/icons-react";
 import type { ReactNode } from "react";
@@ -27,7 +27,7 @@ const STATES: Record<AppState | DeploymentState, StateLook> = {
 const ICONS: Partial<Record<StatusBadgeTone, ReactNode>> = {
     success: <IconCircleCheckFilled aria-hidden />,
     destructive: <IconAlertCircleFilled aria-hidden />,
-    neutral: <IconCircleDashed aria-hidden />,
+    neutral: <IconCircleDotFilled aria-hidden />,
 };
 
 /** One status chip: the word, its tone and an icon, never colour alone. */

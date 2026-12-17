@@ -1,9 +1,8 @@
 import {
-    IconKey as KeyIcon,
-    IconPlus as PlusIcon,
-    IconRocket as RocketIcon,
-    IconTerminal2 as TerminalIcon,
-    IconTrash as TrashIcon,
+    IconKeyFilled as KeyIcon,
+    IconCirclePlusFilled as PlusIcon,
+    IconTerminal2Filled as TerminalIcon,
+    IconTrashFilled as TrashIcon,
 } from "@tabler/icons-react";
 import { useState } from "react";
 import { appContracts } from "@/shared/contracts/app";
@@ -11,6 +10,7 @@ import type { RestApiKeyMetadata } from "@/shared/model/rest-api-key.model";
 import EmptyState from "@/web/components/custom/empty-state";
 import { LearnMore } from "@/web/components/custom/learn-more";
 import { useShowAll } from "@/web/components/custom/list-limit";
+import { ProductIcon } from "@/web/components/custom/product-icons";
 import { RelativeTime } from "@/web/components/custom/relative-time";
 import { Button } from "@/web/components/ui/button";
 import { HelpHint } from "@/web/components/ui/help-hint";
@@ -114,7 +114,7 @@ export default function ApiKeysSection({
                         <SetTableHead columns={["Name", "Last used", "Expires"]} last="Actions" />
                         <tbody>
                             {paged.items.map((key) => {
-                                const Icon = key.source === "CLI" ? TerminalIcon : RocketIcon;
+                                const Icon = key.source === "CLI" ? TerminalIcon : ProductIcon.deployment;
                                 return (
                                     <tr key={key.id}>
                                         <td>

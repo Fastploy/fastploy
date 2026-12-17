@@ -2,9 +2,9 @@ import * as SelectPrimitive from "@radix-ui/react-select";
 import {
     IconChevronDown,
     IconSelector,
-    IconUserCog,
-    IconSearch as SearchIcon,
-    IconTrash as TrashIcon,
+    IconUserFilled,
+    IconSearchFilled as SearchIcon,
+    IconTrashFilled as TrashIcon,
 } from "@tabler/icons-react";
 import { type ReactNode, useState } from "react";
 import { toast } from "sonner";
@@ -330,7 +330,7 @@ function BulkBar({
             <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                     <Button size="sm" variant="outline">
-                        <IconUserCog aria-hidden />
+                        <IconUserFilled aria-hidden />
                         Change access
                         <IconChevronDown aria-hidden />
                     </Button>

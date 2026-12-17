@@ -1,4 +1,4 @@
-import { IconBuilding, IconDevices, IconUser } from "@tabler/icons-react";
+import { IconDeviceDesktopFilled, IconSitemapFilled, IconUserFilled } from "@tabler/icons-react";
 import type { OutputOf } from "@/shared/api/client";
 import type { appContracts } from "@/shared/contracts/app";
 import { enumLabel } from "@/shared/utils/enum-label.utils";
@@ -45,7 +45,7 @@ export function UserDetail({
                         {user.sessions.length ? (
                             <UserSessionsTable data={user.sessions} />
                         ) : (
-                            <EmptyState size="sm" icon={IconDevices} title="No active sessions" />
+                            <EmptyState size="sm" icon={IconDeviceDesktopFilled} title="No active sessions" />
                         )}
                     </ConsoleSection>
                     {!deleted && (canManage || isOwner) && (
@@ -84,7 +84,7 @@ function UserHead({ user }: { user: OperatorUser }) {
             lead={
                 deleted ? (
                     <span className="avatar xl">
-                        <IconUser aria-hidden />
+                        <IconUserFilled aria-hidden />
                     </span>
                 ) : (
                     <Avatar name={label} className="xl" />
@@ -121,7 +121,7 @@ function UserOrganizations({ members }: { members: OperatorUser["members"] }) {
                     ))}
                 </div>
             ) : (
-                <EmptyState size="sm" icon={IconBuilding} title="Not in any Organization" />
+                <EmptyState size="sm" icon={IconSitemapFilled} title="Not in any Organization" />
             )}
         </ConsoleSection>
     );

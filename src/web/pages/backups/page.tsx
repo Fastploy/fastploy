@@ -1,12 +1,11 @@
-import { IconArchive as ArchiveIcon, IconChevronRight } from "@tabler/icons-react";
-import { useMemo } from "react";
+import { IconArchiveFilled as ArchiveIcon, IconChevronRight } from "@tabler/icons-react";
+import { type ReactNode, useMemo } from "react";
 import type { OutputOf } from "@/shared/api/client";
 import { backupsContracts } from "@/shared/contracts/app/backups";
 import type { BackupPolicyRow } from "@/shared/model/backup-policy-row.model";
 import BreadcrumbSetter from "@/web/components/breadcrumbs-setter";
 import EmptyState from "@/web/components/custom/empty-state";
 import { ErrorBlock } from "@/web/components/custom/error-block";
-import PageHeader, { PageShell } from "@/web/components/custom/page-header";
 import { ProductIcon } from "@/web/components/custom/product-icons";
 import { RelativeTime } from "@/web/components/custom/relative-time";
 import { Link } from "@/web/components/ui/link";
@@ -26,10 +25,10 @@ export default function BackupsPage() {
     const { permissions } = usePermissions();
     if (permissions && !permissions.can.accessBackups) return <NoAccess />;
     return (
-        <PageShell>
+        <div className="backups">
             <BreadcrumbSetter items={[{ name: "Backups", url: "/backups" }]} />
             <Backups permissions={permissions} />
-        </PageShell>
+        </div>
     );
 }
 
@@ -38,7 +37,7 @@ function Backups({ permissions }: { permissions?: Permissions }) {
     if (list.data) return <BackupsContent data={list.data} permissions={permissions} />;
     return (
         <>
-            <PageHeader title="Backups" description={"\u00a0"} />
+            <BackupsHead title="Backups" description={"\u00a0"} />
             {list.error ? (
                 <ErrorBlock presentation={presentFailure(list.error)} />
             ) : (
@@ -64,7 +63,7 @@ function BackupsContent({
     if (rows.length === 0)
         return (
             <>
-                <PageHeader title="Backups" />
+                <BackupsHead title="Backups" />
                 <EmptyState
                     icon={ArchiveIcon}
                     title="No Backup schedules"
@@ -74,8 +73,8 @@ function BackupsContent({
             </>
         );
     return (
-        <div className="backups">
-            <PageHeader
+        <>
+            <BackupsHead
                 title={backupsHeadline(rows, apps, { seesEveryApp: isAdmin })}
                 description={<BackupsSummary rows={rows} />}
                 actions={newSchedule}
@@ -88,6 +87,19 @@ function BackupsContent({
                 apps={appsById}
             />
             <StorageFoot storage={storageConnections} isAdmin={isAdmin} />
+        </>
+    );
+}
+
+/** The design's page head: the headline, the line under it and the new schedule action. */
+function BackupsHead({ title, description, actions }: { title: string; description?: ReactNode; actions?: ReactNode }) {
+    return (
+        <div className="page-head">
+            <div className="min-w-0">
+                <h1>{title}</h1>
+                {description && <div className="sub">{description}</div>}
+            </div>
+            {actions && <div className="actions">{actions}</div>}
         </div>
     );
 }

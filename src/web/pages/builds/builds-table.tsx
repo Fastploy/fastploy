@@ -1,10 +1,10 @@
 import {
     IconCircleCheckFilled,
     IconCircleXFilled,
-    IconDots,
-    IconFileText,
-    IconPlayerStop,
-    IconSitemap,
+    IconDotsFilled,
+    IconFileTextFilled,
+    IconPlayerStopFilled,
+    IconSitemapFilled,
 } from "@tabler/icons-react";
 import { useEffect, useMemo, useState } from "react";
 import { appContracts } from "@/shared/contracts/app";
@@ -211,26 +211,26 @@ function BuildRow({
                             className="xs row-more"
                             aria-label={`More for ${item.orphaned ? "Deleted App" : item.appName}`}
                         >
-                            <IconDots />
+                            <IconDotsFilled />
                         </Button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end">
                         {item.deploymentId && (
                             <DropdownMenuItem onSelect={onLogs}>
-                                <IconFileText />
+                                <IconFileTextFilled />
                                 Logs
                             </DropdownMenuItem>
                         )}
                         {canStop && (
                             <DropdownMenuItem tone="destructive" onSelect={Actions.handler(onStop)}>
-                                <IconPlayerStop />
+                                <IconPlayerStopFilled />
                                 Stop build
                             </DropdownMenuItem>
                         )}
                         {!item.orphaned && (
                             <DropdownMenuItem asChild>
                                 <Link href={appPath(item)}>
-                                    <IconSitemap />
+                                    <IconSitemapFilled />
                                     Open App on canvas
                                 </Link>
                             </DropdownMenuItem>

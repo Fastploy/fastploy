@@ -1,4 +1,8 @@
-import { IconBrandGithub as GithubIcon, IconBrandGit as GitIcon, IconPackage as ImageIcon } from "@tabler/icons-react";
+import {
+    IconBrandGithubFilled as GithubIcon,
+    IconBrandGit as GitIcon,
+    IconPackageFilled as ImageIcon,
+} from "@tabler/icons-react";
 
 import { type ChoiceTileOption, ChoiceTiles } from "@/web/components/custom/wizard";
 import type { SourceType } from "./types";

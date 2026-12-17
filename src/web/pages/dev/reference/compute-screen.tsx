@@ -1,4 +1,9 @@
-import { IconAlertTriangleFilled, IconCircleCheckFilled, IconPlus, IconShieldCheck } from "@tabler/icons-react";
+import {
+    IconAlertTriangleFilled,
+    IconCircleCheckFilled,
+    IconCirclePlusFilled,
+    IconShieldCheckFilled,
+} from "@tabler/icons-react";
 import { Button } from "@/web/components/ui/button";
 import { StatusBadge } from "@/web/components/ui/status-badge";
 import { REFUSED_CANDIDATE, SERVERS, type ServerRow } from "./reference-data";
@@ -29,7 +34,7 @@ function Header() {
                 </p>
             </div>
             <Button className="self-start">
-                <IconPlus /> Add Server
+                <IconCirclePlusFilled /> Add Server
             </Button>
         </div>
     );
@@ -39,7 +44,7 @@ function Header() {
 function Availability() {
     return (
         <section aria-label="High availability" className="flex gap-4 rounded-lg border p-4">
-            <IconShieldCheck className="mt-1 size-5 shrink-0 text-success" aria-hidden />
+            <IconShieldCheckFilled className="mt-1 size-5 shrink-0 text-success" aria-hidden />
             <div className="min-w-0 space-y-1">
                 <p className="text-heading-16">Survives losing 1 Server</p>
                 <p className="text-copy-13 text-muted-foreground">

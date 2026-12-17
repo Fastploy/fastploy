@@ -1,7 +1,8 @@
-import { IconCircleCheckFilled, IconClockFilled, IconEye, IconEyeOff } from "@tabler/icons-react";
+import { IconCircleCheckFilled, IconClockFilled, IconEyeFilled } from "@tabler/icons-react";
 import { useState } from "react";
 import { appContracts } from "@/shared/contracts/app";
 import type { VariableRequestStatusModel } from "@/shared/model/variable-request.model";
+import { IconEyeOffGlyph } from "@/web/components/custom/eye-off-glyph";
 import { PublicMark, PublicTakeover, PublicTitle } from "@/web/components/custom/public-page";
 import { Button } from "@/web/components/ui/button";
 import { Input } from "@/web/components/ui/input";
@@ -132,7 +133,7 @@ function SecretField({
                     aria-pressed={shown}
                     onClick={() => setShown(!shown)}
                 >
-                    {shown ? <IconEyeOff /> : <IconEye />}
+                    {shown ? <IconEyeOffGlyph /> : <IconEyeFilled />}
                 </Button>
             </div>
         </div>

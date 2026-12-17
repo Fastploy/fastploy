@@ -1,4 +1,4 @@
-import { IconAlertTriangle as AlertTriangle } from "@tabler/icons-react";
+import { IconAlertTriangleFilled as AlertTriangle } from "@tabler/icons-react";
 import type { ServicePlan } from "@/shared/model/fastploy-plan.model";
 import type { FileOverride, FileStackWorkspaceModel } from "@/shared/model/file-stack.model";
 import EmptyState from "@/web/components/custom/empty-state";

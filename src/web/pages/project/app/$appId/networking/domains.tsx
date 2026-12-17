@@ -1,18 +1,18 @@
 import {
-    IconPencil as EditIcon,
-    IconSparkles as GenerateIcon,
-    IconExternalLink as OpenIcon,
-    IconPlus as Plus,
-    IconTrash as TrashIcon,
+    IconPencilFilled as EditIcon,
+    IconSparklesFilled as GenerateIcon,
+    IconExternalLinkFilled as OpenIcon,
+    IconCirclePlusFilled as Plus,
+    IconTrashFilled as TrashIcon,
 } from "@tabler/icons-react";
 import { useId, useState } from "react";
 import { domainContracts } from "@/shared/contracts/app/domains";
 import { appDomainStatusZodModel } from "@/shared/model/app-domain.model";
 import type { AppExtendedModel } from "@/shared/model/app-extended.model";
 import { cloudflareCovers } from "@/shared/model/domain.model";
-import { CloudflareLogo } from "@/web/components/custom/cloudflare-logo";
 import { CollectionCard } from "@/web/components/custom/collection-card";
 import { DataTableHeader } from "@/web/components/custom/data-table-header";
+import { CloudflareLogo } from "@/web/components/custom/provider-logos";
 import { Button } from "@/web/components/ui/button";
 import { HelpHint } from "@/web/components/ui/help-hint";
 import { StatusBadge } from "@/web/components/ui/status-badge";

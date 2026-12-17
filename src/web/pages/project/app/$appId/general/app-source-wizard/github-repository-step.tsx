@@ -1,4 +1,4 @@
-import { IconCheck as Check, IconGitBranch as GitBranch, IconLock as LockKeyhole } from "@tabler/icons-react";
+import { IconCheck as Check, IconGitBranch as GitBranch, IconLockFilled as LockKeyhole } from "@tabler/icons-react";
 import { useEffect } from "react";
 import type { AppSourceInfoInputModel } from "@/shared/model/app-source-info.model";
 import type { GitHubInstallationViewModel, GitHubRepositoryViewModel } from "@/shared/model/github-app.model";

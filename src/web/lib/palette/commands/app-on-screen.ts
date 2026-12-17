@@ -1,4 +1,4 @@
-import { IconCopy } from "@tabler/icons-react";
+import { IconCopyFilled } from "@tabler/icons-react";
 import { toast } from "sonner";
 import { appPath } from "@/shared/utils/dashboard-paths.utils";
 import { ProductIcon } from "@/web/components/custom/product-icons";
@@ -53,7 +53,7 @@ function appOnScreen(app: App, isDeploying: PaletteContext["isDeploying"]): List
             id: "this-app:copy-id",
             label: "Copy App ID",
             group,
-            icon: IconCopy,
+            icon: IconCopyFilled,
             keywords: [app.name],
             run: async () => {
                 await navigator.clipboard.writeText(app.id);

@@ -1,4 +1,4 @@
-import { IconPlus as Plus, IconTrash as Trash } from "@tabler/icons-react";
+import { IconCirclePlusFilled as Plus, IconTrashFilled as Trash } from "@tabler/icons-react";
 import { type ComponentProps, useState } from "react";
 import { useFieldArray } from "react-hook-form";
 import { ChoiceSelect } from "@/web/components/custom/choice-select";

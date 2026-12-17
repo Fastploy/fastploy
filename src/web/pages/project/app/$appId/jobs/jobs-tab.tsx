@@ -1,9 +1,9 @@
 import {
-    IconPencil as Edit,
-    IconDots as More,
-    IconPlayerPlay as Play,
-    IconPlus as Plus,
-    IconTerminal2 as Terminal,
+    IconPencilFilled as Edit,
+    IconDotsFilled as More,
+    IconPlayerPlayFilled as Play,
+    IconCirclePlusFilled as Plus,
+    IconTerminal2Filled as Terminal,
 } from "@tabler/icons-react";
 import { useState } from "react";
 import { appContracts } from "@/shared/contracts/app";

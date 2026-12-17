@@ -1,5 +1,5 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { IconSparkles as Sparkles } from "@tabler/icons-react";
+import { IconSparklesFilled as Sparkles } from "@tabler/icons-react";
 import type { UseFormReturn } from "react-hook-form";
 import type { z } from "zod";
 import { appContracts } from "@/shared/contracts/app";
@@ -23,6 +23,7 @@ import { SegmentedControl, SegmentedControlItem } from "@/web/components/ui/segm
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/web/components/ui/select";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/web/components/ui/tooltip";
 import { useSavedValuesForm } from "@/web/lib/hooks/use-saved-values-form";
+import { cn } from "@/web/lib/utils/utils";
 import type { AppSettingsProps } from "../app-settings.types";
 import { deployNowAction } from "../deploy-now";
 import { FileMark, useFileGuardedSave } from "../managed-by-file";
@@ -303,7 +304,12 @@ function ResourceSliderField({
                                     onApply={() => form.setValue(name, suggestion, { shouldDirty: true })}
                                 />
                             )}
-                            <span className="font-mono text-label-14 tabular-nums">
+                            <span
+                                className={cn(
+                                    "font-mono text-label-14 tabular-nums",
+                                    typeof field.value === "number" ? "text-foreground" : "text-muted-foreground",
+                                )}
+                            >
                                 {format(typeof field.value === "number" ? field.value : null)}
                             </span>
                         </div>

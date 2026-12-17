@@ -1,4 +1,4 @@
-import { IconPlus } from "@tabler/icons-react";
+import { IconCirclePlusFilled } from "@tabler/icons-react";
 import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 import { appContracts } from "@/shared/contracts/app";
@@ -31,7 +31,7 @@ export function NewProjectButton({ variant = "default" }: { variant?: "default" 
     if (!data)
         return (
             <Button variant={variant} disabled>
-                <IconPlus /> New Project
+                <IconCirclePlusFilled /> New Project
             </Button>
         );
     if (data.computes.length === 0) return null;
@@ -76,7 +76,7 @@ export function NewProjectLink({ variant = "secondary" }: { variant?: "default" 
     };
     return (
         <Button variant={variant} onClick={open}>
-            <IconPlus /> New Project
+            <IconCirclePlusFilled /> New Project
         </Button>
     );
 }

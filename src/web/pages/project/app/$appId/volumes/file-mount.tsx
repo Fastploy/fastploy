@@ -1,5 +1,9 @@
 import type { AppFileMount } from "@prisma/client";
-import { IconPencil as EditIcon, IconPlus as Plus, IconTrash as TrashIcon } from "@tabler/icons-react";
+import {
+    IconPencilFilled as EditIcon,
+    IconCirclePlusFilled as Plus,
+    IconTrashFilled as TrashIcon,
+} from "@tabler/icons-react";
 import { appContracts } from "@/shared/contracts/app";
 import type { AppExtendedModel } from "@/shared/model/app-extended.model";
 import { CollectionCard } from "@/web/components/custom/collection-card";

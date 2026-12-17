@@ -1,5 +1,6 @@
-import { IconPencil as Edit2, IconEye as Eye, IconEyeOff as EyeOff, IconLock } from "@tabler/icons-react";
+import { IconPencilFilled as Edit2, IconEyeFilled as Eye, IconLockFilled } from "@tabler/icons-react";
 import { lazy, type ReactNode, Suspense, useState } from "react";
+import { IconEyeOffGlyph } from "@/web/components/custom/eye-off-glyph";
 import { Button } from "@/web/components/ui/button";
 import { SegmentedControl, SegmentedControlItem } from "@/web/components/ui/segmented-control";
 import { Skeleton } from "@/web/components/ui/skeleton";
@@ -210,7 +211,7 @@ function VariableCount({ count }: { count: number }) {
 function LockLegend({ label }: { label: string }) {
     return (
         <p className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
-            <IconLock aria-hidden className="size-3.5 shrink-0" />
+            <IconLockFilled aria-hidden className="size-3.5 shrink-0" />
             <span className="truncate">{label}</span>
         </p>
     );
@@ -220,7 +221,7 @@ function RevealButton({ shown, revealed, onToggle }: { shown: boolean; revealed:
     if (!shown) return null;
     return (
         <Button type="button" variant="ghost" size="sm" onClick={onToggle}>
-            {revealed ? <EyeOff /> : <Eye />}
+            {revealed ? <IconEyeOffGlyph /> : <Eye />}
             {revealed ? "Hide values" : "Reveal values"}
         </Button>
     );

@@ -1,4 +1,4 @@
-import { IconAlertTriangle, IconSelector, IconWorld, IconX } from "@tabler/icons-react";
+import { IconAlertTriangleFilled, IconSelector, IconWorldFilled, IconX } from "@tabler/icons-react";
 import { useDeferredValue, useState } from "react";
 import { securityContracts } from "@/shared/contracts/app/security";
 import type { TrafficBlockingView } from "@/shared/model/traffic-blocking.model";
@@ -75,7 +75,7 @@ export default function CountryBlocking({ computeId, view }: { computeId: string
             <BlockedChips selected={selected} onUnblock={toggle} />
             {viewerCountry && (
                 <p className="cp-warn-line">
-                    <IconAlertTriangle className="text-warn-text" aria-hidden="true" />
+                    <IconAlertTriangleFilled className="text-warn-text" aria-hidden="true" />
                     You appear to be in {countryName(viewerCountry)}. Blocking it also blocks you from this Compute's
                     Apps; this dashboard stays reachable.
                 </p>
@@ -109,7 +109,7 @@ function CountryPicker({
         <Popover>
             <PopoverTrigger asChild>
                 <Button size="sm" variant="outline">
-                    <IconWorld />
+                    <IconWorldFilled />
                     <span className="cp-hide-sm">Block countries or regions</span>
                     <span className="cp-show-sm">Block</span>
                     <IconSelector />

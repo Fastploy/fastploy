@@ -6,11 +6,14 @@ import { DeletingIcon } from "@/web/components/custom/deleting-icon";
 import { MultiStateProgress } from "@/web/components/custom/multi-state-progress";
 import { ProductIcon } from "@/web/components/custom/product-icons";
 import { RelativeTime } from "@/web/components/custom/relative-time";
+import { Avatar } from "@/web/components/ui/avatar";
 import { Button } from "@/web/components/ui/button";
 import { Link } from "@/web/components/ui/link";
 import { Skeleton } from "@/web/components/ui/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/web/components/ui/tooltip";
 import { cn } from "@/web/lib/utils/utils";
+import { NodeMark } from "@/web/pages/project/$projectId/node-mark";
+import { ProjectMinimap } from "./project-minimap";
 import {
     cardCellLayout,
     failedApps,
@@ -21,9 +24,9 @@ import {
 } from "./projects.utils";
 
 /**
- * One Project as the design's card: its name and size, its Apps as cells, and what happened last. The whole card
- * opens the Project; its cells and menu sit above that link. The list view lays the same parts out as a row
- * (design-pages.css), so both views are one set of elements.
+ * One Project as the design's card: its canvas in miniature, its name and size, its Apps as cells, and what happened
+ * last. The whole card opens the Project; its cells and menu sit above that link. The list view lays the same parts out
+ * as a row without the miniature (design-pages.css), so both views are one set of elements.
  */
 export function ProjectCard({
     project,
@@ -51,6 +54,7 @@ export function ProjectCard({
                     aria-label={`Open ${project.name}`}
                 />
             )}
+            <ProjectMinimap preview={project.canvasPreview} apps={apps} />
             <div className="proj-body">
                 <span className="mark proj-mark">
                     <ProductIcon.projects aria-hidden="true" />
@@ -95,6 +99,7 @@ function ProjectCells({ projectId, apps }: { projectId: string; apps: ProjectApp
                         environmentName={app.environmentName}
                         cell={app.cell}
                         status={app.status}
+                        mark={<NodeMark app={app} />}
                     />
                 </li>
             ))}
@@ -135,28 +140,61 @@ function CheckingCells({ apps, layout }: { apps: ProjectApp[]; layout: ReturnTyp
     );
 }
 
-/** What happened last, and how many deploys failed, on one line that keeps its height while the states load. */
+/**
+ * Who deployed what last, and how many deploys failed, on one line that keeps its height while the states load. The
+ * face is the person who started that Deployment, when the list knows them.
+ */
 function ProjectFoot({ apps }: { apps: ProjectApp[] }) {
     const checking = apps.some(({ cell }) => cell === "checking");
     const last = checking ? undefined : lastActivity(apps);
+    const deployedBy = last?.app.deployedBy;
     const failed = failedApps(apps);
     return (
         <div className="proj-foot">
+            {deployedBy && <Deployer name={deployedBy} />}
             <span className="truncate">
-                {apps.length === 0 ? (
-                    "No Apps yet"
-                ) : checking ? (
-                    "Checking status…"
-                ) : last?.deploying ? (
-                    `${last.app.name} deploying now`
-                ) : last?.app.deployStartedAt ? (
-                    <RelativeTime at={last.app.deployStartedAt} lead={`${last.app.name} · last deploy`} />
-                ) : (
-                    "Nothing deployed yet"
-                )}
+                <LastActivity apps={apps} checking={checking} last={last} />
+                {deployedBy && <span className="sr-only"> by {deployedBy}</span>}
             </span>
             {failed.length > 0 && <FailedCount apps={failed} />}
         </div>
+    );
+}
+
+function LastActivity({
+    apps,
+    checking,
+    last,
+}: {
+    apps: ProjectApp[];
+    checking: boolean;
+    last: ReturnType<typeof lastActivity>;
+}) {
+    if (apps.length === 0) return "No Apps yet";
+    if (checking) return "Checking status…";
+    if (!last) return "Nothing deployed yet";
+    const { app, deploying } = last;
+    if (deploying) return `${app.name} deploying now`;
+    if (!app.deployStartedAt) return "Nothing deployed yet";
+    return (
+        <RelativeTime
+            at={app.deployStartedAt}
+            lead={`${app.name} ${app.deployFailed ? "deploy failed" : "deployed"}`}
+        />
+    );
+}
+
+/** The face of who deployed, with their name on hover. */
+function Deployer({ name }: { name: string }) {
+    return (
+        <Tooltip>
+            <TooltipTrigger asChild>
+                <span className="who">
+                    <Avatar name={name} size="sm" />
+                </span>
+            </TooltipTrigger>
+            <TooltipContent>{name}</TooltipContent>
+        </Tooltip>
     );
 }
 
@@ -223,10 +261,11 @@ function ProjectDeletionStatus({
     );
 }
 
-/** Its shape while the list loads: a card's (or a row's) title, a line of cells and its foot. */
+/** Its shape while the list loads: a card's (or a row's) empty miniature, title, a line of cells and its foot. */
 export function ProjectCardSkeleton({ asRow }: { asRow: boolean }) {
     return (
         <div className={cn("proj-card", asRow && "as-row")} aria-hidden="true">
+            <div className="minimap" />
             <div className="proj-body">
                 <span className="mark proj-mark" />
                 <div className="proj-title">

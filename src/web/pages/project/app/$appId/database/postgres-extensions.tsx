@@ -1,25 +1,25 @@
 import {
-    IconAbc,
     IconArrowsMinimize,
-    IconBraces,
-    IconBulb,
-    IconChartBar,
-    IconClock,
-    IconExternalLink,
-    IconFileSearch,
-    IconFingerprint,
-    IconHierarchy,
-    IconLanguage,
-    IconLayoutRows,
-    IconLetterCase,
-    IconLock,
-    IconPuzzle,
+    IconBinaryTreeFilled,
+    IconBulbFilled,
+    IconChartPieFilled,
+    IconClipboardTextFilled,
+    IconClockFilled,
+    IconExternalLinkFilled,
+    IconFileCodeFilled,
+    IconIdBadgeFilled,
+    IconLayoutRowsFilled,
+    IconLockFilled,
+    IconMapRouteFilled,
+    IconMessageLanguageFilled,
+    IconPuzzleFilled,
     IconRefresh,
-    IconRoute,
-    IconSearch,
-    IconSparkles,
-    IconTextScan2,
-    IconWorld,
+    IconSearchFilled,
+    IconSparklesFilled,
+    IconSquareLetterAFilled,
+    IconWandFilled,
+    IconWorldFilled,
+    IconZoomScanFilled,
 } from "@tabler/icons-react";
 import { useMemo, useState } from "react";
 import { appContracts } from "@/shared/contracts/app";
@@ -45,24 +45,24 @@ import { Toast } from "@/web/lib/utils/toast.utils";
 import { cn } from "@/web/lib/utils/utils";
 import { FileMark, useFileGuardedSave } from "../managed-by-file";
 
-const ICONS: Record<string, typeof IconPuzzle> = {
-    vector: IconSparkles,
-    postgis: IconWorld,
-    pgrouting: IconRoute,
-    pg_trgm: IconTextScan2,
-    "uuid-ossp": IconFingerprint,
-    pgcrypto: IconLock,
-    citext: IconLetterCase,
-    hstore: IconBraces,
-    pg_cron: IconClock,
-    pg_stat_statements: IconChartBar,
-    pg_partman: IconLayoutRows,
-    hypopg: IconBulb,
+const ICONS: Record<string, typeof IconPuzzleFilled> = {
+    vector: IconSparklesFilled,
+    postgis: IconWorldFilled,
+    pgrouting: IconMapRouteFilled,
+    pg_trgm: IconZoomScanFilled,
+    "uuid-ossp": IconIdBadgeFilled,
+    pgcrypto: IconLockFilled,
+    citext: IconSquareLetterAFilled,
+    hstore: IconFileCodeFilled,
+    pg_cron: IconClockFilled,
+    pg_stat_statements: IconChartPieFilled,
+    pg_partman: IconLayoutRowsFilled,
+    hypopg: IconBulbFilled,
     pg_repack: IconArrowsMinimize,
-    pgaudit: IconFileSearch,
-    unaccent: IconLanguage,
-    fuzzystrmatch: IconAbc,
-    ltree: IconHierarchy,
+    pgaudit: IconClipboardTextFilled,
+    unaccent: IconMessageLanguageFilled,
+    fuzzystrmatch: IconWandFilled,
+    ltree: IconBinaryTreeFilled,
 };
 
 /** Installed first, then the ones people reach for, then the rest by name. */
@@ -135,7 +135,7 @@ export default function PostgresExtensions({ app, readonly }: { app: AppExtended
         <section aria-label="Extensions" className="space-y-4">
             <div className="toolbar">
                 <div className="relative w-60 max-w-full shrink-0">
-                    <IconSearch className="-translate-y-1/2 pointer-events-none absolute top-1/2 left-2 size-4 text-muted-foreground" />
+                    <IconSearchFilled className="-translate-y-1/2 pointer-events-none absolute top-1/2 left-2 size-4 text-muted-foreground" />
                     <Input
                         aria-label="Search extensions"
                         placeholder="Search extensions"
@@ -235,7 +235,7 @@ function ExtensionRow({
     const details = POSTGRES_EXTENSION_DETAILS[extension.name];
     const label = postgresExtensionLabel(extension.name);
     const installed = Boolean(extension.installedVersion);
-    const Icon = ICONS[extension.name] ?? IconPuzzle;
+    const Icon = ICONS[extension.name] ?? IconPuzzleFilled;
     return (
         <ListRow className="gap-3">
             <Icon
@@ -257,7 +257,7 @@ function ExtensionRow({
             {details?.docs && (
                 <Button variant="ghost" size="sm" className="shrink-0" asChild>
                     <a href={details.docs} target="_blank" rel="noreferrer" aria-label={`${label} documentation`}>
-                        Docs <IconExternalLink />
+                        Docs <IconExternalLinkFilled />
                     </a>
                 </Button>
             )}

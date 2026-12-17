@@ -127,7 +127,8 @@
         transform var(--fast) var(--ease),
         box-shadow var(--fast);
 }
-.cell > svg {
+.cell > svg,
+.cell > img {
     width: 15px;
     height: 15px;
 }
@@ -610,10 +611,78 @@
         box-shadow var(--fast),
         transform var(--fast) var(--ease);
 }
+/* A card stretched to its row's tallest gives the room to its body, so every miniature keeps its height */
+.proj-card:not(.as-row) {
+    grid-template-rows: auto 1fr;
+}
 .proj-card.openable:hover {
     box-shadow:
         0 0 0 1px var(--ring),
         var(--shadow-node-hover);
+}
+/* The Project's canvas in miniature on top of its card: quiet cards on the canvas's dots, as projects.html draws it.
+   A picture only: a click on it goes through to the card's link. */
+.minimap {
+    position: relative;
+    pointer-events: none;
+    height: 156px;
+    border-radius: 10px;
+    background: var(--canvas);
+    background-image: radial-gradient(var(--canvas-dot) 1px, transparent 1px);
+    background-size: 14px 14px;
+    box-shadow: inset 0 0 0 1px var(--line);
+    overflow: hidden;
+}
+.minimap .mm-art {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    transition: transform var(--normal) var(--ease);
+}
+.proj-card.openable:hover .mm-art {
+    transform: scale(1.025);
+}
+.minimap .mm-node {
+    fill: var(--surface);
+    stroke: var(--line-strong);
+    vector-effect: non-scaling-stroke;
+    stroke-width: 1;
+}
+.minimap .mm-node.deploying {
+    stroke: var(--warn);
+}
+.minimap .mm-node.failed {
+    stroke: var(--danger);
+}
+.minimap .mm-edge {
+    fill: none;
+    stroke: var(--edge);
+    stroke-dasharray: 3 3;
+    vector-effect: non-scaling-stroke;
+    stroke-width: 1.2;
+}
+.minimap .mm-edge.pub {
+    stroke: var(--accent);
+    opacity: 0.7;
+}
+.minimap .mm-attn {
+    fill: var(--danger);
+}
+.minimap .mm-mark {
+    fill: var(--raised);
+}
+.minimap .mm-text {
+    fill: var(--line-strong);
+}
+.minimap .mm-text.sub {
+    opacity: 0.6;
+}
+.minimap .mm-dom {
+    fill: color-mix(in srgb, var(--accent) 22%, transparent);
+}
+.as-row .minimap {
+    display: none;
 }
 /* The whole card opens the Project; its cells, failure count and menu sit above the link */
 .card-link {
@@ -671,6 +740,13 @@
     font-size: var(--t-12);
     color: var(--ink-3);
     align-self: end;
+}
+/* The face of who deployed takes the pointer for its name, above the card's link */
+.proj-foot .who {
+    position: relative;
+    z-index: var(--z-raised);
+    display: inline-flex;
+    flex: none;
 }
 .proj-foot .end {
     position: relative;
@@ -1120,7 +1196,8 @@ section:first-child > .day-label {
     .dep-list .who-app .mark {
         display: none;
     }
-    /* On a phone the menu holds every action, at the row's top end */
+    /* On a phone the menu holds every action, at the row's top end. Its 40px touch target reaches into the row's
+       padding instead of pushing the change line down. */
     .dep .row-actions,
     .bq .row-actions {
         grid-area: more;
@@ -1129,6 +1206,7 @@ section:first-child > .day-label {
         top: auto;
         right: auto;
         transform: none;
+        margin-block: -10px;
         padding-left: 0;
         opacity: 1;
         background: none;
@@ -1394,11 +1472,10 @@ section:first-child > .day-label {
 
 /* The bell beside who hears of the Alert, the settings link after it on the same line or beneath the sentence */
 .a-foot {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    align-items: baseline;
-    column-gap: calc(var(--spacing) * 2);
-    row-gap: calc(var(--spacing) * 1);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: calc(var(--spacing) * 2);
     margin-top: calc(var(--spacing) * 8);
     padding-top: calc(var(--spacing) * 4);
     border-top: 1px solid var(--line);
@@ -1408,12 +1485,8 @@ section:first-child > .day-label {
 .a-foot .i-14 {
     width: 14px;
     height: 14px;
-    align-self: start;
-    margin-top: 1px;
 }
 .a-foot a {
-    grid-column: 2;
-    justify-self: start;
     display: inline-flex;
     align-items: center;
     gap: 6px;
@@ -2362,14 +2435,19 @@ button.stat[aria-selected="true"] .stat-label {
     flex-direction: column;
     gap: calc(var(--spacing) * 6);
 }
+.backups > .page-head {
+    margin-bottom: 0;
+}
 .backups .bk-sub {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 0 calc(var(--spacing) * 2);
 }
+/* Inline-block keeps the dotted underline of the failures' button off its separator */
 .backups .bk-sub > * + *::before {
     content: "·";
+    display: inline-block;
     margin-right: calc(var(--spacing) * 2);
     color: var(--ink-4);
 }

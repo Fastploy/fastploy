@@ -1,5 +1,5 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { IconLock, IconPlus, IconTrash } from "@tabler/icons-react";
+import { IconCirclePlusFilled, IconLockFilled, IconTrashFilled } from "@tabler/icons-react";
 import { type KeyboardEvent, useId, useState } from "react";
 import { appContracts } from "@/shared/contracts/app";
 import type { AppExtendedModel } from "@/shared/model/app-extended.model";
@@ -121,7 +121,7 @@ function AutomaticRow({ name }: { name: string }) {
         <ListRow className="justify-between">
             <span className="min-w-0 truncate font-mono text-copy-13">{name}</span>
             <span className="inline-flex shrink-0 items-center gap-1 text-copy-13 text-muted-foreground">
-                <IconLock aria-hidden="true" className="size-3.5" />
+                <IconLockFilled aria-hidden="true" className="size-3.5" />
                 Automatic: {automaticBuildReason(name)}
             </span>
         </ListRow>
@@ -140,7 +140,7 @@ function MarkedRow({ name, onRemove }: { name: string; onRemove?: (name: string)
                     aria-label={`Stop reading ${name} at build`}
                     onClick={() => onRemove(name)}
                 >
-                    <IconTrash className="size-4" />
+                    <IconTrashFilled className="size-4" />
                 </Button>
             )}
         </ListRow>
@@ -189,7 +189,7 @@ function AddName({
                     onKeyDown={onKeyDown}
                 />
                 <Button type="button" variant="outline" onClick={add}>
-                    <IconPlus className="size-4" />
+                    <IconCirclePlusFilled className="size-4" />
                     Add
                 </Button>
             </div>

@@ -1,4 +1,4 @@
-import { IconAdjustmentsHorizontal, IconChevronDown, IconSearch } from "@tabler/icons-react";
+import { IconAdjustmentsHorizontalFilled, IconChevronDown, IconSearchFilled } from "@tabler/icons-react";
 import { useNavigate } from "@tanstack/react-router";
 import type { ComponentType, ReactNode } from "react";
 import { useDeferredValue, useEffect, useMemo, useState } from "react";
@@ -126,7 +126,7 @@ function ColumnsMenu<T>({
         <DropdownMenu>
             <DropdownMenuTrigger asChild>
                 <button type="button" className="btn btn-sm focus-visible:focus-ring">
-                    <IconAdjustmentsHorizontal aria-hidden />
+                    <IconAdjustmentsHorizontalFilled aria-hidden />
                     View
                 </button>
             </DropdownMenuTrigger>
@@ -455,7 +455,9 @@ function ListBody<T>({
     onMore: () => void;
 }) {
     if (view.length === 0)
-        return <ListEmpty icon={IconSearch} title="No results match your search." pager={pager} onMore={onMore} />;
+        return (
+            <ListEmpty icon={IconSearchFilled} title="No results match your search." pager={pager} onMore={onMore} />
+        );
     const count = pager || bare ? view.length : Math.min(shown, view.length);
     return (
         <>

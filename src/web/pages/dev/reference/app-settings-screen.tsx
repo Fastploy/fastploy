@@ -1,18 +1,17 @@
 import {
-    IconActivityHeartbeat,
     IconArrowsMaximize,
+    IconBinaryTreeFilled,
     IconBrandDocker,
-    IconBrandGithub,
+    IconBrandGithubFilled,
     IconChevronRight,
-    IconClock,
-    IconCode,
-    IconDatabase,
-    IconDots,
+    IconClockFilled,
+    IconDatabaseFilled,
+    IconDotsFilled,
+    IconFileCodeFilled,
     IconGitPullRequest,
-    IconHammer,
-    IconLock,
-    IconNetwork,
-    IconTrash,
+    IconLockFilled,
+    IconTrafficLightsFilled,
+    IconTrashFilled,
 } from "@tabler/icons-react";
 import { type ComponentType, type ReactNode, useState } from "react";
 import { ProductIcon } from "@/web/components/custom/product-icons";
@@ -29,17 +28,17 @@ type SectionSpec = { id: string; title: string; icon: ComponentType<{ className?
 
 /** 11 sections, in this order. */
 const SECTIONS: SectionSpec[] = [
-    { id: "source", title: "Source", icon: IconCode },
-    { id: "build", title: "Build", icon: IconHammer },
+    { id: "source", title: "Source", icon: IconFileCodeFilled },
+    { id: "build", title: "Build", icon: ProductIcon.build },
     { id: "deploy", title: "Deploy", icon: ProductIcon.deployment },
     { id: "scale", title: "Scale", icon: IconArrowsMaximize },
-    { id: "networking", title: "Networking", icon: IconNetwork },
-    { id: "access", title: "Access", icon: IconLock },
-    { id: "health", title: "Health check", icon: IconActivityHeartbeat },
-    { id: "storage", title: "Storage", icon: IconDatabase },
-    { id: "cron-jobs", title: "Cron jobs", icon: IconClock },
+    { id: "networking", title: "Networking", icon: IconBinaryTreeFilled },
+    { id: "access", title: "Access", icon: IconLockFilled },
+    { id: "health", title: "Health check", icon: IconTrafficLightsFilled },
+    { id: "storage", title: "Storage", icon: IconDatabaseFilled },
+    { id: "cron-jobs", title: "Cron jobs", icon: IconClockFilled },
     { id: "previews", title: "Previews", icon: IconGitPullRequest },
-    { id: "danger", title: "Danger zone", icon: IconTrash },
+    { id: "danger", title: "Danger zone", icon: IconTrashFilled },
 ];
 
 const TABS = ["Overview", "Deployments", "Logs", "Variables", "Settings"];
@@ -109,7 +108,7 @@ function Choice({ label, options, value }: { label: string; options: string[]; v
 const BODIES: Record<string, ReactNode> = {
     source: (
         <div className="flex items-center gap-3 rounded-lg border px-3 py-3">
-            <IconBrandGithub className="size-5 shrink-0" aria-hidden />
+            <IconBrandGithubFilled className="size-5 shrink-0" aria-hidden />
             <div className="min-w-0 flex-1">
                 <p className="truncate text-label-14">northwind/storefront</p>
                 <p className="truncate text-copy-13 text-muted-foreground">
@@ -234,7 +233,7 @@ const BODIES: Record<string, ReactNode> = {
                 Deletes api with its domains, its cron job and its Deploy hook.
             </p>
             <Button variant="destructive" size="sm">
-                <IconTrash /> Delete App
+                <IconTrashFilled /> Delete App
             </Button>
         </div>
     ),
@@ -285,7 +284,7 @@ function AppHeader() {
                     <ProductIcon.deployment /> Deploy
                 </Button>
                 <Button variant="outline" size="icon" aria-label="More actions">
-                    <IconDots />
+                    <IconDotsFilled />
                 </Button>
             </div>
         </div>

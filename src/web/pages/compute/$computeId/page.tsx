@@ -1,4 +1,4 @@
-import { IconPlus } from "@tabler/icons-react";
+import { IconCirclePlusFilled } from "@tabler/icons-react";
 import { Fragment } from "react";
 import type { OutputOf } from "@/shared/api/client";
 import { computeContracts } from "@/shared/contracts/app/compute";
@@ -233,7 +233,7 @@ function ComputeHead({ page, levels }: { page: ComputePage; levels: UsageLevels 
                 <div className="actions">
                     <Button asChild>
                         <Link href={`/compute/add?compute=${compute.id}`}>
-                            <IconPlus aria-hidden="true" />
+                            <IconCirclePlusFilled aria-hidden="true" />
                             {setupPending && (servers?.length ?? 0) === 0 ? "Continue setup" : "Add Server"}
                         </Link>
                     </Button>

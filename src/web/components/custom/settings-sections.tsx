@@ -1,4 +1,4 @@
-import { IconSearch } from "@tabler/icons-react";
+import { IconSearchFilled } from "@tabler/icons-react";
 import { type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import EmptyState from "@/web/components/custom/empty-state";
 import { SearchInput } from "@/web/components/custom/search-input";
@@ -80,7 +80,7 @@ export function SettingsSections({
                         {visible.length === 0 && (
                             <EmptyState
                                 size="sm"
-                                icon={IconSearch}
+                                icon={IconSearchFilled}
                                 title="No settings match"
                                 description={`Nothing here mentions “${query.trim()}”.`}
                             />

@@ -46,6 +46,12 @@ export const usePhoneScreen = () =>
 /** A Project's id is a UUID; any other lone path segment is a page that does not exist, not a Project. */
 const PROJECT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/** Whether the route is inside a Project, so the sidebar marks Projects; a 404 at a lone segment is not. */
+export function useInProject() {
+    const { projectId, environmentId } = useProjectRoute();
+    return !!environmentId || (projectId !== undefined && PROJECT_ID.test(projectId));
+}
+
 /**
  * Whether the route shows an Environment's canvas: an App opens in the canvas's panel, never on a page of its own. A
  * bare Project path is its canvas too, before it moves to the Environment it opens, so the shell never changes under it.

@@ -1,19 +1,19 @@
 import {
     IconArrowUpRight,
-    IconBox,
-    IconCpu,
-    IconDeviceDesktop,
-    IconDeviceFloppy,
-    IconKey,
-    IconNetwork,
-    IconPlug,
-    IconShieldCheck,
-    IconSitemap,
-    IconStack2,
-    IconWorld,
+    IconBinaryTreeFilled,
+    IconBoxFilled,
+    IconDeviceDesktopFilled,
+    IconDeviceFloppyFilled,
+    IconKeyFilled,
+    IconPuzzleFilled,
+    IconShieldCheckFilled,
+    IconSitemapFilled,
+    IconStack2Filled,
+    IconWorldFilled,
 } from "@tabler/icons-react";
 import type { ReactNode } from "react";
 import type { ServerRole } from "@/shared/model/server-info.model";
+import { ProductIcon } from "@/web/components/custom/product-icons";
 
 /**
  * What a Server needs for its roles: what the installer's preflight checks (`agent/internal/preflight`, which is the
@@ -36,12 +36,12 @@ export function Requirements({ roles, first = false }: { roles: readonly ServerR
         <div className="cp-reqs">
             <div className="list-group">
                 <div className="cp-req-head">The Server</div>
-                <Fact icon={<IconDeviceDesktop />} name="OS" value="Ubuntu 24.04 or 26.04 on amd64 or arm64" />
-                <Fact icon={<IconKey />} name="Access" value="root" />
-                <Fact icon={<IconCpu />} name="CPU" value="2 CPUs" />
-                <Fact icon={<IconStack2 />} name="Memory" value="4 GB" />
+                <Fact icon={<IconDeviceDesktopFilled />} name="OS" value="Ubuntu 24.04 or 26.04 on amd64 or arm64" />
+                <Fact icon={<IconKeyFilled />} name="Access" value="root" />
+                <Fact icon={<ProductIcon.cpu />} name="CPU" value="2 CPUs" />
+                <Fact icon={<IconStack2Filled />} name="Memory" value="4 GB" />
                 <Fact
-                    icon={<IconDeviceFloppy />}
+                    icon={<IconDeviceFloppyFilled />}
                     name="Free disk"
                     value={
                         <>
@@ -80,9 +80,9 @@ export function Requirements({ roles, first = false }: { roles: readonly ServerR
                 <div className="cp-req-head">
                     Fastploy checks these for you <span className="for">the installer names what to fix</span>
                 </div>
-                <Fact icon={<IconShieldCheck />} name="ufw" value="Turned off: Fastploy's firewall replaces it" />
+                <Fact icon={<IconShieldCheckFilled />} name="ufw" value="Turned off: Fastploy's firewall replaces it" />
                 <Fact
-                    icon={<IconPlug />}
+                    icon={<IconPuzzleFilled />}
                     name="Free ports"
                     value={
                         <>
@@ -91,9 +91,9 @@ export function Requirements({ roles, first = false }: { roles: readonly ServerR
                         </>
                     }
                 />
-                <Fact icon={<IconWorld />} name="Port 53" value="Not bound on every address" />
+                <Fact icon={<IconWorldFilled />} name="Port 53" value="Not bound on every address" />
                 <Fact
-                    icon={<IconSitemap />}
+                    icon={<IconSitemapFilled />}
                     name="Addresses"
                     value={
                         <>
@@ -102,8 +102,8 @@ export function Requirements({ roles, first = false }: { roles: readonly ServerR
                     }
                 />
                 <Fact icon={<IconArrowUpRight />} name="Outbound" value="HTTPS and WSS on 443 to Fastploy" />
-                <Fact icon={<IconBox />} name="Docker" value="No Docker needed; one already installed can stay" />
-                <Fact icon={<IconNetwork />} name="Between Servers" value="UDP 51820 open to each other" />
+                <Fact icon={<IconBoxFilled />} name="Docker" value="No Docker needed; one already installed can stay" />
+                <Fact icon={<IconBinaryTreeFilled />} name="Between Servers" value="UDP 51820 open to each other" />
             </div>
         </div>
     );

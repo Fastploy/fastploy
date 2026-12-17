@@ -14,6 +14,7 @@ const project = (id: string, name: string, deletion: object | null = null) => ({
     updatedAt: new Date(0),
     deletionRequestedAt: deletion ? new Date(0) : null,
     apps: [],
+    canvasPreview: { environmentId: null, connections: [] },
     environments: [],
     deletion,
     holdsData: false,

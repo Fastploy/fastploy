@@ -1,4 +1,4 @@
-import { IconAlertTriangle, IconBox, IconInfoCircle } from "@tabler/icons-react";
+import { IconAlertTriangleFilled, IconBoxFilled, IconInfoCircleFilled } from "@tabler/icons-react";
 import { useState } from "react";
 import EmptyState from "@/web/components/custom/empty-state";
 import { Kpi, KpiUnit } from "@/web/components/custom/kpi";
@@ -183,23 +183,23 @@ export function FeedbackSection() {
         <PageSection title="Feedback" description="Alerts, empty state and loading.">
             <div className="grid gap-4 md:grid-cols-3">
                 <Alert>
-                    <IconInfoCircle className="size-4" />
+                    <IconInfoCircleFilled className="size-4" />
                     <AlertTitle>Default</AlertTitle>
                     <AlertDescription>Changes apply on the next deploy.</AlertDescription>
                 </Alert>
                 <Alert variant="warning">
-                    <IconAlertTriangle className="size-4" />
+                    <IconAlertTriangleFilled className="size-4" />
                     <AlertTitle>Warning</AlertTitle>
                     <AlertDescription>The Compute needs attention.</AlertDescription>
                 </Alert>
                 <Alert variant="destructive">
-                    <IconAlertTriangle className="size-4" />
+                    <IconAlertTriangleFilled className="size-4" />
                     <AlertTitle>Error</AlertTitle>
                     <AlertDescription>The image couldn&apos;t be pulled.</AlertDescription>
                 </Alert>
             </div>
             <EmptyState
-                icon={IconBox}
+                icon={IconBoxFilled}
                 title="No Apps yet"
                 description="An App runs your code or image on your Compute."
                 action={<Button>Create App</Button>}

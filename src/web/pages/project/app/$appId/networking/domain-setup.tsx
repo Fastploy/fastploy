@@ -1,10 +1,10 @@
-import { IconExternalLink as OpenIcon, IconRefresh as RefreshIcon } from "@tabler/icons-react";
+import { IconExternalLinkFilled as OpenIcon, IconRefresh as RefreshIcon } from "@tabler/icons-react";
 import { toast } from "sonner";
 import type { OutputOf } from "@/shared/api/client";
 import { domainContracts } from "@/shared/contracts/app/domains";
 import { describeStatus } from "@/shared/status/registry";
-import { CloudflareLogo } from "@/web/components/custom/cloudflare-logo";
 import { LearnMore } from "@/web/components/custom/learn-more";
+import { CloudflareLogo } from "@/web/components/custom/provider-logos";
 import { Button } from "@/web/components/ui/button";
 import { StatusBadge } from "@/web/components/ui/status-badge";
 import { presentFailure } from "@/web/lib/api/problem-ui";

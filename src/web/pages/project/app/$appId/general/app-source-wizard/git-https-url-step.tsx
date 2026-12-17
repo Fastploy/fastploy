@@ -1,5 +1,5 @@
 import type { GitConnection } from "@prisma/client";
-import { IconLink as LinkIcon, IconLock as LockKeyhole, IconUser as User } from "@tabler/icons-react";
+import { IconLinkFilled as LinkIcon, IconLockFilled as LockKeyhole, IconUserFilled as User } from "@tabler/icons-react";
 import type { AppSourceInfoInputModel } from "@/shared/model/app-source-info.model";
 import { ChoiceSelect } from "@/web/components/custom/choice-select";
 import { Label } from "@/web/components/ui/label";

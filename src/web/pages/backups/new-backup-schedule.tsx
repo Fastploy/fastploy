@@ -1,5 +1,5 @@
 import type { AppVolume } from "@prisma/client";
-import { IconPlus as Plus } from "@tabler/icons-react";
+import { IconCirclePlusFilled as Plus } from "@tabler/icons-react";
 import { useState } from "react";
 import type { StorageChoice } from "@/shared/contracts/app/backups";
 import type { AppExtendedModel } from "@/shared/model/app-extended.model";

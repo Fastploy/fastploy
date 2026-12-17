@@ -2,7 +2,7 @@ import {
     IconAlertCircleFilled,
     IconAlertTriangleFilled,
     IconCircleCheckFilled,
-    IconCircleDashed,
+    IconCircleDotFilled,
     IconInfoCircleFilled,
 } from "@tabler/icons-react";
 import { cva, type VariantProps } from "class-variance-authority";
@@ -42,7 +42,7 @@ const TONE_ICON: Record<StatusTone, React.ComponentType<{ "aria-hidden"?: boolea
     destructive: IconAlertCircleFilled,
     warning: IconAlertTriangleFilled,
     info: IconInfoCircleFilled,
-    neutral: IconCircleDashed,
+    neutral: IconCircleDotFilled,
 };
 
 type ChipProps = React.HTMLAttributes<HTMLSpanElement> & VariantProps<typeof statusBadgeVariants>;

@@ -17,8 +17,8 @@ import {
     zeeliVaultConnectMessages,
     zeeliVaultConnectOutcome,
 } from "@/shared/model/zeeli-vault.model";
-import { CloudflareLogo } from "@/web/components/custom/cloudflare-logo";
 import { ProductIcon } from "@/web/components/custom/product-icons";
+import { CloudflareLogo } from "@/web/components/custom/provider-logos";
 import { Alert, AlertDescription } from "@/web/components/ui/alert";
 import {
     DropdownMenu,

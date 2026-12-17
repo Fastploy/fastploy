@@ -282,7 +282,7 @@ export function HealthBoard({ health }: { health: Health }) {
                 title={answer.title}
                 sub={`Checked ${formatDateTime(health.generatedAt, true)}`}
             />
-            <div className="op-cols op-even">
+            <div className="op-cols">
                 <ConsoleSection title="Control plane">
                     <ListRowGroup>
                         <Kv

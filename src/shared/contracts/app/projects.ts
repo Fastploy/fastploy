@@ -18,9 +18,32 @@ const projectDeletion = z.object({
     lastBackupFailed: z.boolean(),
 });
 
+/** What a Project's card draws of one of its Apps beside its live status. */
+const projectCardApp = z.object({
+    id: z.string(),
+    environmentId: z.string(),
+    /** For its logo, as the canvas draws it. */
+    appType: z.string(),
+    iconSource: z.string().nullable(),
+    /** The Internet reaches it: it has a domain, or it is a public database. */
+    public: z.boolean(),
+    /** Its newest Deployment and who started it: a person's name, or null for a Deploy hook or a push without a pusher. */
+    lastDeployment: z.object({ id: z.string(), triggeredBy: z.string().nullable() }).nullable(),
+});
+
+export type ProjectCardApp = z.infer<typeof projectCardApp>;
+
 const projectSummary = ProjectModel.extend({
     deletionRequestedAt: z.date().nullable(),
-    apps: z.array(z.object({ id: z.string() })),
+    apps: z.array(projectCardApp),
+    /**
+     * The Project's canvas in miniature: the Environment the canvas opens on (Production, else the first) and the
+     * connections between the Apps there that the person may read.
+     */
+    canvasPreview: z.object({
+        environmentId: z.string().nullable(),
+        connections: z.array(z.object({ source: z.string(), target: z.string() })),
+    }),
     environments: z.array(EnvironmentModel),
     deletion: projectDeletion.nullable(),
     /** Whether deleting it loses data: it has Apps, and one of its Environments held data (Environment.deployedAt). */

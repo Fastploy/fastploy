@@ -1,4 +1,4 @@
-import { IconFileText as FileText } from "@tabler/icons-react";
+import { IconFileTextFilled as FileText } from "@tabler/icons-react";
 import type { GlobalBuildJobModel } from "@/shared/model/global-build-job.model";
 import BuildLogsStreamed from "@/web/components/custom/build-logs-streamed";
 import EmptyState from "@/web/components/custom/empty-state";

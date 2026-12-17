@@ -3,7 +3,7 @@ import { createTestApi } from "@/__tests__/api-test-client";
 import { createTestRouter } from "@/__tests__/router-test.utils";
 import { ApiProblem } from "@/shared/api/problem";
 import { appContracts } from "@/shared/contracts/app";
-import type { ProjectSummary as ProjectSummaryModel } from "@/shared/contracts/app/projects";
+import type { ProjectCardApp, ProjectSummary as ProjectSummaryModel } from "@/shared/contracts/app/projects";
 import type { AppLiveStatusModel } from "@/shared/model/app-live-status.model";
 import type { ProjectDeletionModel } from "@/shared/model/project-extended.model";
 import { TooltipProvider } from "@/web/components/ui/tooltip";
@@ -20,12 +20,24 @@ vi.mock("@/web/lib/utils/toast.utils", () => ({
 }));
 vi.mock("sonner", () => ({ toast: { success: mocks.toastSuccess, error: mocks.toastError } }));
 type EnvironmentFixture = { id: string; name: string; protected: boolean; deployedAt?: Date | null };
+/** An App as the list reads it: a private App with the App glyph and no Deployment, unless the test says. */
+const cardApp = (id: string, more: Partial<ProjectCardApp> = {}): ProjectCardApp => ({
+    id,
+    environmentId: "prod",
+    appType: "APP",
+    iconSource: null,
+    public: false,
+    lastDeployment: null,
+    ...more,
+});
+
 /** The server says a Project holds data once one of its Environments did (and it has Apps, as these all do). */
 const project = (id: string, name: string, environments: EnvironmentFixture[] = []) =>
     ({
         id,
         name,
-        apps: [{ id: `${id}-app` }],
+        apps: [cardApp(`${id}-app`)],
+        canvasPreview: { environmentId: environments[0]?.id ?? null, connections: [] },
         environments,
         holdsData: environments.some((environment) => environment.deployedAt !== null),
         createdAt: new Date(0),
@@ -142,7 +154,7 @@ describe("ProjectsTable", () => {
         ];
         const shop = {
             ...project("shop", "Shop", [{ id: "prod", name: "Production", protected: false }]),
-            apps: [{ id: "web" }, { id: "api" }, { id: "db" }],
+            apps: [cardApp("web"), cardApp("api"), cardApp("db")],
         };
         renderTable([shop]);
         expect(screen.getByText("3 Apps · 1 Environment")).toBeTruthy();
@@ -152,15 +164,46 @@ describe("ProjectsTable", () => {
         // Still serving its previous Deployment, so it asks for a look instead of reading as down.
         expect(screen.getByRole("link", { name: "api in Production: Last deploy failed" }).className).toContain("attn");
         expect(screen.getByRole("link", { name: /^db in Production:/ }).className).toContain("failed");
-        expect(screen.getByText("web · last deploy 26m ago")).toBeTruthy();
+        expect(screen.getByText("web deployed 26m ago")).toBeTruthy();
         expect(screen.getByRole("button", { name: "2 failed: api, db" })).toBeTruthy();
+    });
+
+    it("draws the Project's canvas in miniature, each App's logo, and who deployed last", () => {
+        const startedAt = new Date(Date.now() - 26 * 60_000).toISOString();
+        statuses = [
+            live("web", "shop", "prod", { deploymentId: "d1", deploymentStartedAt: startedAt }),
+            live("db", "shop", "prod", { deploymentStartedAt: new Date(Date.now() - 60 * 60_000).toISOString() }),
+            live("preview", "shop", "stg"),
+        ];
+        const shop = {
+            ...project("shop", "Shop", [
+                { id: "prod", name: "Production", protected: false },
+                { id: "stg", name: "Staging", protected: false },
+            ]),
+            apps: [
+                cardApp("web", { public: true, lastDeployment: { id: "d1", triggeredBy: "Priya Natarajan" } }),
+                cardApp("db", { appType: "POSTGRES" }),
+                cardApp("preview", { environmentId: "stg" }),
+            ],
+            canvasPreview: { environmentId: "prod", connections: [{ source: "web", target: "db" }] },
+        };
+        renderTable([shop]);
+        const card = screen.getByRole("article", { name: "Shop" });
+        // The Environment the canvas opens on: its two Apps, the Internet card and both lines.
+        expect(card.querySelectorAll(".minimap .mm-node")).toHaveLength(3);
+        expect(card.querySelectorAll(".minimap .mm-edge.pub")).toHaveLength(1);
+        expect(card.querySelectorAll(".minimap .mm-edge")).toHaveLength(2);
+        const db = screen.getByRole("link", { name: "db in Production: Running" });
+        expect(db.querySelector("img")?.getAttribute("src")).toBe("/template-icons/postgres.svg");
+        expect(card.querySelector(".proj-foot .avatar")?.textContent).toBe("PN");
+        expect(card.querySelector(".proj-foot .truncate")?.textContent).toBe("web deployed 26m ago by Priya Natarajan");
     });
 
     it("says a lone failed App's deploy failed only when its status proves it", () => {
         statuses = [live("db", "shop", "prod", { deploymentStatus: "ERROR", readyReplicas: 0 })];
         const shop = {
             ...project("shop", "Shop", [{ id: "prod", name: "Production", protected: false }]),
-            apps: [{ id: "db" }],
+            apps: [cardApp("db")],
         };
         renderTable([shop]);
         // Its Replicas may have crashed after a good deploy.
@@ -179,7 +222,7 @@ describe("ProjectsTable", () => {
         );
         const big = {
             ...project("big", "Big", [{ id: "prod", name: "Production", protected: false }]),
-            apps: statuses.map(({ appId }) => ({ id: appId })),
+            apps: statuses.map(({ appId }) => cardApp(appId)),
         };
         renderTable([big]);
         expect(screen.getByText("app-3 deploying now")).toBeTruthy();
@@ -194,7 +237,7 @@ describe("ProjectsTable", () => {
         renderTable([
             {
                 ...project("shop", "Shop", [{ id: "prod", name: "Production", protected: false }]),
-                apps: [{ id: "checkout" }],
+                apps: [cardApp("checkout")],
             },
             project("blog", "Blog"),
         ]);

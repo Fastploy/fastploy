@@ -2,7 +2,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import type { OutputOf } from "@/shared/api/client";
 import { domainContracts } from "@/shared/contracts/app/domains";
-import { CloudflareLogo } from "@/web/components/custom/cloudflare-logo";
+import { CloudflareLogo } from "@/web/components/custom/provider-logos";
 import { Button } from "@/web/components/ui/button";
 import {
     Dialog,

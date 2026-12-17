@@ -1,23 +1,19 @@
 import {
-    IconActivity,
-    IconAlertTriangle,
-    IconArchive,
-    IconBell,
-    IconBook2,
-    IconBuilding,
-    IconChartLine,
+    IconAlertTriangleFilled,
+    IconArchiveFilled,
+    IconBellFilled,
+    IconBook2Filled,
+    IconChartAreaFilled,
     IconChevronDown,
     IconChevronRight,
-    IconCpu,
-    IconFolder,
-    IconHammer,
-    IconLayoutDashboard,
+    IconFolderFilled,
+    IconLayoutDashboardFilled,
     IconMenu2,
-    IconPlug,
-    IconSearch,
+    IconPuzzleFilled,
+    IconSearchFilled,
     IconSelector,
-    IconUsers,
-    IconWorld,
+    IconSitemapFilled,
+    IconWorldFilled,
     IconX,
 } from "@tabler/icons-react";
 import { type ComponentType, type ReactNode, useState } from "react";
@@ -29,23 +25,23 @@ type NavItem = { label: string; icon: ComponentType<{ className?: string }>; bad
 
 /** One sidebar, the same for the Organization and inside a Project; no icon rail. */
 const MAIN: NavItem[] = [
-    { label: "Overview", icon: IconLayoutDashboard },
-    { label: "Projects", icon: IconFolder },
+    { label: "Overview", icon: IconLayoutDashboardFilled },
+    { label: "Projects", icon: IconFolderFilled },
     { label: "Deployments", icon: ProductIcon.deployment },
-    { label: "Builds", icon: IconHammer },
-    { label: "Monitoring", icon: IconChartLine },
-    { label: "Backups", icon: IconArchive },
-    { label: "Domains", icon: IconWorld },
-    { label: "Compute", icon: IconCpu },
-    { label: "Activity", icon: IconActivity },
-    { label: "Alerts", icon: IconBell, badge: "1" },
+    { label: "Builds", icon: ProductIcon.build },
+    { label: "Monitoring", icon: IconChartAreaFilled },
+    { label: "Backups", icon: IconArchiveFilled },
+    { label: "Domains", icon: IconWorldFilled },
+    { label: "Compute", icon: ProductIcon.cpu },
+    { label: "Activity", icon: IconChartAreaFilled },
+    { label: "Alerts", icon: IconBellFilled, badge: "1" },
 ];
 
 const SETTINGS: NavItem[] = [
-    { label: "General", icon: IconBuilding },
-    { label: "Team", icon: IconUsers },
-    { label: "Integrations", icon: IconPlug },
-    { label: "Notifications", icon: IconAlertTriangle },
+    { label: "General", icon: IconSitemapFilled },
+    { label: "Team", icon: ProductIcon.team },
+    { label: "Integrations", icon: IconPuzzleFilled },
+    { label: "Notifications", icon: IconAlertTriangleFilled },
 ];
 
 type Crumb = { label: string; chip?: boolean };
@@ -89,7 +85,7 @@ function Sidebar({ active }: { active: string }) {
                 type="button"
                 className="flex h-8 items-center gap-2 rounded-md border bg-surface-input pointer-coarse:h-11 px-2 text-copy-13 text-muted-foreground hover:text-foreground focus-visible:focus-ring"
             >
-                <IconSearch className="size-4" aria-hidden />
+                <IconSearchFilled className="size-4" aria-hidden />
                 <span className="flex-1 text-left">Search or jump</span>
                 <kbd className="rounded-chip border px-1 font-mono text-label-12">⌘K</kbd>
             </button>
@@ -105,7 +101,7 @@ function Sidebar({ active }: { active: string }) {
                 ))}
             </div>
             <div className="mt-auto space-y-1">
-                <NavLink item={{ label: "Docs", icon: IconBook2 }} active={false} />
+                <NavLink item={{ label: "Docs", icon: IconBook2Filled }} active={false} />
                 <button
                     type="button"
                     className="flex h-10 w-full items-center gap-3 pointer-coarse:h-11 rounded-md px-2 text-left hover:bg-sidebar-accent focus-visible:focus-ring"

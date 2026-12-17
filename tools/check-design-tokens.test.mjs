@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
 
-import { ALLOWLIST, RULES, scanRepository, scanSource, scanStylesheet } from "./check-design-tokens.mjs";
+import { ALLOWLIST, RULES, scanIcons, scanRepository, scanSource, scanStylesheet } from "./check-design-tokens.mjs";
 
 const UNLISTED = "src/web/pages/example/example.tsx";
 
@@ -263,4 +263,23 @@ test("wants the prefixed backdrop-filter line first, which the build keeps both 
     const ordered =
         ".menu {\n    -webkit-backdrop-filter: var(--glass-blur);\n    backdrop-filter: var(--glass-blur);\n}";
     assert.deepEqual(scanStylesheet(sheet, ordered), []);
+});
+
+test("asks for the filled variant of an outline Tabler icon, except the design's linear glyphs", () => {
+    const filled = (name) => ["IconTrash", "IconPlus", "IconCheck"].includes(name);
+    const source =
+        'import {\n    IconTrash as Trash,\n    IconCheck,\n    IconSparkle,\n    IconPlus,\n} from "@tabler/icons-react";';
+    assert.deepEqual(
+        scanIcons(UNLISTED, source, filled).map((violation) => violation.match),
+        ["IconTrash", "IconPlus"],
+    );
+    assert.deepEqual(
+        scanIcons(
+            "src/web/components/custom/graph-controls.tsx",
+            'import { IconPlus } from "@tabler/icons-react";',
+            filled,
+        ),
+        [],
+    );
+    assert.deepEqual(scanIcons(UNLISTED, 'import { IconTrashFilled } from "@tabler/icons-react";', filled), []);
 });

@@ -1,4 +1,4 @@
-import { IconMail } from "@tabler/icons-react";
+import { IconMailFilled } from "@tabler/icons-react";
 import { appContracts } from "@/shared/contracts/app";
 import BreadcrumbSetter from "@/web/components/breadcrumbs-setter";
 import EmptyState from "@/web/components/custom/empty-state";
@@ -29,7 +29,7 @@ export default function OperatorTeamPage() {
                         <PlatformTeamTable isOwner={isOwner} currentUserId={userId} data={data.members} />
                         <ConsoleSection title="Invitations" count={data.invitations.length || undefined}>
                             {data.invitations.length === 0 ? (
-                                <EmptyState icon={IconMail} size="sm" title="No invitations yet" />
+                                <EmptyState icon={IconMailFilled} size="sm" title="No invitations yet" />
                             ) : (
                                 <PlatformInvitationsTable canRevoke={isOwner} data={data.invitations} />
                             )}

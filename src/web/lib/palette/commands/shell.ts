@@ -1,4 +1,4 @@
-import { IconBook, IconMoon, IconShield } from "@tabler/icons-react";
+import { IconBookFilled, IconMoonFilled, IconShieldFilled } from "@tabler/icons-react";
 import { ProductIcon } from "@/web/components/custom/product-icons";
 import { toggleTheme } from "@/web/lib/theme";
 import { type NavigationCommand, registerCommands } from "../registry";
@@ -8,7 +8,7 @@ type Destination = Omit<NavigationCommand, "kind" | "group">;
 /** The sidebar's destinations, each behind the permission that shows it there. */
 const destinations: Destination[] = [
     { id: "go:overview", label: "Overview", href: "/", icon: ProductIcon.overview, shortcut: "o" },
-    { id: "go:projects", label: "Projects", href: "/projects", icon: ProductIcon.project, shortcut: "p" },
+    { id: "go:projects", label: "Projects", href: "/projects", icon: ProductIcon.projects, shortcut: "p" },
     { id: "go:deployments", label: "Deployments", href: "/deployments", icon: ProductIcon.deployment, shortcut: "d" },
     { id: "go:builds", label: "Builds", href: "/deployments?view=builds", icon: ProductIcon.build },
     {
@@ -44,12 +44,12 @@ const destinations: Destination[] = [
         shortcut: "a",
     },
     { id: "go:settings", label: "Settings", href: "/settings", icon: ProductIcon.settings, shortcut: "s" },
-    { id: "go:docs", label: "Documentation", href: "/docs", icon: IconBook, keywords: ["docs", "help"] },
+    { id: "go:docs", label: "Documentation", href: "/docs", icon: IconBookFilled, keywords: ["docs", "help"] },
     {
         id: "go:operator",
         label: "Platform console",
         href: "/operator",
-        icon: IconShield,
+        icon: IconShieldFilled,
         keywords: ["operator"],
         allowed: ({ operator }) => operator !== null,
     },
@@ -109,7 +109,7 @@ registerCommands("shell", {
             id: "shell:theme",
             label: "Switch theme",
             group: "Actions",
-            icon: IconMoon,
+            icon: IconMoonFilled,
             keywords: ["dark", "light", "appearance"],
             run: async () => toggleTheme(),
         },

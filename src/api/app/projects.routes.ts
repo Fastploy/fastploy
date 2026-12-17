@@ -31,6 +31,7 @@ import {
 import { projectsContracts } from "@/shared/contracts/app/projects";
 import { normalizeRootDirectory } from "@/shared/model/app-build-config.model";
 import { toComputeOption } from "@/shared/model/compute-management.model";
+import type { ProjectExtendedModel } from "@/shared/model/project-extended.model";
 import { ServiceException } from "@/shared/model/service.exception.model";
 import type { UserSession } from "@/shared/model/sim-session.model";
 import { allTemplates, templateOptions } from "@/shared/templates/all.templates";
@@ -177,6 +178,54 @@ async function computeForNewProject(organizationId: string, computeId: string | 
     return only.id;
 }
 
+/** The Environment a Project's canvas opens on: Production, else the first. */
+function openingEnvironment<T extends { type: string }>(environments: T[]): T | undefined {
+    return environments.find(({ type }) => type === "PRODUCTION") ?? environments[0];
+}
+
+/**
+ * Each readable Project with the Apps of it the person may read, as its card draws them, and the connections its
+ * canvas preview draws between those in the Environment the canvas opens on.
+ */
+async function listProjectCards(session: UserSession, projects: ProjectExtendedModel[]) {
+    const readable = projects
+        .filter((project) => UserGroupUtils.sessionHasReadAccessToProject(session, project.id))
+        .map((project) => ({
+            project,
+            apps: project.apps.filter((app) => UserGroupUtils.sessionHasReadAccessForApp(session, app.id)),
+        }));
+    const openingIds = new Map(
+        readable.map(({ project }) => [project.id, openingEnvironment(project.environments)?.id]),
+    );
+    const previewAppIds = new Set(
+        readable.flatMap(({ project, apps }) =>
+            apps.filter((app) => app.environmentId === openingIds.get(project.id)).map(({ id }) => id),
+        ),
+    );
+    const { facts, variables } = await projectService.getCardFacts(
+        session.organizationId,
+        readable.flatMap(({ apps }) => apps.map(({ id }) => id)),
+        previewAppIds,
+    );
+    return readable.map(({ project, apps }) => {
+        const environmentId = openingIds.get(project.id) ?? null;
+        const shown = apps.filter((app) => previewAppIds.has(app.id) && facts.has(app.id));
+        const shownVariables = new Map(shown.map(({ id }) => [id, variables.get(id) ?? {}]));
+        return {
+            ...project,
+            apps: apps.flatMap(({ id, environmentId: appEnvironment }) => {
+                const drawn = facts.get(id);
+                return drawn ? [{ id, environmentId: appEnvironment, ...drawn }] : [];
+            }),
+            // The canvas also draws the connections of imported Stacks; the preview leaves them out, as each would take
+            // a read per Project.
+            canvasPreview: { environmentId, connections: getProjectNetworkDependencies(shownVariables, shown) },
+            deletion: projectDeletionProgress(project),
+            holdsData: projectHoldsData(project),
+        };
+    });
+}
+
 async function readCanvas(session: UserSession, project: { id: string; name: string }, environmentId?: string) {
     const { organizationId } = session;
     const [apps, environments, computes, githubInstallations] = await Promise.all([
@@ -185,10 +234,7 @@ async function readCanvas(session: UserSession, project: { id: string; name: str
         computeService.getAllForOrganization(organizationId),
         githubAppService.getInstallations(organizationId),
     ]);
-    const selected =
-        environments.find(({ id }) => id === environmentId) ??
-        environments.find(({ type }) => type === "PRODUCTION") ??
-        environments[0];
+    const selected = environments.find(({ id }) => id === environmentId) ?? openingEnvironment(environments);
     const readable = apps
         .filter(
             (app) => app.environmentId === selected?.id && UserGroupUtils.sessionHasReadAccessForApp(session, app.id),
@@ -229,19 +275,7 @@ export const projectsRoutes = [
             projectService.getAll(session.organizationId),
             computeService.getAllForOrganization(session.organizationId),
         ]);
-        return {
-            projects: projects
-                .filter((project) => UserGroupUtils.sessionHasReadAccessToProject(session, project.id))
-                .map((project) => ({
-                    ...project,
-                    apps: project.apps
-                        .filter((app) => UserGroupUtils.sessionHasReadAccessForApp(session, app.id))
-                        .map(({ id }) => ({ id })),
-                    deletion: projectDeletionProgress(project),
-                    holdsData: projectHoldsData(project),
-                })),
-            computes: computes.map(toComputeOption),
-        };
+        return { projects: await listProjectCards(session, projects), computes: computes.map(toComputeOption) };
     }),
     bind(projectsContracts.getNewProjectMenu, async ({ identity: { session } }) => {
         const [githubInstallations, templates] = await Promise.all([

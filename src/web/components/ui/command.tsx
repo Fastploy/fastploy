@@ -1,6 +1,6 @@
 import type { DialogProps } from "@radix-ui/react-dialog";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
-import { IconSearch as Search } from "@tabler/icons-react";
+import { IconSearchFilled as Search } from "@tabler/icons-react";
 import { Command as CommandPrimitive } from "cmdk";
 import * as React from "react";
 import { Dialog, DialogOverlay, DialogPortal, DialogTitle } from "@/web/components/ui/dialog";

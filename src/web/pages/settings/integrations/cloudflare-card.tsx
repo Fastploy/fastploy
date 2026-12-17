@@ -1,8 +1,8 @@
-import { IconPlus as PlusIcon, IconUnlink as UnlinkIcon } from "@tabler/icons-react";
+import { IconCirclePlusFilled as PlusIcon, IconCircleXFilled as UnlinkIcon } from "@tabler/icons-react";
 import { appContracts } from "@/shared/contracts/app";
 import type { DateFormat } from "@/shared/format/date";
 import type { CloudflareConnectionItem, CloudflareConnectionView } from "@/shared/model/cloudflare.model";
-import { CloudflareLogo } from "@/web/components/custom/cloudflare-logo";
+import { CloudflareLogo } from "@/web/components/custom/provider-logos";
 import { Button } from "@/web/components/ui/button";
 import { DropdownMenuItem } from "@/web/components/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/web/components/ui/tooltip";

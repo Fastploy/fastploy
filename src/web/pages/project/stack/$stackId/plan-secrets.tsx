@@ -1,4 +1,4 @@
-import { IconCheck as Check, IconKey as Key } from "@tabler/icons-react";
+import { IconCheck as Check, IconKeyFilled as Key } from "@tabler/icons-react";
 import { useNavigate } from "@tanstack/react-router";
 import { useId, useState } from "react";
 import { appContracts } from "@/shared/contracts/app";

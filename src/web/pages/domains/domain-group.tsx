@@ -1,11 +1,11 @@
 import {
     IconAlertCircleFilled,
     IconAlertTriangleFilled,
-    IconDots,
+    IconDotsFilled,
     IconRefresh,
     IconServer2Filled,
     IconSitemapFilled,
-    IconTrash,
+    IconTrashFilled,
 } from "@tabler/icons-react";
 import type { ReactNode } from "react";
 import type { AppDomainRow, BuiltInDomainRow, DomainRow } from "@/shared/contracts/app/domains";
@@ -224,7 +224,7 @@ function DomainActions({ domain, checkable, onOpen }: { domain: DomainRow; check
                 <DropdownMenu>
                     <DropdownMenuTrigger asChild>
                         <Button variant="ghost" size="icon" className="xs" aria-label={`More for ${domain.name}`}>
-                            <IconDots />
+                            <IconDotsFilled />
                         </Button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end">
@@ -240,7 +240,7 @@ function DomainActions({ domain, checkable, onOpen }: { domain: DomainRow; check
                         )}
                         <DropdownMenuSeparator />
                         <DropdownMenuItem tone="destructive" onSelect={Actions.handler(remove)}>
-                            <IconTrash />
+                            <IconTrashFilled />
                             Delete domain
                         </DropdownMenuItem>
                     </DropdownMenuContent>

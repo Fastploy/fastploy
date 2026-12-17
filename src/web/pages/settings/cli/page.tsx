@@ -1,4 +1,4 @@
-import { IconBook2, IconKeyFilled } from "@tabler/icons-react";
+import { IconBook2Filled, IconKeyFilled } from "@tabler/icons-react";
 import { cliSetupCommands } from "@/shared/utils/cli-install.utils";
 import BreadcrumbSetter from "@/web/components/breadcrumbs-setter";
 import { CopyButton } from "@/web/components/custom/copy-button";
@@ -25,7 +25,7 @@ export default function CliPage() {
                 actions={
                     <Button asChild variant="outline">
                         <Link href="/docs/cli-reference">
-                            <IconBook2 aria-hidden />
+                            <IconBook2Filled aria-hidden />
                             CLI reference
                         </Link>
                     </Button>

@@ -1,11 +1,11 @@
 import {
     IconBrandDiscordFilled as DiscordIcon,
-    IconPencil as EditIcon,
-    IconKey as KeyIcon,
-    IconPlus as PlusIcon,
-    IconSend as SendIcon,
+    IconPencilFilled as EditIcon,
+    IconKeyFilled as KeyIcon,
+    IconCirclePlusFilled as PlusIcon,
+    IconSendFilled as SendIcon,
     IconBrandSlack as SlackIcon,
-    IconTrash as TrashIcon,
+    IconTrashFilled as TrashIcon,
     IconWebhook as WebhookIcon,
 } from "@tabler/icons-react";
 import { useState } from "react";

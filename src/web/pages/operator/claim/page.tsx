@@ -1,4 +1,4 @@
-import { IconCheck, IconKey, IconLock } from "@tabler/icons-react";
+import { IconCheck, IconKeyFilled, IconLockFilled } from "@tabler/icons-react";
 import { appContracts } from "@/shared/contracts/app";
 import { Button } from "@/web/components/ui/button";
 import { Link } from "@/web/components/ui/link";
@@ -30,14 +30,14 @@ export default function PlatformClaimPage() {
     if (claim.data.claimed)
         return (
             <OperatorAuthCard
-                icon={IconLock}
+                icon={IconLockFilled}
                 title="Platform already claimed"
                 lede="Ask a platform owner to invite your account."
             />
         );
     return (
         <OperatorAuthCard
-            icon={IconKey}
+            icon={IconKeyFilled}
             title="Claim platform owner"
             lede={<>{signedInAs} This account becomes the first platform owner.</>}
         >

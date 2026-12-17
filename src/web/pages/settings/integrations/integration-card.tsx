@@ -1,8 +1,8 @@
 import {
-    IconPencil as EditIcon,
-    IconDots as MoreIcon,
-    IconPlus as PlusIcon,
-    IconTrash as TrashIcon,
+    IconPencilFilled as EditIcon,
+    IconDotsFilled as MoreIcon,
+    IconCirclePlusFilled as PlusIcon,
+    IconTrashFilled as TrashIcon,
 } from "@tabler/icons-react";
 import type React from "react";
 import { useState } from "react";

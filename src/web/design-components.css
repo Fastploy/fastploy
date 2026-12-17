@@ -664,13 +664,14 @@
 .dot.live {
     box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 22%, transparent);
 }
-.status.ok-text {
+/* The design's state colours for a word or a mark anywhere (ui.css), such as a console row's check */
+.ok-text {
     color: var(--ok-text);
 }
-.status.warn-text {
+.warn-text {
     color: var(--warn-text);
 }
-.status.danger-text {
+.danger-text {
     color: var(--danger-text);
 }
 
@@ -986,6 +987,199 @@ button.row:hover,
 }
 .meter.accent > :is(span, div) {
     background: var(--accent);
+}
+
+/*
+ * A slider over a few stops (ResourceSlider): a native range with its own track hidden, over a track, fill and ticks
+ * drawn here. The track and ticks are inset by half the thumb, where the browser centres the thumb at each end, so a
+ * stop's tick sits under the thumb resting on it. --at places each stop and --range-fill the fill, as fractions.
+ */
+.range {
+    --thumb: 16px;
+    --range-color: var(--accent);
+    position: relative;
+    container-type: inline-size;
+}
+.range[data-empty],
+.range[data-disabled] {
+    --range-color: var(--ink-4);
+}
+.range-control {
+    position: relative;
+    height: var(--control-height);
+}
+.range-track {
+    position: absolute;
+    top: 50%;
+    inset-inline: calc(var(--thumb) / 2);
+    height: 4px;
+    margin-top: -2px;
+    border-radius: var(--r-pill);
+    background: var(--control-active);
+    box-shadow: inset 0 0 0 1px var(--line);
+    pointer-events: none;
+}
+.range-fill {
+    position: absolute;
+    inset-block: 0;
+    left: 0;
+    width: calc(var(--range-fill) * 100%);
+    border-radius: inherit;
+    background: var(--range-color);
+    transition: width var(--fast) var(--ease);
+}
+.range-input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    background: transparent;
+    cursor: pointer;
+    appearance: none;
+    outline: none;
+}
+.range-input:disabled {
+    cursor: not-allowed;
+}
+.range-input::-webkit-slider-runnable-track {
+    height: 100%;
+    background: transparent;
+}
+.range-input::-moz-range-track {
+    height: 100%;
+    background: transparent;
+}
+.range-input::-webkit-slider-thumb {
+    width: var(--thumb);
+    height: var(--thumb);
+    margin-top: calc((var(--control-height) - var(--thumb)) / 2);
+    border: 2px solid var(--range-color);
+    border-radius: 50%;
+    background: var(--control);
+    box-shadow: var(--shadow-node);
+    appearance: none;
+    transition:
+        box-shadow var(--fast) var(--ease),
+        transform var(--fast) var(--ease),
+        border-color var(--fast);
+}
+.range-input::-moz-range-thumb {
+    box-sizing: border-box;
+    width: var(--thumb);
+    height: var(--thumb);
+    border: 2px solid var(--range-color);
+    border-radius: 50%;
+    background: var(--control);
+    box-shadow: var(--shadow-node);
+    transition:
+        box-shadow var(--fast) var(--ease),
+        transform var(--fast) var(--ease),
+        border-color var(--fast);
+}
+.range-input:enabled:hover::-webkit-slider-thumb {
+    box-shadow:
+        var(--shadow-node),
+        0 0 0 4px var(--accent-soft);
+}
+.range-input:enabled:hover::-moz-range-thumb {
+    box-shadow:
+        var(--shadow-node),
+        0 0 0 4px var(--accent-soft);
+}
+.range-input:enabled:active::-webkit-slider-thumb {
+    transform: scale(1.12);
+    box-shadow:
+        var(--shadow-node),
+        0 0 0 6px var(--accent-soft);
+}
+.range-input:enabled:active::-moz-range-thumb {
+    transform: scale(1.12);
+    box-shadow:
+        var(--shadow-node),
+        0 0 0 6px var(--accent-soft);
+}
+/* The design's focus ring, 2px of --focus 2px outside the thumb; the thumb's own fill stands in for the gap. */
+.range-input:enabled:focus-visible::-webkit-slider-thumb {
+    box-shadow:
+        0 0 0 2px var(--control),
+        0 0 0 4px var(--focus);
+}
+.range-input:enabled:focus-visible::-moz-range-thumb {
+    box-shadow:
+        0 0 0 2px var(--control),
+        0 0 0 4px var(--focus);
+}
+.range-stops {
+    position: relative;
+    height: 22px;
+    margin-inline: calc(var(--thumb) / 2);
+}
+.range-stop {
+    position: absolute;
+    top: 0;
+    left: calc(var(--at) * 100%);
+    padding-top: 8px;
+    color: var(--ink-3);
+    white-space: nowrap;
+    translate: -50% 0;
+    transition: color var(--fast);
+}
+.range-stop::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 50%;
+    width: 1px;
+    height: 4px;
+    background: var(--line-strong);
+}
+.range-stop[data-reached]::before {
+    background: var(--ink-3);
+}
+.range-stop[data-current] {
+    color: var(--ink);
+}
+.range-stop[data-current]::before {
+    background: var(--range-color);
+}
+/* The end labels line up with the track's ends, not centre on them, so neither runs past the field. */
+.range-stop:first-child {
+    translate: calc(var(--thumb) / -2) 0;
+}
+.range-stop:first-child::before {
+    left: calc(var(--thumb) / 2);
+}
+.range-stop:last-child {
+    translate: calc(-100% + var(--thumb) / 2) 0;
+}
+.range-stop:last-child::before {
+    left: calc(100% - var(--thumb) / 2);
+}
+/* High-contrast modes drop backgrounds and shadows: the track, its fill and the focus ring draw in system colours */
+@media (forced-colors: active) {
+    .range-track {
+        border: 1px solid CanvasText;
+    }
+    .range-fill {
+        background: Highlight;
+        forced-color-adjust: none;
+    }
+    .range-input:focus-visible {
+        outline: 2px solid Highlight;
+        outline-offset: 2px;
+    }
+}
+/* Too narrow for every label: the ticks stay, the labels between the ends and the current one go. */
+@container (max-width: 18rem) {
+    .range-stop:not(:first-child, :last-child, [data-current]) {
+        color: transparent;
+    }
+}
+@media (pointer: coarse) {
+    .range {
+        --thumb: 22px;
+    }
 }
 
 /* Stats: label, value, context line */

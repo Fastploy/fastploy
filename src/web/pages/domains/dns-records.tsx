@@ -4,8 +4,8 @@ import type { DomainRow } from "@/shared/contracts/app/domains";
 import { domainContracts } from "@/shared/contracts/app/domains";
 import { type DomainDnsRecord, describeDnsAnswers } from "@/shared/model/domain.model";
 import { ChoiceSelect } from "@/web/components/custom/choice-select";
-import { CloudflareLogo } from "@/web/components/custom/cloudflare-logo";
 import { CopyButton } from "@/web/components/custom/copy-button";
+import { CloudflareLogo } from "@/web/components/custom/provider-logos";
 import { Switch } from "@/web/components/ui/switch";
 import { useApiMutation } from "@/web/lib/api/use-api";
 

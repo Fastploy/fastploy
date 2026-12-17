@@ -1,9 +1,9 @@
 import {
-    IconDots as More,
+    IconDotsFilled as More,
     IconHistory as Restore,
     IconArrowBackUp as RollBack,
-    IconPlayerStop as Stop,
-    IconCircleCheck as Verify,
+    IconPlayerStopFilled as Stop,
+    IconCircleCheckFilled as Verify,
 } from "@tabler/icons-react";
 import type { BackupPolicyRow } from "@/shared/model/backup-policy-row.model";
 import { describeStatus } from "@/shared/status/registry";

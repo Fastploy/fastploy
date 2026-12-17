@@ -1,4 +1,4 @@
-import { IconTerminal2 as TerminalSquare } from "@tabler/icons-react";
+import { IconTerminal2Filled as TerminalSquare } from "@tabler/icons-react";
 import React, { lazy, Suspense } from "react";
 import type { TerminalSetupInfoModel } from "@/shared/model/terminal-setup-info.model";
 import EmptyState from "@/web/components/custom/empty-state";

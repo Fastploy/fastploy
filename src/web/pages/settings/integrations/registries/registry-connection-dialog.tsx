@@ -2,7 +2,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import {
     IconBrandDocker as DockerIcon,
     IconArrowUpRight as ExternalIcon,
-    IconBrandGithub as GithubIcon,
+    IconBrandGithubFilled as GithubIcon,
     IconBrandGitlab as GitlabIcon,
 } from "@tabler/icons-react";
 import { type UseFormReturn, useForm, useWatch } from "react-hook-form";

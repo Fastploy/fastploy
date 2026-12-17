@@ -1,6 +1,6 @@
 import { renderHook } from "@testing-library/react";
 import { createTestRouter } from "@/__tests__/router-test.utils";
-import { useIsCanvasRoute } from "./use-project-route";
+import { useInProject, useIsCanvasRoute } from "./use-project-route";
 
 const canvasAt = (url: string) => {
     const { wrapper } = createTestRouter(url);
@@ -18,5 +18,19 @@ describe("useIsCanvasRoute", () => {
         expect(canvasAt("/project/env/stacks/stack")).toBe(false);
         expect(canvasAt("/settings/account")).toBe(false);
         expect(canvasAt("/compute/server")).toBe(false);
+    });
+});
+
+describe("useInProject", () => {
+    const inProjectAt = (url: string) => {
+        const { wrapper } = createTestRouter(url);
+        return renderHook(() => useInProject(), { wrapper }).result.current;
+    };
+
+    it("is inside a Project on its canvas and its stacks, and not on a page that does not exist", () => {
+        expect(inProjectAt("/0b6f4c1e-5d2a-4f7e-9c3b-2a1d8e7f6c5b")).toBe(true);
+        expect(inProjectAt("/project/env/stacks/stack")).toBe(true);
+        expect(inProjectAt("/no-such-page")).toBe(false);
+        expect(inProjectAt("/settings/account")).toBe(false);
     });
 });

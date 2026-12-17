@@ -1,4 +1,4 @@
-import { IconPlus, IconTrash } from "@tabler/icons-react";
+import { IconCirclePlusFilled, IconTrashFilled } from "@tabler/icons-react";
 import { useState } from "react";
 import { Button } from "@/web/components/ui/button";
 import { Input } from "@/web/components/ui/input";
@@ -61,7 +61,7 @@ export function BuildArgsField({
                         disabled={disabled}
                         onClick={() => change(rows.filter((_, other) => other !== index))}
                     >
-                        <IconTrash className="size-4" />
+                        <IconTrashFilled className="size-4" />
                     </Button>
                 </div>
             ))}
@@ -76,7 +76,7 @@ export function BuildArgsField({
                         size="sm"
                         onClick={() => change([...rows, { id: crypto.randomUUID(), name: "", value: "" }])}
                     >
-                        <IconPlus className="size-4" />
+                        <IconCirclePlusFilled className="size-4" />
                         Add argument
                     </Button>
                     {rows.length === 0 && value !== "{}" && (

@@ -101,7 +101,8 @@ const BUDGETS = {
     "save App resource limits": 12,
     // Through /api/app, which records the deploy in Activity.
     "deploy App": 54,
-    "Projects page": 4,
+    // The cards' facts about every App (logo, reach, newest Deployment, variables) are one more read.
+    "Projects page": 5,
     "project canvas": 52,
     "App page": 48,
     "Deployments page": 10,

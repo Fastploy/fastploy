@@ -10,7 +10,7 @@
  * Run with `yarn lint:design`.
  */
 
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -268,6 +268,47 @@ function isAllowed(relativePath, ruleId) {
     return ALLOWLIST.some((entry) => entry.file === relativePath && entry.rules.includes(ruleId));
 }
 
+// The redesign draws every icon filled (its tools/build-icons.mjs). Only these linear glyphs stay outline, so an outline
+// Tabler icon with a filled variant is drift. The zoom controls' plus is the one outline plus.
+const OUTLINE_ICON = {
+    id: "outline-icon",
+    message:
+        "Outline Tabler icon that has a filled variant. Import its `…Filled` variant; New, Add and Create buttons use IconCirclePlusFilled.",
+};
+const LINEAR_ICONS = new Set(
+    "ChevronDown ChevronUp ChevronLeft ChevronRight Selector X Check Minus Menu2 Circle Refresh History Logout Upload Rotate RotateClockwise ArrowsMaximize ArrowsMinimize Maximize Webhook GitBranch GitPullRequest GitMerge"
+        .split(" ")
+        .map((name) => `Icon${name}`),
+);
+const ZOOM_CONTROLS = "src/web/components/custom/graph-controls.tsx";
+const TABLER_ICONS = join(REPO_ROOT, "node_modules/@tabler/icons-react/dist/esm/icons");
+const TABLER_IMPORT = /import\s*\{([^}]*)\}\s*from\s*"@tabler\/icons-react"/g;
+
+function hasFilledVariant(name) {
+    return existsSync(join(TABLER_ICONS, `${name}Filled.mjs`));
+}
+
+/** Scan one source file's Tabler imports: each icon is the filled variant unless the design draws it linear. */
+export function scanIcons(relativePath, source, filled = hasFilledVariant) {
+    const violations = [];
+    for (const match of source.matchAll(TABLER_IMPORT)) {
+        const line = source.slice(0, match.index).split("\n").length;
+        for (const specifier of match[1].split(",")) {
+            const name = specifier.trim().split(/\s+as\s+/)[0];
+            if (!/^Icon[A-Z]/.test(name) || name.endsWith("Filled") || LINEAR_ICONS.has(name)) continue;
+            if (name === "IconPlus" ? relativePath === ZOOM_CONTROLS : !filled(name)) continue;
+            violations.push({
+                file: relativePath,
+                line,
+                rule: OUTLINE_ICON.id,
+                match: name,
+                message: OUTLINE_ICON.message,
+            });
+        }
+    }
+    return violations;
+}
+
 function* sourceFiles(pattern) {
     for (const root of SCAN_ROOTS) {
         for (const entry of readdirSync(join(REPO_ROOT, root), { recursive: true, withFileTypes: true })) {
@@ -340,7 +381,9 @@ function repositoryPath(absolute) {
 export function scanRepository() {
     const violations = [];
     for (const absolute of sourceFiles(SCANNED_FILE)) {
-        violations.push(...scanSource(repositoryPath(absolute), readFileSync(absolute, "utf8")));
+        const path = repositoryPath(absolute);
+        const source = readFileSync(absolute, "utf8");
+        violations.push(...scanSource(path, source), ...scanIcons(path, source));
     }
     for (const absolute of sourceFiles(STYLESHEET)) {
         violations.push(...scanStylesheet(repositoryPath(absolute), readFileSync(absolute, "utf8")));
