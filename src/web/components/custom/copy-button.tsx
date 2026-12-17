@@ -1,10 +1,22 @@
 import { IconCheck as Check, IconCopyFilled as Copy } from "@tabler/icons-react";
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { Button } from "@/web/components/ui/button";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/web/components/ui/tooltip";
 import { Actions } from "@/web/lib/utils/actions.utils";
 import { cn } from "@/web/lib/utils/utils";
 
-export function CopyButton({ value, label, className }: { value: string; label: string; className?: string }) {
+/** A ghost button that copies `value`; a `hint` shows on hover under the word Copy, such as where the value is used. */
+export function CopyButton({
+    value,
+    label,
+    className,
+    hint,
+}: {
+    value: string;
+    label: string;
+    className?: string;
+    hint?: ReactNode;
+}) {
     const [copied, setCopied] = useState(false);
     useEffect(() => {
         if (!copied) return;
@@ -12,7 +24,7 @@ export function CopyButton({ value, label, className }: { value: string; label: 
         return () => clearTimeout(timer);
     }, [copied]);
 
-    return (
+    const button = (
         <Button
             type="button"
             variant="ghost"
@@ -29,5 +41,15 @@ export function CopyButton({ value, label, className }: { value: string; label: 
                 {copied ? `${label} copied` : ""}
             </span>
         </Button>
+    );
+    if (!hint) return button;
+    return (
+        <Tooltip>
+            <TooltipTrigger asChild>{button}</TooltipTrigger>
+            <TooltipContent>
+                Copy
+                <span className="tip-sub">{hint}</span>
+            </TooltipContent>
+        </Tooltip>
     );
 }

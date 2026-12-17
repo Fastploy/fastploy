@@ -15,6 +15,7 @@ export function appsFixtures(ids: OrganizationIds) {
         getAppResources: app,
         getAppMetrics: { ...app, query: { range: "1h" } },
         getLiveAppMetrics: app,
+        getLiveReplicaCpu: app,
         deployApp: { ...app, body: {} },
         rollBackApp: deployment,
         cancelAppDeployment: deployment,

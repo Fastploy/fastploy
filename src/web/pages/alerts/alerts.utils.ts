@@ -46,7 +46,8 @@ const onCompute = (kind: AlertKind) =>
 /**
  * An Alert's subject as its name and where it lives, split from the one name the server writes (alert.service.ts):
  * "api (Parcelwise · Production)" for anything of an App, "Server fsn-3 on Compute Falkenstein" or "Compute
- * Falkenstein" for a Server's or a Compute's. Any other subject is its name alone, brackets and all.
+ * Falkenstein" for a Server's or a Compute's. A Server's lives on "Compute Falkenstein", worded so, since a Server and
+ * its Compute may share a name. Any other subject is its name alone, brackets and all.
  */
 export function splitSubject({ kind, appId, subjectName }: Pick<AlertRow, "kind" | "appId" | "subjectName">): {
     name: string;
@@ -58,23 +59,27 @@ export function splitSubject({ kind, appId, subjectName }: Pick<AlertRow, "kind"
     }
     if (onCompute(kind)) {
         const server = /^(?:Server (.+?)|(A Server)) on Compute (.+)$/.exec(subjectName);
-        if (server) return { name: server[1] ?? server[2], where: server[3] };
+        if (server) return { name: server[1] ?? server[2], where: `Compute ${server[3]}` };
         const compute = /^Compute (.+)$/.exec(subjectName);
         if (compute) return { name: compute[1], where: "Compute" };
         // Alerts stored before the server named Servers that way read "fsn-3 (Falkenstein)".
         const stored = /^([^()]+) \((.+)\)$/.exec(subjectName);
-        if (stored) return { name: stored[1], where: stored[2] };
+        if (stored) return { name: stored[1], where: `Compute ${stored[2]}` };
     }
     return { name: subjectName };
 }
+
+/** Whether the Alert's link opens one Server (dashboard-paths.utils.ts `serverPath`) rather than its whole Compute. */
+const opensServer = (path: string) => new URLSearchParams(path.split("?")[1]).has("server");
 
 /** The main action's words: where `path` leads, by what the Alert is about. */
 export function openLabel(alert: AlertRow) {
     const subject = splitSubject(alert);
     if (alert.kind.startsWith("BACKUP_")) return "Open Backups";
-    if (onCompute(alert.kind) && subject.where && subject.where !== "Compute") return `Open Compute ${subject.where}`;
-    if (onCompute(alert.kind)) return `Open Compute ${subject.name}`;
-    return `Open ${subject.name}`;
+    if (!onCompute(alert.kind)) return `Open ${subject.name}`;
+    if (subject.where === "Compute") return `Open Compute ${subject.name}`;
+    if (opensServer(alert.path)) return `Open Server ${subject.name}`;
+    return `Open ${subject.where ?? `Compute ${subject.name}`}`;
 }
 
 const RESOLVES_WHEN: Partial<Record<AlertKind, string>> = {

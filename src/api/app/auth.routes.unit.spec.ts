@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
     sendSignUpAttempt: vi.fn(),
     emailDelivery: vi.fn(),
     findInvitation: vi.fn(),
+    findUserGroup: vi.fn(),
 }));
 vi.mock("@/server/utils/rate-limit-bucket.utils", async (importOriginal) => ({
     ...(await importOriginal()),
@@ -46,7 +47,9 @@ vi.mock("@/server/platform/email.service", () => ({
 }));
 vi.mock("@/server/config/platform-config", () => ({ isEmailDeliveryEnabled: mocks.emailDelivery }));
 vi.mock("@/server/adapters/db.client", () => ({
-    default: { client: { invitation: { findFirst: mocks.findInvitation } } },
+    default: {
+        client: { invitation: { findFirst: mocks.findInvitation }, userGroup: { findUnique: mocks.findUserGroup } },
+    },
 }));
 
 import type { RequesterIdentity } from "@/server/utils/shared-authorization.utils";
@@ -196,24 +199,57 @@ describe("GET /auth/sign-in-options", () => {
     });
 });
 
+/** A pending invitation as the database answers it. */
+function invitation(overrides: Record<string, unknown> = {}) {
+    return {
+        email: "ada@example.com",
+        expiresAt: new Date(Date.now() + 60_000),
+        role: "member",
+        userGroupId: null,
+        inviter: { name: "Olivia Owner", email: "olivia@example.com" },
+        organization: { name: "Acme", _count: { members: 4, projects: 3 } },
+        ...overrides,
+    };
+}
+
 describe("GET /invitation", () => {
     it("shows a pending invitation to whoever holds its link, and says when it expired", async () => {
-        mocks.findInvitation.mockResolvedValue({
-            email: "ada@example.com",
-            expiresAt: new Date(Date.now() + 60_000),
-            organization: { name: "Acme" },
-        });
+        mocks.findInvitation.mockResolvedValue(invitation({ expiresAt: new Date(Date.now() + 60_000) }));
         const response = await get("/invitation?id=inv-1");
-        expect(await response.json()).toEqual({ email: "ada@example.com", organizationName: "Acme", expired: false });
+        expect(await response.json()).toEqual({
+            email: "ada@example.com",
+            organizationName: "Acme",
+            invitedBy: "Olivia Owner",
+            role: "Member",
+            members: 4,
+            projects: 3,
+            expired: false,
+        });
         expect(mocks.findInvitation).toHaveBeenCalledWith(
             expect.objectContaining({ where: { id: "inv-1", status: "pending" } }),
         );
-        mocks.findInvitation.mockResolvedValue({
-            email: "ada@example.com",
-            expiresAt: new Date(0),
-            organization: { name: "Acme" },
-        });
-        expect((await (await get("/invitation?id=inv-1")).json()).expired).toBe(true);
+    });
+
+    it("tells whoever holds an expired invitation's link only that it expired", async () => {
+        mocks.findInvitation.mockResolvedValue(invitation({ expiresAt: new Date(0) }));
+        expect(await (await get("/invitation?id=inv-1")).json()).toEqual({ expired: true });
+        mocks.findInvitation.mockResolvedValue(invitation({ expiresAt: null }));
+        expect(await (await get("/invitation?id=inv-1")).json()).toEqual({ expired: true });
+    });
+
+    it("names the role as Settings → Team does, and never the inviter's email", async () => {
+        mocks.findInvitation.mockResolvedValue(
+            invitation({ role: "admin", inviter: { name: "", email: "olivia@example.com" } }),
+        );
+        const body = await (await get("/invitation?id=inv-1")).json();
+        expect(body).toMatchObject({ invitedBy: null, role: "Admin" });
+        expect(JSON.stringify(body)).not.toContain("olivia@example.com");
+        mocks.findInvitation.mockResolvedValue(invitation({ userGroupId: "group-1" }));
+        mocks.findUserGroup.mockResolvedValue({ name: "Deployers" });
+        expect((await (await get("/invitation?id=inv-1")).json()).role).toBe("Deployers");
+        expect(mocks.findUserGroup).toHaveBeenCalledWith({ where: { id: "group-1" }, select: { name: true } });
+        mocks.findUserGroup.mockResolvedValue(null);
+        expect((await (await get("/invitation?id=inv-1")).json()).role).toBe("Member");
     });
 
     it("answers 404 for a revoked or used invitation, and 422 without an ID", async () => {

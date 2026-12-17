@@ -1,10 +1,21 @@
-import { IconAlertTriangleFilled, IconGitPullRequest, IconInfoCircleFilled } from "@tabler/icons-react";
+import {
+    IconAlertTriangleFilled,
+    IconArrowUpRight,
+    IconBrandGithubFilled,
+    IconGitBranch,
+    IconGitPullRequest,
+    IconInfoCircleFilled,
+    IconLockFilled,
+} from "@tabler/icons-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Fragment, type ReactNode, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import type { AppExtendedModel } from "@/shared/model/app-extended.model";
 import type { ZeeliVaultLinkViewModel } from "@/shared/model/zeeli-vault.model";
 import { type AppRef, appPath } from "@/shared/utils/dashboard-paths.utils";
+import { referenceName, referenceVariable } from "@/shared/utils/reference-variable.utils";
+import { ResourceNameUtils } from "@/shared/utils/resource-name.utils";
+import { ProductIcon } from "@/web/components/custom/product-icons";
 import { Button } from "@/web/components/ui/button";
 import { Link } from "@/web/components/ui/link";
 import { StatusBadge } from "@/web/components/ui/status-badge";
@@ -12,33 +23,38 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/web/components/ui/too
 import { useCanvasPanel } from "@/web/lib/states/canvas-panel.context";
 import { useAppStatus } from "@/web/lib/states/zustand.states";
 import { cn } from "@/web/lib/utils/utils";
+import { appSource, volumeLabel } from "@/web/pages/project/$projectId/canvas-node.utils";
 import {
     alertForTab,
+    imageLabel,
     primaryDomain,
     type RunningCommit,
-    resourceLabel,
     type SummaryAlert,
-    sourceLabel,
     summaryAlert,
 } from "./app-summary.utils";
 import { FileChip } from "./managed-by-file";
 import { ACTIVE } from "./overview/deployments.utils";
 
 /**
- * The line under an App's name, shared by the canvas panel and the App page: where it answers, what it
- * runs, what it reserves, where it comes from, and the one thing that needs attention.
+ * The line under an App's name, shared by the canvas panel and the App page: where it answers, where it comes from
+ * and the Deployment it runs, or a database's private domain, engine and Volume; then the one thing that needs
+ * attention.
  */
 export default function AppSummary({
     app,
     vaultLink,
     undeployed,
     needsBuild,
+    problem,
     runningCommit,
     tab,
     onOpenTab,
     previewSource,
+    serviceName,
 }: {
     app: AppExtendedModel;
+    /** The service name a fastploy.yaml gives the App, which is its private domain. */
+    serviceName?: string;
     /** A preview's App, which the meta line links to. */
     previewSource?: AppRef | null;
     vaultLink: ZeeliVaultLinkViewModel | null;
@@ -46,6 +62,8 @@ export default function AppSummary({
     undeployed?: string[];
     /** Whether deploying them builds the App. */
     needsBuild?: boolean;
+    /** Why a deploy would stop, as the canvas says under "Can't deploy". */
+    problem?: string;
     /** The commit the running Deployment was built from, for a Git App. */
     runningCommit?: RunningCommit;
     tab: string;
@@ -62,15 +80,34 @@ export default function AppSummary({
             vaultLink,
             undeployed: deploying ? undefined : undeployed,
             needsBuild,
+            problem,
         }),
         tab,
     );
     // On the App page the line sits under the page title, closer than the page's own rhythm.
     const onPage = !useCanvasPanel();
+    const meta = (
+        <MetaRow
+            app={app}
+            runningCommit={runningCommit}
+            previewSource={previewSource}
+            serviceName={serviceName}
+            inPanel={!onPage}
+        />
+    );
+    const line = alert && <AlertLine alert={alert} onOpenTab={onOpenTab} />;
+    // In the panel the meta line moves to the head, so nothing stays here to open a gap above the tabs.
+    if (!onPage)
+        return (
+            <>
+                {meta}
+                {line}
+            </>
+        );
     return (
-        <div className={cn("space-y-3", onPage && "-mt-3")}>
-            <MetaRow app={app} runningCommit={runningCommit} previewSource={previewSource} inPanel={!onPage} />
-            {alert && <AlertLine alert={alert} onOpenTab={onOpenTab} />}
+        <div className="-mt-3 space-y-3">
+            {meta}
+            {line}
         </div>
     );
 }
@@ -99,40 +136,17 @@ function MetaRow({
     app,
     runningCommit,
     previewSource,
+    serviceName,
     inPanel,
 }: {
     app: AppExtendedModel;
     runningCommit?: RunningCommit;
     previewSource?: AppRef | null;
+    serviceName?: string;
     /** In the canvas panel the line sits under the App's name, as the panel header's second line. */
     inPanel: boolean;
 }) {
-    const domain = primaryDomain(app);
-    const source = sourceLabel(app, runningCommit);
-    const resources = resourceLabel(app);
-    const items: [key: string, node: ReactNode][] = [];
-    if (domain)
-        items.push([
-            "domain",
-            <a
-                key="domain"
-                href={domain.href}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="font-mono transition-colors duration-fast hover:text-foreground hover:underline"
-            >
-                {domain.label} ↗
-            </a>,
-        ]);
-    if (source)
-        items.push(["source", <SourceText key="source" app={app} label={source} runningCommit={runningCommit} />]);
-    if (resources)
-        items.push([
-            "resources",
-            <span key="resources" className="font-mono tabular-nums">
-                {resources}
-            </span>,
-        ]);
+    const items = app.appType === "APP" ? appItems(app, runningCommit) : databaseItems(app, serviceName);
     const head = useCanvasPanel()?.head;
     const row = (
         <div
@@ -145,7 +159,7 @@ function MetaRow({
             {items.map(([key, node], index) => (
                 <Fragment key={key}>
                     {index > 0 && !inPanel && <span aria-hidden="true">·</span>}
-                    <span className="min-w-0 truncate">{node}</span>
+                    {node}
                 </Fragment>
             ))}
             <span className={cn("flex flex-wrap items-center gap-2", items.length > 0 && "md:ml-1")}>
@@ -158,31 +172,110 @@ function MetaRow({
     return inPanel && head ? createPortal(row, head) : row;
 }
 
-/** What the App runs, linked to the running Deployment's commit where its repository's host has a page for it. */
-function SourceText({
-    app,
-    label,
-    runningCommit,
-}: {
-    app: AppExtendedModel;
-    label: string;
-    runningCommit?: RunningCommit;
-}) {
-    if (!runningCommit?.url)
+type MetaItem = [key: string, node: ReactNode];
+
+/** Where an App answers, or that it is private; its repository and branch or its image; its live commit. */
+function appItems(app: AppExtendedModel, runningCommit?: RunningCommit): MetaItem[] {
+    const domain = primaryDomain(app);
+    const items: MetaItem[] = [
+        domain
+            ? [
+                  "domain",
+                  <a
+                      key="domain"
+                      href={domain.href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      title="Open in a new tab"
+                      className="transition-colors duration-fast"
+                  >
+                      <ProductIcon.domain aria-hidden="true" />
+                      <span className="truncate">{domain.label}</span>
+                      <IconArrowUpRight aria-hidden="true" />
+                  </a>,
+              ]
+            : [
+                  "private",
+                  <span key="private">
+                      <IconLockFilled aria-hidden="true" />
+                      Private
+                  </span>,
+              ],
+    ];
+    const source = appSource(app);
+    if (source.kind === "github" || source.kind === "git") {
+        const [repository] = source.text.split(" · ");
+        const branch = runningCommit?.branch ?? app.gitBranch;
+        items.push([
+            "source",
+            <span key="source" className="text-ink-2">
+                {source.kind === "github" ? (
+                    <IconBrandGithubFilled aria-hidden="true" />
+                ) : (
+                    <IconGitBranch aria-hidden="true" />
+                )}
+                <span className="truncate">{repository}</span>
+                {branch && <span className="text-muted-foreground">· {branch}</span>}
+            </span>,
+        ]);
+    } else {
+        const label = imageLabel(app);
+        items.push([
+            "source",
+            <span key="source" className="font-mono" title={imageReference(app)}>
+                <ProductIcon.containerImage aria-hidden="true" />
+                <span className="truncate">{label ?? source.text}</span>
+            </span>,
+        ]);
+    }
+    if (runningCommit) items.push(["commit", <LiveCommit key="commit" commit={runningCommit} />]);
+    return items;
+}
+
+/** A database's private domain, which its header names since it has no domain; its engine and version; its Volume. */
+function databaseItems(app: AppExtendedModel, serviceName?: string): MetaItem[] {
+    const domain = serviceName ?? ResourceNameUtils.toPrivateDomain(app.id);
+    return [
+        [
+            "private",
+            <Tooltip key="private" delayDuration={200}>
+                <TooltipTrigger asChild>
+                    <span className="truncate font-mono">{domain}</span>
+                </TooltipTrigger>
+                <TooltipContent>
+                    Private domain
+                    <span className="tip-sub">
+                        Apps in this Environment reach it here, or with {referenceVariable(referenceName(app), "HOST")}
+                    </span>
+                </TooltipContent>
+            </Tooltip>,
+        ],
+        ["engine", <span key="engine">{appSource(app).text}</span>],
+        ...app.appVolumes.map(
+            (volume): MetaItem => [
+                `volume-${volume.id}`,
+                <span key={volume.id}>
+                    <ProductIcon.volume aria-hidden="true" />
+                    <span className="truncate">{volumeLabel(volume)}</span>
+                </span>,
+            ],
+        ),
+    ];
+}
+
+/** The live Deployment's commit, linked to its page where the repository's host has one. */
+function LiveCommit({ commit }: { commit: RunningCommit }) {
+    const hash = commit.hash.slice(0, 7);
+    const title = `The live Deployment's commit ${commit.hash}`;
+    if (!commit.url)
         return (
-            <span className="font-mono" title={imageReference(app) ?? runningCommit?.hash}>
-                {label}
+            <span className="font-mono" title={title}>
+                {hash}
             </span>
         );
     return (
-        <a
-            href={runningCommit.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            title={`The running Deployment's commit ${runningCommit.hash}`}
-            className="font-mono transition-colors duration-fast hover:text-foreground hover:underline"
-        >
-            {label} ↗
+        <a href={commit.url} target="_blank" rel="noopener noreferrer" title={title} className="font-mono">
+            {hash}
         </a>
     );
 }

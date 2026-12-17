@@ -78,6 +78,7 @@ describe("Usage Alerts", () => {
     async function appMinutes(
         minutes: number,
         overrides: {
+            cpuCores?: number;
             memoryBytes?: number;
             replicas?: number;
             requests?: number;
@@ -91,8 +92,8 @@ describe("Usage Alerts", () => {
                     appId,
                     resolution: "MINUTE",
                     at: new Date(Math.floor(NOW / MINUTE) * MINUTE - minute * MINUTE),
-                    cpuCores: 0.1,
-                    cpuCoresMax: 0.1,
+                    cpuCores: overrides.cpuCores ?? 0.1,
+                    cpuCoresMax: overrides.cpuCores ?? 0.1,
                     memoryBytes: overrides.memoryBytes ?? 1,
                     memoryBytesMax: 1,
                     networkInBytesPerSecond: 0,
@@ -125,8 +126,8 @@ describe("Usage Alerts", () => {
             {
                 kind: "SERVER_CPU_HIGH",
                 subjectId: nodeId,
-                path: `/compute/${computeId}`,
-                detail: expect.stringMatching(/^CPU averaged 95% of its 4 cores over the last 10 minutes\./),
+                path: `/compute/${computeId}?server=srv-1`,
+                detail: expect.stringMatching(/^CPU averaged 95% \(3\.8 of 4 CPU\) over the last 10 minutes\./),
             },
         ]);
     });
@@ -207,6 +208,19 @@ describe("Usage Alerts", () => {
         const [alert] = await openAlerts();
         expect(alert.kind).toBe("APP_MEMORY_HIGH");
         expect(alert.detail).toMatch(/^Memory averaged 91% of its 512 MB limit per Replica /);
+    });
+
+    it("words an App's CPU as its memory, against the limit of each Replica", async () => {
+        await appMinutes(10, { cpuCores: 0.46 });
+        await usageAlertService.check(NOW);
+        expect((await openAlerts()).map(({ detail }) => detail)).toEqual([
+            "CPU averaged 92% of its 0.5 CPU limit over the last 10 minutes, so it answers slower. Raise its CPU limit or add Replicas.",
+        ]);
+
+        await db().appMetric.deleteMany({ where: { appId } });
+        await appMinutes(10, { cpuCores: 1.4, replicas: 3 });
+        await usageAlertService.check(NOW);
+        expect((await openAlerts())[0]?.detail).toMatch(/^CPU averaged 93% of its 0\.5 CPU limit per Replica over /);
     });
 
     it("leaves a quiet App's few failed requests alone", async () => {

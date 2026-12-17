@@ -1,6 +1,6 @@
 import type { OutputOf } from "@/shared/api/client";
 import type { monitoringContracts } from "@/shared/contracts/app/monitoring";
-import { formatMetricBytes, formatMetricRate } from "@/shared/format/number";
+import { formatByteRate, formatBytes, formatBytesOf, formatCores, formatPercent } from "@/shared/format/number";
 import { METRIC_RANGES, type MetricRange, type ServerMetricPoint } from "@/shared/model/metrics.model";
 import { USAGE_LEVELS } from "@/web/lib/utils/usage-tone.utils";
 
@@ -69,8 +69,8 @@ const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ?
 
 /** "8 CPU · 32 GB · 240 GB": the Server's size, the line under its name. */
 export function serverSize(server: ServerUsage) {
-    const disk = server.diskUsageCapacity ? ` · ${formatMetricBytes(server.diskUsageCapacity)}` : "";
-    return `${Number(server.cpuCapacity.toFixed(1))} CPU · ${formatMetricBytes(server.ramCapacity)}${disk}`;
+    const disk = server.diskUsageCapacity ? ` · ${formatBytes(server.diskUsageCapacity)}` : "";
+    return `${formatCores(server.cpuCapacity)} · ${formatBytes(server.ramCapacity)}${disk}`;
 }
 
 export type StatTile = {
@@ -96,7 +96,7 @@ function shareTile(servers: ServerUsage[], stat: ShareStat, context: (several: s
         value: `${Math.round(share)}`,
         unit: "%",
         who: several ? worst.name : undefined,
-        context: context(several ? `Average ${Math.round(averageShare(measured, stat))}% · ` : ""),
+        context: context(several ? `Average ${formatPercent(averageShare(measured, stat))} · ` : ""),
         tone,
     };
 }
@@ -124,57 +124,50 @@ function averageShare(servers: ServerUsage[], stat: ShareStat) {
  * The board's four tiles: each share leads with the worst Server and names it, the average under it; the network
  * tile is the newest point of the summed series, since a Server's usage now carries no network figures.
  */
-export function statTiles(
-    servers: ServerUsage[],
-    latest: ServerMetricPoint | undefined,
-    range: MetricRange = "live",
-): StatTile[] {
+export function statTiles(servers: ServerUsage[], latest: ServerMetricPoint | undefined): StatTile[] {
     const total = (pick: (server: ServerUsage) => number) => servers.reduce((sum, server) => sum + pick(server), 0);
     const cores = total((s) => s.cpuCapacity);
     const disk = total((s) => s.diskUsageCapacity ?? 0);
     return [
-        shareTile(servers, "cpu", (average) => `${average}${Number(cores.toFixed(1))} cores`),
+        shareTile(servers, "cpu", (average) => `${average}${formatCores(cores)}`),
         shareTile(
             servers,
             "memory",
             (average) =>
-                `${average}${formatMetricBytes(total((s) => s.ramUsage))} of ${formatMetricBytes(total((s) => s.ramCapacity))}`,
+                `${average}${formatBytesOf(
+                    total((s) => s.ramUsage),
+                    total((s) => s.ramCapacity),
+                )}`,
         ),
-        networkTile(servers, latest, range),
+        networkTile(servers, latest),
         shareTile(
             servers,
             "disk",
             (average) =>
-                `${average}${formatMetricBytes(total((s) => s.diskUsageAbsolut ?? 0))} of ${formatMetricBytes(disk)}`,
+                `${average}${formatBytesOf(
+                    total((s) => s.diskUsageAbsolut ?? 0),
+                    disk,
+                )}`,
         ),
     ];
 }
 
 /**
- * The network tile is the newest point of the summed series, so outside Live it is that point's average, not the
- * traffic now; its line says so: "1 MB/s in · 15-minute average".
+ * The network tile is the newest point of the summed series, so outside Live it is that point's average, which the
+ * chart's head names ("1-minute averages"); its own line names the Servers summed: "1 MB/s in · all 4 Servers".
  */
-function networkTile(servers: ServerUsage[], latest: ServerMetricPoint | undefined, range: MetricRange): StatTile {
+function networkTile(servers: ServerUsage[], latest: ServerMetricPoint | undefined): StatTile {
     if (!latest) return { stat: "network", context: "No data" };
-    const [value, unit] = formatMetricRate(latest.networkOutBytesPerSecond).split(" ");
-    // The line under the title says which Servers are summed; outside Live the line has room only for the average.
+    const [value, unit] = formatByteRate(latest.networkOutBytesPerSecond).split(" ");
+    // The line under the title says which Servers are summed; the chart's head says what the stored rows average.
     const scope = servers.length === 1 ? servers[0].name : `all ${servers.length} Servers`;
-    const basis = range === "live" ? scope : AVERAGE_WORDS[METRIC_RANGES[range].resolution];
     return {
         stat: "network",
         value,
         unit: `${unit} out`,
-        context: `${formatMetricRate(latest.networkInBytesPerSecond)} in · ${basis}`,
+        context: `${formatByteRate(latest.networkInBytesPerSecond)} in · ${scope}`,
     };
 }
-
-const AVERAGE_WORDS = {
-    MINUTE: "1-minute average",
-    FIVE_MINUTES: "5-minute average",
-    FIFTEEN_MINUTES: "15-minute average",
-    HOUR: "hourly average",
-    SIX_HOURS: "6-hour average",
-} as const;
 
 type UsagePast = { text: string; tone: "warn" | "danger"; server: ServerUsage };
 
@@ -187,7 +180,7 @@ export function usagePast(servers: ServerUsage[]): UsagePast[] {
                 const share = shareOf(server, stat);
                 const tone = shareTone(share, stat);
                 if (share === undefined || !tone) return [];
-                return [{ text: `${server.name} ${words[stat]} ${Math.round(share)}%`, tone, server, over: share }];
+                return [{ text: `${server.name} ${words[stat]} ${formatPercent(share)}`, tone, server, over: share }];
             }),
         )
         .sort((a, b) => Number(b.tone === "danger") - Number(a.tone === "danger") || b.over - a.over)
@@ -253,7 +246,7 @@ export function diskTrend(points: ServerMetricPoint[]): DiskTrend | undefined {
 
 /** "+1.2 GB", or "No change" for a disk that did not grow. */
 export function grewText(bytes: number) {
-    return bytes < 50 * 1024 ** 2 ? "No change" : `+${formatMetricBytes(bytes)}`;
+    return bytes < 50 * 1024 ** 2 ? "No change" : `+${formatBytes(bytes)}`;
 }
 
 /** "full in about 7 days", "about 4 months of room", "over a year of room". */
@@ -276,7 +269,22 @@ export function unreachableTitle(computes: { id: string; name: string; status: s
 /** A Server's state as its Compute page says it, for the people who may read the Compute. */
 export type ServerState = "online" | "offline" | "lost";
 
-export const SERVER_STATE_WORDS: Record<ServerState, string> = { online: "Online", offline: "Offline", lost: "Lost" };
+const SERVER_STATE_WORDS: Record<ServerState, string> = { online: "Online", offline: "Offline", lost: "Lost" };
+
+/**
+ * A Server's Status cell: its state, or for an online Server the use furthest past its level, as "Disk 86%" in that
+ * level's colour, so the column says what needs looking at.
+ */
+export function serverStatusCell(
+    state: ServerState,
+    usage?: ServerUsage,
+): { text: string; tone: "ok" | "warn" | "danger" } {
+    if (state !== "online") return { text: SERVER_STATE_WORDS[state], tone: "danger" };
+    const [past] = usage ? usagePast([usage]) : [];
+    if (!past) return { text: SERVER_STATE_WORDS.online, tone: "ok" };
+    const text = past.text.slice(usage?.name.length).trim();
+    return { text: text.charAt(0).toUpperCase() + text.slice(1), tone: past.tone };
+}
 
 /** What the Compute page knows of a Server: its state, and its size for a Server that reports no usage. */
 export type ServerFacts = { state: ServerState; size?: string };

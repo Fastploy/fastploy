@@ -1,6 +1,6 @@
 import type * as z from "zod";
 import type { agentStorageReportZodModel } from "@/shared/agent-protocol/v1/reports";
-import { SizeConverter } from "@/shared/utils/size-converter.utils";
+import { formatBytes } from "@/shared/format/number";
 
 export type StorageReport = z.input<typeof agentStorageReportZodModel>;
 
@@ -101,7 +101,7 @@ export const SNAPSHOT_RESERVE = 0.2;
 export const unknownImages = (report: StorageReport, known: ReadonlySet<string>) =>
     report.volumes.map(({ id }) => id).filter((id) => !known.has(id));
 
-const readable = (bytes: number) => SizeConverter.convertBytesToReadableSize(Math.max(bytes, 0));
+const readable = (bytes: number) => formatBytes(Math.max(bytes, 0));
 
 export const noRoomWords = (server: string, room: number, needed: number) =>
     `${server} has room for ${readable(room)} more of Volumes, and this needs ${readable(needed)}. Choose a smaller size, or delete Volumes on that Server.`;

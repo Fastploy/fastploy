@@ -61,8 +61,8 @@ export default function GeneralAppContainerConfig({
     });
 
     return (
+        // The field names the form, as the design's Deploy section lists its commands without card titles.
         <SettingsFormCard
-            title="Start command"
             form={form}
             save={(_state, values) =>
                 guarded(changedFields(form.formState.dirtyFields), () => saveContainerConfig(values))
@@ -76,7 +76,7 @@ export default function GeneralAppContainerConfig({
                 <CommandField
                     form={form}
                     name="startCommand"
-                    label="Command"
+                    label="Start command"
                     hint={
                         app.appType === "APP"
                             ? "Runs in place of the image's command, through its entrypoint, as Compose's command. Quote a word with spaces, and run a script through a shell: sh -c \"yarn migrate && yarn start\"."

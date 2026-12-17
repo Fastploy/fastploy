@@ -1,4 +1,6 @@
 import { zodResolver } from "@hookform/resolvers/zod";
+import { IconKeyFilled } from "@tabler/icons-react";
+import type { ReactNode } from "react";
 import { type UseFormReturn, useWatch } from "react-hook-form";
 import { appContracts } from "@/shared/contracts/app";
 import type { AppExtendedModel } from "@/shared/model/app-extended.model";
@@ -11,13 +13,13 @@ import {
 import { deployToApply } from "@/shared/settings/field-behaviour";
 import { environmentPath } from "@/shared/utils/dashboard-paths.utils";
 import { LabeledFormField } from "@/web/components/custom/labeled-form-field";
-import SelectFormField from "@/web/components/custom/select-form-field";
 import { SettingsFormCard } from "@/web/components/custom/settings-form-card";
-import { Card, CardDescription, CardHeader, CardTitle } from "@/web/components/ui/card";
+import { Button } from "@/web/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/web/components/ui/card";
 import { Checkbox } from "@/web/components/ui/checkbox";
 import { HelpHint } from "@/web/components/ui/help-hint";
 import { Link } from "@/web/components/ui/link";
-import { StatusBadge } from "@/web/components/ui/status-badge";
+import { SegmentedControl, SegmentedControlItem } from "@/web/components/ui/segmented-control";
 import { presentFailure } from "@/web/lib/api/problem-ui";
 import { useApiQuery } from "@/web/lib/api/use-api";
 import { useSavedValuesForm } from "@/web/lib/hooks/use-saved-values-form";
@@ -58,14 +60,21 @@ function NotConnected({ app }: { app: AppExtendedModel }) {
         <Card>
             <CardHeader>
                 <CardTitle>Zeeli Vault</CardTitle>
-                <CardDescription>
-                    Not linked.{" "}
-                    <Link className="text-foreground underline-offset-4 hover:underline" href={environmentPath(app)}>
-                        Link Zeeli Vault in Environment settings
-                    </Link>
-                    .
-                </CardDescription>
             </CardHeader>
+            <CardContent>
+                <div className="list-group">
+                    <div className="row">
+                        <IconKeyFilled aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+                        <div className="stack-2 grow">
+                            <span>Not linked</span>
+                            <span>Link Zeeli Vault in Environment settings</span>
+                        </div>
+                        <Button asChild size="sm" variant="outline">
+                            <Link href={environmentPath(app)}>Environment settings</Link>
+                        </Button>
+                    </div>
+                </div>
+            </CardContent>
         </Card>
     );
 }
@@ -106,11 +115,13 @@ function SelectionForm({
     const [vaultSelection, vaultKeys] = useWatch({ control: form.control, name: ["vaultSelection", "vaultKeys"] });
     return (
         <SettingsFormCard<ZeeliVaultSelectionFormModel, ZeeliVaultSelectionFormModel, ZeeliVaultSelectionFormModel>
-            title="Zeeli Vault"
-            description={
-                <span className="inline-flex items-center gap-2">
-                    {link.vaultProjectName} / {link.vaultEnvironmentName}
-                    <HelpHint>An App variable with the same name wins.</HelpHint>
+            title={
+                <span className="flex min-w-0 items-center gap-2">
+                    Zeeli Vault
+                    <HelpHint>Linked in Environment settings. An App variable with the same name wins.</HelpHint>
+                    <span className="truncate font-mono font-normal text-copy-12 text-muted-foreground">
+                        {link.vaultProjectName} / {link.vaultEnvironmentName}
+                    </span>
                 </span>
             }
             form={form}
@@ -124,17 +135,28 @@ function SelectionForm({
             editable={!readonly}
         >
             <BrokenLink link={link} />
-            <SelectFormField
-                form={form}
-                name="vaultSelection"
-                label={
-                    <span className="flex items-center gap-2">
-                        Keys this App receives
-                        <FileMark fields={["vaultSelection", "vaultKeys"]} />
-                    </span>
-                }
-                values={SELECTIONS}
-            />
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+                <span className="flex items-center gap-2 text-muted-foreground">
+                    Keys this App receives
+                    <FileMark fields={["vaultSelection", "vaultKeys"]} />
+                </span>
+                <SegmentedControl
+                    aria-label="Keys this App receives"
+                    className="sm"
+                    value={vaultSelection}
+                    onValueChange={(value) =>
+                        form.setValue("vaultSelection", value as ZeeliVaultSelectionFormModel["vaultSelection"], {
+                            shouldDirty: true,
+                        })
+                    }
+                >
+                    {SELECTIONS.map(([value, label]) => (
+                        <SegmentedControlItem key={value} value={value} disabled={readonly}>
+                            {label}
+                        </SegmentedControlItem>
+                    ))}
+                </SegmentedControl>
+            </div>
             {vaultSelection === "SELECTED" && <KeyPicker form={form} available={vault.keys ?? []} />}
             <ReceivedKeys vault={vault} selection={{ vaultSelection, vaultKeys }} variableNames={variableNames} />
         </SettingsFormCard>
@@ -201,24 +223,27 @@ function ReceivedKeys({
     if (received.length === 0 && missing.length === 0)
         return <p className="text-copy-13 text-muted-foreground">This App receives no Zeeli Vault variables.</p>;
     return (
-        <section aria-label="Zeeli Vault variables this App receives" className="space-y-2">
-            <p className="text-label-13">Receives</p>
-            <ul className="space-y-1">
-                {received.map((name) => (
-                    <li key={name} className="flex items-center gap-2 font-mono text-copy-13">
-                        {name}
-                        {appVariables.has(name) && <StatusBadge size="sm">App variable wins</StatusBadge>}
-                    </li>
-                ))}
-                {missing.map((name) => (
-                    <li key={name} className="flex items-center gap-2 font-mono text-copy-13">
-                        {name}
-                        <StatusBadge tone="destructive" size="sm">
-                            Not in Vault
-                        </StatusBadge>
-                    </li>
-                ))}
-            </ul>
-        </section>
+        <ul aria-label="Zeeli Vault variables this App receives" className="list-group">
+            {received.map((name) => (
+                <ReceivedKey key={name} name={name}>
+                    {appVariables.has(name) && <span className="chip">App variable wins</span>}
+                </ReceivedKey>
+            ))}
+            {missing.map((name) => (
+                <ReceivedKey key={name} name={name}>
+                    <span className="chip chip-warn">Not in Vault</span>
+                </ReceivedKey>
+            ))}
+        </ul>
+    );
+}
+
+function ReceivedKey({ name, children }: { name: string; children?: ReactNode }) {
+    return (
+        <li className="row vault-row">
+            <IconKeyFilled aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+            <span className="grow truncate font-mono">{name}</span>
+            {children}
+        </li>
     );
 }

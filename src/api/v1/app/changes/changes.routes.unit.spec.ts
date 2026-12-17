@@ -36,7 +36,7 @@ const cpu = {
     label: "CPU cap",
     kind: "changed",
     before: "0.5 cores",
-    after: "1 cores",
+    after: "1 core",
     discardable: true,
     destructive: false,
 };

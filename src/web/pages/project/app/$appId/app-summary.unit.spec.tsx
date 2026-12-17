@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { createTestApp } from "@/__tests__/app-test.utils";
+import { TooltipProvider } from "@/web/components/ui/tooltip";
 import AppSummary from "./app-summary";
 
 const mocks = vi.hoisted(() => ({
@@ -40,6 +41,21 @@ it("hides saved changes while the deploy that applies them runs, and reads them 
     expect(screen.getByText("Saved, not deployed: Variables.")).toBeTruthy();
 });
 
+it("says why the App can't deploy, where saved changes would show", () => {
+    const problem = "DATABASE_URL references db, which has no password.";
+    render(
+        <AppSummary
+            app={app}
+            vaultLink={null}
+            undeployed={[]}
+            problem={problem}
+            tab="overview"
+            onOpenTab={onOpenTab}
+        />,
+    );
+    expect(screen.getByRole("alert").textContent).toBe(`Can't deploy: ${problem}`);
+});
+
 it("offers the way to a failed deploy only from another tab", () => {
     live("ERROR");
     const view = render(summary("deployments"));
@@ -62,5 +78,62 @@ it("shows an image short and its whole reference on hover", () => {
             onOpenTab={onOpenTab}
         />,
     );
-    expect(screen.getByText("web:main-be5b342").getAttribute("title")).toBe(image);
+    expect(screen.getByText("web:main-be5b342").closest("[title]")?.getAttribute("title")).toBe(image);
+});
+
+it("says where an App answers, its repository and branch, and the live Deployment's commit", () => {
+    render(
+        <AppSummary
+            app={createTestApp({
+                domains: [],
+                sourceType: "GITHUB",
+                githubRepositoryOwner: "acme",
+                githubRepositoryName: "web",
+                gitBranch: "main",
+            })}
+            vaultLink={null}
+            runningCommit={{
+                hash: "a1b2c3d4e5f6",
+                branch: "release",
+                url: "https://github.com/acme/web/commit/a1b2c3d",
+            }}
+            tab="overview"
+            onOpenTab={onOpenTab}
+        />,
+    );
+    expect(screen.getByText("Private")).toBeTruthy();
+    expect(screen.getByText("acme/web")).toBeTruthy();
+    // The branch the live Deployment was built from, not one the settings moved to since.
+    expect(screen.getByText("· release")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "a1b2c3d" }).getAttribute("href")).toBe(
+        "https://github.com/acme/web/commit/a1b2c3d",
+    );
+});
+
+it("gives a database its private domain, engine and Volume in place of a domain and source", () => {
+    const pgData = {
+        id: "v-1",
+        containerMountPath: "/var/lib/postgresql",
+        stackVolumeName: "pg-data",
+    } as unknown as ReturnType<typeof createTestApp>["appVolumes"][number];
+    render(
+        <TooltipProvider>
+            <AppSummary
+                app={createTestApp({
+                    appType: "POSTGRES",
+                    domains: [],
+                    containerImageSource: "postgres:18",
+                    appVolumes: [pgData],
+                })}
+                vaultLink={null}
+                serviceName="db"
+                tab="overview"
+                onOpenTab={onOpenTab}
+            />
+        </TooltipProvider>,
+    );
+    expect(screen.getByText("db").className).toContain("font-mono");
+    expect(screen.getByText("PostgreSQL 18")).toBeTruthy();
+    expect(screen.getByText("pg-data")).toBeTruthy();
+    expect(screen.queryByText("Private")).toBeNull();
 });

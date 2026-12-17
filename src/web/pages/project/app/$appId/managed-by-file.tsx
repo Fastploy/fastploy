@@ -303,6 +303,9 @@ export function FileChip() {
                     </p>
                 )}
                 <p className="flex gap-3">
+                    <Link href={stackPath(membership)} className="underline underline-offset-2">
+                        Open Stack
+                    </Link>
                     <a
                         href={fileHref}
                         {...(membership.fileUrl ? { target: "_blank", rel: "noopener noreferrer" } : {})}

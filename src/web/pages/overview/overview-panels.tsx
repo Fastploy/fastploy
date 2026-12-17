@@ -1,9 +1,9 @@
 import { IconCircleCheckFilled, IconCircleXFilled } from "@tabler/icons-react";
 import { environmentLabel } from "@/shared/format/environment";
+import { formatBytes, formatPercent } from "@/shared/format/number";
 import type { DeploymentStatus } from "@/shared/model/deployment-info.model";
 import { describeStatus } from "@/shared/status/registry";
-import { appPath } from "@/shared/utils/dashboard-paths.utils";
-import { SizeConverter } from "@/shared/utils/size-converter.utils";
+import { appPath, deploymentPath } from "@/shared/utils/dashboard-paths.utils";
 import EmptyState from "@/web/components/custom/empty-state";
 import { MoreRows } from "@/web/components/custom/list-limit";
 import { ProductIcon } from "@/web/components/custom/product-icons";
@@ -15,7 +15,6 @@ import { Loader } from "@/web/components/ui/loader";
 import { Progress } from "@/web/components/ui/progress";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/web/components/ui/tooltip";
 import type { AppState } from "@/web/lib/utils/app-state.utils";
-import { deploymentLogsHref } from "@/web/lib/utils/deployment-links.utils";
 import { SUMMARY_ROWS } from "@/web/lib/utils/list-limit.utils";
 import { USAGE_LEVELS, usageTextClass, usageTone } from "@/web/lib/utils/usage-tone.utils";
 import { cn } from "@/web/lib/utils/utils";
@@ -127,19 +126,13 @@ function DeploymentRow({ group, reason }: { group: DeploymentGroup; reason?: str
                 </span>
                 <span className="stack-2">
                     <span className="truncate">
-                        <Link
-                            href={deploymentLogsHref({ ...deployment, deploymentId: deployment.id })}
-                            className={LIST_ROW_LINK}
-                        >
+                        <Link href={deploymentPath(deployment.id)} className={LIST_ROW_LINK}>
                             {deployment.appName}
                         </Link>
                         {others.map((other) => (
                             <span key={other.id}>
                                 {", "}
-                                <Link
-                                    href={deploymentLogsHref({ ...other, deploymentId: other.id })}
-                                    className="relative z-raised hover:underline"
-                                >
+                                <Link href={deploymentPath(other.id)} className="relative z-raised hover:underline">
                                     {other.appName}
                                 </Link>
                             </span>
@@ -182,7 +175,9 @@ function ComputeCard({ compute }: { compute: OverviewCompute }) {
         <div className="list-group">
             <Link href={`/compute/${compute.id}`} className="compute-head">
                 <span className="stack-2 grow min-w-0 flex-1">
-                    <span className="truncate">{compute.name}</span>
+                    <span className="truncate" title={`Compute ${compute.name}`}>
+                        {compute.name}
+                    </span>
                     <span className="truncate">{computeHealthSummary(compute)}</span>
                 </span>
                 <span className={cn("status", rollup.tone === "danger" && "danger-text")}>
@@ -233,7 +228,7 @@ function UsageMeter({
             <div className="mlabel">
                 {label}{" "}
                 <b className={percent === undefined ? undefined : usageTextClass(percent, thresholds)}>
-                    {percent === undefined ? "—" : `${Math.round(percent)}%`}
+                    {percent === undefined ? "—" : formatPercent(percent)}
                 </b>
             </div>
             <Progress
@@ -256,16 +251,6 @@ function computeHealthSummary(compute: OverviewCompute) {
     if (servers === undefined) return apps;
     const serverWord = `${servers} ${servers === 1 ? "Server" : "Servers"}`;
     return [serverWord, (tone === "success" && compute.resilience) || apps].join(" · ");
-}
-
-/** "0.4%", or "<0.1%" for an App that is idle but running. */
-function formatCpu(percent: number) {
-    return percent > 0 && percent < 0.1 ? "<0.1%" : `${percent.toFixed(1)}%`;
-}
-
-/** "389 MB", "1.2 GB": whole megabytes, one decimal from a gigabyte. */
-function formatMemory(bytes: number) {
-    return SizeConverter.convertBytesToReadableSize(bytes, bytes >= 1024 ** 3 ? 1 : 0);
 }
 
 /**
@@ -321,10 +306,10 @@ export function BusiestAppsSection({
                             <BusyState state={stateOf(app.appId)} status={statusOf(app.appId)} />
                         </span>
                         <span className="num" title="CPU">
-                            {formatCpu(app.cpuUsagePercent)}
+                            {formatPercent(app.cpuUsagePercent)}
                         </span>
                         <span className="num mem" title="Memory">
-                            {formatMemory(app.ramUsageBytes)}
+                            {formatBytes(app.ramUsageBytes)}
                         </span>
                     </div>
                 ))}

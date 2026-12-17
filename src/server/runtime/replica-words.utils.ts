@@ -1,4 +1,4 @@
-import { SizeConverter } from "@/shared/utils/size-converter.utils";
+import { formatBytes } from "@/shared/format/number";
 
 /**
  * Each sentence puts the cause first, then the fix, on the first line; the dashboard folds the later lines under
@@ -100,7 +100,7 @@ export function memoryWords(limit?: string) {
 
 /** Whole megabytes, as the App's settings write them. */
 export function bytesWords(bytes: number) {
-    return bytes % 1_000_000 === 0 ? `${bytes / 1_000_000} MB` : SizeConverter.convertBytesToReadableSize(bytes, 1);
+    return bytes % 1_000_000 === 0 ? `${bytes / 1_000_000} MB` : formatBytes(bytes);
 }
 
 export type CheckShape = {

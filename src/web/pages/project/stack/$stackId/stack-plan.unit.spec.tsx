@@ -66,7 +66,7 @@ describe("StackPlan", () => {
         expect(screen.getByText("Unchanged")).toBeTruthy();
         expect(screen.getByText("0123456")).toBeTruthy();
         expect(screen.queryByText("Plan")).toBeNull();
-        expect(screen.queryByRole("button", { name: /Apply/ })).toBeNull();
+        expect(screen.queryByRole("button", { name: /Deploy Stack/ })).toBeNull();
     });
 
     it("says applying puts back a setting changed in the dashboard, even where the plan predates the change", () => {
@@ -78,7 +78,7 @@ describe("StackPlan", () => {
                 members: [{ ...web, overrides: [{ key: "replicas", dashboard: "2", file: "1" }] }, db],
             }),
         );
-        expect(screen.getByText(/Applying puts back the file's values/)).toBeTruthy();
+        expect(screen.getByText(/Deploying the Stack puts back the file's values/)).toBeTruthy();
         expect(screen.getByText("replicas: 2 in the dashboard, 1 in fastploy.yaml")).toBeTruthy();
         expect(screen.getByText("Changes")).toBeTruthy();
         expect(screen.queryByText("Unchanged")).toBeNull();
@@ -97,7 +97,7 @@ describe("StackPlan", () => {
         expect(screen.getByText("Line 4: Unknown key: prot.")).toBeTruthy();
     });
 
-    it("keeps the removed services chosen for deletion for the header's Apply, for that plan only", () => {
+    it("keeps the removed services chosen for deletion for the header's Deploy Stack, for that plan only", () => {
         const plan = createTestPlan({
             services: [{ service: "old-db", action: "orphaned", changes: [], hasData: true }],
         });

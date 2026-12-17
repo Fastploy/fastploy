@@ -1,10 +1,4 @@
-import {
-    formatMetricBytes,
-    formatMetricCores,
-    formatMetricPercent,
-    formatNumber,
-    formatResponseTime,
-} from "@/shared/format/number";
+import { formatBytes, formatCores, formatNumber, formatPercent, formatResponseTime } from "@/shared/format/number";
 import type { AppMetricsSummary, MetricFinding } from "@/shared/model/app-metrics-api.model";
 import type { AppMetricPoint } from "@/shared/model/metrics.model";
 
@@ -145,19 +139,19 @@ function memoryFinding({ memory }: AppMetricsSummary, limits: ReplicaLimits, lev
         {
             kind: "memory",
             level: "warn",
-            message: `Memory peaked at ${formatMetricPercent(peak)} of its ${formatMetricBytes(limits.memoryBytes ?? 0)} limit per Replica, and averaged ${formatMetricPercent(memory.avgPercentOfLimit ?? 0)}. A Replica that reaches the limit is stopped and restarted: raise resources.memoryLimit, or find what keeps growing.`,
+            message: `Memory peaked at ${formatPercent(peak)} of its ${formatBytes(limits.memoryBytes ?? 0)} limit per Replica, and averaged ${formatPercent(memory.avgPercentOfLimit ?? 0)}. A Replica that reaches the limit is stopped and restarted: raise resources.memoryLimit, or find what keeps growing.`,
         },
     ];
 }
 
 function cpuFinding({ cpu }: AppMetricsSummary, limits: ReplicaLimits, levels: FindingLevels): MetricFinding[] {
-    const limit = formatMetricCores(limits.cpuCores ?? 0);
+    const limit = formatCores(limits.cpuCores ?? 0);
     if ((cpu.avgPercentOfLimit ?? 0) >= levels.cpuPercent)
         return [
             {
                 kind: "cpu",
                 level: "warn",
-                message: `CPU averaged ${formatMetricPercent(cpu.avgPercentOfLimit ?? 0)} of its ${limit} limit per Replica, so requests wait for CPU. Raise resources.cpuLimit or add Replicas.`,
+                message: `CPU averaged ${formatPercent(cpu.avgPercentOfLimit ?? 0)} of its ${limit} limit per Replica, so requests wait for CPU. Raise resources.cpuLimit or add Replicas.`,
             },
         ];
     if ((cpu.peakPercentOfLimit ?? 0) >= levels.cpuPercent)
@@ -165,7 +159,7 @@ function cpuFinding({ cpu }: AppMetricsSummary, limits: ReplicaLimits, levels: F
             {
                 kind: "cpu",
                 level: "info",
-                message: `CPU reached ${formatMetricPercent(cpu.peakPercentOfLimit ?? 0)} of its ${limit} limit per Replica at its busiest, and averaged ${formatMetricPercent(cpu.avgPercentOfLimit ?? 0)}.`,
+                message: `CPU reached ${formatPercent(cpu.peakPercentOfLimit ?? 0)} of its ${limit} limit per Replica at its busiest, and averaged ${formatPercent(cpu.avgPercentOfLimit ?? 0)}.`,
             },
         ];
     return [];
@@ -201,7 +195,7 @@ function trafficFindings({ requests }: AppMetricsSummary, levels: FindingLevels)
         findings.push({
             kind: "errors",
             level: "warn",
-            message: `${formatMetricPercent(requests.serverErrorPercent)} of its ${plural(requests.total, "request")} failed with a 5xx error. Its logs say why.`,
+            message: `${formatPercent(requests.serverErrorPercent)} of its ${plural(requests.total, "request")} failed with a 5xx error. Its logs say why.`,
         });
     if ((requests.responseP95Seconds ?? 0) >= levels.p95Seconds)
         findings.push({
@@ -270,9 +264,7 @@ function errorChange(before: AppMetricsSummary, after: AppMetricsSummary, levels
     const from = before.requests.serverErrorPercent;
     const to = after.requests.serverErrorPercent;
     if (Math.abs(to - from) < 1) return [];
-    return [
-        { what: "the share of requests failing with 5xx", from, to, format: formatMetricPercent, worse: to > from },
-    ];
+    return [{ what: "the share of requests failing with 5xx", from, to, format: formatPercent, worse: to > from }];
 }
 
 /** Whether a measure grew by a factor and by at least an amount: smaller moves are noise. */
@@ -286,9 +278,9 @@ function resourceChanges(before: AppMetricsSummary, after: AppMetricsSummary): C
     const cpu = { from: before.cpu.avgCores ?? 0, to: after.cpu.avgCores ?? 0 };
     // A third more memory and at least 32 MB more; half again as much CPU and at least 0.05 cores more.
     if (grew(before.memory.avgBytes, after.memory.avgBytes, 1.3, 32 * 1024 ** 2))
-        changes.push({ what: "average memory", ...memory, format: formatMetricBytes, worse: true });
+        changes.push({ what: "average memory", ...memory, format: formatBytes, worse: true });
     if (grew(before.cpu.avgCores, after.cpu.avgCores, 1.5, 0.05))
-        changes.push({ what: "average CPU", ...cpu, format: formatMetricCores, worse: true });
+        changes.push({ what: "average CPU", ...cpu, format: formatCores, worse: true });
     if (after.restarts > before.restarts)
         changes.push({ what: "restarts", from: before.restarts, to: after.restarts, format: String, worse: true });
     return changes;

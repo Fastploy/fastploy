@@ -18,7 +18,7 @@ export function VariableRequestForm({
 }: {
     requestId: string;
     status: VariableRequestStatusModel;
-    /** Where the values go, such as "Variables of api in Shop / Production". */
+    /** Where the values go, such as "Shop / Production / api". */
     destination: string;
 }) {
     const [values, setValues] = useState<Record<string, string>>({});
@@ -122,7 +122,7 @@ function SecretField({
                     autoComplete="off"
                     spellCheck={false}
                     value={value}
-                    placeholder={saved ? "Leave blank to keep the saved value" : ""}
+                    placeholder={saved ? "Leave blank to keep existing value" : ""}
                     onChange={(event) => onChange(event.target.value)}
                 />
                 <Button

@@ -43,7 +43,21 @@ export const authContracts = {
         summary:
             "A pending invitation by its ID, the secret its email carries, so whoever holds the link may read it; 404 once it no longer works",
         query: z.object({ id: z.string().min(1).max(200) }),
-        response: z.object({ email: z.string(), organizationName: z.string(), expired: z.boolean() }),
+        /** An expired one says nothing else, since anyone holding the link reads it. */
+        response: z.discriminatedUnion("expired", [
+            z.object({ expired: z.literal(true) }),
+            z.object({
+                expired: z.literal(false),
+                email: z.string(),
+                organizationName: z.string(),
+                /** The name of who sent it, never their email; null when they have none. */
+                invitedBy: z.string().nullable(),
+                /** "Admin", or the group the person joins. */
+                role: z.string(),
+                members: z.number().int(),
+                projects: z.number().int(),
+            }),
+        ]),
         access: { kind: "public" },
         rateLimit: { key: "ip", max: 30, windowSeconds: 60 },
     }),

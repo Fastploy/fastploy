@@ -5,10 +5,10 @@ import {
     IconPlayerPauseFilled as PauseIcon,
     IconPlayerPlayFilled as PlayIcon,
 } from "@tabler/icons-react";
-import { memo, type ReactNode, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { memo, type ReactNode, useDeferredValue, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { formatNumber } from "@/shared/format/number";
-import { type AppLogLevel, appLogLevels, type ParsedAppLogLine } from "@/shared/utils/app-log.utils";
+import { type AppLogLevel, appLogLevels } from "@/shared/utils/app-log.utils";
 import { SearchInput } from "@/web/components/custom/search-input";
 import { Button } from "@/web/components/ui/button";
 import { Checkbox } from "@/web/components/ui/checkbox";
@@ -22,7 +22,9 @@ import { Label } from "@/web/components/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/web/components/ui/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/web/components/ui/select";
 import { Switch } from "@/web/components/ui/switch";
-import { useReplicaLogStream } from "@/web/lib/hooks/use-replica-log-stream";
+import { useAutoScroll } from "@/web/lib/hooks/use-auto-scroll";
+import { type LogSource, type StreamedLogLine, useReplicaLogStream } from "@/web/lib/hooks/use-replica-log-stream";
+import { downloadLogs } from "@/web/lib/utils/log-download";
 import { cn } from "@/web/lib/utils/utils";
 import { CONSOLE_SURFACE_STYLE } from "./console-surface";
 import { LogLines } from "./log-lines";
@@ -34,6 +36,8 @@ const LEVEL_NAMES: Record<AppLogLevel, string> = {
     info: "Info",
     debug: "Debug",
 };
+
+const NO_REPLICAS: readonly LogSource[] = [];
 
 const lineCountOptions = [100, 300, 500, 1_000, 5_000] as const;
 const timeRangeOptions = [
@@ -50,13 +54,14 @@ const timeRangeOptions = [
  * not render thousands of lines again.
  */
 export default memo(function LogsStreamed({
-    replicaId,
+    replicas = NO_REPLICAS,
     fullHeight = false,
     linesCount = 100,
     lead,
     tools,
 }: {
-    replicaId?: string;
+    /** The Replicas it reads, as one log in time order when there are several; none streams nothing. */
+    replicas?: readonly LogSource[];
     fullHeight?: boolean;
     linesCount?: number;
     /** Controls ahead of the search on the console's bar, such as which Replica it reads. */
@@ -68,18 +73,19 @@ export default memo(function LogsStreamed({
     const [search, setSearch] = useState("");
     const deferredSearch = useDeferredValue(search);
     const [showTimestamps, setShowTimestamps] = useState(true);
-    const { lines, bufferedLineCount, isPaused, isConnected, isLoading, isReconnecting, togglePaused, reconnect } =
-        useReplicaLogStream({
-            replicaId,
-            lineCount: filters.lineCount,
-            sinceSeconds: timeRangeOptions.find(({ value }) => value === filters.timeRange)?.seconds,
-        });
+    const { lines, bufferedLineCount, isPaused, togglePaused, ...stream } = useReplicaLogStream({
+        replicas,
+        lineCount: filters.lineCount,
+        sinceSeconds: timeRangeOptions.find(({ value }) => value === filters.timeRange)?.seconds,
+    });
 
     const filteredLogs = useMemo(
         () => filterLogs(lines, deferredSearch, filters.selectedLevels),
         [lines, deferredSearch, filters.selectedLevels],
     );
-    const scroll = useAutoScroll(filteredLogs.at(-1)?.id);
+    const consoleRef = useRef<HTMLDivElement>(null);
+    // Keyed on the newest line, not the count: a full buffer keeps its length as lines arrive.
+    const onScroll = useAutoScroll(consoleRef, filteredLogs.at(-1)?.id);
     const exportText = () => textForExport(filteredLogs, showTimestamps);
 
     return (
@@ -104,7 +110,9 @@ export default memo(function LogsStreamed({
                     exportText={exportText}
                     isPaused={isPaused}
                     onTogglePaused={togglePaused}
-                    onDownload={() => downloadLogs(exportText(), replicaId)}
+                    onDownload={() =>
+                        downloadLogs(exportText(), replicas.length === 1 ? replicas[0]?.replicaId : undefined)
+                    }
                 />
                 {tools}
             </div>
@@ -116,8 +124,8 @@ export default memo(function LogsStreamed({
             )}
 
             <div
-                ref={scroll.ref}
-                onScroll={scroll.onScroll}
+                ref={consoleRef}
+                onScroll={onScroll}
                 style={CONSOLE_SURFACE_STYLE}
                 className={cn(
                     "console-surface min-h-0 overflow-auto rounded-lg border border-border p-3 font-mono text-copy-13 leading-relaxed",
@@ -130,21 +138,15 @@ export default memo(function LogsStreamed({
                 <LogLines
                     lines={filteredLogs}
                     showTimestamps={showTimestamps}
-                    placeholder={isLoading ? "Connecting to log stream…" : "No logs match these filters."}
+                    placeholder={stream.isLoading ? "Connecting to log stream…" : "No logs match these filters."}
                 />
             </div>
-            <LogStreamStatus
-                isConnected={isConnected}
-                isLoading={isLoading}
-                visibleLines={filteredLogs.length}
-                reconnect={reconnect}
-                isReconnecting={isReconnecting}
-            />
+            <LogStreamStatus stream={stream} visibleLines={filteredLogs.length} />
         </div>
     );
 });
 
-function filterLogs(logs: ParsedAppLogLine[], search: string, levels: Set<AppLogLevel>) {
+function filterLogs(logs: StreamedLogLine[], search: string, levels: Set<AppLogLevel>) {
     const query = search.trim().toLocaleLowerCase();
     if (!query && levels.size === 0) return logs;
     return logs.filter(
@@ -155,35 +157,13 @@ function filterLogs(logs: ParsedAppLogLine[], search: string, levels: Set<AppLog
 }
 
 /** Built when someone copies or downloads, not on every line that streams in. */
-function textForExport(lines: ParsedAppLogLine[], showTimestamps: boolean) {
+function textForExport(lines: StreamedLogLine[], showTimestamps: boolean) {
     return lines
-        .map((line) => `${showTimestamps && line.rawTimestamp ? `${line.rawTimestamp} ` : ""}${line.message}`)
+        .map(
+            (line) =>
+                `${showTimestamps && line.rawTimestamp ? `${line.rawTimestamp} ` : ""}${line.source ? `[${line.source.name}] ` : ""}${line.message}`,
+        )
         .join("\n");
-}
-
-function downloadLogs(text: string, name: string | undefined) {
-    const url = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `${name ?? "fastploy"}-${new Date().toISOString().replaceAll(":", "-")}.log.txt`;
-    link.click();
-    URL.revokeObjectURL(url);
-}
-
-/** Keeps the log pinned to its newest line until the reader scrolls up, and again once they scroll back down. */
-function useAutoScroll(lastLineId: string | undefined) {
-    const [autoScroll, setAutoScroll] = useState(true);
-    const ref = useRef<HTMLDivElement>(null);
-    // Keyed on the newest line, not the count: a full buffer keeps its length as lines arrive.
-    useEffect(() => {
-        if (autoScroll && lastLineId !== undefined && ref.current) ref.current.scrollTop = ref.current.scrollHeight;
-    }, [autoScroll, lastLineId]);
-    const onScroll = () => {
-        const element = ref.current;
-        if (!element) return;
-        setAutoScroll(element.scrollHeight - element.scrollTop - element.clientHeight < 24);
-    };
-    return { ref, onScroll };
 }
 
 /** The filters that change what the stream fetches or shows: levels, line limit and time range. */
@@ -311,29 +291,42 @@ function LogFilters({
     );
 }
 
-function LogStreamStatus({
-    isConnected,
-    isLoading,
-    visibleLines,
-    reconnect,
-    isReconnecting,
-}: {
-    isConnected: boolean;
-    isLoading: boolean;
-    isReconnecting: boolean;
-    visibleLines: number;
-    reconnect: () => void;
-}) {
+type StreamState = Omit<
+    ReturnType<typeof useReplicaLogStream>,
+    "lines" | "bufferedLineCount" | "isPaused" | "togglePaused"
+>;
+
+function streamLabel({ isConnected, isReconnecting }: StreamState) {
+    if (isConnected) return "Live stream connected";
+    return isReconnecting ? "Reconnecting…" : "Log stream disconnected";
+}
+
+/**
+ * Whether lines still arrive, and in a console that reads several Replicas, which of them stopped streaming. Reconnect
+ * starts every stream that ended again and wakes those waiting to retry.
+ */
+function LogStreamStatus({ stream, visibleLines }: { stream: StreamState; visibleLines: number }) {
+    const stopped = stream.disconnected.map((replica) => replica.name ?? replica.replicaId);
+    const canReconnect = !stream.isLoading && (!stream.isConnected || stopped.length > 0);
     return (
-        <div className="flex items-center gap-2 text-xs text-muted-foreground">
-            <span className={cn("size-2 rounded-full", isConnected ? "bg-success" : "bg-muted-foreground")} />
-            {isConnected ? "Live stream connected" : isReconnecting ? "Reconnecting…" : "Log stream disconnected"}
-            <span>·</span>
+        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+            <span
+                aria-hidden="true"
+                className={cn("size-2 rounded-full", stream.isConnected ? "bg-success" : "bg-muted-foreground")}
+            />
+            {streamLabel(stream)}
+            <span aria-hidden="true">·</span>
             <span>
                 {formatNumber(visibleLines)} {visibleLines === 1 ? "line" : "lines"}
             </span>
-            {!isConnected && !isLoading && isReconnecting && (
-                <Button variant="ghost" size="sm" onClick={reconnect}>
+            {stopped.length > 0 && (
+                <>
+                    <span aria-hidden="true">·</span>
+                    <span className="text-warning">{stopped.join(", ")} stopped streaming</span>
+                </>
+            )}
+            {canReconnect && (
+                <Button variant="ghost" size="sm" onClick={stream.reconnect}>
                     Reconnect
                 </Button>
             )}

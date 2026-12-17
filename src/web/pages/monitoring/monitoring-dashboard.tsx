@@ -160,7 +160,7 @@ export default function MonitoringDashboard() {
     return (
         <MonitoringBody
             computeId={computeId}
-            computeIds={computeId ? [computeId] : (computes.data ?? []).map(({ id }) => id)}
+            computeIds={computeId ? [computeId] : computes.data?.map(({ id }) => id)}
             range={range}
             actions={actions}
             unreachable={computes.data && unreachableTitle(computes.data, computeId)}
@@ -205,7 +205,7 @@ function MonitoringBody({
     view,
 }: {
     computeId?: string;
-    computeIds: string[];
+    computeIds?: string[];
     range: MetricRange;
     actions: ReactNode;
     unreachable?: string;
@@ -217,8 +217,9 @@ function MonitoringBody({
     const states = useServerStates(computeIds);
     const summed = useServerMetricSeries(range, computeId);
     const { stat } = view;
-    // An admin's empty page waits for the Compute pages too, which may list a lost Server.
-    const usage = servers.data?.length === 0 && states.shown && !states.loaded ? undefined : servers.data;
+    // An empty page waits for the person's access and the Compute list, and an admin's for the Compute pages, which
+    // may list a lost Server: until then it shows the loading board, never "No Servers yet" first.
+    const usage = servers.data?.length === 0 && !states.settled ? undefined : servers.data;
     const ordered = useMemo(() => usage && busiestFirst(usage, stat), [usage, stat]);
     const rows = useMemo(() => usage && tableOrder(serverRows(usage, states.known), stat), [usage, states.known, stat]);
     const { lines, drawn } = useBoardLines(range, ordered, view);
@@ -280,7 +281,7 @@ function UsageBoard({
 }) {
     const { stat, setStat, picked, setPicked, open, toggles } = view;
     const thresholds = useUsageThresholds();
-    const tiles = statTiles(servers ?? [], summed.series?.points.at(-1), range);
+    const tiles = statTiles(servers ?? [], summed.series?.points.at(-1));
     const chooser = stat !== "network" && servers !== undefined && servers.length > LINES_SHOWN;
     return (
         <TabsPrimitive.Root value={stat} onValueChange={(value) => setStat(value as UsageStat)} asChild>
@@ -303,6 +304,7 @@ function UsageBoard({
                             now={summed.now}
                             lines={drawn}
                             summed={summed.series?.points}
+                            markers={summed.series?.markers}
                             threshold={stat === "network" ? undefined : thresholds[stat]}
                             picker={chooser && <LinesPicker servers={servers} picked={picked} onPick={setPicked} />}
                         />

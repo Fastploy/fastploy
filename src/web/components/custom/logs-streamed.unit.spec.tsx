@@ -15,7 +15,7 @@ describe("Replica log streaming", () => {
             .mockResolvedValueOnce(new Response(body))
             .mockResolvedValueOnce(new Response(`data: ${JSON.stringify("reconnected\n")}\n\n`));
         vi.stubGlobal("fetch", fetchMock);
-        render(<LogsStreamed replicaId="pod" />);
+        render(<LogsStreamed replicas={[{ replicaId: "pod" }]} />);
         await screen.findByText("Live stream connected");
         const controller = await source.promise;
         const encoder = new TextEncoder();
@@ -43,7 +43,7 @@ describe("Replica log streaming", () => {
             .mockResolvedValueOnce(new Response(`data: ${JSON.stringify(original)}\n\n`))
             .mockResolvedValueOnce(new Response(`data: ${JSON.stringify(original + missed)}\n\n`));
         vi.stubGlobal("fetch", fetchMock);
-        const { unmount } = render(<LogsStreamed replicaId="pod" />);
+        const { unmount } = render(<LogsStreamed replicas={[{ replicaId: "pod" }]} />);
         try {
             await act(async () => vi.advanceTimersByTimeAsync(16));
             fireEvent.click(screen.getByRole("button", { name: "Pause log stream" }));
@@ -65,7 +65,7 @@ it("buffers paused messages, keeps the line limit, and releases the reader on un
     const cancel = vi.fn();
     const body = new ReadableStream<Uint8Array>({ start: (controller) => source.resolve(controller), cancel });
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(body)));
-    const { unmount } = render(<LogsStreamed replicaId="buffered-pod" linesCount={2} />);
+    const { unmount } = render(<LogsStreamed replicas={[{ replicaId: "buffered-pod" }]} linesCount={2} />);
     await screen.findByText("Live stream connected");
     const controller = await source.promise;
     const encoder = new TextEncoder();
@@ -89,7 +89,7 @@ it("keeps each row mounted when a full buffer drops its oldest line", async () =
     const source = Promise.withResolvers<ReadableStreamDefaultController<Uint8Array>>();
     const body = new ReadableStream<Uint8Array>({ start: (controller) => source.resolve(controller) });
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(body)));
-    const { unmount } = render(<LogsStreamed replicaId="full-pod" linesCount={2} />);
+    const { unmount } = render(<LogsStreamed replicas={[{ replicaId: "full-pod" }]} linesCount={2} />);
     const controller = await source.promise;
     const send = (text: string) =>
         act(async () => controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(text)}\n\n`)));
@@ -110,7 +110,7 @@ it("narrows the stream by level and search, counts active filters, and exports w
     );
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
-    render(<LogsStreamed replicaId="filtered-pod" />);
+    render(<LogsStreamed replicas={[{ replicaId: "filtered-pod" }]} />);
     await screen.findByText("hello");
 
     fireEvent.click(screen.getByRole("button", { name: "Filters" }));
@@ -146,6 +146,36 @@ it("narrows the stream by level and search, counts active filters, and exports w
     fireEvent.pointerDown(screen.getByRole("button", { name: "Export logs" }), { button: 0, ctrlKey: false });
     fireEvent.click(screen.getByRole("menuitem", { name: /Copy visible lines/ }));
     await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith("[INFO] hello"));
+    cleanup();
+    vi.unstubAllGlobals();
+});
+
+it("reads as live while one Replica streams, and names the one that stopped with a Reconnect that starts it again", async () => {
+    let refuse = true;
+    const fetchMock = vi.fn((_url, init: RequestInit) => {
+        const { replicaId } = JSON.parse(String(init.body)) as { replicaId: string };
+        if (replicaId === "rep-2" && refuse) {
+            refuse = false;
+            return Promise.resolve(new Response("Replica not found.", { status: 404 }));
+        }
+        const text = `data: ${JSON.stringify(`2026-12-17T10:00:00Z ${replicaId} streams\n`)}\n\n`;
+        const encoded = new TextEncoder().encode(text);
+        return Promise.resolve(
+            new Response(new ReadableStream({ start: (controller) => controller.enqueue(encoded) })),
+        );
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const replicas = [
+        { replicaId: "rep-1", name: "Replica 1" },
+        { replicaId: "rep-2", name: "Replica 2" },
+    ];
+    render(<LogsStreamed replicas={replicas} />);
+    expect(await screen.findByText("Replica 2 stopped streaming")).toBeTruthy();
+    expect(screen.getByText("Live stream connected")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Reconnect" }));
+    await vi.waitFor(() => expect(screen.getByRole("log").textContent).toContain("rep-2 streams"));
+    expect(screen.queryByText("Replica 2 stopped streaming")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Reconnect" })).toBeNull();
     cleanup();
     vi.unstubAllGlobals();
 });

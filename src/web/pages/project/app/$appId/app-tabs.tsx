@@ -16,12 +16,14 @@ import AppSummary from "./app-summary";
 import DbCredentials from "./connect/db-credentials";
 import PostgresExtensions from "./database/postgres-extensions";
 import { ManagedFileProvider } from "./managed-by-file";
-import AppStatusSummary from "./overview/app-status";
+import PublicAccess from "./networking/public-access";
+import AppStatusSummary, { ConnectionMark, UsedBy } from "./overview/app-status";
 import BuildsTab from "./overview/deployments";
 import Logs from "./overview/logs";
 import MonitoringTab from "./overview/monitoring-app";
 import { ServerLoss } from "./overview/server-loss";
 import EnvEdit from "./variables/env-edit";
+import { OtherAppsRead } from "./variables/other-apps-read";
 import ZeeliVaultSelection from "./variables/zeeli-vault-selection";
 import VolumeBackupList from "./volumes/volume-backup";
 
@@ -39,6 +41,7 @@ export default function AppTabs(props: AppTabsProps) {
         zeeliVaultLink,
         undeployed,
         undeployedNeedsBuild,
+        undeployedProblem,
         runningCommit,
     } = props;
     // An App that has never deployed has nothing to monitor, so its panel opens where the work is.
@@ -66,10 +69,12 @@ export default function AppTabs(props: AppTabsProps) {
                     vaultLink={zeeliVaultLink}
                     undeployed={undeployed}
                     needsBuild={undeployedNeedsBuild}
+                    problem={undeployedProblem}
                     runningCommit={runningCommit}
                     tab={tabName}
                     onOpenTab={(tab, section) => void switchTab(tab, section)}
                     previewSource={props.previewSource}
+                    serviceName={stackMembership?.serviceName}
                 />
                 <Tabs value={tabName} onValueChange={(tab) => void switchTab(tab)} className="space-y-6">
                     {/* Radix pins the scroll area to `position: relative` inline, so the sticky wrapper sits outside it. */}
@@ -144,10 +149,11 @@ function appTabs(props: TabProps, openSection?: string): AppTab[] {
 
 /**
  * What is true now, then how much it uses: the Replicas, the usage under them, then how the App is reached. A
- * database's Backups follow, with Back up now and its restores, as its Storage settings hold them too.
+ * database's Backups follow, with Back up now and its restores, as its Storage settings hold them too, then the Apps
+ * that use it.
  */
 function OverviewTab(props: TabProps) {
-    const { app, everDeployed, connectsTo, projectApps, readonly, stackMembership } = props;
+    const { app, everDeployed, connectsTo, usedBy, projectApps, readonly, stackMembership } = props;
     return (
         <div className="space-y-7">
             {app.appVolumes.length > 0 && <ServerLoss appId={app.id} appName={app.name} readonly={readonly} />}
@@ -170,18 +176,48 @@ function OverviewTab(props: TabProps) {
                     />
                 </FlatSection>
             )}
+            {app.appType !== "APP" && <UsedBy app={app} usedBy={usedBy} projectApps={projectApps} />}
         </div>
     );
 }
 
-/** The Variables tab: the variables to read, then the Zeeli Vault keys an App receives. */
+/** The Variables tab: the variables to read, then the Zeeli Vault keys an App receives or what a database offers. */
 function variablesTab(props: TabProps): ReactNode {
-    const { app, readonly, variables, zeeliVaultLink, previewSource } = props;
+    const {
+        app,
+        readonly,
+        variables,
+        zeeliVaultLink,
+        previewSource,
+        connectsTo,
+        projectApps = [],
+        undeployedVariables,
+    } = props;
+    // A reference to another App shows that App's mark, as the canvas draws it.
+    const referenceMark = (name: string) => {
+        const connection = connectsTo.find((each) => each.variables.includes(name));
+        return connection && <ConnectionMark connection={connection} projectApps={projectApps} />;
+    };
     const edit = (
-        <EnvEdit readonly={readonly} app={app} variables={variables} previewSource={previewSource} headless browse />
+        <EnvEdit
+            readonly={readonly}
+            app={app}
+            variables={variables}
+            previewSource={previewSource}
+            referenceMark={referenceMark}
+            staged={undeployedVariables}
+            headless
+            browse
+        />
     );
-    // Databases never receive Zeeli Vault values.
-    if (app.appType !== "APP") return edit;
+    // Databases never receive Zeeli Vault values; they offer reference variables instead.
+    if (app.appType !== "APP")
+        return (
+            <>
+                {edit}
+                <OtherAppsRead app={app} />
+            </>
+        );
     return (
         <>
             {edit}
@@ -206,7 +242,12 @@ function ConnectTab({ app, readonly }: { app: AppExtendedModel; readonly: boolea
                 description="People who can change this database see them here."
             />
         );
-    return <DbCredentials app={app} />;
+    return (
+        <>
+            <DbCredentials app={app} />
+            <PublicAccess app={app} readonly={readonly} />
+        </>
+    );
 }
 
 /** A settings card shown as one of the panel's sections: no box, no inset, its title the section's small heading. */

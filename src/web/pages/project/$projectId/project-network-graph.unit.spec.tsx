@@ -1,7 +1,9 @@
 import { render as baseRender, cleanup, fireEvent, screen, within } from "@testing-library/react";
 import type { ComponentType, ReactElement, ReactNode } from "react";
+import { createTestApi } from "@/__tests__/api-test-client";
 import { createTestApp } from "@/__tests__/app-test.utils";
 import { createTestRouter } from "@/__tests__/router-test.utils";
+import { appContracts } from "@/shared/contracts/app";
 import type { AppExtendedModel } from "@/shared/model/app-extended.model";
 import ProjectNetworkGraph from "./project-network-graph";
 
@@ -9,9 +11,16 @@ let routing = createTestRouter();
 /** Renders inside a test router, as links and navigation hooks need, around the spec's own wrapper if it gives one. */
 function render(ui: ReactElement, options: { wrapper?: ComponentType<{ children: ReactNode }> } = {}) {
     routing = createTestRouter();
+    // A database card reads its disk use; none is reported here.
+    const api = createTestApi();
+    api.answer(appContracts.getVolumeUsage, []);
     const Inner = options.wrapper;
     return baseRender(ui, {
-        wrapper: ({ children }) => <routing.wrapper>{Inner ? <Inner>{children}</Inner> : children}</routing.wrapper>,
+        wrapper: ({ children }) => (
+            <routing.wrapper>
+                <api.wrapper>{Inner ? <Inner>{children}</Inner> : children}</api.wrapper>
+            </routing.wrapper>
+        ),
     });
 }
 
@@ -73,10 +82,10 @@ function graph(selectedAppId?: string, stacks: Parameters<typeof ProjectNetworkG
 const node = (container: HTMLElement, id: string) =>
     container.querySelector(`.react-flow__node[data-id="${id}"]`) as HTMLElement;
 
-it("lists every public domain on the Internet card, one row per App, and hides the canvas until it fits", () => {
+it("lists every public domain on the Internet card, one row each, and hides the canvas until it fits", () => {
     const { container } = renderGraph();
     const rows = within(screen.getByRole("list", { name: "Public domains" })).getAllByRole("listitem");
-    expect(rows.map((row) => row.textContent)).toEqual(["shop.example.com+1", "api.example.com"]);
+    expect(rows.map((row) => row.textContent)).toEqual(["shop.example.com", "shop.example.com/api", "api.example.com"]);
     expect(screen.getByText("3 domains")).toBeTruthy();
     expect(container.querySelector(".fastploy-canvas-prefit")).not.toBeNull();
     expect(container.querySelector(".fastploy-dimmed")).toBeNull();
@@ -108,9 +117,36 @@ it("dims the other domains of the Internet card when a public App is open, and d
         { id: "stack", name: "shop", configurationMode: "FILE", members: apps.map(({ id }) => ({ appId: id })) },
     ]);
     const rows = within(screen.getByRole("list", { name: "Public domains" })).getAllByRole("listitem");
-    expect(rows.map((row) => row.className.includes("dimmed"))).toEqual([true, false]);
+    expect(rows.map((row) => row.className.includes("dimmed"))).toEqual([true, true, false]);
     expect(node(container, "INTERNET").className).not.toContain("fastploy-dimmed");
     expect(screen.getByText("Open Stack").getAttribute("href")).toBe("/project/production/stacks/stack");
+});
+
+it("folds the Internet card's domains past six rows into one link to the Domains page", () => {
+    const many = Array.from({ length: 7 }, (_, index) =>
+        app(`site-${index}`, { domains: [route(`site-${index}.example.com`)] as never }),
+    );
+    render(
+        <ProjectNetworkGraph
+            apps={many}
+            connections={[]}
+            pendingChanges={[]}
+            projectId="project"
+            environmentId="production"
+            rightInset={0}
+            onSelectApp={vi.fn()}
+            onOpenDeployment={vi.fn()}
+        />,
+    );
+    const rows = within(screen.getByRole("list", { name: "Public domains" })).getAllByRole("listitem");
+    expect(rows).toHaveLength(6);
+    expect(rows.at(-1)?.textContent).toBe("2 more domains");
+    expect(
+        within(rows.at(-1) as HTMLElement)
+            .getByRole("link")
+            .getAttribute("href"),
+    ).toBe("/domains");
+    expect(screen.getByText("7 domains")).toBeTruthy();
 });
 
 it("draws no Internet card when nothing is public", () => {
@@ -183,7 +219,8 @@ it("grows a Stack's frame around the Volume rows its database hangs under its ca
         app("db", { appType: "POSTGRES", appVolumes: [volume("a"), volume("b")] as never }),
     );
     expect(bare).toBeGreaterThan(0);
-    expect(withVolumes - bare).toBe(2 * 30);
+    // Each Volume row is 26px with 6px above it.
+    expect(withVolumes - bare).toBe(2 * 32);
 });
 
 it("opens a focused App with Enter, one tab stop per card, and leaves Enter on the card's own buttons to them", () => {

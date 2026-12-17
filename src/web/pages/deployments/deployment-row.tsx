@@ -19,11 +19,11 @@ import {
 } from "@tabler/icons-react";
 import { type ComponentType, memo, useRef, useState } from "react";
 import type { DeploymentRow as DeploymentRecord } from "@/shared/contracts/app/deployments";
-import { formatClock } from "@/shared/format/date";
+import { formatClock, formatDuration } from "@/shared/format/date";
 import { environmentLabel } from "@/shared/format/environment";
 import type { ImageCopy } from "@/shared/model/deployment-info.model";
 import { describeStatus } from "@/shared/status/registry";
-import { appPath } from "@/shared/utils/dashboard-paths.utils";
+import { appPath, deploymentPath } from "@/shared/utils/dashboard-paths.utils";
 import { imageDeploymentSource } from "@/shared/utils/image-reference.utils";
 import { ProductIcon } from "@/web/components/custom/product-icons";
 import { RelativeTime } from "@/web/components/custom/relative-time";
@@ -42,7 +42,6 @@ import { Loader } from "@/web/components/ui/loader";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/web/components/ui/tooltip";
 import { useElapsedSeconds } from "@/web/lib/hooks/use-elapsed-seconds";
 import { Actions } from "@/web/lib/utils/actions.utils";
-import { deploymentLogsHref } from "@/web/lib/utils/deployment-links.utils";
 import { cn } from "@/web/lib/utils/utils";
 import { deployStep, deploySteps, stoppedAt } from "./deployment-history.utils";
 import { cliLogsCommand, copyText, type DeploymentCommands } from "./deployment-row-actions";
@@ -166,9 +165,8 @@ function Who({ row }: { row: DeploymentListRow }) {
     );
 }
 
-/** Where a Deployment under way is: the steps it passed, the one it is in with its clock, the ones to come. */
-function Steps({ at, startedAt, imageCopy }: { at: number; startedAt: Date; imageCopy: ImageCopy | null }) {
-    const elapsed = useElapsedSeconds(startedAt);
+/** Where a Deployment under way is: the steps it passed, the one it is in, the ones to come; its clock is its Duration. */
+function Steps({ at, imageCopy }: { at: number; imageCopy: ImageCopy | null }) {
     return (
         <ol aria-label="Progress" className="dep-steps">
             {deploySteps(imageCopy).map((step, index) => (
@@ -179,10 +177,24 @@ function Steps({ at, startedAt, imageCopy }: { at: number; startedAt: Date; imag
                 >
                     {index < at && <IconCheck aria-hidden />}
                     {step}
-                    {index === at && elapsed !== undefined && <span className="tnum">{formatClock(elapsed)}</span>}
                 </li>
             ))}
         </ol>
+    );
+}
+
+/**
+ * How long it took, as the App panel's history says it: the running clock in the warning colour while it deploys,
+ * else how long its Build took, or nothing for a Deployment that built nothing.
+ */
+function Duration({ row, busy }: { row: DeploymentListRow; busy: boolean }) {
+    const elapsed = useElapsedSeconds(busy ? row.createdAt : undefined);
+    if (busy) return <span className="dur live">{elapsed === undefined ? "" : formatClock(elapsed)}</span>;
+    const built = row.buildSeconds === null ? "" : formatDuration(row.buildSeconds);
+    return (
+        <span className="dur" title={built ? `Built in ${built}` : undefined}>
+            {built}
+        </span>
     );
 }
 
@@ -238,7 +250,7 @@ function RowActions(state: RowState) {
     const inline = useRef<HTMLSpanElement>(null);
     // Whether the buttons beside the menu are hidden, read as the menu opens: then the menu offers them too.
     const [compact, setCompact] = useState(false);
-    const logs = deploymentLogsHref({ ...row, deploymentId: row.id });
+    const logs = deploymentPath(row.id);
     const { copy, copied } = shipped(row);
     const next = nextAction(state);
     const run = () => (next ? commands[next.run](row) : Promise.resolve());
@@ -299,7 +311,7 @@ function RowActions(state: RowState) {
 
 /**
  * One Deployment: its state, the App and where it runs, what it shipped and why it stopped, its SHA, who started it
- * and how, and when. The row opens its log; the actions cover the row's end on hover. The list hands every row the
+ * and how, how long it took, and when. The row opens its page; the actions cover the row's end on hover. The list hands every row the
  * same commands, so a row draws again only when its own data changes.
  */
 export const DeploymentListItem = memo(function DeploymentListItem(state: RowState) {
@@ -315,7 +327,7 @@ export const DeploymentListItem = memo(function DeploymentListItem(state: RowSta
                     <ProductIcon.app aria-hidden />
                 </span>
                 <span className="stack-2">
-                    <Link href={deploymentLogsHref({ ...row, deploymentId: row.id })} className={LIST_ROW_LINK}>
+                    <Link href={deploymentPath(row.id)} className={LIST_ROW_LINK}>
                         {row.appName}
                     </Link>
                     <span>
@@ -330,7 +342,7 @@ export const DeploymentListItem = memo(function DeploymentListItem(state: RowSta
                         {why}
                     </span>
                 )}
-                {step !== undefined && <Steps at={step} startedAt={row.createdAt} imageCopy={row.imageCopy} />}
+                {step !== undefined && <Steps at={step} imageCopy={row.imageCopy} />}
                 <Trigger row={row} className="trig-line" />
             </span>
             <span className="sha" title={sourceTitle}>
@@ -338,6 +350,7 @@ export const DeploymentListItem = memo(function DeploymentListItem(state: RowSta
             </span>
             <Who row={row} />
             <Trigger row={row} />
+            <Duration row={row} busy={step !== undefined} />
             <RelativeTime at={row.createdAt} short className="when" />
             <RowActions {...state} />
         </li>

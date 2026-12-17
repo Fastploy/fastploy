@@ -20,7 +20,7 @@ type NetPlanMember = { appId: string; address: string; role: Isolation["members"
 type NetPlanServer = { id: string; roles: string[]; meshAddress: string | null };
 type NetPlanMoved = { workload: string; movedFrom: string; epoch: number };
 export type NetPlanCompute = { hosts: string[]; registry: string[]; servers: NetPlanServer[]; moved: NetPlanMoved[] };
-type NetPlanAlias = { appId: string; name: string; createdAt: Date };
+export type NetPlanAlias = { appId: string; name: string; createdAt: Date };
 /** A WAL stream's Replica has the role BACKUP, which is no endpoint of the App's. */
 export type NetPlanReplica = {
     appId: string;
@@ -56,7 +56,10 @@ export function freePrivateAddresses(taken: Iterable<string>, count: number): st
  * Each App's own name comes after every alias, so an App that left its Stack keeps the name its neighbours use (a
  * Compose service's App is named after the service) without taking one a Stack gave another App.
  */
-function namesOf(apps: NetPlanApp[], aliases: NetPlanAlias[]): Map<string, string[]> {
+export function privateNamesOf(
+    apps: Pick<NetPlanApp, "id" | "environmentId" | "name" | "poolerAddress">[],
+    aliases: NetPlanAlias[],
+): Map<string, string[]> {
     const names = new Map(apps.map((app) => [app.id, [ResourceNameUtils.toPrivateDomain(app.id).toLowerCase()]]));
     const environmentOf = new Map(apps.map((app) => [app.id, app.environmentId]));
     const taken = new Set(apps.map((app) => `${app.environmentId}/${names.get(app.id)?.[0]}`));
@@ -171,7 +174,7 @@ export function networkPlan(
     compute: NetPlanCompute = { hosts: [], registry: [], servers: [], moved: [] },
     members: NetPlanMember[] = [],
 ): NetworkPlan {
-    const names = namesOf(apps, aliases);
+    const names = privateNamesOf(apps, aliases);
     const endpoints = endpointsOf(replicas);
     const entries = apps.flatMap((app) => [
         {

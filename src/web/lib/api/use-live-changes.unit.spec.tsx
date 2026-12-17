@@ -160,6 +160,25 @@ describe("useLiveChanges", () => {
         ]);
     });
 
+    it("joins the room of a Deployment page's App, and reads the page again when the App changes", async () => {
+        const pageKey = ["app", "deployments", "d-1", {}];
+        const summaryKey = ["app", "deployments", "summary", {}];
+        queryClient.setQueryDefaults(pageKey, { queryFn: () => ({ app: { id: appId } }) });
+        queryClient.setQueryDefaults(summaryKey, { queryFn: () => ({ active: 0 }) });
+        mount([pageKey, summaryKey]);
+        await vi.waitFor(() => expect(socket.emitted).toContainEqual(["subscribe", { topic: "app", id: appId }]));
+        useFakeClock();
+        const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+        socket.deliver("changed", { topic: "app", id: appId });
+        act(() => {
+            vi.advanceTimersByTime(300);
+        });
+        expect(invalidate.mock.calls.map(([filters]) => filters)).toEqual([
+            { queryKey: ["app", "apps", appId] },
+            { queryKey: pageKey },
+        ]);
+    });
+
     it("joins the rooms of the Apps whose domains the Domains page lists, and reads it again when one of them changes", async () => {
         const listKey = ["app", "domains", {}];
         const checkedKey = ["app", "domains", "checked", {}];

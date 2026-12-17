@@ -1,3 +1,4 @@
+import { formatNumber } from "@/shared/format/number";
 import type { TrafficBlockingView } from "@/shared/model/traffic-blocking.model";
 import { CountryFlag } from "@/web/components/custom/country";
 import { countryName } from "@/web/components/custom/country.utils";
@@ -9,7 +10,6 @@ import { SecuritySubHead } from "./security-layout";
 import { DbIpCredit, NothingBlockedIllustration } from "./traffic-blocking-parts";
 
 const RANKED = 8;
-const numbers = new Intl.NumberFormat("en-US");
 
 /**
  * Where blocked traffic came from: the ranked countries carry the numbers and the blocking, the map beside them is a
@@ -35,7 +35,7 @@ export default function BlockedActivity({
             <SecuritySubHead
                 first
                 title="Blocked traffic"
-                count={total > 0 ? `${numbers.format(total)} dropped in ${days} days` : undefined}
+                count={total > 0 ? `${formatNumber(total)} dropped in ${days} days` : undefined}
                 help="Packets the Servers' firewalls drop from blocked countries and addresses, counted at each Server's security report. Requests Cloudflare forwards that Fastploy refuses are not counted here."
             />
             {total === 0 ? (
@@ -76,7 +76,7 @@ export default function BlockedActivity({
                                     <span />
                                     <span className="cp-nm">Blocked addresses</span>
                                     <span />
-                                    <span className="cp-n">{numbers.format(addressPackets)}</span>
+                                    <span className="cp-n">{formatNumber(addressPackets)}</span>
                                     <span />
                                 </div>
                             )}
@@ -91,7 +91,7 @@ export default function BlockedActivity({
                                         : (activityStep(byCountry.get(code) ?? 0, most) ?? "fill-surface-active")
                                 }
                                 detail={(code) =>
-                                    `${byCountry.has(code) ? numbers.format(byCountry.get(code) ?? 0) : "None"} dropped · ${selected.has(code) ? "Blocked, click to unblock" : "Click to block"}`
+                                    `${byCountry.has(code) ? formatNumber(byCountry.get(code) ?? 0) : "None"} dropped · ${selected.has(code) ? "Blocked, click to unblock" : "Click to block"}`
                                 }
                                 onSelect={onToggle}
                             />
@@ -132,7 +132,7 @@ function TopRow({
             <span className="cp-bar" aria-hidden="true">
                 <span style={{ width: `${Math.max(2, (packets / most) * 100)}%` }} />
             </span>
-            <span className="cp-n">{numbers.format(packets)}</span>
+            <span className="cp-n">{formatNumber(packets)}</span>
             <span className="cp-tg">
                 {blocked && <span className="cp-blocked">Blocked</span>}
                 <Button
@@ -157,7 +157,7 @@ function Legend({ most }: { most: number }) {
                     <rect key={step} x={index * 20} width={18} height={8} rx={2} className={step} />
                 ))}
             </svg>
-            <span>{numbers.format(most)}</span>
+            <span>{formatNumber(most)}</span>
         </span>
     );
 }

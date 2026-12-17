@@ -1,17 +1,20 @@
 import { memo } from "react";
 import type { MetricRange } from "@/shared/model/metrics.model";
+import { serverPath } from "@/shared/utils/dashboard-paths.utils";
 import { Link } from "@/web/components/ui/link";
+import { axisTop } from "@/web/lib/utils/metric-chart.utils";
 import { cn } from "@/web/lib/utils/utils";
 import {
     pointShare,
     rangeWords,
     SERVER_ROWS_SHOWN,
-    SERVER_STATE_WORDS,
     type ServerFacts,
     type ServerRow,
+    type ServerUsage,
     type ShareStat,
     STAT_NAMES,
     serverSize,
+    serverStatusCell,
     shareOf,
     shareTone,
     type UsageStat,
@@ -35,7 +38,10 @@ function MeterCell({ label, share, stat }: { label: string; share?: number; stat
     );
 }
 
-/** The board's measure over its range; a Server whose history isn't read, or that reports nothing, has none. */
+/**
+ * The board's measure over its range, to 100% as the chart above draws it, or fitted to a quiet Server's few percent
+ * (`axisTop`); a Server whose history isn't read, or that reports nothing, has none.
+ */
 function SparkCell({
     row,
     line,
@@ -49,11 +55,12 @@ function SparkCell({
 }) {
     if (!row.usage || !line) return <span className="nodata">–</span>;
     if (!line.points) return <span className="skel spark-skel" />;
+    const values = line.points.map((point) => pointShare(point, stat));
     return (
         <div className="spark-cell">
             <Spark
-                values={line.points.map((point) => pointShare(point, stat))}
-                max={100}
+                values={values}
+                max={axisTop(Math.max(0, ...values), { top: 100, floor: 1 })}
                 fit={stat === "disk"}
                 tone={shareTone(shareOf(row.usage, stat), stat)}
                 label={`${STAT_NAMES[stat]}, ${rangeWords(range)}`}
@@ -63,13 +70,15 @@ function SparkCell({
 }
 
 /** Online, Offline or Lost, as the Compute page says it; a skeleton of the same width until the Compute answers. */
-function StatusCell({ facts }: { facts?: ServerFacts | null }) {
+function StatusCell({ facts, usage }: { facts?: ServerFacts | null; usage?: ServerUsage }) {
     if (facts === undefined) return <span className="skel status-skel" />;
     if (facts === null) return <span className="nodata">–</span>;
+    const status = serverStatusCell(facts.state, usage);
+    // A Server past a level is still online; the word it shows instead names the use.
     return (
-        <span className="status">
-            <span className={cn("dot", facts.state === "online" ? "ok" : "danger")} />
-            {SERVER_STATE_WORDS[facts.state]}
+        <span className="status" title={facts.state === "online" && status.tone !== "ok" ? "Online" : undefined}>
+            <span className={cn("dot", status.tone)} />
+            {status.text}
         </span>
     );
 }
@@ -125,16 +134,19 @@ export const ServersTable = memo(function ServersTable({
                         <tr key={row.key}>
                             <td className="c-name">
                                 <Link
-                                    href={`/compute/${row.computeId}`}
+                                    href={serverPath(row.computeId, row.name)}
                                     className="stack-2 focus-visible:focus-ring"
-                                    aria-label={`${row.name}, open its Compute`}
+                                    aria-label={`Open Server ${row.name}`}
+                                    title={row.name}
                                 >
                                     <span>{row.name}</span>
                                     <span>{row.usage ? serverSize(row.usage) : (row.facts?.size ?? "No data")}</span>
                                 </Link>
                             </td>
                             <td className="soft c-compute">
-                                <span className="truncate">{row.computeName}</span>
+                                <span className="truncate" title={`Compute ${row.computeName}`}>
+                                    {row.computeName}
+                                </span>
                             </td>
                             <td>
                                 <MeterCell label="CPU" share={row.usage && shareOf(row.usage, "cpu")} stat="cpu" />
@@ -154,7 +166,10 @@ export const ServersTable = memo(function ServersTable({
                             </td>
                             {states && (
                                 <td className="c-status">
-                                    <StatusCell facts={statesLoaded ? (row.facts ?? null) : undefined} />
+                                    <StatusCell
+                                        facts={statesLoaded ? (row.facts ?? null) : undefined}
+                                        usage={row.usage}
+                                    />
                                 </td>
                             )}
                         </tr>

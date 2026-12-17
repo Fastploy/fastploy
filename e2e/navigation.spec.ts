@@ -44,7 +44,7 @@ test.describe("the command palette", () => {
         const palette = page.getByRole("dialog");
         await untilVisible(() => page.keyboard.press("ControlOrMeta+k"), palette);
         await palette.getByPlaceholder("Search Apps, Projects, pages and actions").fill(seed.acme.projectName);
-        await palette.getByRole("option", { name: seed.acme.projectName, exact: true }).click();
+        await palette.getByRole("option", { name: `${seed.acme.projectName} Project`, exact: true }).click();
         await expect(page).toHaveURL(environmentPath(seed.acme));
         await expect(page.getByRole("heading", { name: `${seed.acme.projectName}, Production` })).toBeVisible();
     });

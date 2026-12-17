@@ -133,7 +133,7 @@ it("merges what is wrong per App, worst first, and adds failed Apps that no Aler
             subject: "api · Shop · Staging",
             detail: "Port 80, not 8080.",
             href: "/shop/env-2/api/deployments",
-            logsHref: "/shop/env-2/api/deployments?logs=d1",
+            logsHref: "/deployments/d1",
             alertIds: [],
             tone: "danger",
             at: "2026-09-16T11:00:00.000Z",

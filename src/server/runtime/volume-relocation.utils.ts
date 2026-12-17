@@ -1,6 +1,6 @@
 import { dateFormat } from "@/shared/format/date";
+import { formatBytes } from "@/shared/format/number";
 import { dataUpToWords, lossWindowWords } from "@/shared/utils/server-loss.utils";
-import { SizeConverter } from "@/shared/utils/size-converter.utils";
 import { CAUGHT_UP_MS } from "../backups/wal-archive.utils";
 
 const utc = dateFormat("UTC");
@@ -136,7 +136,7 @@ export function relocationWaitWords(server: string, moveAt: Date): string {
     return `If ${server} is still gone at ${formatDateTime(moveAt)}, Fastploy then restores the database on another Server by itself from its latest Backups.`;
 }
 
-const readable = (bytes: number) => SizeConverter.convertBytesToReadableSize(Math.max(bytes, 0));
+const readable = (bytes: number) => formatBytes(Math.max(bytes, 0));
 
 /** Why none of the Servers that may take the database over takes it now. */
 export function noTargetWords(

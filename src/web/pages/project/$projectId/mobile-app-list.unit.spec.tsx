@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { createTestApp } from "@/__tests__/app-test.utils";
+import type { PendingAppChange } from "@/shared/contracts/app/projects";
 import type { AppExtendedModel } from "@/shared/model/app-extended.model";
 import { useAppStatus } from "@/web/lib/states/zustand.states";
 import { MobileAppList, SelectionDock } from "./mobile-app-list";
@@ -16,10 +17,19 @@ const mocks = vi.hoisted(() => ({
     toastSuccess: vi.fn(),
     toastError: vi.fn(),
     canWriteApp: vi.fn((): boolean => true),
+    volumeUsage: [] as { appId: string; usedBytes: number; capacityBytes: number; isBaseVolume: boolean }[],
+    ramBytes: undefined as number | undefined,
 }));
 vi.mock("sonner", () => ({ toast: { success: mocks.toastSuccess, error: mocks.toastError } }));
-// Deleting, starting and stopping answer through the API.
+// Deleting, starting and stopping answer through the API, as do the Compute's disk and memory reports.
 vi.mock("@/web/lib/api/use-api", () => ({
+    useApiQuery: ({ path }: { path: string }) => ({
+        data: path.includes("volumes")
+            ? mocks.volumeUsage
+            : mocks.ramBytes === undefined
+              ? undefined
+              : { ramAbsolutBytes: mocks.ramBytes },
+    }),
     useApiMutation: ({ path }: { path: string }) => ({
         isPending: false,
         mutateAsync: (input: { params: { appId: string } }) => {
@@ -45,7 +55,15 @@ vi.mock("@/web/components/custom/app-status-indicator", () => ({ default: () => 
 const api = createTestApp({ id: "api", name: "API" });
 const web = createTestApp({ id: "web", name: "Web" });
 
-function List({ apps, onSelectApp = vi.fn() }: { apps: AppExtendedModel[]; onSelectApp?: (id: string) => void }) {
+function List({
+    apps,
+    pendingChanges = [],
+    onSelectApp = vi.fn(),
+}: {
+    apps: AppExtendedModel[];
+    pendingChanges?: PendingAppChange[];
+    onSelectApp?: (id: string) => void;
+}) {
     const select = useAppSelectMode(apps, "project-1");
     return (
         <>
@@ -57,7 +75,7 @@ function List({ apps, onSelectApp = vi.fn() }: { apps: AppExtendedModel[]; onSel
             <MobileAppList
                 apps={apps}
                 stacks={[]}
-                pendingChanges={[]}
+                pendingChanges={pendingChanges}
                 projectId="project-1"
                 environmentId="demo-environment"
                 select={select}
@@ -81,6 +99,8 @@ beforeEach(() => {
         vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })),
     );
     useAppStatus.setState({ appStatus: new Map(), isLoading: false });
+    mocks.volumeUsage = [];
+    mocks.ramBytes = undefined;
     mocks.canWriteApp.mockReturnValue(true);
 });
 
@@ -147,6 +167,58 @@ describe("MobileAppList", () => {
                 .updateAppStatus({ ...live("api"), deploymentStatus: "DEPLOYING", replicas: 3, readyReplicas: 2 }),
         );
         expect(card("API").textContent).not.toContain("Replicas");
+    });
+
+    it("asks a new App without a source for one, as the canvas does, and names why an App can't deploy", () => {
+        const problem = "olddb.DATABASE_URL can't be read: Configure the database TCP port in App ports.";
+        render(
+            <List
+                apps={[api, web]}
+                pendingChanges={[
+                    { appId: "api", name: "API", changes: ["New App"], isNew: true },
+                    { appId: "web", name: "Web", changes: [], isNew: false, problem },
+                ]}
+            />,
+        );
+        expect(card("API").textContent).toContain("Choose a source");
+        expect(card("Web").querySelector(".node-alert")?.textContent).toBe(problem);
+        expect(card("Web").querySelector(".node-alert")?.getAttribute("title")).toBe(problem);
+    });
+
+    it("ends a database's card with the disk it uses, or the memory an in-memory one uses while it runs", () => {
+        const GB = 1024 ** 3;
+        mocks.volumeUsage = [{ appId: "pg", usedBytes: 4.2 * GB, capacityBytes: 20 * GB, isBaseVolume: true }];
+        mocks.ramBytes = 182 * 1024 * 1024;
+        act(() => useAppStatus.getState().updateAppStatus({ ...live("redis"), readyReplicas: 1, replicas: 1 }));
+        render(
+            <List
+                apps={[
+                    createTestApp({ id: "pg", name: "Orders", appType: "POSTGRES" }),
+                    createTestApp({ id: "redis", name: "Cache", appType: "REDIS", memoryLimit: 512 }),
+                ]}
+            />,
+        );
+        expect(card("Orders").textContent).toContain("4.2 GB");
+        expect(card("Cache").textContent).toContain("182 MB");
+    });
+
+    it("ends a database's card with its Volumes' size, stored in MB, in GB, until the Compute reports", () => {
+        const volumes = (...sizes: number[]) =>
+            sizes.map((size, index) => ({ id: `v${index}`, size })) as AppExtendedModel["appVolumes"];
+        render(
+            <List
+                apps={[
+                    createTestApp({ id: "pg", name: "Orders", appType: "POSTGRES", appVolumes: volumes(10_240) }),
+                    createTestApp({ id: "ch", name: "Events", appType: "CLICKHOUSE", appVolumes: volumes(20_480) }),
+                    createTestApp({ id: "redis", name: "Cache", appType: "REDIS", appVolumes: volumes(200) }),
+                ]}
+            />,
+        );
+        expect(card("Orders").textContent).toContain("10 GB");
+        expect(card("Events").textContent).toContain("20 GB");
+        expect(card("Orders").textContent).not.toContain("10240");
+        // An in-memory database's disk says nothing of how full it is.
+        expect(card("Cache").textContent).not.toContain("200 MB");
     });
 
     it("picks Apps in select mode, with a check for the mark, and skips those it may not change", () => {

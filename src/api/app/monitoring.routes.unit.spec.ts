@@ -4,6 +4,7 @@ const mocks = vi.hoisted(() => ({
     apps: vi.fn(),
     volumes: vi.fn(),
     series: vi.fn(),
+    markers: vi.fn(),
     live: vi.fn(),
 }));
 vi.mock("@/server/compute/compute.service", () => ({ default: { getAllForOrganization: mocks.computes } }));
@@ -16,7 +17,7 @@ vi.mock("@/server/apps/monitoring.service", () => ({
 }));
 vi.mock("@/server/metrics/metrics-history.service", async (importOriginal) => ({
     ...(await importOriginal<object>()),
-    default: { serverSeries: mocks.series },
+    default: { serverSeries: mocks.series, computeDeploymentMarkers: mocks.markers },
 }));
 vi.mock("@/server/metrics/usage-sampler.service", () => ({ default: { live: mocks.live } }));
 
@@ -126,7 +127,22 @@ describe("Monitoring on /api/app", () => {
         expect(status).toBe(200);
         expect(json).toEqual({ points: [point], markers: [] });
         expect(mocks.series).toHaveBeenCalledWith(["c-1"], "24h", "srv-1");
+        expect(mocks.markers).not.toHaveBeenCalled();
         expect((await call("GET", "/monitoring/series", { query: { range: "1y" } })).status).toBe(422);
+    });
+
+    it("marks the Deployments of the Apps the person may read on the summed history, never on one Server's", async () => {
+        mocks.series.mockResolvedValue([point]);
+        mocks.markers.mockResolvedValue([{ appId: "a", at: 900, label: "web deployed 0123456", result: "succeeded" }]);
+        const summed = await appApi(monitoringRoutes)("GET", "/monitoring/series", { query: { range: "1h" } });
+        expect(summed.json).toEqual({
+            points: [point],
+            markers: [{ at: 900, label: "web deployed 0123456", result: "succeeded" }],
+        });
+        expect(mocks.markers).toHaveBeenCalledWith(["c-1", "c-2"], "1h", { appIds: undefined });
+        const member = await appApi(monitoringRoutes, MEMBER)("GET", "/monitoring/series", { query: { range: "1h" } });
+        expect(member.json).toEqual({ points: [point], markers: [] });
+        expect(mocks.markers).toHaveBeenLastCalledWith(["c-1", "c-2"], "1h", { appIds: [] });
     });
 
     it("sums the Servers' usage now, or answers no point while no Compute answers", async () => {

@@ -1,7 +1,7 @@
 import * as z from "zod";
 import { defineContract } from "@/shared/api/contract";
 import { page, pageQuery } from "@/shared/api/paging";
-import { imageCopyZodModel } from "@/shared/model/deployment-info.model";
+import { deploymentInfoZodModel, imageCopyZodModel } from "@/shared/model/deployment-info.model";
 
 const DEPLOYMENT_STATUSES = [
     "PENDING",
@@ -34,10 +34,51 @@ const deploymentRow = z.object({
     /** Where a failed Deployment stopped: BUILD, IMAGE, PREDEPLOY, ROLLOUT or CONFIG. */
     failedStage: z.string().nullable(),
     imageCopy: imageCopyZodModel.nullable(),
+    /** How long its Build took; null for a Deployment that built nothing or whose Build has not finished. */
+    buildSeconds: z.number().int().nullable(),
     createdAt: z.date(),
 });
 
 export type DeploymentRow = z.infer<typeof deploymentRow>;
+
+/** Another Deployment of the App, by what it ran (a commit, or an image and its digest) and when it was requested. */
+const otherDeployment = deploymentInfoZodModel.pick({
+    deploymentId: true,
+    createdAt: true,
+    gitCommit: true,
+    image: true,
+    imageDigest: true,
+});
+
+const deploymentPage = z.object({
+    app: z.object({
+        id: z.string(),
+        name: z.string(),
+        projectId: z.string(),
+        projectName: z.string(),
+        environmentId: z.string(),
+        environmentName: z.string(),
+    }),
+    deployment: deploymentInfoZodModel,
+    /** When each step started and ended, as far as the Deployment got; its latest rollout's for a restarted one. */
+    times: z.object({
+        requestedAt: z.date(),
+        buildStartedAt: z.date().nullable(),
+        buildFinishedAt: z.date().nullable(),
+        rolloutStartedAt: z.date().nullable(),
+        /** When every Replica of it was available, so it served. */
+        liveAt: z.date().nullable(),
+        rolloutEndedAt: z.date().nullable(),
+    }),
+    /** Its live Replicas on each Server, and how many of them are ready. */
+    replicas: z.array(z.object({ server: z.string(), replicas: z.number().int(), ready: z.number().int() })),
+    /** The Deployment that ran before it, which it replaces. */
+    previous: otherDeployment.nullable(),
+    /** The Deployment the App runs now, when that is another one. */
+    serving: otherDeployment.nullable(),
+});
+
+export type DeploymentPage = z.infer<typeof deploymentPage>;
 
 export const deploymentsContracts = {
     listDeployments: defineContract({
@@ -71,5 +112,17 @@ export const deploymentsContracts = {
             failedLastDayStillRunning: z.number().int(),
         }),
         access: { kind: "signedIn" },
+    }),
+    getDeployment: defineContract({
+        surface: "app",
+        method: "GET",
+        path: "/deployments/:deploymentId",
+        summary: "One Deployment as its page shows it: its App, when each step ran, its Replicas and what it replaces",
+        params: z.object({ deploymentId: z.string().uuid() }),
+        response: deploymentPage,
+        access: {
+            kind: "inHandler",
+            reason: "The path names a Deployment without its App: the handler finds the App in the Organization and authorizes reading it.",
+        },
     }),
 };

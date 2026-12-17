@@ -1,7 +1,7 @@
 import { IconDownloadFilled as Download } from "@tabler/icons-react";
 import { appContracts } from "@/shared/contracts/app";
+import { formatBytes } from "@/shared/format/number";
 import type { ReturnedVolumeModel } from "@/shared/model/server-loss.model";
-import { SizeConverter } from "@/shared/utils/size-converter.utils";
 import { CollectionCard } from "@/web/components/custom/collection-card";
 import { CopyButton } from "@/web/components/custom/copy-button";
 import { RelativeTime } from "@/web/components/custom/relative-time";
@@ -53,7 +53,7 @@ function ReturnedCopy({ copy }: { copy: ReturnedVolumeModel }) {
                     </StatusBadge>
                 </div>
                 <p className="text-copy-13 text-muted-foreground">
-                    On {copy.serverName} · {SizeConverter.convertBytesToReadableSize(copy.sizeBytes)} · set apart{" "}
+                    On {copy.serverName} · {formatBytes(copy.sizeBytes)} · set apart{" "}
                     <RelativeTime at={copy.createdAt} />
                     {copy.expiresAt && ` · deleted ${formatDateTime(copy.expiresAt)}`}
                 </p>

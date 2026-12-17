@@ -16,7 +16,7 @@ import type { AppLiveStatusModel } from "@/shared/model/app-live-status.model";
 import type { ReplicaPlacement } from "@/shared/model/replica-info.model";
 import { TooltipProvider } from "@/web/components/ui/tooltip";
 import { notReadyNote, replicaSummary } from "@/web/lib/utils/app-replicas.utils";
-import AppStatusSummary from "./app-status";
+import AppStatusSummary, { UsedBy } from "./app-status";
 
 /** Renders inside the tooltip provider the dashboard's shell gives every page, for the private domain's hint. */
 const render = (ui: ReactElement, options: RenderOptions = {}) => {
@@ -35,7 +35,9 @@ const mocks = vi.hoisted(() => ({
     appStatus: new Map<string, unknown>(),
     openTab: vi.fn(),
     deploy: vi.fn(),
+    replicaCpu: new Map<string, number[]>(),
 }));
+vi.mock("./use-replica-cpu", () => ({ useReplicaCpu: () => mocks.replicaCpu }));
 vi.mock("@/web/lib/hooks/use-deploy-app", () => ({ useDeployApp: () => mocks.deploy }));
 vi.mock("@/web/lib/states/zustand.states", () => ({
     useAppStatus: (selector: (state: { appStatus: Map<string, unknown> }) => unknown) =>
@@ -73,6 +75,7 @@ const route = (hostname: string, status: string) => ({
 
 afterEach(() => {
     mocks.appStatus.clear();
+    mocks.replicaCpu.clear();
     cleanup();
     vi.clearAllMocks();
 });
@@ -127,7 +130,7 @@ describe("AppStatusSummary", () => {
         expect(screen.getByText("None")).toBeTruthy();
     });
 
-    it("shows Replicas, domains with their status, and the last Deployment that opens the Deployments tab", () => {
+    it("shows Replicas, the first domain with TLS and a chip for the rest, and the last Deployment that opens the Deployments tab", () => {
         mocks.appStatus.set(
             "demo-app",
             live({
@@ -150,15 +153,28 @@ describe("AppStatusSummary", () => {
         expect(screen.getByRole("link", { name: /web\.example\.com/ }).getAttribute("href")).toBe(
             "https://web.example.com/",
         );
-        expect(screen.getByText("Live")).toBeTruthy();
-        expect(screen.queryByRole("link", { name: /new\.example\.com/ })).toBeNull();
-        expect(screen.getByText("Waiting for DNS")).toBeTruthy();
+        expect(screen.getByText("TLS")).toBeTruthy();
+        expect(screen.queryByText("new.example.com")).toBeNull();
+        expect(screen.getByRole("button", { name: "+1" })).toBeTruthy();
 
         const last = screen.getByRole("button", { name: /Deployed/ });
         expect(last.textContent).toContain("1 hour ago");
         expect(screen.getByText("1 hour ago").getAttribute("title")).toMatch(/UTC$/);
         fireEvent.click(last);
         expect(mocks.openTab).toHaveBeenCalledWith("deployments");
+        cleanup();
+
+        // A domain not serving yet is no link, and says what it waits for instead of TLS.
+        render(
+            <AppStatusSummary
+                app={createTestApp({ appType: "APP", domains: [route("new.example.com", "PENDING_DNS")] })}
+                everDeployed
+                connectsTo={[]}
+            />,
+        );
+        expect(screen.queryByRole("link", { name: /new\.example\.com/ })).toBeNull();
+        expect(screen.getByText("Waiting for DNS")).toBeTruthy();
+        expect(screen.queryByText("TLS")).toBeNull();
     });
 
     it("says a partly ready App is Running with how many Replicas are ready, and folds the runtime's reason", () => {
@@ -170,7 +186,7 @@ describe("AppStatusSummary", () => {
         const summary = screen.getByText("2 of 3 Replicas ready");
         expect(summary.className).toContain("warn-text");
         // The note sits right under the heading that counts them.
-        expect(summary.closest("h3")?.nextElementSibling?.firstElementChild?.textContent).toBe(
+        expect(summary.closest(".sp-heading")?.nextElementSibling?.firstElementChild?.textContent).toBe(
             "The App runs on the ready ones. Logs below say why.",
         );
         const details = screen.getByText("Technical details").closest("details") as HTMLDetailsElement;
@@ -184,13 +200,28 @@ describe("AppStatusSummary", () => {
             "demo-app",
             live({ deploymentStatus: "UNKNOWN", replicas: 1, readyReplicas: 0, serverReason: reason }),
         );
-        render(<AppStatusSummary app={createTestApp({ appType: "POSTGRES" })} everDeployed connectsTo={[]} />);
+        render(<AppStatusSummary app={createTestApp({ appType: "APP" })} everDeployed connectsTo={[]} />);
         expect(screen.getByText(reason).closest("section")?.querySelector("h3")?.textContent).toBe("Unknown");
         expect(screen.queryByText("Technical details")).toBeNull();
         expect(screen.queryByText(/^[0-9]+ Replicas?$/)).toBeNull();
+        cleanup();
+
+        // A database's header has its status and private domain: its Overview keeps only what to do, then its usage.
+        render(
+            <AppStatusSummary
+                app={createTestApp({ appType: "POSTGRES" })}
+                everDeployed
+                connectsTo={[]}
+                usage={<p>Usage</p>}
+            />,
+        );
+        expect(screen.getByText(reason)).toBeTruthy();
+        expect(screen.queryByRole("heading")).toBeNull();
+        expect(screen.queryByText("Private domain")).toBeNull();
+        expect(screen.getByText("Usage")).toBeTruthy();
     });
 
-    it("says a stopped App is stopped since it was stopped, and a database has no domains row", () => {
+    it("says a stopped App is stopped since it was stopped", () => {
         mocks.appStatus.set(
             "demo-app",
             live({
@@ -200,10 +231,9 @@ describe("AppStatusSummary", () => {
                 stoppedAt: new Date(Date.now() - 120_000).toISOString(),
             }),
         );
-        render(<AppStatusSummary app={createTestApp({ appType: "POSTGRES" })} everDeployed connectsTo={[]} />);
+        render(<AppStatusSummary app={createTestApp({ appType: "APP" })} everDeployed connectsTo={[]} />);
         expect(screen.getAllByText("Stopped")).toHaveLength(2);
         expect(screen.getByRole("button", { name: /Stopped/ }).textContent).toContain("2 minutes ago");
-        expect(screen.queryByText("Domains")).toBeNull();
         cleanup();
 
         // A deploy that keeps it stopped reads Building from its own time; a stale Stop time never shows beside it.
@@ -216,7 +246,7 @@ describe("AppStatusSummary", () => {
                 stoppedAt: new Date(Date.now() - 3 * 86_400_000).toISOString(),
             }),
         );
-        render(<AppStatusSummary app={createTestApp({ appType: "POSTGRES" })} everDeployed connectsTo={[]} />);
+        render(<AppStatusSummary app={createTestApp({ appType: "APP" })} everDeployed connectsTo={[]} />);
         expect(screen.getByRole("button", { name: /Building/ }).textContent).toContain("1 minute ago");
     });
 
@@ -226,16 +256,23 @@ describe("AppStatusSummary", () => {
             live({ deploymentStatus: "DEPLOYING", replicas: 2, readyReplicas: 2, confirming: true }),
         );
         render(<AppStatusSummary app={createTestApp({ appType: "APP" })} everDeployed connectsTo={[]} />);
-        expect(screen.getByText("2 Replicas").closest("h3")?.nextElementSibling?.textContent).toBe(
+        expect(screen.getByText("2 Replicas").closest(".sp-heading")?.nextElementSibling?.textContent).toBe(
             "Every Replica is ready. Fastploy checks they stay up before the deploy is done.",
         );
         cleanup();
         mocks.appStatus.set("demo-app", live({ deploymentStatus: "DEPLOYED", replicas: 2, readyReplicas: 2 }));
         render(<AppStatusSummary app={createTestApp({ appType: "APP" })} everDeployed connectsTo={[]} />);
         expect(screen.queryByText(/checks they stay up/)).toBeNull();
+        cleanup();
+
+        // Still bringing them up: the heading says the rollout, in the warn colour.
+        mocks.appStatus.set("demo-app", live({ deploymentStatus: "DEPLOYING", replicas: 3, readyReplicas: 2 }));
+        render(<AppStatusSummary app={createTestApp({ appType: "APP" })} everDeployed connectsTo={[]} />);
+        const heading = screen.getByRole("heading", { name: "Deploying · 2 of 3 Replicas" });
+        expect(heading.firstElementChild?.className).toContain("warn-text");
     });
 
-    it("lists each Replica with the Server it runs on and its state, from the live status that counts them", () => {
+    it("lists each Replica with the Server it runs on and its CPU, or its state while it does not serve", () => {
         const replica = (patch: Partial<ReplicaPlacement>): ReplicaPlacement => ({
             replicaId: "r-1",
             serverName: "server-a",
@@ -252,14 +289,30 @@ describe("AppStatusSummary", () => {
             replica({ replicaId: "r-4", serverName: "server-d", serverReach: "LOST" }),
         ];
         mocks.appStatus.set("demo-app", live({ replicas: 2, readyReplicas: 1, placement }));
+        mocks.replicaCpu.set("r-1", [0.1, 0.123]);
+        mocks.replicaCpu.set("r-2", [0.2, 0.3]);
         render(<AppStatusSummary app={createTestApp({ appType: "APP" })} everDeployed connectsTo={[]} />);
         const rows = within(screen.getByRole("list", { name: "Replica placement" })).getAllByRole("listitem");
         expect(rows.map((row) => row.textContent)).toEqual([
-            "server-aReadyReplica 1",
-            "server-bNot readyReplica 2",
-            "server-cStartingReplica 3",
-            "server-dServer lostReplica 4",
+            "server-a0.12 CPU",
+            "server-bNot ready",
+            "server-cStarting",
+            "server-dServer lost",
         ]);
+        // A line of the CPU for the Replica that serves; one that does not keeps the card's shape, drawn empty.
+        const [serving, waiting] = rows.map((row) => row.querySelector("svg.spark"));
+        expect(serving?.querySelector("path.line")?.getAttribute("d")).not.toBe("");
+        expect(waiting?.getAttribute("class")).toBe("spark warn");
+        expect(waiting?.querySelector("path.line")?.getAttribute("d")).toBe("");
+        expect(rows[1].querySelector(".end")?.className).toContain("warn-text");
+        expect(rows[3].querySelector(".end")?.className).toContain("danger-text");
+        cleanup();
+        mocks.replicaCpu.clear();
+
+        // A Replica the Compute has not measured yet says it is ready until its first reading.
+        mocks.appStatus.set("demo-app", live({ replicas: 1, readyReplicas: 1, placement: [replica({})] }));
+        render(<AppStatusSummary app={createTestApp({ appType: "APP" })} everDeployed connectsTo={[]} />);
+        expect(screen.getByRole("listitem").textContent).toBe("server-aReady");
         cleanup();
 
         // Scaled to two: the list shows both Replicas the moment the count reads 2/2.
@@ -323,6 +376,47 @@ describe("AppStatusSummary", () => {
         expect(screen.getByText("spread over 3 Servers")).toBeTruthy();
     });
 
+    it("says what each Replica reserves, else the most it may use", () => {
+        render(
+            <AppStatusSummary
+                app={createTestApp({ appType: "APP", cpuReservation: 500, memoryReservation: 512, cpuLimit: 1000 })}
+                everDeployed
+                connectsTo={[]}
+            />,
+        );
+        expect(screen.getByText("Scale").nextElementSibling?.textContent).toBe("0.5 CPU · 512 MB per Replica");
+        cleanup();
+        render(
+            <AppStatusSummary
+                app={createTestApp({
+                    appType: "APP",
+                    cpuReservation: null,
+                    memoryReservation: null,
+                    cpuLimit: null,
+                    memoryLimit: 256,
+                })}
+                everDeployed
+                connectsTo={[]}
+            />,
+        );
+        expect(screen.getByText("Scale").nextElementSibling?.textContent).toBe("256 MB per Replica");
+        cleanup();
+        render(
+            <AppStatusSummary
+                app={createTestApp({
+                    appType: "APP",
+                    cpuReservation: null,
+                    memoryReservation: null,
+                    cpuLimit: null,
+                    memoryLimit: null,
+                })}
+                everDeployed
+                connectsTo={[]}
+            />,
+        );
+        expect(screen.getByText("Shares its Servers")).toBeTruthy();
+    });
+
     it("says an App that never deployed has no Deployment yet", () => {
         render(<AppStatusSummary app={createTestApp({ appType: "APP" })} everDeployed={false} connectsTo={[]} />);
         expect(screen.getByText("Not deployed yet")).toBeTruthy();
@@ -333,24 +427,44 @@ describe("AppStatusSummary", () => {
 describe("Connects to", () => {
     const app = createTestApp({ appType: "APP", environmentId: "env-1" });
     const projectApps = [
-        { id: "db", name: "postgres", environmentId: "env-1", appType: "POSTGRES" },
-        { id: "cache", name: "redis", environmentId: "env-1", appType: "REDIS" },
-        { id: "other-db", name: "staging-db", environmentId: "env-2", appType: "POSTGRES" },
-        { id: "web", name: "web", environmentId: "env-1", appType: "APP" },
+        { id: "db", name: "postgres", environmentId: "env-1", appType: "POSTGRES", iconSource: null },
+        { id: "cache", name: "redis", environmentId: "env-1", appType: "REDIS", iconSource: null },
+        { id: "other-db", name: "staging-db", environmentId: "env-2", appType: "POSTGRES", iconSource: null },
+        { id: "web", name: "web", environmentId: "env-1", appType: "APP", iconSource: null },
     ];
 
-    it("links each App the variables reach, with the variables that reach it", () => {
+    it("gives each App the variables reach a chip with its mark that opens it, and counts those past three", () => {
         render(
             <AppStatusSummary
                 app={app}
                 everDeployed
-                connectsTo={[{ appId: "cache", name: "redis", variables: ["REDIS_URL"] }]}
+                connectsTo={[
+                    { appId: "cache", name: "redis", variables: ["REDIS_URL"] },
+                    { appId: "db", name: "postgres", variables: ["DATABASE_URL"] },
+                    { appId: "web", name: "web", variables: ["WEB_HOST"] },
+                    { appId: "api", name: "api", variables: ["API_HOST"] },
+                ]}
+                projectApps={projectApps}
             />,
             { wrapper: createTestRouter().wrapper },
         );
-        expect(screen.getByRole("link", { name: "redis" })).toBeTruthy();
-        expect(screen.getByText("REDIS_URL")).toBeTruthy();
+        const chip = screen.getByRole("link", { name: "redis, by REDIS_URL" });
+        expect(chip.className).toContain("chip");
+        expect(chip.textContent).toBe("redis");
+        expect(chip.querySelector("img")?.getAttribute("src")).toMatch(/redis/i);
+        expect(screen.getByRole("button", { name: "+1" })).toBeTruthy();
+        expect(screen.queryByRole("link", { name: /^api/ })).toBeNull();
         expect(screen.queryByRole("button", { name: /Connect a database/ })).toBeNull();
+    });
+
+    it("names an App a Compose service depends on without a variable, and says when it reaches none", () => {
+        const { rerender } = render(
+            <AppStatusSummary app={app} everDeployed connectsTo={[{ appId: "db", name: "postgres", variables: [] }]} />,
+            { wrapper: createTestRouter().wrapper },
+        );
+        expect(screen.getByRole("link", { name: "postgres" }).textContent).toBe("postgres");
+        rerender(<AppStatusSummary app={app} everDeployed connectsTo={[]} />);
+        expect(screen.getByText("No other App yet")).toBeTruthy();
     });
 
     it("connects a database of the Environment in one action and offers to deploy", async () => {
@@ -379,5 +493,28 @@ describe("Connects to", () => {
         fireEvent.click(screen.getByRole("menuitem", { name: "postgres" }));
         await waitFor(() => expect(api.calls).toHaveLength(1));
         expect(api.calls[0].body).toEqual({ databaseAppId: "db" });
+    });
+});
+
+describe("Used by", () => {
+    const db = createTestApp({ appType: "POSTGRES", projectId: "p", environmentId: "env-1" });
+
+    it("lists each App that reaches the database with its variables, opening it", () => {
+        render(
+            <UsedBy
+                app={db}
+                usedBy={[
+                    { appId: "web", name: "web", variables: ["DATABASE_URL"] },
+                    { appId: "worker", name: "worker", variables: [] },
+                ]}
+            />,
+            { wrapper: createTestRouter().wrapper },
+        );
+        const rows = within(screen.getByRole("region", { name: "Used by" })).getAllByRole("link");
+        expect(rows.map((row) => row.textContent)).toEqual(["webDATABASE_URL", "worker"]);
+        expect(rows[0].getAttribute("href")).toContain("/web");
+        cleanup();
+        render(<UsedBy app={db} usedBy={[]} />, { wrapper: createTestRouter().wrapper });
+        expect(screen.getByText("No App connects to it yet.")).toBeTruthy();
     });
 });

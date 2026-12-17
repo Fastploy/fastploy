@@ -390,9 +390,25 @@ describe("ProjectOverview", () => {
         }
     });
 
+    it("shows a phone the canvas's ways to start in an empty Environment, with no list to switch to", () => {
+        vi.stubGlobal(
+            "matchMedia",
+            vi.fn(() => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() })),
+        );
+        try {
+            renderOverview({ apps: [], stacks: [] });
+            expect(screen.getByRole("heading", { name: "Put something in Production" })).toBeTruthy();
+            expect(screen.queryByRole("radio", { name: "List" })).toBeNull();
+            expect(document.querySelector(".canvas-fab")).not.toBeNull();
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+
     it("invites the first App on an empty canvas with four ways to start, and keeps New in the dock", () => {
         renderOverview({ apps: [] });
-        expect(screen.getByText("Add your first App")).toBeTruthy();
+        expect(screen.getByRole("heading", { name: "Put something in Production" })).toBeTruthy();
+        expect(screen.getByRole("link", { name: "fastploy.yaml" }).getAttribute("href")).toBe("/docs/fastploy-yaml");
         for (const start of ["From a GitHub repo", "A database", "A container image", "Import Compose"])
             expect(screen.getByRole("button", { name: new RegExp(`^${start} `) })).toBeTruthy();
         expect(screen.getAllByRole("button", { name: "New" })).toHaveLength(1);

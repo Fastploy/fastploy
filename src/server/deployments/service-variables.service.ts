@@ -1,7 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import { DATABASE_BACKUP_APP_TYPES } from "@/shared/model/backup-policy-edit.model";
 import { ServiceException } from "@/shared/model/service.exception.model";
-import { referenceName } from "@/shared/utils/reference-variable.utils";
+import { databaseReferenceNames, referenceName } from "@/shared/utils/reference-variable.utils";
 import { ResourceNameUtils } from "@/shared/utils/resource-name.utils";
 import dataAccess from "../adapters/db.client";
 import { AppTemplateUtils } from "../apps/app-template.utils";
@@ -90,7 +90,7 @@ class ServiceVariablesService {
                 endpoints.add(`${poolerHostname(service.app.id)}:${POOLER_PORTS.transaction}`);
                 continue;
             }
-            const [host, port] = service ? [builtIn(service, "HOST"), builtIn(service, "PORT")] : [];
+            const [host, port] = service ? [builtIn(service, "HOST"), namedBuiltIn(service, reference, "PORT")] : [];
             if (host && port) endpoints.add(`${host}:${port}`);
         }
         return [...endpoints];
@@ -112,7 +112,7 @@ class ServiceVariablesService {
             throw new ServiceException(`These references depend on each other: ${[...chain, key].join(" → ")}.`);
         const service = await lookup.directory(reference.service);
         if (!service) return undefined;
-        if (!Object.hasOwn(service.variables, reference.name)) return builtIn(service, reference.name);
+        if (!Object.hasOwn(service.variables, reference.name)) return namedBuiltIn(service, reference);
         const value = service.variables[reference.name];
         const services = await this.resolveAll(lookup, referenceVariables([value]), [...chain, key]);
         return resolveDeploymentVariables({ app: { value }, shared: lookup.shared, services }).variables.value;
@@ -136,13 +136,21 @@ function group(values: Record<string, EnvVariables>, { service, name }: Referenc
     if (value !== undefined) values[service] = { ...values[service], [name]: value };
 }
 
+/** A database's settings that can't make its value name the reference, so people know which one to fix. */
+function namedBuiltIn(service: Service, reference: ReferenceVariable, name = reference.name) {
+    try {
+        return builtIn(service, name);
+    } catch (error) {
+        if (!(error instanceof ServiceException)) throw error;
+        throw new ServiceException(`${reference.service}.${reference.name} can't be read: ${error.message}`);
+    }
+}
+
 /** The names `builtIn` answers for the App. */
 function builtInNames(app: ServiceApp): string[] {
     const general = ["HOST", ...(app.appPorts[0] ? ["PORT"] : []), ...(app.domains[0] ? ["URL", "PUBLIC_HOST"] : [])];
     if (app.appType === "APP") return general;
-    if (app.appType === "REDIS") return [...general, "PORT", "PASSWORD", "URL"];
-    const pooled = app.appType === "POSTGRES" && app.connectionPooling ? ["POOLED_URL"] : [];
-    return [...general, "PORT", "PASSWORD", "DATABASE_URL", ...pooled, "USER", "DATABASE"];
+    return [...general, ...databaseReferenceNames(app)];
 }
 
 /**

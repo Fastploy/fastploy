@@ -5,9 +5,9 @@ import { ConfirmDialog } from "@/web/components/custom/confirm-dialog";
 import DeploymentActivityWatcher from "@/web/components/custom/deployment-activity-panel";
 import { GenericDialog } from "@/web/components/custom/generic-dialog";
 import { InputDialog } from "@/web/components/custom/input-dialog";
-import { PageSkeleton } from "@/web/components/custom/page-header";
 import PageViewport from "@/web/components/custom/page-viewport";
 import { PublicPage } from "@/web/components/custom/public-page";
+import { RouteSkeleton } from "@/web/components/custom/route-skeleton";
 import TimeZoneProvider from "@/web/components/custom/time-zone-provider";
 import { Toaster } from "@/web/components/ui/sonner";
 import { TooltipProvider } from "@/web/components/ui/tooltip";
@@ -22,7 +22,7 @@ import { Sidebar } from "./shell/sidebar";
 function Page() {
     return (
         <PageViewport>
-            <Suspense fallback={<PageSkeleton />}>
+            <Suspense fallback={<RouteSkeleton />}>
                 <Outlet />
             </Suspense>
         </PageViewport>
@@ -58,7 +58,7 @@ function Frame() {
             <AppFrame prefs={readSidebarPrefs(documentCookies())} sidebar={null}>
                 <header className="topbar" />
                 <PageViewport>
-                    <PageSkeleton />
+                    <RouteSkeleton />
                 </PageViewport>
             </AppFrame>
         );

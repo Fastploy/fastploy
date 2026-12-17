@@ -62,10 +62,10 @@ export default function RouteAuthPage() {
                         <PublicMark icon={IconLockFilled} tone="danger" />
                         <PublicTitle title="No access to this App" lede={problem} />
                         <div className="pb-stack">
-                            <Button size="lg" asChild>
+                            <Button asChild>
                                 <Link href="/">Back to Overview</Link>
                             </Button>
-                            <SwitchAccountButton returnTo={here} variant="ghost" size="lg" />
+                            <SwitchAccountButton returnTo={here} variant="ghost" />
                         </div>
                     </>
                 ) : (

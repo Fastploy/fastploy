@@ -109,7 +109,7 @@ describe("EnvironmentSwitcher", () => {
         renderSwitcher();
         expect(screen.getByRole("button", { name: "Environment: Production" })).toBeTruthy();
         openMenu();
-        expect(screen.getByText("Staging · Main")).toBeTruthy();
+        expect(screen.getByText("Staging · Compute Main")).toBeTruthy();
         fireEvent.click(screen.getByRole("menuitem", { name: /^Staging/ }));
         expect(routing.navigate).toHaveBeenCalledWith(
             expect.objectContaining({
@@ -208,7 +208,7 @@ describe("EnvironmentSwitcher", () => {
         renderSwitcher();
         openMenu();
         fireEvent.click(screen.getByRole("menuitem", { name: /Environment settings/ }));
-        expect(screen.getByText("Production · runs on Main")).toBeTruthy();
+        expect(screen.getByText("Production · runs on Compute Main")).toBeTruthy();
         await act(async () => fireEvent.click(screen.getByRole("switch")));
         expect(callsOf(appContracts.setEnvironmentProtection)[0]).toMatchObject({
             params: { environmentId: "production" },
@@ -350,7 +350,7 @@ it("offers Export to fastploy.yaml only for an Environment whose Apps are in no 
             computeResources={[] as never}
             selectedEnvironmentId="production"
             canManage
-            hasFileStack
+            fileStackHref="/project-1/production/stacks/stack-1"
         />,
     );
     openMenu();
@@ -371,4 +371,28 @@ it("offers Export to fastploy.yaml only for an Environment whose Apps are in no 
     openMenu();
     fireEvent.click(await screen.findByRole("menuitem", { name: /Export to fastploy.yaml/ }));
     expect(await screen.findByText("Exporting Production")).toBeTruthy();
+});
+
+it("opens the fastploy.yaml Stack of the Environment from its menu, for those who only read it too", async () => {
+    render(
+        <EnvironmentSwitcher
+            projectId="project-1"
+            project={{ id: "project-1", name: "Lab" } as never}
+            environments={[production] as never}
+            computeResources={[] as never}
+            selectedEnvironmentId="production"
+            canManage={false}
+            fileStackHref="/project-1/production/stacks/stack-1"
+        />,
+    );
+    openMenu();
+    const stack = await screen.findByRole("menuitem", { name: "fastploy.yaml Stack" });
+    expect(stack.getAttribute("href")).toBe("/project-1/production/stacks/stack-1");
+    expect(screen.queryByRole("menuitem", { name: /Environment settings/ })).toBeNull();
+    cleanup();
+
+    renderSwitcher();
+    openMenu();
+    await screen.findByRole("menuitem", { name: /Environment settings/ });
+    expect(screen.queryByRole("menuitem", { name: "fastploy.yaml Stack" })).toBeNull();
 });

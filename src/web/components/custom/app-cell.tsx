@@ -20,7 +20,8 @@ function cellWords(cell: CellState, status: DeploymentStatus | undefined, enviro
 
 /**
  * One App as the design's cell: its glyph, its live state on the bottom edge, its name and state on hover. `mark`
- * draws the App's own logo instead of the glyph, as a Project card does.
+ * draws the App's own logo instead of the glyph, as a Project card does; `named` writes the name beside it, where a
+ * row has the room.
  */
 export function AppCell({
     href,
@@ -29,6 +30,7 @@ export function AppCell({
     cell,
     status,
     mark,
+    named = false,
 }: {
     href: string;
     name: string;
@@ -36,6 +38,7 @@ export function AppCell({
     cell: CellState;
     status: DeploymentStatus | undefined;
     mark?: ReactNode;
+    named?: boolean;
 }) {
     const { label, sub } = cellWords(cell, status, environmentName);
     return (
@@ -44,9 +47,10 @@ export function AppCell({
                 <Link
                     href={href}
                     aria-label={`${name} in ${environmentLabel(environmentName)}: ${label}`}
-                    className={cn("cell z-raised focus-visible:focus-ring", cell)}
+                    className={cn("cell z-raised focus-visible:focus-ring", cell, named && "named")}
                 >
                     {cell === "deploying" ? <Loader /> : (mark ?? <ProductIcon.app aria-hidden="true" />)}
+                    {named && <span className="cell-name">{name}</span>}
                 </Link>
             </TooltipTrigger>
             <TooltipContent>

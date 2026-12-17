@@ -127,6 +127,14 @@ function buildMayReadVault({ buildVariableNames, variables, vaultSelection, vaul
     );
 }
 
+/** The App's own variables whose value, with its references read, a deploy would change, new ones included. */
+export function changedVariableNames(current: AppExecutionModel, previous?: AppExecutionModel): string[] {
+    if (!previous) return [];
+    const now = deliveredVariables(current).variables;
+    const before = deliveredVariables(previous).variables;
+    return Object.keys(current.variables ?? {}).filter((name) => now[name] !== before[name]);
+}
+
 /** A change only the running App reads deploys its image again. */
 export function pendingChangesNeedBuild(changes: string[], current: AppExecutionModel, previous?: AppExecutionModel) {
     if (current.appType !== "APP" || !isGitSource(current.sourceType)) return false;

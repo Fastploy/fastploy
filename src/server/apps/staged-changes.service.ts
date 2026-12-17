@@ -65,7 +65,7 @@ class StagedChangesService {
         });
         const ids = owned.map(({ id }) => id);
         if (ids.length === 0) return new Map<string, StagedEntry[]>();
-        const [current, runningById] = await Promise.all([
+        const [{ snapshots: current }, runningById] = await Promise.all([
             appService.getSnapshotsForEnvironment(environmentId, ids),
             this.running(ids),
         ]);

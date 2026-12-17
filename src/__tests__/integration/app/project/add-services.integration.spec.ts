@@ -264,8 +264,8 @@ describe("adding services to an Environment", () => {
         rollout.mockRestore();
         const [appId = ""] = result.data as string[];
         const organizationId = auth.session?.organizationId ?? "";
-        const [variables] = (await appVariablesService.getForApps([appId])).values();
-        const [[name, value] = ["", ""], ...rest] = Object.entries(variables ?? {});
+        const stored = await ctx.getDataAccess().client.app.findUniqueOrThrow({ where: { id: appId } });
+        const [[name, value] = ["", ""], ...rest] = Object.entries(EnvVarUtils.decrypt(stored.encryptedVariables));
         expect(rest.length).toBeGreaterThan(0);
 
         await appVariablesService.setValues(appId, { [name]: null });

@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
     hostname: vi.fn(),
     fromTemplate: vi.fn(),
     backUpNewApps: vi.fn(),
+    lastBackups: vi.fn(),
     deploy: vi.fn(),
     pending: vi.fn(),
     listStaged: vi.fn(),
@@ -17,8 +18,7 @@ const mocks = vi.hoisted(() => ({
     computes: vi.fn(),
     installations: vi.fn(),
     stacks: vi.fn(),
-    imported: vi.fn(),
-    variables: vi.fn(),
+    connections: vi.fn(),
     vaultLink: vi.fn(),
     projects: vi.fn(),
     cardFacts: vi.fn(),
@@ -47,7 +47,9 @@ vi.mock("@/server/projects/project.service", () => ({
 }));
 vi.mock("@/server/apps/app-deletion.service", () => ({ default: {} }));
 vi.mock("@/server/apps/app-template.service", () => ({ default: { createAppFromTemplate: mocks.fromTemplate } }));
-vi.mock("@/server/backups/backup-policy.service", () => ({ default: { backUpNewApps: mocks.backUpNewApps } }));
+vi.mock("@/server/backups/backup-policy.service", () => ({
+    default: { backUpNewApps: mocks.backUpNewApps, getLastBackups: mocks.lastBackups },
+}));
 vi.mock("@/shared/templates/all.templates", () => ({
     allTemplates: [{ name: "Blog", templates: [{ appModel: { name: "Postgres" } }, { appModel: { name: "Ghost" } }] }],
     templateOptions: [],
@@ -64,9 +66,11 @@ vi.mock("@/server/projects/environment.service", () => ({ default: { getAllForPr
 vi.mock("@/server/compute/compute.service", () => ({ default: { getAllForOrganization: mocks.computes } }));
 vi.mock("@/server/connections/zeeli-vault-link.service", () => ({ default: { getView: mocks.vaultLink } }));
 vi.mock("@/server/stacks/stack.service", () => ({
-    default: { getAllForProject: mocks.stacks, getImportedConnections: mocks.imported },
+    default: { getAllForProject: mocks.stacks },
 }));
-vi.mock("@/server/apps/app-variables.service", () => ({ default: { getForApps: mocks.variables } }));
+vi.mock("@/server/projects/project-connections.service", () => ({
+    default: { forEnvironments: mocks.connections },
+}));
 
 import { createTestApp } from "@/__tests__/app-test.utils";
 import {
@@ -111,9 +115,9 @@ beforeEach(() => {
     mocks.computes.mockResolvedValue([{ id: "compute-1", name: "EU" }]);
     mocks.installations.mockResolvedValue([]);
     mocks.stacks.mockResolvedValue([]);
-    mocks.imported.mockResolvedValue([]);
-    mocks.variables.mockResolvedValue(new Map());
+    mocks.connections.mockResolvedValue(new Map());
     mocks.pending.mockResolvedValue([]);
+    mocks.lastBackups.mockResolvedValue([]);
     mocks.hostname.mockResolvedValue(undefined);
 });
 
@@ -127,17 +131,39 @@ describe("the Project canvas", () => {
     it("opens Production with the Apps the person may read, their edges, and each Compute's name only", async () => {
         mocks.apps.mockResolvedValue([
             app("api", "production", { appType: "APP" }),
-            app("db", "production"),
+            app("db", "production", { appType: "POSTGRES" }),
             app("worker", "production"),
             app("preview", "staging"),
         ]);
-        mocks.variables.mockResolvedValue(
+        const backup = {
+            appId: "db",
+            volumeId: null,
+            kind: "DATABASE_LOGICAL",
+            schedule: "0 3 * * *",
+            retentionMode: "COUNT",
+            retentionCount: 7,
+            retentionDays: null,
+            keepHourly: null,
+            keepDaily: null,
+            keepWeekly: null,
+            keepMonthly: null,
+            keepYearly: null,
+            lastBackupAt: new Date("2026-12-07T03:00:00Z"),
+        };
+        mocks.lastBackups.mockResolvedValue([backup]);
+        mocks.connections.mockResolvedValue(
             new Map([
-                ["api", { DATABASE_URL: "postgres://user:secret@svc-db:5432/app" }],
-                ["db", {}],
+                [
+                    "production",
+                    [
+                        { source: "api", target: "db", variables: ["DATABASE_URL"] },
+                        { source: "db", target: "api", variables: [] },
+                        { source: "worker", target: "db", variables: ["DATABASE_URL"] },
+                        { source: "api", target: "worker", variables: ["WORKER_URL"] },
+                    ],
+                ],
             ]),
         );
-        mocks.imported.mockResolvedValue([{ source: "db", target: "api" }]);
         const { status, body } = await call("GET", `/projects/${PROJECT}/canvas`);
         expect(status).toBe(200);
         const canvas = body as Record<string, unknown> & { apps: { id: string }[] };
@@ -152,7 +178,11 @@ describe("the Project canvas", () => {
         expect(canvas.zeeliVaultLink).toBeNull();
         expect(JSON.stringify(body)).not.toContain("secret");
         expect(mocks.pending).toHaveBeenCalledWith("org-1", "production", ["api", "db"]);
+        expect(mocks.connections).toHaveBeenCalledWith("org-1", ["production"]);
         expect(mocks.vaultLink).not.toHaveBeenCalled();
+        // Only databases are asked about, and their schedules come back with when each last backed up.
+        expect(mocks.lastBackups).toHaveBeenCalledWith("org-1", ["db"]);
+        expect(canvas.backups).toEqual([{ ...backup, lastBackupAt: "2026-12-07T03:00:00.000Z" }]);
     });
 
     it("opens the Environment asked for, with its Zeeli Vault link for those who manage Environments", async () => {
@@ -361,21 +391,29 @@ describe("the Projects list", () => {
             public: appType === "APP",
             lastDeployment: { id: "d1", triggeredBy: "Ada" },
         });
-        mocks.cardFacts.mockResolvedValue({
-            facts: new Map([
+        mocks.cardFacts.mockResolvedValue(
+            new Map([
                 ["api", facts()],
                 ["db", facts("POSTGRES")],
                 ["api-stg", facts()],
             ]),
-            variables: new Map([
-                ["api", { DATABASE_URL: "${{db.DATABASE_URL}}" }],
-                ["db", {}],
+        );
+        mocks.connections.mockResolvedValue(
+            new Map([
+                [
+                    "production",
+                    [
+                        { source: "api", target: "db", variables: ["DATABASE_URL"] },
+                        { source: "worker", target: "db", variables: ["DATABASE_URL"] },
+                    ],
+                ],
             ]),
-        });
+        );
         mocks.computes.mockResolvedValue([{ id: "compute-1", name: "EU" }]);
         const { body } = await call("GET", "/projects");
-        // Only the Apps of the Environment the canvas opens on have their variables read.
-        expect(mocks.cardFacts).toHaveBeenCalledWith("org-1", ["api", "db", "api-stg"], new Set(["api", "db"]));
+        expect(mocks.cardFacts).toHaveBeenCalledWith("org-1", ["api", "db", "api-stg"]);
+        // Only the Environment each canvas opens on has its connections read.
+        expect(mocks.connections).toHaveBeenCalledWith("org-1", ["production"]);
         expect(body).toMatchObject({
             // Whether it holds data counts every App, not only the ones this person reads.
             projects: [

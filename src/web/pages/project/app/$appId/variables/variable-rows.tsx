@@ -11,11 +11,16 @@ import { parseDotenv } from "@/shared/utils/dotenv.utils";
 import { CopyButton } from "@/web/components/custom/copy-button";
 import type { VariableLock } from "@/web/components/custom/environment-variable-editor";
 import { IconEyeOffGlyph } from "@/web/components/custom/eye-off-glyph";
+import { MoreRows } from "@/web/components/custom/list-limit";
 import { SearchInput } from "@/web/components/custom/search-input";
 import { Button } from "@/web/components/ui/button";
+import { cn } from "@/web/lib/utils/utils";
 import { variableReference } from "./variable-rows.utils";
 
 const MASK = "••••••••••••";
+/** The list stops here until Show all; the filter searches every variable. */
+const SHOWN_VARIABLES = 10;
+const STAGED = "Changed, not deployed yet";
 
 /**
  * The variables to read, one row each, as the design's panel lists them: the name, then the value masked until it is
@@ -28,6 +33,8 @@ export function VariablesBrowse({
     canEdit,
     onEdit,
     hint,
+    referenceMark,
+    staged = [],
 }: {
     /** The section's heading, such as the App's name. */
     title: string;
@@ -37,6 +44,10 @@ export function VariablesBrowse({
     onEdit: () => void;
     /** A line under the toolbar, such as how references read. */
     hint?: ReactNode;
+    /** The mark of the App a variable's reference reads, when it reads one. */
+    referenceMark?: (name: string) => ReactNode;
+    /** Variables whose value changed since the running Deployment. */
+    staged?: string[];
 }) {
     const [filter, setFilter] = useState("");
     const [revealed, setRevealed] = useState(false);
@@ -85,6 +96,8 @@ export function VariablesBrowse({
                     empty={entries.length === 0 ? "No variables yet." : `No variable matches “${filter.trim()}”.`}
                     revealed={revealed}
                     lockOf={lockOf}
+                    referenceMark={referenceMark}
+                    staged={staged}
                 />
             </section>
         </>
@@ -96,18 +109,36 @@ function VariableList({
     empty,
     revealed,
     lockOf,
+    referenceMark,
+    staged,
 }: {
     entries: { name: string; value?: string }[];
     empty: string;
     revealed: boolean;
     lockOf: (name: string) => string | undefined;
+    referenceMark?: (name: string) => ReactNode;
+    staged: string[];
 }) {
     if (entries.length === 0) return <p className="text-copy-13 text-muted-foreground">{empty}</p>;
+    const changed = new Set(staged);
     return (
         <ul className="list-group" aria-label="Variables">
-            {entries.map(({ name, value }) => (
-                <VariableRow key={name} name={name} value={value} revealed={revealed} lock={lockOf(name)} />
-            ))}
+            <MoreRows
+                item
+                limit={SHOWN_VARIABLES}
+                noun="variables"
+                rows={entries.map(({ name, value }) => (
+                    <VariableRow
+                        key={name}
+                        name={name}
+                        value={value}
+                        revealed={revealed}
+                        lock={lockOf(name)}
+                        mark={referenceMark?.(name)}
+                        staged={changed.has(name)}
+                    />
+                ))}
+            />
         </ul>
     );
 }
@@ -118,23 +149,29 @@ function VariableRow({
     value,
     revealed,
     lock,
+    mark,
+    staged,
 }: {
     name: string;
     /** Undefined for a reader, who sees names only. */
     value?: string;
     revealed: boolean;
     lock?: string;
+    /** The referenced App's mark, in place of the link icon. */
+    mark?: ReactNode;
+    staged: boolean;
 }) {
     const [open, setOpen] = useState(false);
     const reference = value === undefined ? undefined : variableReference(value);
     const secret = value !== undefined && !reference && value !== "";
     return (
-        <li className="var-row">
-            <span className="var-key flex items-center gap-2" title={lock}>
+        <li className={cn("var-row", staged && "staged")}>
+            <span className="var-key flex items-center gap-2" title={lock ?? (staged ? STAGED : undefined)}>
                 {lock && <Lock aria-label={lock} className="size-3.5 shrink-0 text-tertiary" />}
                 <span className="truncate max-md:whitespace-normal max-md:wrap-anywhere">{name}</span>
+                {staged && <span className="sr-only">{STAGED}</span>}
             </span>
-            <VariableValue value={value} reference={reference} shown={revealed || open} />
+            <VariableValue value={value} reference={reference} shown={revealed || open} mark={mark} />
             <span className="var-tools">
                 {secret && (
                     <Button
@@ -159,10 +196,12 @@ function VariableValue({
     value,
     reference,
     shown,
+    mark,
 }: {
     value?: string;
     reference?: { service: string; name: string };
     shown: boolean;
+    mark?: ReactNode;
 }) {
     if (reference) {
         const shared = reference.service === "environment";
@@ -174,7 +213,7 @@ function VariableValue({
                         shared ? "A shared variable of the Environment" : `Updates when ${reference.service} changes`
                     }
                 >
-                    {shared ? <Shared aria-hidden="true" /> : <Linked aria-hidden="true" />}
+                    {shared ? <Shared aria-hidden="true" /> : (mark ?? <Linked aria-hidden="true" />)}
                     <span>
                         {reference.service}.{reference.name}
                     </span>

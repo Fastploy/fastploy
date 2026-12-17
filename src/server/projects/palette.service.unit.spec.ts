@@ -4,6 +4,7 @@ const mocks = vi.hoisted(() => ({
     appDomains: vi.fn(),
     deployments: vi.fn(),
     domains: vi.fn(),
+    stacks: vi.fn(),
 }));
 vi.mock("../adapters/db.client", () => ({
     default: {
@@ -11,6 +12,7 @@ vi.mock("../adapters/db.client", () => ({
             appDomain: { findMany: mocks.appDomains },
             appDeployment: { findMany: mocks.deployments },
             domain: { findMany: mocks.domains },
+            stack: { findMany: mocks.stacks },
         },
     },
 }));
@@ -69,8 +71,30 @@ beforeEach(() => {
         },
     ]);
     mocks.appDomains.mockResolvedValue([{ hostname: "web.example.com", appId: "app-web" }]);
-    mocks.deployments.mockResolvedValue([{ gitCommitHash: "abc1234", gitCommitMessage: "Fix", appId: "app-web" }]);
+    mocks.deployments.mockResolvedValue([
+        { id: "d-7", gitCommitHash: "abc1234", gitCommitMessage: "Fix", appId: "app-web" },
+    ]);
     mocks.domains.mockResolvedValue([{ id: "d-1", name: "example.com" }]);
+    mocks.stacks.mockResolvedValue([
+        {
+            id: "stack-shop",
+            name: "shop",
+            projectId: "shop",
+            environmentId: "shop-production",
+            environment: { name: "Production" },
+            configurationMode: "FILE",
+            sourcePath: "fastploy.yaml",
+        },
+        {
+            id: "stack-legacy",
+            name: "legacy",
+            projectId: "shop",
+            environmentId: "shop-production",
+            environment: { name: "Production" },
+            configurationMode: "IMPORTED",
+            sourcePath: null,
+        },
+    ]);
 });
 
 describe("the command palette's search", () => {
@@ -97,9 +121,30 @@ describe("the command palette's search", () => {
         expect(cms).toMatchObject({ sourceConfigured: false, deleting: true });
     });
 
+    it("lists without a search the Stacks of the Projects the person may read, leaving out those being deleted", async () => {
+        const found = await paletteService.search(member);
+        expect(mocks.stacks).toHaveBeenCalledWith(
+            expect.objectContaining({
+                where: { organizationId: "org-1", projectId: { in: ["shop"] }, lifecycleStatus: { not: "DELETING" } },
+            }),
+        );
+        const place = {
+            projectId: "shop",
+            projectName: "Shop",
+            environmentId: "shop-production",
+            environmentName: "Production",
+        };
+        expect(found.stacks).toEqual([
+            { id: "stack-shop", name: "shop", ...place, imported: false, path: "fastploy.yaml" },
+            { id: "stack-legacy", name: "legacy", ...place, imported: true, path: null },
+        ]);
+        expect((await paletteService.search(member, "shop")).stacks).toEqual([]);
+        expect(mocks.stacks).toHaveBeenCalledTimes(1);
+    });
+
     it("searches only the App domains and commits of those Apps, once per App domain and App, and sends no Projects or Apps again", async () => {
         const found = await paletteService.search(member, "abc1");
-        expect([found.projects, found.apps]).toEqual([[], []]);
+        expect([found.projects, found.apps, found.stacks]).toEqual([[], [], []]);
         expect(mocks.appDomains).toHaveBeenCalledWith(
             expect.objectContaining({
                 where: expect.objectContaining({ appId: { in: ["app-web"] } }),
@@ -108,7 +153,14 @@ describe("the command palette's search", () => {
         );
         const web = { appId: "app-web", appName: "web", projectId: "shop", environmentId: "shop-production" };
         expect(found.appDomains).toEqual([{ hostname: "web.example.com", ...web }]);
-        expect(found.commits).toEqual([{ sha: "abc1234", message: "Fix", ...web }]);
+        expect(found.commits).toEqual([{ sha: "abc1234", message: "Fix", deploymentId: "d-7", ...web }]);
+        // Each commit opens its newest Deployment.
+        expect(mocks.deployments).toHaveBeenCalledWith(
+            expect.objectContaining({
+                distinct: ["appId", "gitCommitHash"],
+                orderBy: [{ appId: "asc" }, { gitCommitHash: "asc" }, { sequence: "desc" }],
+            }),
+        );
         // Domains are an admin's.
         expect(found.domains).toEqual([]);
         expect(mocks.domains).not.toHaveBeenCalled();

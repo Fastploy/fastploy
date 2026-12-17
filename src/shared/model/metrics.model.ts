@@ -79,10 +79,30 @@ export const appMetricPointZodModel = z.object({
 
 export type AppMetricPoint = z.infer<typeof appMetricPointZodModel>;
 
-/** A Deployment drawn as a marker on an App's charts. */
-export const metricMarkerZodModel = z.object({ at: z.number(), label: z.string(), failed: z.boolean() });
+/** A Deployment drawn as a marker on an App's charts, coloured by how it ended or that it is still on its way. */
+export const metricMarkerZodModel = z.object({
+    at: z.number(),
+    label: z.string(),
+    result: z.enum(["succeeded", "failed", "deploying"]),
+});
 
 export type MetricMarker = z.infer<typeof metricMarkerZodModel>;
+
+/**
+ * The Organization's usage Alert levels that apply to an App, as its charts draw them: a share of its CPU and memory
+ * limits, and of its requests failing with 5xx. Only rules that are on.
+ */
+export const appAlertLevelsZodModel = z.object({
+    cpuPercent: z.number().nullable(),
+    memoryPercent: z.number().nullable(),
+    serverErrorsPercent: z.number().nullable(),
+});
+
+export type AppAlertLevels = z.infer<typeof appAlertLevelsZodModel>;
+
+/** One Replica's CPU now, from the live sample of its Compute. */
+export const replicaCpuZodModel = z.object({ replicaId: z.string(), cpuCores: z.number() });
+export type ReplicaCpu = z.infer<typeof replicaCpuZodModel>;
 
 /** A chart's points, oldest first, and the events drawn over them. */
 export type MetricSeries<P> = { points: P[]; markers: MetricMarker[] };

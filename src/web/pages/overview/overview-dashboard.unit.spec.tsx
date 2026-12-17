@@ -164,9 +164,7 @@ it("leads with a failure: the title, why it failed, and where it sits in its Pro
         "/shop/env-1/api/deployments",
     );
     expect(within(attention).getByText("The App listens on port 80, not 8080.")).toBeTruthy();
-    expect(within(attention).getByRole("link", { name: "View logs" }).getAttribute("href")).toBe(
-        "/shop/env-1/api/deployments?logs=d1",
-    );
+    expect(within(attention).getByRole("link", { name: "View logs" }).getAttribute("href")).toBe("/deployments/d1");
     // Each App is a cell in its Project's row, its state in its name; the row counts what the Project holds.
     expect(screen.getByRole("link", { name: "api in Production: Failed" }).getAttribute("href")).toBe(
         "/shop/env-1/api",

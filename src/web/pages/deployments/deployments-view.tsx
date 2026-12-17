@@ -1,11 +1,14 @@
 import { IconHistory, IconPackageFilled } from "@tabler/icons-react";
+import { useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 import { appContracts } from "@/shared/contracts/app";
 import { environmentLabel } from "@/shared/format/environment";
+import { CatchUtils } from "@/shared/utils/catch.utils";
 import { type FilterChoice, type FilterGroup, FilterPicker } from "@/web/components/custom/filter-picker";
 import { SearchInput } from "@/web/components/custom/search-input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/web/components/ui/tabs";
 import { useApiQuery } from "@/web/lib/api/use-api";
+import { usePageLocation } from "@/web/lib/hooks/use-page-location";
 import { useSearchParams, useSetSearchParam } from "@/web/lib/hooks/use-search-params";
 import BuildsTable from "../builds/builds-table";
 import { ALL, type Filters, NO_FILTERS, type StateFilter } from "./deployments-filters";
@@ -24,6 +27,21 @@ const STATES: readonly FilterChoice[] = [
     { value: "CANCELLED", label: "Cancelled" },
 ];
 
+/**
+ * Starts a view's first reads (router.tsx) as the pointer or focus reaches its switch, as a link to a page does, so a
+ * switch shows the view with its data instead of its skeleton for a moment.
+ */
+function usePreloadView() {
+    const router = useRouter();
+    const pathname = usePageLocation((location) => location.pathname);
+    const searchParams = useSearchParams();
+    return (view: View) => {
+        const params = new URLSearchParams(searchParams);
+        params.set("view", view);
+        CatchUtils.detach(router.preloadRoute({ to: pathname, href: `${pathname}?${params}` }), `Loading ${view}`);
+    };
+}
+
 /** The search and a picker per thing people create, then the view switch at the line's end. */
 function Toolbar({
     filters,
@@ -35,6 +53,7 @@ function Toolbar({
     view: View;
 }) {
     const projects = useApiQuery(appContracts.listProjects).data?.projects ?? [];
+    const preload = usePreloadView();
     const project = projects.find(({ id }) => id === filters.projectId);
     const environmentChoice = ({ id, name }: { id: string; name: string }) => ({
         value: id,
@@ -82,11 +101,15 @@ function Toolbar({
                 />
             )}
             <TabsList className="sm view-switch">
-                <TabsTrigger value="history">
+                <TabsTrigger
+                    value="history"
+                    onPointerEnter={() => preload("history")}
+                    onFocus={() => preload("history")}
+                >
                     <IconHistory aria-hidden />
                     History
                 </TabsTrigger>
-                <TabsTrigger value="builds">
+                <TabsTrigger value="builds" onPointerEnter={() => preload("builds")} onFocus={() => preload("builds")}>
                     <IconPackageFilled aria-hidden />
                     Builds
                 </TabsTrigger>

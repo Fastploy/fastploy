@@ -72,7 +72,7 @@ export function ProjectCard({
                     <ProjectDeletionStatus deletion={project.deletion} onDeleteWithoutBackup={onDeleteWithoutBackup} />
                 ) : (
                     <>
-                        {apps.length > 0 && <ProjectCells projectId={project.id} apps={apps} />}
+                        {apps.length > 0 && <ProjectCells projectId={project.id} apps={apps} named={asRow} />}
                         <ProjectFoot apps={apps} />
                     </>
                 )}
@@ -81,7 +81,8 @@ export function ProjectCard({
     );
 }
 
-function ProjectCells({ projectId, apps }: { projectId: string; apps: ProjectApp[] }) {
+/** The Project's Apps as cells; a row of the list view has the room to name each one. */
+function ProjectCells({ projectId, apps, named }: { projectId: string; apps: ProjectApp[]; named: boolean }) {
     const layout = cardCellLayout(apps.length);
     // Before the live statuses load, a cell knows neither its App's name nor where it runs: the line only holds its
     // shape, and the foot says it is checking.
@@ -100,6 +101,7 @@ function ProjectCells({ projectId, apps }: { projectId: string; apps: ProjectApp
                         cell={app.cell}
                         status={app.status}
                         mark={<NodeMark app={app} />}
+                        named={named}
                     />
                 </li>
             ))}

@@ -21,6 +21,16 @@ export function referenceVariable(service: string, name: string) {
     return `$\{{${service}.${name}}}`;
 }
 
+/**
+ * What a database offers other Apps besides HOST, in the order a connection reads: Redis its password and URL, the
+ * others their user, password, database and URL, and a pooled PostgreSQL database POOLED_URL through PgBouncer.
+ */
+export function databaseReferenceNames(database: { appType: string; connectionPooling: boolean }): string[] {
+    if (database.appType === "REDIS") return ["PORT", "PASSWORD", "URL"];
+    const pooled = database.appType === "POSTGRES" && database.connectionPooling ? ["POOLED_URL"] : [];
+    return ["PORT", "USER", "PASSWORD", "DATABASE", "DATABASE_URL", ...pooled];
+}
+
 /** A template's reference to the App it creates, which gets the App's own name once it exists. */
 export const SELF_SERVICE = "self";
 

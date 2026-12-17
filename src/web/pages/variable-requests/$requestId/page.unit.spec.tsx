@@ -15,7 +15,7 @@ const status = {
 };
 const request = (patch = {}) => ({
     projectName: "Shop",
-    destination: "Variables of web in Shop / Production",
+    destination: "Shop / Production / web",
     requestedBy: "agent@example.test",
     note: "for checkout",
     canWrite: true,
@@ -43,11 +43,11 @@ describe("VariableRequestPage", () => {
     it("shows who asks, where the values go, and the form", async () => {
         const api = await renderPage(request());
         expect(await screen.findByRole("heading", { name: "Set variables" })).toBeTruthy();
-        expect(screen.getByText("Variables of web in Shop / Production").closest("p")?.textContent).toBe(
-            "Saved directly to Variables of web in Shop / Production. Encrypted at rest and never shown back to the requester.",
+        expect(screen.getByText("Shop / Production / web").closest("p")?.textContent).toBe(
+            "Saved directly to Shop / Production / web. Encrypted at rest and never shown back to the requester.",
         );
         expect(screen.getByText("agent@example.test").closest("span")?.textContent).toBe(
-            "agent@example.test asks for these values.",
+            "agent@example.test asks for these values",
         );
         expect(screen.getByText(/^Expires/).textContent).toMatch(/^Expires in /);
         expect(screen.getByText("for checkout")).toBeTruthy();

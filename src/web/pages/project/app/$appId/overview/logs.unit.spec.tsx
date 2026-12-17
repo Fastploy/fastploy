@@ -1,5 +1,5 @@
 import { focusManager } from "@tanstack/react-query";
-import { act, cleanup, render as renderUi, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render as renderUi, screen, waitFor, within } from "@testing-library/react";
 import type { ReactElement, ReactNode } from "react";
 import { createTestApi } from "@/__tests__/api-test-client";
 import { createTestApp } from "@/__tests__/app-test.utils";
@@ -22,10 +22,22 @@ vi.mock("@/web/lib/states/zustand.states", () => ({
     },
 }));
 vi.mock("@/web/components/custom/logs-streamed", () => ({
-    default: ({ replicaId, lead, tools }: { replicaId?: string; lead?: ReactNode; tools?: ReactNode }) => (
+    default: ({
+        replicas,
+        lead,
+        tools,
+    }: {
+        replicas?: { replicaId: string; name?: string; detail?: string }[];
+        lead?: ReactNode;
+        tools?: ReactNode;
+    }) => (
         <>
             {lead}
-            {replicaId && <div data-testid="live-logs">{replicaId}</div>}
+            {replicas && (
+                <div data-testid="live-logs">
+                    {replicas.map(({ replicaId, name, detail }) => `${replicaId}=${name}@${detail}`).join(",")}
+                </div>
+            )}
             {tools}
         </>
     ),
@@ -98,7 +110,7 @@ describe("App Logs replica refresh", () => {
         mocks.replicas.mockResolvedValue(live);
         // The next read comes 30 s after the last one, the status-triggered one.
         await tick(16_000);
-        expect(screen.getByTestId("live-logs").textContent).toBe("postgres-running");
+        expect(screen.getByTestId("live-logs").textContent).toBe("postgres-running=Replica 1@server-1");
         expect(screen.getByRole("button", { name: "Terminal" })).toBeTruthy();
     });
 
@@ -113,7 +125,7 @@ describe("App Logs replica refresh", () => {
         expect(mocks.replicas).toHaveBeenCalledTimes(1);
         await act(async () => pending.resolve(empty));
         await tick(31_000);
-        expect(screen.getByTestId("live-logs").textContent).toBe("postgres-running");
+        expect(screen.getByTestId("live-logs").textContent).toBe("postgres-running=Replica 1@server-1");
     });
 
     it("stops replica polling and status timers when the Logs panel unmounts", async () => {
@@ -180,10 +192,50 @@ describe("App Logs replica refresh", () => {
         ]);
         render(<Logs app={app} role={RolePermissionEnum.READ} />);
         await tick(0);
-        expect(screen.getByRole("combobox", { name: "Replica" }).textContent).toContain("Replica 1 · Server lost");
-        expect(screen.getByTestId("live-logs").textContent).toBe("api-1");
+        expect(screen.getByRole("combobox", { name: "Replica: All 2 Replicas" })).toBeTruthy();
+        expect(screen.getByTestId("live-logs").textContent).toBe("api-1=Replica 1@server-1,api-2=Replica 2@server-1");
         expect(screen.getByRole("button", { name: "Fullscreen logs" })).toBeTruthy();
         expect(screen.queryByRole("button", { name: "Terminal" })).toBeNull();
+    });
+
+    it("reads all Replicas at first, then the one picked with its terminal, and all again once it goes away", async () => {
+        vi.useRealTimers();
+        const replica = (replicaId: string, serverName: string) => ({ ...live[0], replicaId, serverName });
+        mocks.replicas.mockResolvedValue([replica("api-1", "fsn-1"), replica("api-2", "fsn-2")]);
+        const view = render(<Logs app={app} role={RolePermissionEnum.READWRITE} />);
+        const all = await screen.findByRole("combobox", { name: "Replica: All 2 Replicas" });
+        expect(screen.getByTestId("live-logs").textContent).toBe("api-1=Replica 1@fsn-1,api-2=Replica 2@fsn-2");
+        expect(screen.queryByRole("button", { name: "Terminal" })).toBeNull();
+
+        act(() => {
+            all.focus();
+            fireEvent.keyDown(all, { key: "ArrowDown" });
+        });
+        expect(screen.getByRole("option", { name: "All 2 Replicas" })).toBeTruthy();
+        act(() => {
+            fireEvent.click(screen.getByRole("option", { name: "Replica 2 · Running · fsn-2" }));
+        });
+        expect(screen.getByRole("combobox", { name: "Replica: Replica 2 · Running · fsn-2" })).toBeTruthy();
+        expect(screen.getByTestId("live-logs").textContent).toBe("api-2=Replica 2@fsn-2");
+        expect(screen.getByRole("button", { name: "Terminal" })).toBeTruthy();
+
+        mocks.replicas.mockResolvedValue([replica("api-1", "fsn-1"), replica("api-3", "fsn-3")]);
+        await act(async () => {
+            for (const listener of mocks.listeners) listener(changed, unchanged);
+        });
+        await waitFor(() =>
+            expect(screen.getByTestId("live-logs").textContent).toBe("api-1=Replica 1@fsn-1,api-3=Replica 2@fsn-3"),
+        );
+        expect(screen.getByRole("combobox", { name: "Replica: All 2 Replicas" })).toBeTruthy();
+        view.unmount();
+    });
+
+    it("keeps the picker out of the way for one Replica", async () => {
+        mocks.replicas.mockResolvedValue(live);
+        render(<Logs app={app} role={RolePermissionEnum.READWRITE} />);
+        await tick(0);
+        expect(screen.queryByRole("combobox")).toBeNull();
+        expect(screen.getByRole("button", { name: "Terminal" })).toBeTruthy();
     });
 
     it("says Replicas could not be loaded, without a toast, and keeps polling until they load", async () => {
@@ -199,6 +251,6 @@ describe("App Logs replica refresh", () => {
         expect(mocks.toastError).not.toHaveBeenCalled();
         mocks.replicas.mockResolvedValue(live);
         await tick(31_000);
-        expect(screen.getByTestId("live-logs").textContent).toBe("postgres-running");
+        expect(screen.getByTestId("live-logs").textContent).toBe("postgres-running=Replica 1@server-1");
     });
 });

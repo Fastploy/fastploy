@@ -283,7 +283,33 @@ describe("Metrics history", () => {
         });
     });
 
-    it("marks the App's Deployments in the range, failed ones too, but not cancelled ones", async () => {
+    it("marks the App's Deployments in the range, failed and rolling out ones too, but not cancelled ones", async () => {
+        const now = Date.now();
+        const deployment = (status: string, createdAt: number, gitCommitHash?: string) =>
+            db().appDeployment.create({
+                data: {
+                    id: crypto.randomUUID(),
+                    appId,
+                    status,
+                    trigger: "push",
+                    forceBuild: false,
+                    gitCommitHash,
+                    createdAt: new Date(createdAt),
+                },
+            });
+        await deployment("APPLIED", now - 10 * MINUTE, "0123456789abcdef");
+        await deployment("ERROR", now - 5 * MINUTE);
+        await deployment("CANCELLED", now - 4 * MINUTE);
+        await deployment("DEPLOYING", now - 2 * MINUTE);
+        await deployment("APPLIED", now - 3 * 60 * MINUTE);
+        expect(await metricsHistoryService.deploymentMarkers(appId, "1h", now)).toEqual([
+            { at: now - 10 * MINUTE, label: "Deployed 0123456", result: "succeeded" },
+            { at: now - 5 * MINUTE, label: "Deployed (push)", result: "failed" },
+            { at: now - 2 * MINUTE, label: "Deployed (push)", result: "deploying" },
+        ]);
+    });
+
+    it("marks the Deployments on a Compute with their App, for that Compute's Servers' charts", async () => {
         const now = Date.now();
         const deployment = (status: string, createdAt: number, gitCommitHash?: string) =>
             db().appDeployment.create({
@@ -301,9 +327,55 @@ describe("Metrics history", () => {
         await deployment("ERROR", now - 5 * MINUTE);
         await deployment("CANCELLED", now - 4 * MINUTE);
         await deployment("APPLIED", now - 3 * 60 * MINUTE);
-        expect(await metricsHistoryService.deploymentMarkers(appId, "1h", now)).toEqual([
-            { at: now - 10 * MINUTE, label: "Deployed 0123456", failed: false },
-            { at: now - 5 * MINUTE, label: "Deployed (push)", failed: true },
+        expect(await metricsHistoryService.computeDeploymentMarkers([computeId], "1h", { now })).toEqual([
+            { appId, at: now - 10 * MINUTE, label: "web deployed 0123456", result: "succeeded" },
+            { appId, at: now - 5 * MINUTE, label: "web deployed", result: "failed" },
         ]);
+        expect(await metricsHistoryService.computeDeploymentMarkers([crypto.randomUUID()], "1h", { now })).toEqual([]);
+        expect(await metricsHistoryService.computeDeploymentMarkers([], "1h", { now })).toEqual([]);
+    });
+
+    it("marks only the newest 100 Deployments on a Compute, oldest first, however many the range holds", async () => {
+        const now = Date.now();
+        await db().appDeployment.createMany({
+            data: Array.from({ length: 130 }, (_, index) => ({
+                id: crypto.randomUUID(),
+                appId,
+                status: "APPLIED",
+                trigger: "push",
+                forceBuild: false,
+                createdAt: new Date(now - (index + 1) * MINUTE * 60),
+            })),
+        });
+        const markers = await metricsHistoryService.computeDeploymentMarkers([computeId], "30d", { now });
+        expect(markers).toHaveLength(100);
+        expect(markers[0]?.at).toBe(now - 100 * MINUTE * 60);
+        expect(markers.at(-1)?.at).toBe(now - MINUTE * 60);
+    });
+
+    it("spends the cap only on the Apps given, so another App's many Deployments never hide them", async () => {
+        const now = Date.now();
+        await db().appDeployment.createMany({
+            data: Array.from({ length: 3 }, (_, index) => ({
+                id: crypto.randomUUID(),
+                appId,
+                status: "APPLIED",
+                trigger: "push",
+                forceBuild: false,
+                createdAt: new Date(now - (index + 1) * MINUTE),
+            })),
+        });
+        expect(
+            await metricsHistoryService.computeDeploymentMarkers([computeId], "1h", { appIds: [appId], now }),
+        ).toHaveLength(3);
+        expect(
+            await metricsHistoryService.computeDeploymentMarkers([computeId], "1h", {
+                appIds: [crypto.randomUUID()],
+                now,
+            }),
+        ).toEqual([]);
+        expect(await metricsHistoryService.computeDeploymentMarkers([computeId], "1h", { appIds: [], now })).toEqual(
+            [],
+        );
     });
 });

@@ -19,7 +19,8 @@
     margin-bottom: 24px;
     min-height: 36px;
 }
-.page-head h1 {
+.page-head h1,
+.page-title {
     font-size: var(--t-24);
     font-weight: 600;
     line-height: 1.2;
@@ -187,6 +188,22 @@
 }
 .cell.checking::after {
     animation: breathe var(--motion-loop) var(--ease-standard) infinite;
+}
+/* A cell with its App's name beside the glyph, as a row of the Projects list writes it */
+.cell.named {
+    width: auto;
+    max-width: 180px;
+    grid-auto-flow: column;
+    gap: 6px;
+    padding: 0 10px 0 8px;
+    font-size: var(--t-12);
+    font-weight: 500;
+    color: var(--ink-2);
+}
+.cell .cell-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 .cell.more {
     width: auto;
@@ -502,7 +519,7 @@
         grid-template-columns: 20px 150px minmax(0, 1fr) 58px 36px;
     }
 }
-@container overview (max-width: 640px) {
+@container overview (max-width: 600px) {
     .attn-row {
         grid-template-columns: 20px minmax(0, 1fr);
         align-items: start;
@@ -515,9 +532,10 @@
         white-space: normal;
         overflow: visible;
     }
+    /* Under the words, against the right edge: the time after the actions (the mockup's `.end` is margin-left auto). */
     .attn-row .end {
         grid-column: 2;
-        justify-content: space-between;
+        justify-self: end;
         margin-top: 4px;
     }
     .attn-row .time {
@@ -888,9 +906,9 @@ section:first-child > .day-label {
     flex: 1;
 }
 
-/* One Deployment per row: state, App, change, SHA, who and how, when. Its actions cover the end on hover. */
+/* One Deployment per row: state, App, change, SHA, who and how, how long, when. Its actions cover the end on hover. */
 .dep-list > .dep {
-    grid-template-columns: 20px 190px minmax(0, 1fr) 62px 22px 132px 44px;
+    grid-template-columns: 20px 190px minmax(0, 1fr) 62px 22px 118px 56px 44px;
     gap: 14px;
     min-height: 56px;
     padding: 9px 14px;
@@ -947,6 +965,16 @@ section:first-child > .day-label {
     flex: none;
     color: var(--ink-4);
 }
+.dep-list .dur {
+    font-size: var(--t-12);
+    color: var(--ink-3);
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+.dep-list .dur.live {
+    color: var(--warn-text);
+}
 .dep-steps {
     display: flex;
     flex-wrap: wrap;
@@ -969,10 +997,6 @@ section:first-child > .day-label {
 }
 .dep-steps > .now {
     color: var(--warn-text);
-}
-.dep-steps .tnum {
-    font-family: var(--mono);
-    font-variant-numeric: tabular-nums;
 }
 .dep .row-actions,
 .bq .row-actions {
@@ -1006,10 +1030,10 @@ section:first-child > .day-label {
 .bq .row-more {
     display: none;
 }
-/* While a row loads: its glyph, App, change, SHA and time */
+/* While a row loads: its glyph, App, change, SHA, trigger and time */
 .dep-skel {
     display: grid;
-    grid-template-columns: 20px 190px minmax(0, 1fr) 62px 44px;
+    grid-template-columns: 20px 190px minmax(0, 1fr) 62px 118px 56px;
     gap: 14px;
     align-items: center;
     height: 56px;
@@ -1109,7 +1133,7 @@ section:first-child > .day-label {
 
 @container deployments (max-width: 1000px) {
     .dep-list > .dep {
-        grid-template-columns: 20px 170px minmax(0, 1fr) 62px 22px 44px;
+        grid-template-columns: 20px 170px minmax(0, 1fr) 62px 22px 56px 44px;
     }
     .dep-list .trig {
         display: none;
@@ -1127,7 +1151,7 @@ section:first-child > .day-label {
 /* Without hover (a touch screen) only the menu shows, in a column of its own, so it covers nothing */
 @media (hover: none) {
     .dep-list > .dep {
-        grid-template-columns: 20px 190px minmax(0, 1fr) 62px 22px 132px 44px 24px;
+        grid-template-columns: 20px 190px minmax(0, 1fr) 62px 22px 118px 56px 44px 24px;
     }
     .bq {
         grid-template-columns: 210px 104px minmax(0, 1fr) 84px 92px 60px 24px;
@@ -1151,7 +1175,7 @@ section:first-child > .day-label {
     }
     @container deployments (max-width: 1000px) {
         .dep-list > .dep {
-            grid-template-columns: 20px 170px minmax(0, 1fr) 62px 22px 44px 24px;
+            grid-template-columns: 20px 170px minmax(0, 1fr) 62px 22px 56px 44px 24px;
         }
         .bq {
             grid-template-columns: 180px 96px minmax(0, 1fr) 84px 60px 24px;
@@ -1190,6 +1214,7 @@ section:first-child > .day-label {
         padding-top: 4px;
     }
     .dep-list .sha,
+    .dep-list .dur,
     .dep-list .who,
     .dep-list .trig,
     .dep-list .msg > .trig-line:not(:empty),
@@ -1229,7 +1254,8 @@ section:first-child > .day-label {
         grid-template-columns: 20px minmax(0, 1fr) 44px;
     }
     .dep-skel > :nth-child(3),
-    .dep-skel > :nth-child(4) {
+    .dep-skel > :nth-child(4),
+    .dep-skel > :nth-child(5) {
         display: none;
     }
     .bq {
@@ -1268,7 +1294,8 @@ section:first-child > .day-label {
         margin-left: 0;
         width: 100%;
     }
-    .page-head h1 {
+    .page-head h1,
+    .page-title {
         font-size: var(--t-20);
     }
     .more-row button {
@@ -1865,9 +1892,12 @@ button.stat[aria-selected="true"] .stat-label {
 .monitoring-chart {
     height: 100%;
 }
-/* The Alert level's label, at the chart axes' size */
-.monitoring-chart .threshold-label {
+/* The labels as the App charts draw them (design-panel.css `.metric-chart .chart-axis`) */
+.monitoring-chart .chart-axis {
+    fill: var(--ink-3);
+    font-family: var(--font);
     font-size: var(--t-11);
+    font-variant-numeric: tabular-nums;
 }
 .chart-empty {
     display: grid;
@@ -2075,10 +2105,17 @@ button.stat[aria-selected="true"] .stat-label {
     font-family: var(--mono);
     font-size: var(--t-13);
 }
+/* The size stays whole, as the design's: the column gives way elsewhere before "8 CPU · 32 GB · 240 GB" is cut */
+.srv .c-name .stack-2 > :last-child {
+    overflow: visible;
+}
 .srv .c-compute,
 .busy .c-compute,
 .vols .c-compute {
     max-width: 200px;
+}
+.m-table .soft {
+    color: var(--ink-2);
 }
 .srv .meter-cell {
     display: grid;
@@ -2238,19 +2275,21 @@ button.stat[aria-selected="true"] .stat-label {
     .page-head .actions .picker {
         max-width: 100%;
     }
-    /* The Lines picker and the legend share one line that scrolls, the note takes the next: each line keeps its
-       height whatever arrives, so the chart never moves down as the Servers load. */
+    /* The legend wraps as the design's does, the Servers over the marks, and the note takes the next line. The legend
+       holds two lines' room from the start, so the chart doesn't move down as the Servers and Deployments load. */
     .chart-head {
         flex-wrap: wrap;
         row-gap: 6px;
     }
     .chart-head .legend {
         flex: 1 1 0;
-        flex-wrap: nowrap;
-        min-height: 24px;
-        overflow-x: auto;
-        scrollbar-width: none;
-        white-space: nowrap;
+        flex-wrap: wrap;
+        row-gap: 0;
+        min-height: 2lh;
+    }
+    /* The dots' colours are named; the word "Deployments" before them is the first thing a phone can spare */
+    .chart-head .legend .lg-marks > span:first-child {
+        display: none;
     }
     .chart-head .end {
         flex-basis: 100%;
@@ -2510,10 +2549,12 @@ button.stat[aria-selected="true"] .stat-label {
 .backups .bk-item + .bk-item {
     border-top: 1px solid var(--line);
 }
+/* The design's one row grid (backups.html `.sched`): 28px, the name, the ticks, 72px, then 196px plus the row's 10px
+   right padding, split here into the toggle and its end so the end's buttons sit outside the toggle's button */
 .backups .bk-sched {
     position: relative;
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(calc(var(--spacing) * 49), auto);
+    grid-template-columns: minmax(0, 1fr) minmax(calc(var(--spacing) * 51.5), auto);
     align-items: center;
 }
 .backups .bk-sched:hover {
@@ -2525,7 +2566,7 @@ button.stat[aria-selected="true"] .stat-label {
     gap: calc(var(--spacing) * 3.5);
     align-items: center;
     min-height: calc(var(--spacing) * 14);
-    padding: calc(var(--spacing) * 2.5) 0 calc(var(--spacing) * 2.5) calc(var(--spacing) * 3.5);
+    padding: calc(var(--spacing) * 2.5) calc(var(--spacing) * 3.5);
     text-align: left;
     outline: none;
 }
@@ -3669,6 +3710,7 @@ button.stat[aria-selected="true"] .stat-label {
     display: flex;
     flex-direction: column;
     min-width: 0;
+    container-type: inline-size;
     border-radius: var(--r-lg);
     background: var(--surface);
     box-shadow: 0 0 0 1px var(--line);
@@ -3725,11 +3767,23 @@ button.stat[aria-selected="true"] .stat-label {
     gap: 6px 10px;
     min-width: 0;
 }
+/* A value the Agent reports as it is, an IP or a kernel version, as the design's .mono */
+.compute .cp-mono {
+    font-family: var(--mono);
+    font-size: 0.93em;
+    letter-spacing: -0.01em;
+}
 .compute .cp-srv-meta .specs {
     color: var(--ink-3);
     font-size: var(--t-12);
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
+}
+/* A narrow card gives the roles their own line, every card alike, rather than only where they don't fit */
+@container (max-width: 300px) {
+    .compute .cp-srv-meta .specs {
+        flex-basis: 100%;
+    }
 }
 .compute .cp-srv-body {
     display: flex;
@@ -3847,22 +3901,30 @@ button.stat[aria-selected="true"] .stat-label {
     font-weight: 400;
     color: var(--ink-3);
 }
-.compute .cp-usage {
+.compute .cp-usage-charts {
     display: grid;
-    gap: 12px;
+    gap: 18px;
 }
-.compute .cp-usage-row {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 132px;
+.compute .cp-usage-charts .u-top {
+    display: flex;
+    align-items: baseline;
     gap: 12px;
-    align-items: center;
-}
-.compute .cp-usage-row .cp-amount {
-    text-align: right;
+    margin-bottom: 12px;
     font-size: var(--t-12);
     color: var(--ink-3);
+}
+.compute .cp-usage-charts .u-top > span:first-child {
+    margin-right: auto;
+    color: var(--ink-2);
+    font-weight: 500;
+}
+.compute .cp-usage-charts .u-top b {
+    color: var(--ink);
+    font-weight: 500;
     font-variant-numeric: tabular-nums;
-    white-space: nowrap;
+}
+.compute .cp-usage-charts .u-top .legend {
+    margin: 0;
 }
 .compute .cp-s-none {
     padding: 14px;
@@ -3877,8 +3939,6 @@ button.stat[aria-selected="true"] .stat-label {
     gap: 12px;
     padding-top: 16px;
     border-top: 1px solid var(--line);
-    font-size: var(--t-12);
-    color: var(--ink-3);
 }
 .compute .cp-danger-row .grow {
     flex: 1;
@@ -3905,6 +3965,11 @@ button.stat[aria-selected="true"] .stat-label {
     color: var(--ink-3);
     margin-top: 4px;
     font-size: var(--t-13);
+}
+/* A form's width, as on the Settings pages (`.set-body`) */
+.compute .cp-set-body {
+    min-width: 0;
+    max-width: 560px;
 }
 
 /* Add Server: what you decide or do on the left, what the Server needs or what the installer is doing on the right */
@@ -4080,6 +4145,10 @@ button.stat[aria-selected="true"] .stat-label {
 }
 .compute .cp-req .v {
     color: var(--ink);
+}
+/* Why a requirement grew, such as "with Builds" */
+.compute .cp-req .because {
+    margin-left: 6px;
 }
 .compute .cp-ports {
     width: 100%;
@@ -4330,11 +4399,6 @@ button.stat[aria-selected="true"] .stat-label {
         order: 9;
     }
 }
-@media (max-width: 900px) {
-    .compute .cp-res {
-        --cols: 2;
-    }
-}
 @media (max-width: 767px) {
     .compute .cp-cmp-head {
         flex-wrap: wrap;
@@ -4481,14 +4545,6 @@ button.stat[aria-selected="true"] .stat-label {
     }
     .compute .cp-ports td:nth-child(4) {
         grid-column: 1 / -1;
-    }
-    .compute .cp-usage-row {
-        grid-template-columns: minmax(0, 1fr);
-        gap: 2px;
-    }
-    .compute .cp-usage-row .cp-amount {
-        text-align: left;
-        padding-left: 62px;
     }
 }
 
@@ -4799,9 +4855,19 @@ button.stat[aria-selected="true"] .stat-label {
     font-size: var(--t-16);
     font-weight: 600;
 }
-.public .pb-org-banner > span:last-child {
+.public .pb-org-facts {
+    display: grid;
+    gap: 2px;
     min-width: 0;
     overflow-wrap: anywhere;
+}
+.public .pb-org-facts > :first-child {
+    color: var(--ink);
+    font-weight: 500;
+}
+.public .pb-org-facts > :last-child {
+    color: var(--ink-3);
+    font-size: var(--t-12);
 }
 .public .pb-acct-line {
     display: flex;
@@ -5038,11 +5104,22 @@ button.stat[aria-selected="true"] .stat-label {
 /* ---------------------------------------------------------------------------------------------------------------
    A page that isn't here (404.html): a node whose link is cut, the path, a search and the way back
    --------------------------------------------------------------------------------------------------------------- */
+/* It fills the content area under the top bar (the frame's 56px, a phone's 48px), as 404.html's `.nf` does. */
 .pb-nf {
     display: grid;
     place-items: center;
-    min-height: calc(100dvh - 120px);
+    min-height: calc(100dvh - 64px);
     padding: 48px 24px 80px;
+}
+@media (max-width: 767px) {
+    .pb-nf {
+        min-height: calc(100dvh - 48px);
+    }
+}
+/* A page that is one centred state (404.html, unauthorized.html) has no page column around it, so nothing scrolls. */
+.page:has(> .pb-nf:only-child),
+.page:has(> .pb-state:only-child) {
+    padding: 0;
 }
 .pb-nf .pb-nf-inner {
     display: grid;
@@ -7055,5 +7132,486 @@ button.stat[aria-selected="true"] .stat-label {
     }
     .docs .dc-foot a.next {
         text-align: left;
+    }
+}
+
+/* Deployment: one Deployment's page (deployment.html). The App's mark, the change as the title and one line of facts;
+   the steps; the log beside its Details. */
+.deployment .dhead {
+    display: flex;
+    align-items: flex-start;
+    gap: 14px;
+    margin-bottom: 20px;
+}
+.deployment .dhead > .grow {
+    min-width: 0;
+}
+.deployment .dhead h1 {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    font-size: var(--t-24);
+    font-weight: 600;
+    line-height: 1.2;
+    letter-spacing: -0.01em;
+}
+.deployment .kicker {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 4px;
+    font-size: var(--t-13);
+    color: var(--ink-3);
+}
+.deployment .kicker > :not(b) {
+    flex: none;
+}
+.deployment .kicker b {
+    max-width: 100%;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--ink-2);
+    font-weight: 500;
+}
+.deployment .kicker .sep-dot::before {
+    margin: 0;
+}
+.deployment .kicker .status {
+    font-size: var(--t-13);
+}
+.deployment .facts-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 14px;
+    margin-top: 10px;
+    font-size: var(--t-12);
+    color: var(--ink-3);
+}
+.deployment .facts-line > span {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    max-width: 100%;
+}
+.deployment .facts-line > span > svg {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    color: var(--ink-4);
+}
+.deployment .facts-line .mono {
+    max-width: 300px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: var(--mono);
+}
+.deployment .facts-line a.sha {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--ink-2);
+}
+.deployment .facts-line a.sha:hover {
+    color: var(--ink);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+.deployment .facts-line a.sha svg {
+    width: 12px;
+    height: 12px;
+}
+.deployment .facts-line .icon-btn svg {
+    width: 12px;
+    height: 12px;
+}
+.deployment .dhead .actions {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+    margin-left: auto;
+}
+
+/* The steps on one line, joined by a hairline that turns green as they finish */
+.deployment .pipe {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+    margin-bottom: 20px;
+    padding: 6px;
+}
+.deployment .pipe[data-steps="3"] {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.deployment .pipe > * + * {
+    border-top: 0;
+}
+.deployment .step {
+    position: relative;
+    display: grid;
+    gap: 3px;
+    padding: 10px 12px;
+    border-radius: var(--r-md);
+}
+/* The step the log is about now: the one under way, or the one that failed */
+.deployment .step[aria-current="step"] {
+    background: var(--raised);
+    box-shadow: inset 0 0 0 1px var(--line);
+}
+.deployment .step .top {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+.deployment .step .top > svg,
+.deployment .step .top > .loader {
+    flex: none;
+    width: 15px;
+    height: 15px;
+}
+.deployment .step .name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: var(--t-13);
+    font-weight: 500;
+}
+.deployment .step .sub {
+    padding-left: 23px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: var(--t-12);
+    color: var(--ink-3);
+    font-variant-numeric: tabular-nums;
+}
+.deployment .step .line {
+    position: absolute;
+    top: 19px;
+    left: calc(100% + 2px);
+    width: 8px;
+    height: 1px;
+    background: var(--line-strong);
+}
+.deployment .step:last-child .line {
+    display: none;
+}
+.deployment .step.done .line {
+    background: var(--ok);
+    opacity: 0.6;
+}
+.deployment .step.pending .name,
+.deployment .step.skipped .name {
+    color: var(--ink-3);
+}
+.deployment .step.failed .name {
+    color: var(--danger-text);
+}
+.deployment .step.failed .sub {
+    color: var(--danger-text);
+    opacity: 0.85;
+}
+.deployment .step.running .sub {
+    color: var(--warn-text);
+}
+.deployment .step .pend {
+    flex: none;
+    width: 15px;
+    height: 15px;
+    border-radius: 50%;
+    box-shadow: inset 0 0 0 1.5px var(--ink-4);
+}
+.deployment .step .run-bar {
+    position: absolute;
+    left: 12px;
+    right: 12px;
+    bottom: 4px;
+    height: 2px;
+    overflow: hidden;
+    border-radius: 2px;
+    background: var(--selected);
+}
+.deployment .step .run-bar span {
+    position: absolute;
+    inset: 0;
+    width: 40%;
+    border-radius: inherit;
+    background: var(--warn);
+    animation: deployment-run 1.6s var(--slide) infinite;
+}
+@keyframes deployment-run {
+    from {
+        transform: translateX(-100%);
+    }
+    to {
+        transform: translateX(250%);
+    }
+}
+
+/* Why it failed, above the steps */
+.deployment .why {
+    margin-bottom: 20px;
+}
+
+/* The log beside its Details. On one column the page scrolls, so there the log is as tall as its lines, up to a share
+   of the window; on two it takes the height the head and the steps leave and scrolls inside itself. */
+.deployment .dbody {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 32px;
+    align-items: start;
+}
+.deployment .log-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 32px;
+    margin-bottom: 10px;
+}
+.deployment .log-head h2,
+.deployment .side h2 {
+    font-size: var(--t-14);
+    font-weight: 600;
+}
+.deployment .log-head h2 {
+    flex: none;
+    white-space: nowrap;
+}
+.deployment .log-head .count {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--ink-3);
+    font-size: var(--t-12);
+    font-variant-numeric: tabular-nums;
+}
+.deployment .log-head .end {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 4px;
+    margin-left: auto;
+}
+.deployment .log-head .search {
+    width: 220px;
+    height: var(--h-sm);
+}
+.deployment .logs {
+    min-height: 200px;
+    max-height: clamp(320px, 56svh, 560px);
+    overflow: auto;
+    padding: 8px 0;
+    border-radius: var(--r-lg);
+    background: var(--frame);
+    box-shadow: inset 0 0 0 1px var(--line);
+    font-family: var(--mono);
+    font-size: var(--t-12);
+    line-height: 20px;
+}
+.deployment .log {
+    display: grid;
+    grid-template-columns: 64px 14px minmax(0, 1fr);
+    gap: 10px;
+    padding: 1px 14px;
+    color: var(--ink-2);
+}
+.deployment .log:hover {
+    background: var(--hover);
+}
+.deployment .log .ts {
+    color: var(--ink-4);
+    font-variant-numeric: tabular-nums;
+}
+.deployment .log .lv {
+    align-self: start;
+    justify-self: center;
+    width: 6px;
+    height: 6px;
+    margin-top: 7px;
+    border-radius: 2px;
+    background: var(--ink-4);
+}
+.deployment .log.warn .lv {
+    background: var(--warn);
+}
+.deployment .log.ok .lv {
+    background: var(--ok);
+}
+.deployment .log.err {
+    background: color-mix(in srgb, var(--danger) 7%, transparent);
+}
+.deployment .log.err .lv {
+    background: var(--danger);
+}
+.deployment .log.err .msg {
+    color: var(--danger-text);
+}
+.deployment .log.dim .msg {
+    color: var(--ink-3);
+}
+.deployment .log .msg {
+    min-width: 0;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+.deployment .log .k {
+    color: var(--accent-text);
+}
+.deployment .log .s {
+    color: var(--chart-2);
+}
+.deployment .log .n {
+    color: var(--chart-3);
+}
+.deployment .wrap-off .log .msg {
+    white-space: pre;
+}
+.deployment .side .facts {
+    grid-template-columns: 112px minmax(0, 1fr);
+    margin-top: 12px;
+}
+.deployment .side .facts > dd {
+    justify-content: flex-end;
+    min-width: 0;
+    text-align: right;
+}
+.deployment .reps {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 4px;
+}
+.deployment .rep {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 22px;
+    padding: 0 7px;
+    border-radius: var(--r-sm);
+    background: var(--hover);
+    box-shadow: inset 0 0 0 1px var(--line);
+    color: var(--ink-2);
+    font-family: var(--mono);
+    font-size: var(--t-12);
+    white-space: nowrap;
+}
+.deployment .rep.ok {
+    background: var(--ok-soft);
+    box-shadow: none;
+    color: var(--ok-text);
+}
+
+@media (min-width: 1024px) {
+    .deployment {
+        display: flex;
+        flex: 1 1 auto;
+        flex-direction: column;
+        min-height: 660px;
+        padding-bottom: 24px;
+    }
+    .deployment > * {
+        flex: none;
+    }
+    .deployment .dbody {
+        flex: 1 1 0;
+        grid-template-columns: minmax(0, 1fr) 330px;
+        min-height: 0;
+        align-items: stretch;
+    }
+    .deployment .dbody > section {
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+    }
+    .deployment .dbody > aside {
+        align-self: start;
+    }
+    .deployment .dbody .logs {
+        flex: 1 1 0;
+        min-height: 0;
+        max-height: none;
+    }
+}
+@media (max-width: 767px) {
+    .deployment .dhead {
+        flex-wrap: wrap;
+    }
+    .deployment .dhead > .mark {
+        display: none;
+    }
+    .deployment .dhead h1 {
+        font-size: var(--t-20);
+    }
+    .deployment .dhead .actions {
+        width: 100%;
+        margin-left: 0;
+    }
+    .deployment .dhead .actions > .btn {
+        flex: 1;
+    }
+    .deployment .why .attn-row {
+        grid-template-columns: 20px minmax(0, 1fr);
+        align-items: start;
+    }
+    .deployment .why .attn-row > svg {
+        margin-top: 1px;
+    }
+    .deployment .why .what,
+    .deployment .why .next {
+        overflow: visible;
+        white-space: normal;
+    }
+    .deployment .why .end {
+        grid-column: 2;
+        justify-content: flex-end;
+        margin-top: 4px;
+    }
+    .deployment .pipe,
+    .deployment .pipe[data-steps="3"] {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 4px;
+        padding: 4px;
+    }
+    .deployment .step {
+        grid-template-columns: minmax(0, 1fr) auto;
+        align-items: center;
+        padding: 8px 10px;
+    }
+    .deployment .step .sub {
+        padding-left: 0;
+    }
+    .deployment .step .line {
+        display: none;
+    }
+    .deployment .log-head {
+        flex-wrap: wrap;
+    }
+    .deployment .log-head .end {
+        flex-basis: 100%;
+    }
+    .deployment .log-head .search {
+        flex: 1;
+        width: auto;
+    }
+    .deployment .log {
+        grid-template-columns: 14px minmax(0, 1fr);
+        gap: 8px;
+    }
+    .deployment .log .ts {
+        display: none;
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .deployment .step .run-bar span {
+        animation: none;
     }
 }

@@ -69,8 +69,15 @@ function buildKpis(builds: GlobalBuildJobModel[], now = Date.now()) {
         failed24h: failed24h.length,
         failedApps: [...new Set(failed24h.map(({ appName }) => appName))],
         builtRate7d,
+        built7d,
         finished7d: finished7d.length,
     };
+}
+
+/** What the share is of: "3 of 5 builds succeeded", the Builds that finished in the last 7 days. */
+function builtLine(built: number, finished: number) {
+    if (finished === 0) return "No builds finished";
+    return `${built} of ${finished} ${finished === 1 ? "build" : "builds"} succeeded`;
 }
 
 /** The three build metrics, over the Builds of the Project and Environment picked; the search narrows only the list. */
@@ -99,7 +106,7 @@ function BuildsSummary({ kpis }: { kpis: ReturnType<typeof buildKpis> }) {
                         </>
                     )}
                 </span>
-                <span className="stat-ctx">{kpis.finished7d > 0 ? `of ${kpis.finished7d}` : "No builds finished"}</span>
+                <span className="stat-ctx">{builtLine(kpis.built7d, kpis.finished7d)}</span>
             </div>
         </section>
     );

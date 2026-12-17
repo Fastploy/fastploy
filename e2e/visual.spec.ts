@@ -221,7 +221,9 @@ for (const viewport of VIEWPORTS) {
             await expect(page.getByRole("tabpanel", { name: "Overview" })).toBeVisible();
             const palette = page.getByRole("dialog", { name: "Search or jump" });
             await untilVisible(() => page.keyboard.press("ControlOrMeta+k"), palette);
-            await expect(palette.getByRole("option", { name: seed.acme.projectName, exact: true })).toBeVisible();
+            await expect(
+                palette.getByRole("option", { name: `${seed.acme.projectName} Project`, exact: true }),
+            ).toBeVisible();
             await page.evaluate(() => document.fonts.ready);
             await expectNoViolations(page, testInfo);
             await expect(page).toHaveScreenshot(`command-palette-${viewport.name}.png`);

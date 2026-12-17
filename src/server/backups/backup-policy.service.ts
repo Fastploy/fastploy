@@ -63,6 +63,41 @@ class BackupPolicyService {
         }));
     }
 
+    /**
+     * The enabled schedules of each App, each with when its last Backup finished, as the canvas tells whether a
+     * database is backed up.
+     */
+    async getLastBackups(organizationId: string, appIds: string[]) {
+        if (appIds.length === 0) return [];
+        const policies = await dataAccess.client.backupPolicy.findMany({
+            where: { organizationId, appId: { in: appIds }, enabled: true, deletedAt: null },
+            select: {
+                appId: true,
+                volumeId: true,
+                kind: true,
+                schedule: true,
+                retentionMode: true,
+                retentionCount: true,
+                retentionDays: true,
+                keepHourly: true,
+                keepDaily: true,
+                keepWeekly: true,
+                keepMonthly: true,
+                keepYearly: true,
+                runs: {
+                    // Descending order puts a missing finish first: only finished runs count.
+                    where: { status: "COMPLETED", finishedAt: { not: null } },
+                    orderBy: { finishedAt: "desc" },
+                    take: 1,
+                    select: { finishedAt: true },
+                },
+            },
+        });
+        return policies.flatMap(({ appId, runs, ...policy }) =>
+            appId ? [{ ...policy, appId, lastBackupAt: runs.at(0)?.finishedAt ?? null }] : [],
+        );
+    }
+
     async getById(organizationId: string, id: string) {
         return dataAccess.client.backupPolicy.findFirst({
             where: { id, organizationId, deletedAt: null },

@@ -1,15 +1,18 @@
 import { IconArrowLeft, IconBrandGithubFilled, IconGitBranch } from "@tabler/icons-react";
+import { Fragment } from "react";
 import { appContracts } from "@/shared/contracts/app";
 import type { FileStackWorkspaceModel } from "@/shared/model/file-stack.model";
+import { describeStatus } from "@/shared/status/registry";
 import { environmentPath, stackPath } from "@/shared/utils/dashboard-paths.utils";
 import BreadcrumbSetter from "@/web/components/breadcrumbs-setter";
 import { ErrorBlock } from "@/web/components/custom/error-block";
 import PageHeader, { PageShell } from "@/web/components/custom/page-header";
 import { RelativeTime } from "@/web/components/custom/relative-time";
+import { StatusWord } from "@/web/components/custom/status-word";
+import type { WordTone } from "@/web/components/custom/status-word.utils";
 import { Button } from "@/web/components/ui/button";
 import { Link } from "@/web/components/ui/link";
 import { Skeleton } from "@/web/components/ui/skeleton";
-import { StatusBadge } from "@/web/components/ui/status-badge";
 import { presentFailure } from "@/web/lib/api/problem-ui";
 import { useApiQuery } from "@/web/lib/api/use-api";
 import { projectTrail } from "@/web/shell/project-trail";
@@ -73,7 +76,7 @@ function StackPageContent({
         <>
             <PageHeader
                 title={title}
-                status={<StatusBadge object="stack" status={stack.lifecycleStatus} />}
+                className="md:items-end"
                 description={<StackMeta stack={stack} appCount={appCount} />}
                 actions={
                     <>
@@ -117,32 +120,61 @@ function StackPageContent({
     );
 }
 
-/** Where the file lives and what it last planned: the repository, branch and path, the Apps, the plan's commit. */
+/**
+ * Where the file lives and what it last synced, one fact after another: the repository, branch and path, the Apps, the
+ * commit its plan read, and the Stack's state while it isn't simply running.
+ */
 function StackMeta({ stack, appCount }: { stack: FileStackWorkspaceModel; appCount: number }) {
     const { repository, plan } = stack;
+    const facts = [
+        <a
+            key="repository"
+            className="repo"
+            href={`https://github.com/${repository.owner}/${repository.name}`}
+            target="_blank"
+            rel="noreferrer"
+        >
+            <IconBrandGithubFilled aria-hidden="true" className="size-3.5 shrink-0" />
+            <span className="mono truncate">
+                {repository.owner}/{repository.name}
+            </span>
+        </a>,
+        <span key="branch">
+            <IconGitBranch aria-hidden="true" className="size-3.5 shrink-0" />
+            <span className="mono">{repository.branch}</span>
+        </span>,
+        <span key="path" className="mono">
+            {repository.path}
+        </span>,
+        <span key="apps" className="whitespace-nowrap">
+            {appCount} {appCount === 1 ? "App" : "Apps"}
+        </span>,
+    ];
+    if (plan)
+        facts.push(
+            <span key="synced" className="whitespace-nowrap">
+                Synced
+                {plan.commitSha && <span className="mono">{plan.commitSha.slice(0, 7)}</span>}·
+                <RelativeTime at={plan.createdAt} />
+            </span>,
+        );
+    if (stack.lifecycleStatus !== "RUNNING")
+        facts.push(
+            <StatusWord key="state" tone={STATE_TONE[stack.lifecycleStatus] ?? "warn"}>
+                {describeStatus("stack", stack.lifecycleStatus).label}
+            </StatusWord>,
+        );
     return (
         <span className="stack-meta">
-            <span>
-                <IconBrandGithubFilled aria-hidden="true" />
-                <span className="mono truncate">
-                    {repository.owner}/{repository.name}
-                </span>
-            </span>
-            <span>
-                <IconGitBranch aria-hidden="true" />
-                <span className="mono">{repository.branch}</span>
-            </span>
-            <span className="mono">{repository.path}</span>
-            <span className="whitespace-nowrap">
-                {appCount} {appCount === 1 ? "App" : "Apps"}
-            </span>
-            {plan && (
-                <span className="whitespace-nowrap">
-                    Planned
-                    {plan.commitSha && <span className="mono">{plan.commitSha.slice(0, 7)}</span>}·
-                    <RelativeTime at={plan.createdAt} />
-                </span>
-            )}
+            {facts.map((fact, index) => (
+                <Fragment key={fact.key}>
+                    {index > 0 && <span className="sep-dot" aria-hidden="true" />}
+                    {fact}
+                </Fragment>
+            ))}
         </span>
     );
 }
+
+/** A Stack's state word beside its facts: quiet while nothing runs, red once its last change failed. */
+const STATE_TONE: Record<string, WordTone> = { IDLE: "off", STOPPED: "off", ERROR: "danger" };

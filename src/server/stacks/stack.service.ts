@@ -21,7 +21,6 @@ import { snapshotCommands } from "../deployments/snapshot-command.utils";
 import appDomainService from "../domains/app-domain.service";
 import { stackDeploymentSignal } from "../signals/stack-deployment.signal";
 import { CryptoUtils } from "../utils/crypto.utils";
-import { EnvVarUtils } from "../utils/env-var.utils";
 import { liveChanges } from "../utils/live-changes.utils";
 import composeAdapterService from "./compose-adapter.service";
 
@@ -205,45 +204,6 @@ class StackService {
             console.error(`[Stacks] No public URL for ${appId}:`, error);
             return "the domain could not be saved";
         }
-    }
-
-    async getImportedConnections(organizationId: string, environmentId: string, allowedAppIds: string[]) {
-        const groups = await dataAccess.client.stack.findMany({
-            where: { organizationId, environmentId, configurationMode: "IMPORTED" },
-            select: {
-                members: {
-                    select: { appId: true, serviceName: true, app: { select: { encryptedVariables: true } } },
-                },
-                drafts: { orderBy: { createdAt: "desc" }, take: 1, select: { encryptedSpec: true } },
-            },
-        });
-        const allowed = new Set(allowedAppIds);
-        return groups.flatMap(({ members: storedMembers, drafts }) => {
-            const members = storedMembers.map(({ app, ...member }) => ({
-                ...member,
-                variableText: Object.values(EnvVarUtils.decrypt(app.encryptedVariables)).join("\n"),
-            }));
-            const spec = drafts[0]?.encryptedSpec
-                ? (JSON.parse(CryptoUtils.decrypt(drafts[0].encryptedSpec)) as StackSpec)
-                : undefined;
-            return members
-                .filter(({ appId }) => allowed.has(appId))
-                .flatMap((source) => {
-                    const dependencies = new Set(
-                        spec?.services.find(({ name }) => name === source.serviceName)?.dependsOn,
-                    );
-                    return members
-                        .filter((target) => {
-                            if (target.appId === source.appId || !allowed.has(target.appId)) return false;
-                            const escaped = target.serviceName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-                            return (
-                                dependencies.has(target.serviceName) ||
-                                new RegExp(`(?:^|[=@/\\s])${escaped}(?=[:/\\s]|$)`).test(source.variableText)
-                            );
-                        })
-                        .map((target) => ({ source: source.appId, target: target.appId }));
-                });
-        });
     }
 
     async getAllForProject(organizationId: string, projectId: string, environmentId?: string) {

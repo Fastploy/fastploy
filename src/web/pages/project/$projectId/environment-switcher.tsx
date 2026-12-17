@@ -40,6 +40,7 @@ import {
 } from "@/web/components/ui/dropdown-menu";
 import { Input } from "@/web/components/ui/input";
 import { Label } from "@/web/components/ui/label";
+import { Link } from "@/web/components/ui/link";
 import { Switch } from "@/web/components/ui/switch";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/web/components/ui/tooltip";
 import { useApiMutation } from "@/web/lib/api/use-api";
@@ -74,7 +75,7 @@ export default function EnvironmentSwitcher({
     canManage,
     zeeliVaultLink,
     githubInstallations = NO_INSTALLATIONS,
-    hasFileStack = false,
+    fileStackHref,
 }: {
     projectId: string;
     project: { id: string; name: string };
@@ -85,8 +86,8 @@ export default function EnvironmentSwitcher({
     zeeliVaultLink?: ZeeliVaultLinkViewModel | null;
     /** The organization's GitHub App installations, for exporting to a repository. */
     githubInstallations?: GitHubInstallationViewModel[];
-    /** A fastploy.yaml Stack already declares Apps of the selected Environment. */
-    hasFileStack?: boolean;
+    /** The page of the fastploy.yaml Stack that declares Apps of the selected Environment, when one does. */
+    fileStackHref?: string;
 }) {
     const navigate = useNavigate();
     // react-doctor-disable-next-line react-doctor/rerender-defer-reads-hook -- the router has no imperative snapshot of its search params; window.location misses a navigation in flight
@@ -97,7 +98,7 @@ export default function EnvironmentSwitcher({
     const [renameOpen, setRenameOpen] = useState(false);
     const [exportOpen, setExportOpen] = useState(false);
     const selectedEnvironment = environments.find(({ id }) => id === selectedEnvironmentId);
-    const exportable = exportableEnvironment(selectedEnvironment, hasFileStack);
+    const exportable = exportableEnvironment(selectedEnvironment, fileStackHref !== undefined);
 
     const selectEnvironment = (environmentId: string) => {
         const params = new URLSearchParams(searchParams.toString());
@@ -118,6 +119,7 @@ export default function EnvironmentSwitcher({
                 selectedEnvironmentId={selectedEnvironmentId}
                 canManage={canManage}
                 onSelect={selectEnvironment}
+                fileStackHref={fileStackHref}
                 onCreate={() => create.start()}
                 onDuplicate={() => create.start(selectedEnvironment)}
                 onManage={() => setManageOpen(true)}
@@ -285,6 +287,7 @@ function EnvironmentToolbar({
     selectedEnvironmentId,
     canManage,
     onSelect,
+    fileStackHref,
     onCreate,
     onDuplicate,
     onManage,
@@ -297,6 +300,7 @@ function EnvironmentToolbar({
     selectedEnvironmentId: string;
     canManage: boolean;
     onSelect: (id: string) => void;
+    fileStackHref?: string;
     onCreate: () => void;
     /** Opens the new Environment's form as a copy of the selected one. */
     onDuplicate: () => void;
@@ -325,12 +329,22 @@ function EnvironmentToolbar({
                                 {environment.name}
                             </span>
                             <span className="block truncate text-copy-13 text-muted-foreground">
-                                {enumLabel(environment.type)} · {environment.compute.name}
+                                {enumLabel(environment.type)} · Compute {environment.compute.name}
                             </span>
                         </span>
                         {environment.id === selectedEnvironmentId && <Check className="text-foreground" />}
                     </DropdownMenuItem>
                 ))}
+                {fileStackHref && (
+                    <>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem asChild>
+                            <Link href={fileStackHref}>
+                                <ProductIcon.stack /> fastploy.yaml Stack
+                            </Link>
+                        </DropdownMenuItem>
+                    </>
+                )}
                 {canManage && (
                     <>
                         <DropdownMenuSeparator />
@@ -481,7 +495,9 @@ function ManageEnvironmentDialog({
                 <DialogHeader>
                     <DialogTitle>{environment?.name} settings</DialogTitle>
                     <DialogDescription>
-                        {environment ? `${enumLabel(environment.type)} · runs on ${environment.compute.name}` : null}
+                        {environment
+                            ? `${enumLabel(environment.type)} · runs on Compute ${environment.compute.name}`
+                            : null}
                     </DialogDescription>
                 </DialogHeader>
                 <DialogBody className="space-y-6">

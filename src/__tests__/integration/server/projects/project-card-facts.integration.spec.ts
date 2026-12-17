@@ -4,12 +4,11 @@ import {
     createTestProjectAndEnvironment,
 } from "@/__tests__/prisma-test.utils";
 import projectService from "@/server/projects/project.service";
-import { EnvVarUtils } from "@/server/utils/env-var.utils";
 
 describe("Project card facts", () => {
     const ctx = createPrismaTestContext("project-card-facts");
 
-    it("reads each App's logo, reach, newest Deployment and variables, only in the Organization", async () => {
+    it("reads each App's logo, reach and newest Deployment, only in the Organization", async () => {
         const client = ctx.getDataAccess().client;
         const { organization, compute } = await createTestOrganizationAndCompute("project-card-facts");
         const { project, environment } = await createTestProjectAndEnvironment(
@@ -23,7 +22,6 @@ describe("Project card facts", () => {
                 ...inProject,
                 name: "web",
                 iconSource: "node.svg",
-                encryptedVariables: EnvVarUtils.encrypt({ DATABASE_URL: "${{db.DATABASE_URL}}" }),
             },
         });
         const db = await client.app.create({
@@ -44,25 +42,18 @@ describe("Project card facts", () => {
         await client.appDeployment.create({ data: deployment(`${web.id}-2`, null) });
 
         const other = await createTestOrganizationAndCompute("project-card-facts");
-        const theirs = await projectService.getCardFacts(other.organization.id, [web.id], new Set([web.id]));
-        expect(theirs.facts.size).toBe(0);
-        expect(theirs.variables.size).toBe(0);
+        expect((await projectService.getCardFacts(other.organization.id, [web.id])).size).toBe(0);
 
-        const ours = await projectService.getCardFacts(organization.id, [web.id, db.id, mysql.id], new Set([web.id]));
-        expect(ours.facts.get(web.id)).toEqual({
+        const ours = await projectService.getCardFacts(organization.id, [web.id, db.id, mysql.id]);
+        expect(ours.get(web.id)).toEqual({
             appType: "APP",
             iconSource: "node.svg",
             public: true,
             lastDeployment: { id: `${web.id}-2`, triggeredBy: null },
         });
         // PostgreSQL shares the public port; MySQL needs a port of its own before the Internet reaches it.
-        expect(ours.facts.get(db.id)).toMatchObject({ appType: "POSTGRES", public: true, lastDeployment: null });
-        expect(ours.facts.get(mysql.id)?.public).toBe(false);
-        // Only the preview's Apps have their variables read.
-        expect(ours.variables).toEqual(new Map([[web.id, { DATABASE_URL: "${{db.DATABASE_URL}}" }]]));
-        expect(await projectService.getCardFacts(organization.id, [], new Set())).toEqual({
-            facts: new Map(),
-            variables: new Map(),
-        });
+        expect(ours.get(db.id)).toMatchObject({ appType: "POSTGRES", public: true, lastDeployment: null });
+        expect(ours.get(mysql.id)?.public).toBe(false);
+        expect(await projectService.getCardFacts(organization.id, [])).toEqual(new Map());
     });
 });

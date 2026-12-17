@@ -96,6 +96,12 @@ export const UserGroupUtils = {
         const roleHasReadAccessForApp = rolePermission === RolePermissionEnum.READWRITE;
         return roleHasReadAccessForApp;
     },
+    /** The Apps this person may read, or undefined for an owner or admin, who may read every App. */
+    readableAppIds(session: UserSession): string[] | undefined {
+        if (UserGroupUtils.isAdmin(session)) return undefined;
+        const apps = (session.userGroup?.roleProjectPermissions ?? []).flatMap(({ project }) => project?.apps ?? []);
+        return apps.map(({ id }) => id).filter((id) => UserGroupUtils.sessionHasReadAccessForApp(session, id));
+    },
     /** Owners and admins may do everything in their Organization; their group, if any, adds nothing. */
     isAdmin(session: UserSession) {
         return organizationAdminRoles.includes(session.organizationRole);

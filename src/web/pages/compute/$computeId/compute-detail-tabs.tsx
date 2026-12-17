@@ -9,7 +9,7 @@ export default function ComputeDetailTabs({ children }: { children: ReactNode })
     const [tabName, openTab] = useTabNavigation();
 
     return (
-        <Tabs value={TABS.has(tabName) ? tabName : "overview"} onValueChange={openTab} className="space-y-4">
+        <Tabs value={TABS.has(tabName) ? tabName : "overview"} onValueChange={openTab}>
             {children}
         </Tabs>
     );

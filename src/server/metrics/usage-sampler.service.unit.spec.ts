@@ -151,6 +151,24 @@ it("serves one live sample to everyone watching, and starts from the history sam
     expect((await usageSamplerService.live("compute-2"))?.intervalSeconds).toBe(10);
 });
 
+it("reads each of an App's own Replicas' CPU from the live sample, leaving out the ones it could not compare", async () => {
+    await usageSamplerService.sample("compute-8", "history");
+    vi.setSystemTime(T0 + 20_000);
+    const sampled = await mocks.replicas();
+    // The App's own Replicas: the second has no reading in the sample.
+    mocks.replicas.mockImplementation(async (query: { where: { appId?: string } }) =>
+        query.where.appId ? [{ id: "r-web1" }, { id: "r-web2" }] : sampled,
+    );
+
+    expect(await usageSamplerService.liveReplicaCpu("compute-8", APP)).toEqual([
+        { replicaId: "r-web1", cpuCores: 0.15 },
+    ]);
+    expect(mocks.replicas).toHaveBeenCalledWith({
+        where: { appId: APP, role: "APP", phase: { notIn: ["LOST", "STOPPED"] } },
+        select: { id: true },
+    });
+});
+
 it("reads twice a moment apart for a first live sample with nothing recent to compare", async () => {
     const usage = await usageSamplerService.live("compute-6");
     expect(usage?.servers.get("srv-1")?.cpuCapacity).toBe(2);

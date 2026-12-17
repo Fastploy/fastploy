@@ -23,7 +23,7 @@ describe("the tables' words", () => {
     it("keeps an App's own Volumes and sums them beside the heading", () => {
         const volumes = ownVolumes([testVolume("a"), testVolume("b"), testVolume("shared", { isBaseVolume: false })]);
         expect(volumes.map(({ volumeId }) => volumeId)).toEqual(["a", "b"]);
-        expect(volumesCount(volumes)).toBe("8 GB of 40 GB · 2 Volumes");
+        expect(volumesCount(volumes)).toBe("8 of 40 GB · 2 Volumes");
         expect(volumesCount([])).toBeUndefined();
     });
 });

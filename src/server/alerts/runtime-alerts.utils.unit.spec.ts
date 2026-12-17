@@ -17,14 +17,14 @@ const healthy = {
 const since = new Date("2026-12-07T10:00:00Z");
 
 describe("serverAlert", () => {
-    it("names the Server with its Compute and links to its Servers tab", () => {
+    it("names the Server with its Compute and links to the Server itself", () => {
         const server = { id: "s1", name: "web-1", computeId: "c1", compute: { name: "Prod", organizationId: "o1" } };
         expect(serverAlert(server, "SERVER_OFFLINE", "Gone.")).toEqual({
             organizationId: "o1",
             kind: "SERVER_OFFLINE",
             subjectId: "s1",
             subjectName: "Server web-1 on Compute Prod",
-            path: "/compute/c1",
+            path: "/compute/c1?server=web-1",
             detail: "Gone.",
             computeId: "c1",
         });

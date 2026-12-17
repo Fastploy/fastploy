@@ -10,6 +10,7 @@ import { useSearchParams } from "@/web/lib/hooks/use-search-params";
 import AcceptInvitationClient from "./accept-invitation-client";
 
 type Invitation = OutputOf<typeof appContracts.getInvitation>;
+type PendingInvitation = Extract<Invitation, { expired: false }>;
 type Me = OutputOf<typeof appContracts.getMe>;
 
 /**
@@ -59,16 +60,21 @@ function titleOf(invitation: Invitation | undefined) {
 }
 
 function InvitationStep({ id, invitation, me }: { id: string; invitation: Invitation; me: Me | undefined }) {
-    const returnTo = `/accept-invitation?id=${encodeURIComponent(id)}`;
-    const organization = invitation.organizationName;
     if (invitation.expired)
         return (
             <Unusable
                 title="Invitation expired"
-                text={`This invitation has expired. Ask an admin of ${organization} to send a new one.`}
+                text="This invitation link is no longer valid or has already been used. Ask an admin to send a new invitation."
                 signedIn={!!me?.organization}
             />
         );
+    return <PendingStep id={id} invitation={invitation} me={me} />;
+}
+
+function PendingStep({ id, invitation, me }: { id: string; invitation: PendingInvitation; me: Me | undefined }) {
+    const returnTo = `/accept-invitation?id=${encodeURIComponent(id)}`;
+    const organization = invitation.organizationName;
+    const invitedBy = invitation.invitedBy ?? "A teammate";
     if (!me) {
         const back = encodeURIComponent(returnTo);
         return (
@@ -77,16 +83,16 @@ function InvitationStep({ id, invitation, me }: { id: string; invitation: Invita
                     title={`Join ${organization}`}
                     lede={
                         <>
-                            You were invited as <strong>{invitation.email}</strong>. Sign in or create an account with
-                            that email to accept.
+                            {invitedBy} invited <strong>{invitation.email}</strong> to join {organization} as{" "}
+                            {article(invitation.role)} {invitation.role}. Sign in or create an account to accept.
                         </>
                     }
                 />
                 <div className="pb-stack">
-                    <Button size="lg" asChild>
+                    <Button asChild>
                         <Link href={`/auth?callbackURL=${back}`}>Sign in to accept</Link>
                     </Button>
-                    <Button size="lg" variant="outline" asChild>
+                    <Button variant="outline" asChild>
                         <Link href={`/auth?tab=signup&callbackURL=${back}`}>Create account</Link>
                     </Button>
                 </div>
@@ -102,20 +108,15 @@ function InvitationStep({ id, invitation, me }: { id: string; invitation: Invita
                     title="Wrong account"
                     lede={
                         <>
-                            This invitation is for <strong>{invitation.email}</strong>, and you're signed in as{" "}
+                            This invitation was sent to <strong>{invitation.email}</strong>, but you are signed in as{" "}
                             <strong>{email}</strong>.
                         </>
                     }
                 />
                 <div className="pb-stack">
-                    <SwitchAccountButton
-                        returnTo={returnTo}
-                        label="Sign out and switch account"
-                        variant="default"
-                        size="lg"
-                    />
+                    <SwitchAccountButton returnTo={returnTo} label="Sign out and switch account" variant="default" />
                     {me.organization && (
-                        <Button size="lg" variant="ghost" asChild>
+                        <Button variant="ghost" asChild>
                             <Link href="/">Stay on {email}</Link>
                         </Button>
                     )}
@@ -126,23 +127,38 @@ function InvitationStep({ id, invitation, me }: { id: string; invitation: Invita
         <>
             <PublicTitle
                 title={`Join ${organization}`}
-                lede={`You were invited to join ${organization} on Fastploy.`}
+                lede={`${invitedBy} invited you to collaborate on ${organization}'s Projects, Compute, and Deployments.`}
             />
             <div className="pb-org-banner">
                 <span className="pb-org-tile" aria-hidden="true">
                     {organization.slice(0, 1).toUpperCase()}
                 </span>
-                <span>{organization}</span>
+                <span className="pb-org-facts">
+                    <span>{organization}</span>
+                    <span>
+                        Role: {invitation.role} · {count(invitation.members, "teammate")} ·{" "}
+                        {count(invitation.projects, "Project")}
+                    </span>
+                </span>
             </div>
             <div className="pb-acct-line">
+                {/* The words and the email are the line's own items, so its gap sits between them as in the design. */}
                 <IconUserFilled aria-hidden="true" />
-                <span>
-                    Accepting as <b>{email}</b>
-                </span>
+                Accepting as <b>{email}</b>
             </div>
             <AcceptInvitationClient invitationId={id} />
         </>
     );
+}
+
+/** "4 teammates", "1 Project". */
+function count(n: number, noun: string) {
+    return `${n} ${noun}${n === 1 ? "" : "s"}`;
+}
+
+/** "an Admin", "a Member". */
+function article(role: string) {
+    return /^[aeiou]/i.test(role) ? "an" : "a";
 }
 
 /** An invitation that no longer works, or a link without one. */
@@ -151,7 +167,7 @@ function Unusable({ title, text, signedIn }: { title: string; text: string; sign
         <>
             <PublicMark icon={IconClockFilled} tone="danger" />
             <PublicTitle title={title} lede={text} />
-            <Button size="lg" variant="outline" asChild>
+            <Button variant="outline" asChild>
                 <Link href={signedIn ? "/" : "/auth"}>{signedIn ? "Back to Overview" : "Sign in"}</Link>
             </Button>
         </>

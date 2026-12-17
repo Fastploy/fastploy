@@ -1,6 +1,6 @@
-import { useNodesInitialized, useReactFlow, useViewportStore, type Viewport } from "@xyflow/react";
-import { useEffect, useRef } from "react";
-import { focusViewport } from "./project-network-graph.utils";
+import { type OnMoveStart, useNodesInitialized, useReactFlow, useViewportStore, type Viewport } from "@xyflow/react";
+import { useEffect, useMemo, useRef } from "react";
+import { type CanvasFit, fitCanvas, focusViewport } from "./project-network-graph.utils";
 
 /** How long bringing an App into view pans the canvas, once the canvas shows. */
 const FOCUS_PAN_MS = 400;
@@ -43,5 +43,47 @@ export function CanvasFocus({ appId, rightInset, shown }: { appId?: string; righ
             if (heading.current === viewport) heading.current = undefined;
         });
     }, [initialized, appId, width, height, rightInset, shown, getInternalNode, getViewport, setViewport]);
+    return null;
+}
+
+/**
+ * Whether the canvas still fits its Apps by itself: until the person pans or zooms it, and again once they ask for a
+ * fit. React Flow starts a move with no event when the code moves the canvas, as a fit or a focus does.
+ */
+export function useAutoFit() {
+    const held = useRef(false);
+    return useMemo(() => {
+        const onMoveStart: OnMoveStart = (event) => {
+            if (event) held.current = true;
+        };
+        return {
+            held,
+            hold: () => {
+                held.current = true;
+            },
+            release: () => {
+                held.current = false;
+            },
+            onMoveStart,
+        };
+    }, []);
+}
+
+type AutoFit = ReturnType<typeof useAutoFit>;
+
+/**
+ * Fits the Apps into the part of the canvas the panel leaves visible once they are measured, and again whenever the
+ * canvas changes size (the sidebar folds, the window resizes) or the panel closes. It leaves the canvas where the person
+ * put it, and an open App to `CanvasFocus`.
+ */
+export function FitToCanvas({ fit, autoFit, appOpen }: { fit: CanvasFit; autoFit: AutoFit; appOpen: boolean }) {
+    const initialized = useNodesInitialized();
+    const flow = useReactFlow();
+    const width = useViewportStore((state) => state.width);
+    const height = useViewportStore((state) => state.height);
+    useEffect(() => {
+        if (!initialized || appOpen || autoFit.held.current) return;
+        fitCanvas(flow, { width, height }, fit);
+    }, [initialized, width, height, fit, appOpen, autoFit, flow]);
     return null;
 }

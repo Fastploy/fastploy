@@ -9,6 +9,7 @@ import {
     scopeLine,
     serverRows,
     serverSize,
+    serverStatusCell,
     serversToRead,
     shareOf,
     shareTone,
@@ -59,38 +60,50 @@ describe("statTiles", () => {
         const tiles = statTiles(
             [testServer("calm"), testServer("hot", { cpuUsage: 7.6 })],
             testPoint(0, { networkOutBytesPerSecond: 3 * 1024 ** 2 }),
-            "live",
         );
         expect(tiles[0]).toEqual({
             stat: "cpu",
             value: "95",
             unit: "%",
             who: "hot",
-            context: "Average 60% · 16 cores",
+            context: "Average 60% · 16 CPU",
             tone: "danger",
         });
-        expect(tiles[1].context).toBe("Average 25% · 16 GB of 64 GB");
+        expect(tiles[1].context).toBe("Average 25% · 16 of 64 GB");
         expect(tiles[2]).toEqual({
             stat: "network",
             value: "3",
             unit: "MB/s out",
             context: "1 MB/s in · all 2 Servers",
         });
-        expect(tiles[3].context).toBe("Average 25% · 120 GB of 480 GB");
+        expect(tiles[3].context).toBe("Average 25% · 120 of 480 GB");
     });
 
     it("names no Server when there is one, and says so when nothing is measured", () => {
         const [cpu, , network, disk] = statTiles([testServer("only", { diskUsageCapacity: undefined })], undefined);
         expect(cpu.who).toBeUndefined();
-        expect(cpu.context).toBe("8 cores");
+        expect(cpu.context).toBe("8 CPU");
         expect(network).toEqual({ stat: "network", context: "No data" });
         expect(disk).toEqual({ stat: "disk", context: "No data" });
     });
 
-    it("says outside Live that the network figure is the newest stored average, not the traffic now", () => {
-        const point = testPoint(0);
-        expect(statTiles([testServer("a")], point, "live")[2].context).toBe("1 MB/s in · a");
-        expect(statTiles([testServer("a")], point, "24h")[2].context).toBe("1 MB/s in · 15-minute average");
+    it("names the one Server whose network it shows", () => {
+        expect(statTiles([testServer("a")], testPoint(0))[2].context).toBe("1 MB/s in · a");
+    });
+});
+
+describe("serverStatusCell", () => {
+    it("names the use furthest past its level for an online Server, and the state otherwise", () => {
+        expect(serverStatusCell("online", testServer("calm"))).toEqual({ text: "Online", tone: "ok" });
+        expect(serverStatusCell("online", testServer("hot", { cpuUsage: 7.6 }))).toEqual({
+            text: "CPU 95%",
+            tone: "danger",
+        });
+        expect(serverStatusCell("online")).toEqual({ text: "Online", tone: "ok" });
+        expect(serverStatusCell("lost", testServer("hot", { cpuUsage: 7.6 }))).toEqual({
+            text: "Lost",
+            tone: "danger",
+        });
     });
 });
 

@@ -1,4 +1,4 @@
-import { IconCirclePlusFilled } from "@tabler/icons-react";
+import { IconCirclePlusFilled, IconTrashFilled } from "@tabler/icons-react";
 import { Fragment } from "react";
 import type { OutputOf } from "@/shared/api/client";
 import { computeContracts } from "@/shared/contracts/app/compute";
@@ -158,7 +158,10 @@ function ComputeDetail({ computeId }: { computeId: string }) {
                                 environmentCount={environmentCount}
                                 projects={projects}
                             >
-                                <Button variant="destructive">Remove Compute</Button>
+                                <Button variant="destructive">
+                                    <IconTrashFilled aria-hidden="true" />
+                                    Remove Compute
+                                </Button>
                             </DisconnectComputeDialog>
                         </div>
                     </SetSection>
@@ -168,7 +171,7 @@ function ComputeDetail({ computeId }: { computeId: string }) {
     );
 }
 
-/** A setting: its name and what it does on the left, its control on the right. */
+/** A setting: its name and what it does on the left, its control on the right, a settings card there unboxed. */
 function SetSection({
     title,
     description,
@@ -179,12 +182,12 @@ function SetSection({
     children: React.ReactNode;
 }) {
     return (
-        <section className="cp-set-section" aria-label={title}>
+        <section className="cp-set-section" aria-label={title} data-settings-section>
             <header>
                 <h2>{title}</h2>
                 <p>{description}</p>
             </header>
-            <div className="min-w-0">{children}</div>
+            <div className="cp-set-body">{children}</div>
         </section>
     );
 }

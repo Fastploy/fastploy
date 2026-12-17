@@ -342,7 +342,7 @@ class AppService {
     async getNamesByProjectId(projectId: string) {
         return dataAccess.client.app.findMany({
             where: { projectId },
-            select: { id: true, name: true, environmentId: true, appType: true },
+            select: { id: true, name: true, environmentId: true, appType: true, iconSource: true },
             orderBy: { name: "asc" },
         });
     }
@@ -358,17 +358,6 @@ class AppService {
         return withReadableHeaders(found(await client.app.findFirst({ where: { id: appId }, ...appViewQuery })));
     }
 
-    async getExtendedWithVariables(appId: string): Promise<{ app: AppExtendedModel; variables: EnvVariables }> {
-        const { encryptedVariables, ...app } = found(
-            await dataAccess.client.app.findFirst({
-                where: { id: appId },
-                ...appViewQuery,
-                omit: { ...appViewQuery.omit, encryptedVariables: false },
-            }),
-        );
-        return { app: withReadableHeaders(app), variables: EnvVarUtils.decrypt(encryptedVariables) };
-    }
-
     /**
      * A preview delivers its App's Preview variables, resolved in the Preview Environment. Referenced values are read
      * now, so a retry or rollback delivers the same ones.
@@ -379,24 +368,41 @@ class AppService {
         const shared = await client.environmentVariables.findUnique({
             where: { environmentId: stored.environmentId },
         });
-        const [snapshot] = await this.toSnapshots(stored.environmentId, [stored], shared, tx);
-        return snapshot;
+        const context = await this.snapshotContext(stored.environmentId, [stored], shared, tx);
+        return this.toSnapshot(stored, context);
     }
 
-    async getSnapshotsForEnvironment(environmentId: string, appIds: string[]): Promise<AppExecutionModel[]> {
-        const [stored, shared] = await Promise.all([
+    /**
+     * What each App would deploy now, and, apart, why an App's snapshot can't be made, such as a reference to a
+     * database without a port or password: one such App never hides the others.
+     */
+    async getSnapshotsForEnvironment(
+        environmentId: string,
+        appIds: string[],
+    ): Promise<{ snapshots: AppExecutionModel[]; problems: Map<string, string> }> {
+        const [rows, shared] = await Promise.all([
             dataAccess.client.app.findMany({ where: { id: { in: appIds }, environmentId }, include: appRelations }),
             dataAccess.client.environmentVariables.findUnique({ where: { environmentId } }),
         ]);
-        return this.toSnapshots(environmentId, stored as StoredApp[], shared);
+        const stored = rows as StoredApp[];
+        const context = await this.snapshotContext(environmentId, stored, shared);
+        const results = await Promise.allSettled(stored.map((app) => this.toSnapshot(app, context)));
+        const snapshots: AppExecutionModel[] = [];
+        const problems = new Map<string, string>();
+        for (const [index, result] of results.entries()) {
+            if (result.status === "fulfilled") snapshots.push(result.value);
+            else if (result.reason instanceof ServiceException) problems.set(stored[index].id, result.reason.message);
+            else throw result.reason;
+        }
+        return { snapshots, problems };
     }
 
-    private async toSnapshots(
+    private async snapshotContext(
         environmentId: string,
         stored: StoredApp[],
         shared: { encryptedVariables: string | null } | null,
         tx?: Prisma.TransactionClient,
-    ): Promise<AppExecutionModel[]> {
+    ): Promise<SnapshotContext> {
         const sourceIds = [...new Set(stored.flatMap(({ previewSourceAppId }) => previewSourceAppId ?? []))];
         const sources =
             sourceIds.length === 0
@@ -405,7 +411,7 @@ class AppService {
                       where: { id: { in: sourceIds } },
                       select: { id: true, encryptedPreviewVariables: true },
                   });
-        const context: SnapshotContext = {
+        return {
             sharedVariables: EnvVarUtils.decrypt(shared?.encryptedVariables),
             previewVariables: new Map(
                 sources.map(({ id, encryptedPreviewVariables }) => [
@@ -415,7 +421,6 @@ class AppService {
             ),
             services: serviceVariablesService.directory(environmentId, tx),
         };
-        return Promise.all(stored.map((app) => this.toSnapshot(app, context)));
     }
 
     private async toSnapshot(stored: StoredApp, context: SnapshotContext): Promise<AppExecutionModel> {

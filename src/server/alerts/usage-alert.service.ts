@@ -1,11 +1,14 @@
 import type { AlertKind } from "@prisma/client";
 import {
-    formatMetricBytes,
-    formatMetricCores,
-    formatMetricPercent,
+    BYTES_PER_MEGABYTE,
+    formatBytes,
+    formatCores,
+    formatCoresOf,
     formatNumber,
+    formatPercent,
     formatResponseTime,
 } from "@/shared/format/number";
+import type { AppAlertLevels } from "@/shared/model/metrics.model";
 import {
     MIN_REQUESTS,
     USAGE_ALERT_KINDS,
@@ -13,8 +16,7 @@ import {
     type UsageAlertRuleModel,
     usageAlertRules,
 } from "@/shared/model/usage-alert.model";
-import { appPath } from "@/shared/utils/dashboard-paths.utils";
-import { SizeConverter } from "@/shared/utils/size-converter.utils";
+import { appPath, serverPath } from "@/shared/utils/dashboard-paths.utils";
 import dataAccess from "../adapters/db.client";
 import alertService, { type AlertInput, appSubjectName, serverSubjectName } from "./alert.service";
 
@@ -81,21 +83,21 @@ const SERVER_READINGS: Record<
         const value = percent(_avg.cpuCores, _avg.cpuCapacity);
         return {
             value,
-            detail: `CPU averaged ${formatMetricPercent(value)} of its ${formatMetricCores(_avg.cpuCapacity ?? 0)} ${over(minutes)}. Apps on it slow down; add a Server, or give busy Apps a CPU limit so they share it.`,
+            detail: `CPU averaged ${formatPercent(value)} (${formatCoresOf(_avg.cpuCores ?? 0, _avg.cpuCapacity ?? 0)}) ${over(minutes)}. Apps on it slow down; add a Server, or give busy Apps a CPU limit so they share it.`,
         };
     },
     SERVER_MEMORY_HIGH: ({ _avg }, minutes) => {
         const value = percent(_avg.memoryBytes, _avg.memoryCapacity);
         return {
             value,
-            detail: `Memory averaged ${formatMetricPercent(value)} (${formatMetricBytes(_avg.memoryBytes ?? 0)} of ${formatMetricBytes(_avg.memoryCapacity ?? 0)}) ${over(minutes)}. When it runs out, Replicas are stopped; add a Server or lower Apps' memory.`,
+            detail: `Memory averaged ${formatPercent(value)} (${formatBytes(_avg.memoryBytes ?? 0)} of ${formatBytes(_avg.memoryCapacity ?? 0)}) ${over(minutes)}. When it runs out, Replicas are stopped; add a Server or lower Apps' memory.`,
         };
     },
     SERVER_DISK_HIGH: ({ _avg }, minutes) => {
         const value = percent(_avg.diskUsedBytes, _avg.diskCapacity);
         return {
             value,
-            detail: `Its disk was ${formatMetricPercent(value)} full (${formatMetricBytes(_avg.diskUsedBytes ?? 0)} of ${formatMetricBytes(_avg.diskCapacity ?? 0)}) ${over(minutes)}. When it fills, Replicas are stopped and images cannot be downloaded; free space or give the Server a larger disk.`,
+            detail: `Its disk was ${formatPercent(value)} full (${formatBytes(_avg.diskUsedBytes ?? 0)} of ${formatBytes(_avg.diskCapacity ?? 0)}) ${over(minutes)}. When it fills, Replicas are stopped and images cannot be downloaded; free space or give the Server a larger disk.`,
         };
     },
 };
@@ -116,15 +118,15 @@ const APP_READINGS: Record<
         const value = percent(_avg.cpuCores, limit * replicasOf(_avg));
         return {
             value,
-            detail: `CPU averaged ${formatMetricPercent(value)} of its ${formatMetricCores(limit)} limit${perReplicaNote(_avg)} ${over(minutes)}, so it answers slower. Raise its CPU limit or add Replicas.`,
+            detail: `CPU averaged ${formatPercent(value)} of its ${formatCores(limit)} limit${perReplicaNote(_avg)} ${over(minutes)}, so it answers slower. Raise its CPU limit or add Replicas.`,
         };
     },
     APP_MEMORY_HIGH: ({ _avg }, { memoryLimit }, minutes) => {
-        const limit = SizeConverter.fromMegabytesToBytes(memoryLimit ?? 0);
+        const limit = (memoryLimit ?? 0) * BYTES_PER_MEGABYTE;
         const value = percent(_avg.memoryBytes, limit * replicasOf(_avg));
         return {
             value,
-            detail: `Memory averaged ${formatMetricPercent(value)} of its ${formatMetricBytes(limit)} limit${perReplicaNote(_avg)} ${over(minutes)}. A Replica that reaches it is stopped and restarted; raise its memory limit or find what keeps growing.`,
+            detail: `Memory averaged ${formatPercent(value)} of its ${formatBytes(limit)} limit${perReplicaNote(_avg)} ${over(minutes)}. A Replica that reaches it is stopped and restarted; raise its memory limit or find what keeps growing.`,
         };
     },
     APP_SERVER_ERRORS: ({ _sum }, _app, minutes) => {
@@ -132,7 +134,7 @@ const APP_READINGS: Record<
         const value = requests >= MIN_REQUESTS ? percent(_sum.responses5xx, requests) : 0;
         return {
             value,
-            detail: `${formatMetricPercent(value)} of its ${formatNumber(requests)} requests ${over(minutes)} failed with a 5xx error. Its logs say why.`,
+            detail: `${formatPercent(value)} of its ${formatNumber(requests)} requests ${over(minutes)} failed with a 5xx error. Its logs say why.`,
         };
     },
     APP_SLOW_RESPONSES: ({ _avg, _sum }, _app, minutes) => {
@@ -155,6 +157,20 @@ class UsageAlertService {
             select: { kind: true, enabled: true, threshold: true, minutes: true },
         });
         return usageAlertRules(saved as UsageAlertRuleModel[]);
+    }
+
+    /** The levels an App's charts draw: each App rule that is on. */
+    async appAlertLevels(organizationId: string): Promise<AppAlertLevels> {
+        const rules = await this.getRules(organizationId);
+        const level = (kind: UsageAlertKind) => {
+            const rule = rules.find((candidate) => candidate.kind === kind);
+            return rule?.enabled ? rule.threshold : null;
+        };
+        return {
+            cpuPercent: level("APP_CPU_HIGH"),
+            memoryPercent: level("APP_MEMORY_HIGH"),
+            serverErrorsPercent: level("APP_SERVER_ERRORS"),
+        };
     }
 
     async saveRules(organizationId: string, rules: UsageAlertRuleModel[]): Promise<void> {
@@ -256,7 +272,7 @@ class UsageAlertService {
                 kind,
                 subjectId: node.id,
                 subjectName: serverSubjectName(node.name, node.compute.name),
-                path: `/compute/${node.computeId}`,
+                path: serverPath(node.computeId, node.name),
                 detail,
                 computeId: node.computeId,
             };

@@ -29,7 +29,7 @@ type AppSource = { kind: "github" | "git" | "image" | "database"; text: string; 
  */
 export function appSource(app: AppExtendedModel): AppSource {
     if (app.appType !== "APP") {
-        const tag = app.containerImageSource?.split(":")[1]?.split("@")[0];
+        const tag = databaseVersion(app);
         const engine = databaseEngineLabel(app.appType);
         return { kind: "database", text: tag ? `${engine} ${tag}` : engine, mono: false };
     }
@@ -54,4 +54,35 @@ export function nodeKind(app: Pick<AppExtendedModel, "appType" | "name">) {
 /** A Volume as a card names it: the Stack's name for it, else where it is mounted. */
 export function volumeLabel(volume: { stackVolumeName?: string | null; containerMountPath: string }) {
     return volume.stackVolumeName || volume.containerMountPath;
+}
+
+/** The version a database's image pins, such as "17" or "18.1"; undefined for an untagged image. */
+export function databaseVersion(app: Pick<AppExtendedModel, "containerImageSource">) {
+    return app.containerImageSource?.split(":")[1]?.split("@")[0] || undefined;
+}
+
+/** The engines that keep their data in memory, whose card measures memory instead of disk. */
+const IN_MEMORY = new Set(["REDIS"]);
+
+export const measuresMemory = (app: Pick<AppExtendedModel, "appType">) => IN_MEMORY.has(app.appType);
+
+type VolumeFill = { appId: string; usedBytes: number; capacityBytes: number; isBaseVolume: boolean };
+
+/** How full a database's own Volumes are together, from the Compute's last report; undefined before one. */
+export function diskFill(appId: string, volumes: VolumeFill[] | undefined) {
+    const own = volumes?.filter((volume) => volume.appId === appId && volume.isBaseVolume) ?? [];
+    if (own.length === 0) return undefined;
+    return {
+        used: own.reduce((sum, { usedBytes }) => sum + usedBytes, 0),
+        capacity: own.reduce((sum, { capacityBytes }) => sum + capacityBytes, 0),
+    };
+}
+
+/** The schedule whose Backup finished last, else any schedule when none has finished one yet. */
+export function latestBackup<T extends { lastBackupAt: Date | null }>(backups: T[]): T | undefined {
+    return backups.reduce<T | undefined>((latest, backup) => {
+        if (!latest) return backup;
+        if (!backup.lastBackupAt) return latest;
+        return !latest.lastBackupAt || backup.lastBackupAt > latest.lastBackupAt ? backup : latest;
+    }, undefined);
 }

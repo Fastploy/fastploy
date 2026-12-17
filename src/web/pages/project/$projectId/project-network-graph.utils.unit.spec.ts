@@ -1,106 +1,96 @@
-import { type InternalNode, Position } from "@xyflow/react";
+import type { InternalNode } from "@xyflow/react";
 import {
+    ATTACHED_SPACE,
+    canvasFit,
+    fitFloor,
+    fitViewport,
     focusViewport,
     INTERNET_HEADER,
     INTERNET_ROW,
     INTERNET_WIDTH,
     internetCard,
+    keepMeasured,
+    layoutBlock,
     layoutStacks,
     NODE_HEIGHT,
     NODE_WIDTH,
     placeWithoutOverlap,
-    rectOf,
+    routeLinks,
+    routeNode,
     STACK_PADDING,
     stackFrame,
-    trafficColumns,
     trafficEdges,
-    trafficEnds,
+    trafficLayers,
     trafficPath,
 } from "./project-network-graph.utils";
 
 const node = (x: number, y: number, width?: number, height?: number) =>
     ({ measured: { width, height }, internals: { positionAbsolute: { x, y } } }) as unknown as InternalNode;
 
-describe("trafficEnds", () => {
-    const card = (x: number, y: number, height = NODE_HEIGHT) => ({ x, y, width: 300, height });
-
-    it("leaves the side facing the target and enters the side facing the source, level with the headers", () => {
-        expect(trafficEnds(card(0, 0), card(500, 100, 165))).toEqual({
-            sx: 300,
-            sy: NODE_HEIGHT / 2,
-            sp: Position.Right,
-            tx: 500,
-            ty: 100 + NODE_HEIGHT / 2,
-            tp: Position.Left,
-        });
-        expect(trafficEnds(card(500, 0), card(0, 0))).toMatchObject({
-            sx: 500,
-            sp: Position.Left,
-            tx: 300,
-            tp: Position.Right,
-        });
-    });
-
-    it("goes straight down or up to a neighbour in one column, and around the cards between further apart", () => {
-        expect(trafficEnds(card(0, 0), card(100, 168))).toEqual({
-            sx: 150,
-            sy: NODE_HEIGHT,
-            sp: Position.Bottom,
-            tx: 250,
-            ty: 168,
-            tp: Position.Top,
-        });
-        expect(trafficEnds(card(0, 168), card(0, 0))).toMatchObject({ sy: 168, sp: Position.Top, ty: NODE_HEIGHT });
-        expect(trafficEnds(card(0, 0), card(0, 500))).toMatchObject({
-            sx: 300,
-            sp: Position.Right,
-            tx: 300,
-            tp: Position.Right,
-        });
-    });
-
-    it("starts a line from the Internet at its App's row", () => {
-        expect(trafficEnds({ x: 0, y: 0, width: INTERNET_WIDTH, height: 200 }, card(500, 0), 2)).toMatchObject({
-            sx: INTERNET_WIDTH,
-            sy: INTERNET_HEADER + 2 * INTERNET_ROW + INTERNET_ROW / 2,
-        });
-    });
-
-    it("reads a measured node, and the card size before it is measured", () => {
-        expect(rectOf(node(10, 20, 100, 50))).toEqual({ x: 10, y: 20, width: 100, height: 50 });
-        expect(rectOf(node(0, 0))).toEqual({ x: 0, y: 0, width: NODE_WIDTH, height: NODE_HEIGHT });
-    });
-});
-
-describe("trafficColumns", () => {
+describe("trafficLayers", () => {
     const options = {
         isPublic: (id: string) => ["web", "echo"].includes(id),
         isDatabase: (id: string) => id.startsWith("db"),
     };
 
-    it("orders columns by how far a request travels, with databases last", () => {
+    it("puts public Apps first, then private Apps, then databases, each near the Apps that call it", () => {
         const links = [
             { source: "web", target: "api" },
-            { source: "api", target: "db" },
+            { source: "echo", target: "worker" },
             { source: "worker", target: "db-cache" },
-            { source: "api", target: "db-cache" },
+            { source: "api", target: "db" },
         ];
-        expect(trafficColumns(["worker", "db", "api", "echo", "web", "db-cache", "db-lonely"], links, options)).toEqual(
-            [["echo", "web", "worker"], ["api"], ["db", "db-cache", "db-lonely"]],
-        );
+        expect(trafficLayers(["worker", "db", "api", "echo", "web", "db-cache", "db-lonely"], links, options)).toEqual([
+            ["echo", "web"],
+            ["worker", "api"],
+            ["db-cache", "db", "db-lonely"],
+        ]);
     });
 
-    it("places an App near its callers, and survives a cycle and links from outside the block", () => {
+    it("keeps an App without callers in its own order, survives a cycle, and drops empty layers", () => {
         const links = [
-            { source: "a", target: "y" },
-            { source: "b", target: "x" },
-            { source: "x", target: "b" },
-            { source: "outside", target: "a" },
+            { source: "x", target: "y" },
+            { source: "y", target: "x" },
+            { source: "outside", target: "y" },
         ];
-        // b and x call each other: the cycle closes at b, which lands right of x.
-        expect(trafficColumns(["a", "b", "x", "y"], links, options)).toEqual([["a"], ["y", "x"], ["b"]]);
-        expect(trafficColumns([], [], options)).toEqual([]);
-        expect(trafficColumns(["db"], [], options)).toEqual([["db"]]);
+        expect(trafficLayers(["y", "x"], links, options)).toEqual([["y", "x"]]);
+        expect(trafficLayers([], [], options)).toEqual([]);
+        expect(trafficLayers(["db"], [], options)).toEqual([["db"]]);
+    });
+});
+
+describe("routes", () => {
+    it("reads a node's card part under its label and above its Volumes, measured or not", () => {
+        expect(routeNode({ id: "db", position: { x: 10, y: 20 }, measured: { width: 252, height: 190 } }, 1)).toEqual({
+            id: "db",
+            l: 10,
+            r: 262,
+            t: 20,
+            b: 210,
+            out: 262,
+            h: 190 - 24 - ATTACHED_SPACE,
+            mid: 20 + 24 + (190 - 24 - ATTACHED_SPACE) / 2,
+        });
+        expect(routeNode({ id: "web", position: { x: 0, y: 0 } })).toMatchObject({
+            r: NODE_WIDTH,
+            b: NODE_HEIGHT,
+            h: NODE_HEIGHT - 24,
+        });
+    });
+
+    it("sends a line from each Internet row and one for every call between Apps", () => {
+        const links = [{ source: "web", target: "api" }];
+        expect(routeLinks({ y: 100 }, [{ appId: "web", row: 1 }], links)).toEqual([
+            {
+                id: "INTERNET-web-1",
+                source: "INTERNET",
+                target: "web",
+                pub: true,
+                rowY: 100 + 24 + 6 + INTERNET_ROW + 16,
+            },
+            { id: "internal-web-api", source: "web", target: "api", pub: false },
+        ]);
+        expect(routeLinks(undefined, [{ appId: "web", row: 0 }], links)).toHaveLength(1);
     });
 });
 
@@ -118,6 +108,66 @@ describe("internetCard", () => {
             rows: ["web", "api"],
         });
         expect(internetCard([], 0, 100)).toBeUndefined();
+    });
+});
+
+describe("canvasFit", () => {
+    it("keeps the Apps beside the panel and above the zoom bar and dock, and close to a phone's edges", () => {
+        expect(canvasFit(0, false).room).toEqual({ top: 72, right: 48, bottom: 88, left: 72 });
+        expect(canvasFit(520, false).room.right).toBe(568);
+        expect(canvasFit(0, true).room).toEqual({ top: 24, right: 16, bottom: 72, left: 16 });
+    });
+
+    it("zooms no further in than 105%, and no further out than readable cards allow on a canvas that wide", () => {
+        expect(canvasFit(0, false).maxZoom).toBe(1.05);
+        expect(fitFloor(1384, canvasFit(0, false))).toBe(0.75);
+        // A 768 window leaves a 712 canvas beside the sidebar; the panel narrows a wide one as much.
+        expect(fitFloor(712, canvasFit(0, false))).toBe(0.65);
+        expect(fitFloor(1384, canvasFit(640, false))).toBe(0.65);
+        expect(fitFloor(390, canvasFit(0, true))).toBe(0.65);
+    });
+});
+
+describe("fitViewport", () => {
+    const canvas = { width: 1000, height: 800 };
+    const fit = canvasFit(0, false);
+
+    it("centres Apps that fit in the room the fit leaves, at no more than 105%", () => {
+        const viewport = fitViewport({ x: 0, y: 0, width: 400, height: 300 }, canvas, fit);
+        expect(viewport.zoom).toBe(1.05);
+        expect(viewport.x).toBeCloseTo(500 - 210);
+        expect(viewport.y).toBeCloseTo(400 - 157.5);
+    });
+
+    it("starts a Project too big at the floor zoom at the Internet, at the top left, rather than cut on both sides", () => {
+        const viewport = fitViewport({ x: -100, y: -50, width: 2000, height: 1200 }, canvas, fit);
+        expect(viewport).toEqual({ x: 24 + 75, y: 72 + 37.5, zoom: 0.75 });
+    });
+
+    it("centres the side that still fits", () => {
+        const viewport = fitViewport({ x: 0, y: 0, width: 2000, height: 400 }, canvas, fit);
+        expect(viewport.zoom).toBe(0.75);
+        expect(viewport.x).toBe(24);
+        expect(viewport.y).toBeCloseTo(400 - 150);
+    });
+});
+
+describe("keepMeasured", () => {
+    it("gives each rebuilt node the size measured for it, so React Flow never hides it to measure again", () => {
+        const current = [
+            { id: "web", position: { x: 0, y: 0 }, measured: { width: 252, height: 126 } },
+            { id: "gone", position: { x: 0, y: 0 }, measured: { width: 252, height: 126 } },
+        ];
+        const next = [
+            { id: "web", position: { x: 10, y: 0 } },
+            { id: "new", position: { x: 300, y: 0 } },
+            { id: "sized", position: { x: 600, y: 0 }, measured: { width: 300, height: 100 } },
+        ];
+        expect(keepMeasured(next, current)).toEqual([
+            { id: "web", position: { x: 10, y: 0 }, measured: { width: 252, height: 126 } },
+            { id: "new", position: { x: 300, y: 0 } },
+            { id: "sized", position: { x: 600, y: 0 }, measured: { width: 300, height: 100 } },
+        ]);
     });
 });
 
@@ -182,6 +232,37 @@ describe("placeWithoutOverlap", () => {
     });
 });
 
+describe("layoutBlock", () => {
+    const options = {
+        sizeOf: () => ({ width: NODE_WIDTH, height: 100 }),
+        isPublic: () => false,
+        isDatabase: (id: string) => id === "db",
+        gap: { column: 150, row: 44 },
+    };
+
+    it("wraps a long column into a grid that fits the canvas, and centres a short one beside it", () => {
+        const ids = Array.from({ length: 12 }, (_, index) => `app-${index}`);
+        const { positions, width, height } = layoutBlock(
+            [...ids, "db"],
+            ids.map((id) => ({ source: id, target: "db" })),
+            { x: 0, y: 0 },
+            options,
+        );
+        const columns = new Set(ids.map((id) => positions.get(id)?.x));
+        const rows = new Set(ids.map((id) => positions.get(id)?.y));
+        expect(columns.size).toBeGreaterThan(1);
+        expect(rows.size * columns.size).toBeGreaterThanOrEqual(12);
+        expect([...columns].sort((a = 0, b = 0) => a - b)[1]).toBe(NODE_WIDTH + 64);
+        const db = positions.get("db");
+        expect(db?.x).toBe(width - NODE_WIDTH);
+        expect(db?.y).toBe((height + 44 - 144) / 2);
+    });
+
+    it("lays out nothing for no Apps", () => {
+        expect(layoutBlock([], [], { x: 0, y: 0 }, options)).toEqual({ positions: new Map(), width: 0, height: 0 });
+    });
+});
+
 describe("Stacks on the canvas", () => {
     const size = () => ({ width: NODE_WIDTH, height: 100 });
 
@@ -238,16 +319,22 @@ describe("traffic focus", () => {
     });
 
     it("draws public lines from their rows and private lines between Apps, fading the lines off the open App", () => {
-        const edges = trafficEdges(["web", "api"], links, "api");
-        expect(edges.map(({ id, data, className }) => [id, data?.row, className])).toEqual([
-            ["INTERNET-web", 0, "fastploy-edge-public fastploy-edge-dimmed"],
-            ["INTERNET-api", 1, "fastploy-edge-public fastploy-edge-focused"],
-            ["internal-web-api", undefined, "fastploy-edge-private fastploy-edge-focused"],
+        const route = (id: string) => [id, { id, d: "M0 0", head: "M0 0" }] as const;
+        const routes = new Map([route("INTERNET-web-0"), route("INTERNET-api-1"), route("internal-web-api")]);
+        const lines = [
+            { appId: "web", row: 0 },
+            { appId: "api", row: 1 },
+            { appId: "api", row: 1 },
+        ];
+        const edges = trafficEdges(lines, links, "api", routes);
+        expect(edges.map(({ id, data, className }) => [id, data?.route?.id, className])).toEqual([
+            ["INTERNET-web-0", "INTERNET-web-0", "fastploy-edge-public fastploy-edge-dimmed"],
+            ["INTERNET-api-1", "INTERNET-api-1", "fastploy-edge-public fastploy-edge-focused"],
+            ["internal-web-api", "internal-web-api", "fastploy-edge-private fastploy-edge-focused"],
             ["internal-api-db", undefined, "fastploy-edge-private fastploy-edge-focused"],
             ["internal-worker-db", undefined, "fastploy-edge-private fastploy-edge-dimmed"],
         ]);
-        expect(trafficEdges(["web"], [], undefined)).toMatchObject([
-            { source: "INTERNET", target: "web", type: "traffic", className: "fastploy-edge-public" },
-        ]);
+        // A line from a row waits for its route; the rows' routes come with the Internet card's position.
+        expect(trafficEdges([{ appId: "web", row: 0 }], [], undefined, new Map())).toEqual([]);
     });
 });

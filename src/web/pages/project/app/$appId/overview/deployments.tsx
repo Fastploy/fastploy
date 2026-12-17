@@ -1,39 +1,29 @@
 import {
-    IconAdjustmentsFilled as Adjustments,
-    IconBoltFilled as Api,
     IconCheck as Check,
-    IconArrowsMinimize as Collapse,
     IconCopyFilled as Copy,
     IconX as Cross,
     IconCircleCheckFilled as DoneMark,
-    IconArrowsMaximize as Expand,
     IconCircleXFilled as FailedMark,
     IconFileCodeFilled as FileCode,
-    IconHistory as History,
-    IconKeyFilled as Key,
     IconCircleCheckFilled as LiveMark,
     IconDotsFilled as More,
     IconRefresh as Redeploy,
     IconArrowBackUp as RollBack,
     IconPlayerStopFilled as Stop,
-    IconTerminal2Filled as Terminal,
-    IconWebhook as Webhook,
 } from "@tabler/icons-react";
-import { useNavigate } from "@tanstack/react-router";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { appContracts } from "@/shared/contracts/app";
 import { dateParts, formatRelativeTime, formatTimeSince } from "@/shared/format/date";
 import { splitDetail } from "@/shared/model/alert.model";
 import type { AppExtendedModel } from "@/shared/model/app-extended.model";
-import {
-    type DeploymentInfoModel,
-    type DeploymentStatus as DeploymentStatusName,
-    type DeploymentTrigger,
-    isDeploymentInProgress,
+import type {
+    DeploymentInfoModel,
+    DeploymentStatus as DeploymentStatusName,
 } from "@/shared/model/deployment-info.model";
 import { RolePermissionEnum } from "@/shared/model/role-extended.model";
 import { describeStatus } from "@/shared/status/registry";
+import { deploymentPath } from "@/shared/utils/dashboard-paths.utils";
 import { isGitSource } from "@/shared/utils/git-source.utils";
 import BuildLogsStreamed from "@/web/components/custom/build-logs-streamed";
 import EmptyState from "@/web/components/custom/empty-state";
@@ -49,24 +39,24 @@ import {
     DropdownMenuItem,
     DropdownMenuTrigger,
 } from "@/web/components/ui/dropdown-menu";
+import { Link } from "@/web/components/ui/link";
 import { Loader } from "@/web/components/ui/loader";
 import { SegmentedControl, SegmentedControlItem } from "@/web/components/ui/segmented-control";
 import { SkeletonRows } from "@/web/components/ui/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/web/components/ui/tooltip";
-import { presentFailure } from "@/web/lib/api/problem-ui";
-import { useApiMutation, useApiQuery } from "@/web/lib/api/use-api";
+import { useApiQuery } from "@/web/lib/api/use-api";
 import { useDateFormat } from "@/web/lib/hooks/use-date-format";
 import { useElapsedSeconds } from "@/web/lib/hooks/use-elapsed-seconds";
 import { useSearchParams } from "@/web/lib/hooks/use-search-params";
 import { useCanvasPanel } from "@/web/lib/states/canvas-panel.context";
-import { useAppStatus, useConfirmDialog, useDeploymentActivity } from "@/web/lib/states/zustand.states";
+import { useAppStatus } from "@/web/lib/states/zustand.states";
 import { Actions } from "@/web/lib/utils/actions.utils";
 import { confirmingNote } from "@/web/lib/utils/app-replicas.utils";
 import { deploymentLogsHref } from "@/web/lib/utils/deployment-links.utils";
-import { Toast } from "@/web/lib/utils/toast.utils";
 import { cn } from "@/web/lib/utils/utils";
 import { dayLabel, groupByDay } from "@/web/pages/deployments/deployment-history.utils";
 import { type AppDeploy, useAppDeploy } from "../app-action-buttons";
+import { Actor, TriggerIcon } from "./deployment-parts";
 import {
     ACTIVE,
     BUILD_METHOD_IN_ROW,
@@ -77,18 +67,13 @@ import {
     deploymentTitle,
     findQuietBuild,
     getDeploySteps,
-    rollbackPrompt,
     rollbackUnavailable,
-    shortActor,
     withLinkedDeployment,
-    withLiveStatus,
 } from "./deployments.utils";
+import { useDeploymentHistory, useRollBack } from "./use-deployment-history";
 
-type CanvasPanel = ReturnType<typeof useCanvasPanel>;
 /** Rolling back to one Deployment, or why it can't be. */
 type RollBackAction = { unavailable?: string; run: () => void };
-
-const LOAD_FAILED = "Couldn't load Deployments. Retry in a moment.";
 
 /**
  * An App's deploys as a timeline. The one in progress sits open at the top with its steps and a
@@ -100,7 +85,9 @@ export default function BuildsTab({ app, role }: { app: AppExtendedModel; role: 
     const canWrite = role === RolePermissionEnum.READWRITE;
     const history = useDeploymentHistory(app.id);
     const { logsParam, expandedId, toggle } = useOpenDeployment(history.activeId);
-    const rollBackTo = useRollBack(app, history.refresh, history.deployments);
+    const rollBackTo = useRollBack(app, history.refresh, history.deployments, (deploymentId) =>
+        deploymentLogsHref({ ...app, appId: app.id, deploymentId }),
+    );
     useEffect(() => () => panel?.setExpanded(false), [panel?.setExpanded]);
 
     // biome-ignore lint/correctness/useExhaustiveDependencies: a new link starts a new clock.
@@ -114,7 +101,6 @@ export default function BuildsTab({ app, role }: { app: AppExtendedModel; role: 
         <section aria-label="Deployments">
             <DeploymentsToolbar
                 app={app}
-                panel={panel}
                 filter={history.deployments?.length ? filter : undefined}
                 onFilter={setFilter}
             />
@@ -149,28 +135,23 @@ function filtered<T extends { status: string }>(deployments: T[] | undefined, fi
     return filter === "failed" ? deployments?.filter(({ status }) => status === "ERROR") : deployments;
 }
 
-/** The filter, what a rollback or redeploy does here, and the panel width. */
+/** The filter, and what a rollback or redeploy does here; the panel's head widens it for a long log. */
 function DeploymentsToolbar({
     app,
-    panel,
     filter,
     onFilter,
 }: {
     app: AppExtendedModel;
-    panel: ReturnType<typeof useCanvasPanel>;
     filter?: Filter;
     onFilter: (filter: Filter) => void;
 }) {
     return (
         <div className="toolbar">
             {filter && <DeploymentFilter value={filter} onChange={onFilter} />}
-            <span className="end flex items-center gap-2">
-                <span className="text-copy-12 text-muted-foreground">
-                    {app.appType === "APP"
-                        ? "Roll back reuses the image; nothing is rebuilt"
-                        : "A settings change deploys it again"}
-                </span>
-                {panel && <PanelWidthToggle panel={panel} />}
+            <span className="ml-auto text-copy-12 text-muted-foreground">
+                {app.appType === "APP"
+                    ? "Roll back reuses the image; nothing is rebuilt"
+                    : "A settings change deploys it again"}
             </span>
         </div>
     );
@@ -181,6 +162,7 @@ function DeploymentFilter({ value, onChange }: { value: Filter; onChange: (filte
     return (
         <SegmentedControl
             aria-label="Show Deployments"
+            className="sm"
             value={value}
             onValueChange={(filter) => onChange(filter as Filter)}
         >
@@ -188,52 +170,6 @@ function DeploymentFilter({ value, onChange }: { value: Filter; onChange: (filte
             <SegmentedControlItem value="failed">Failed</SegmentedControlItem>
         </SegmentedControl>
     );
-}
-
-/** Deploys the App again, as its header's Deploy does. */
-/** The live deploy's ID and status, as the App's live status reports it. */
-const liveDeploy = (liveDeploymentId?: string, liveDeploymentStatus?: DeploymentStatusName) =>
-    liveDeploymentStatus ? { deploymentId: liveDeploymentId, deploymentStatus: liveDeploymentStatus } : undefined;
-
-/**
- * How often the history is read while it may be behind: quickly for a deploy the activity knows about but the
- * history does not list yet (its row is being written), slower while one is active. Otherwise the App's live room
- * says when it changed.
- */
-function historyInterval(appId: string, deployments: DeploymentInfoModel[] | undefined) {
-    const live = useAppStatus.getState().appStatus.get(appId);
-    const latestActivity = useDeploymentActivity
-        .getState()
-        .activities.find((activity) => activity.appId === appId)?.deploymentId;
-    const merged = withLiveStatus(deployments, liveDeploy(live?.deploymentId, live?.deploymentStatus));
-    if (latestActivity !== undefined && !merged?.some(({ deploymentId }) => deploymentId === latestActivity))
-        return 1_500;
-    return merged?.some(({ status }) => ACTIVE.has(status)) ? 5_000 : false;
-}
-
-/** The App's deploys, with the live deploy's status, read again as they change. */
-function useDeploymentHistory(appId: string) {
-    // Only the live deploy matters here; replica counts and resource versions change far more often.
-    const liveDeploymentId = useAppStatus((state) => state.appStatus.get(appId)?.deploymentId);
-    const liveDeploymentStatus = useAppStatus((state) => state.appStatus.get(appId)?.deploymentStatus);
-    const query = useApiQuery(
-        appContracts.listAppDeployments,
-        { params: { appId } },
-        { refetchInterval: (current) => historyInterval(appId, current.state.data) },
-    );
-    const merged = useMemo(
-        () => withLiveStatus(query.data, liveDeploy(liveDeploymentId, liveDeploymentStatus)),
-        [query.data, liveDeploymentId, liveDeploymentStatus],
-    );
-    const activeId = merged?.find(({ status }) => ACTIVE.has(status))?.deploymentId;
-    const { refetch } = query;
-    // Each new status of the live deploy rereads the history.
-    useEffect(() => {
-        if (liveDeploymentId && liveDeploymentStatus) void refetch();
-    }, [liveDeploymentId, liveDeploymentStatus, refetch]);
-
-    const error = query.error && !query.data ? presentFailure(query.error).summary || LOAD_FAILED : undefined;
-    return { deployments: merged, error, refresh: () => refetch(), activeId };
 }
 
 /**
@@ -258,52 +194,6 @@ function useOpenDeployment(activeId: string | undefined) {
         window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
     };
     return { logsParam, expandedId, toggle };
-}
-
-/**
- * Deploys an earlier Deployment again once someone confirms. Cancelling one under way is the header's: the App
- * has one open Deployment at a time, and the header offers it on every tab.
- */
-function useRollBack(app: AppExtendedModel, refresh: () => Promise<unknown>, history?: DeploymentInfoModel[]) {
-    const navigate = useNavigate();
-    const { formatDateTime } = useDateFormat();
-    const openDialog = useConfirmDialog((state) => state.openConfirmDialog);
-    const rollBack = useApiMutation(appContracts.rollBackApp, { problems: "caller" });
-    return async (item: DeploymentInfoModel) => {
-        const latest = history?.[0];
-        const replacesInProgress = !!latest && isDeploymentInProgress(latest.status);
-        const prompt = rollbackPrompt(item, formatDateTime(item.createdAt), replacesInProgress);
-        const confirm = await openDialog({ ...prompt, okButton: "Roll back" });
-        if (!confirm) return;
-        const started = await Toast.fromMutation(
-            () => rollBack.mutateAsync({ params: { appId: app.id, deploymentId: item.deploymentId } }),
-            (result) => result.message,
-        );
-        if (!started) return;
-        const href = deploymentLogsHref({ ...app, appId: app.id, deploymentId: started.deploymentId });
-        await navigate({ href, resetScroll: false });
-        await refresh();
-    };
-}
-
-function PanelWidthToggle({ panel }: { panel: NonNullable<CanvasPanel> }) {
-    const label = panel.expanded ? "Narrow panel" : "Widen panel for logs";
-    return (
-        <Tooltip>
-            <TooltipTrigger asChild>
-                <Button
-                    variant="ghost"
-                    size="icon"
-                    aria-label={label}
-                    aria-pressed={panel.expanded}
-                    onClick={() => panel.setExpanded(!panel.expanded)}
-                >
-                    {panel.expanded ? <Collapse /> : <Expand />}
-                </Button>
-            </TooltipTrigger>
-            <TooltipContent>{label}</TooltipContent>
-        </Tooltip>
-    );
 }
 
 function QuietBuildAlert({
@@ -450,7 +340,8 @@ function DeploymentItem({
     const elapsed = useElapsedSeconds(item.createdAt, active);
     const title = deploymentTitle(item, app);
     const origin = deploymentOrigin(item, app.gitBranch);
-    const shortOrigin = deploymentOrigin({ ...item, triggeredBy: shortActor(item.triggeredBy) }, app.gitBranch);
+    // Who started it is the avatar beside it, so the trigger says only how.
+    const how = deploymentOrigin({ ...item, triggeredBy: undefined }, app.gitBranch);
     return (
         <li className="pdep-item" data-open={expanded || undefined}>
             <div className="pdep">
@@ -466,9 +357,10 @@ function DeploymentItem({
                     <FailureReason item={item} />
                 </button>
                 <span className="sha">{deploymentSourceId(item)}</span>
+                <span className="who">{item.triggeredBy && <Actor name={item.triggeredBy} />}</span>
                 <span className="trig" title={origin}>
-                    {origin && <TriggerIcon trigger={item.trigger} />}
-                    <span>{shortOrigin}</span>
+                    {how && <TriggerIcon trigger={item.trigger} />}
+                    <span>{how}</span>
                 </span>
                 {/* An open deploy shows its clock and Build time on its steps; the row's would say it again. */}
                 <DeploymentDuration item={item} active={active} elapsed={expanded ? undefined : elapsed} />
@@ -523,25 +415,6 @@ function DeploymentMark({ status, live }: { status: DeploymentStatusName; live: 
     return <DoneMark aria-hidden="true" className="text-tertiary" />;
 }
 
-const TRIGGER_ICONS: Record<DeploymentTrigger, typeof Check> = {
-    deploy: ProductIcon.deployment,
-    redeploy: Redeploy,
-    rollback: History,
-    cancel: History,
-    push: ProductIcon.commit,
-    file: FileCode,
-    cli: Terminal,
-    api: Api,
-    "deploy-hook": Webhook,
-    vault: Key,
-    settings: Adjustments,
-};
-
-function TriggerIcon({ trigger }: { trigger?: DeploymentTrigger }) {
-    const Icon = trigger ? TRIGGER_ICONS[trigger] : undefined;
-    return Icon ? <Icon aria-hidden="true" /> : null;
-}
-
 /** How long it has run, in the warning colour while it deploys, or how long its Build took, as its title says. */
 function DeploymentDuration({
     item,
@@ -574,8 +447,8 @@ function DeploymentTime({ at }: { at: Date }) {
 }
 
 /**
- * On hover: the log, and deploying again. The latest Deployment redeploys; an earlier one rolls back to it, which
- * reuses its image. Cancelling one under way is the header's.
+ * On hover: the log in place, the Deployment's own page, and deploying again. The latest Deployment redeploys; an
+ * earlier one rolls back to it, which reuses its image. Cancelling one under way is the header's.
  */
 function RowActions({
     item,
@@ -597,6 +470,9 @@ function RowActions({
         <span className="row-actions">
             <Button type="button" variant="outline" size="xs" onClick={onToggle}>
                 {expanded ? "Hide log" : "Logs"}
+            </Button>
+            <Button asChild variant="outline" size="xs">
+                <Link href={deploymentPath(item.deploymentId)}>Open</Link>
             </Button>
             {again && onRedeploy && (
                 <Button type="button" variant="outline" size="xs" onClick={onRedeploy.run}>
@@ -663,6 +539,11 @@ function DeploymentMenu({ deploymentId, rollBack }: { deploymentId: string; roll
                         </span>
                     </DropdownMenuItem>
                 )}
+                <DropdownMenuItem asChild>
+                    <Link href={deploymentPath(deploymentId)}>
+                        <ProductIcon.deployment /> Open Deployment
+                    </Link>
+                </DropdownMenuItem>
                 <DropdownMenuItem onSelect={() => void copyId()}>
                     <Copy /> Copy deployment ID
                 </DropdownMenuItem>

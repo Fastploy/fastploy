@@ -41,9 +41,9 @@ const renderFolded = (ui: ReactElement) => renderCard(<FoldedSettings>{ui}</Fold
 it("saves the start command as one line and the Run as settings in one form, showing Run as when the App sets one", async () => {
     saveGeneralAppContainerConfig.mockResolvedValue({ status: "success" });
     renderFolded(<GeneralAppContainerConfig app={app} readonly={false} />);
-    expect((screen.getByLabelText("Command") as HTMLInputElement).value).toBe('/bin/server --serve "a b"');
+    expect((screen.getByLabelText("Start command") as HTMLInputElement).value).toBe('/bin/server --serve "a b"');
     expect(screen.queryByLabelText(/Argument/)).toBeNull();
-    fireEvent.change(screen.getByLabelText("Command"), { target: { value: 'sh -c "node server.js"' } });
+    fireEvent.change(screen.getByLabelText("Start command"), { target: { value: 'sh -c "node server.js"' } });
     fireEvent.change(screen.getByLabelText("Group ID"), { target: { value: "2000" } });
     fireEvent.click(await screen.findByRole("button", { name: "Save changes" }));
     await waitFor(() =>
@@ -90,7 +90,7 @@ it.each([
 
 it("refuses a start command with an open quote", async () => {
     renderCard(<GeneralAppContainerConfig app={createTestApp()} readonly={false} />);
-    fireEvent.change(screen.getByLabelText("Command"), { target: { value: 'sh -c "npm start' } });
+    fireEvent.change(screen.getByLabelText("Start command"), { target: { value: 'sh -c "npm start' } });
     fireEvent.click(await screen.findByRole("button", { name: "Save changes" }));
     expect(await screen.findByText("Close every quote in the command, and escape a final backslash.")).toBeTruthy();
     expect(saveGeneralAppContainerConfig).not.toHaveBeenCalled();
@@ -140,7 +140,7 @@ it("marks the start command fastploy.yaml sets and keeps it editable", () => {
     renderManaged(<GeneralAppContainerConfig app={app} readonly={false} />, ["startCommand"], {
         wrapper: settingsWrapper(api),
     });
-    expect(screen.getByLabelText(/^Command/).hasAttribute("disabled")).toBe(false);
+    expect(screen.getByLabelText(/^Start command/).hasAttribute("disabled")).toBe(false);
     expect(screen.getAllByLabelText("In fastploy.yaml")).toHaveLength(1);
 });
 
@@ -148,7 +148,7 @@ it("saves the pre-deploy command", async () => {
     savePreDeployStep.mockResolvedValue({ status: "success" });
     renderCard(<PreDeployStep app={createTestApp()} readonly={false} />);
     expect(screen.getByPlaceholderText("npx prisma migrate deploy")).toBeTruthy();
-    fireEvent.change(screen.getByLabelText("Command"), { target: { value: "yarn migrate" } });
+    fireEvent.change(screen.getByLabelText("Pre-deploy command"), { target: { value: "yarn migrate" } });
     fireEvent.click(await screen.findByRole("button", { name: "Save changes" }));
     await waitFor(() =>
         expect(savePreDeployStep).toHaveBeenCalledWith(

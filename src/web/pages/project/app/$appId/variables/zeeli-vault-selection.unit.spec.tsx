@@ -58,7 +58,7 @@ function renderSelection(overrides: Partial<Parameters<typeof ZeeliVaultSelectio
         { wrapper: withApi },
     );
 }
-const received = () => screen.getByRole("region", { name: "Zeeli Vault variables this App receives" });
+const received = () => screen.getByRole("list", { name: "Zeeli Vault variables this App receives" });
 
 describe("ZeeliVaultSelection", () => {
     beforeEach(() => {
@@ -85,10 +85,11 @@ describe("ZeeliVaultSelection", () => {
 
     it("points to Environment settings when the Environment is not connected", () => {
         renderSelection({ link: null });
-        expect(screen.getByText(/Not linked\./)).toBeTruthy();
-        expect(
-            screen.getByRole("link", { name: "Link Zeeli Vault in Environment settings" }).getAttribute("href"),
-        ).toBe("/project-1/env-1");
+        expect(screen.getByText("Not linked")).toBeTruthy();
+        expect(screen.getByText("Link Zeeli Vault in Environment settings")).toBeTruthy();
+        expect(screen.getByRole("link", { name: "Environment settings" }).getAttribute("href")).toBe(
+            "/project-1/env-1",
+        );
         expect(mocks.keys).not.toHaveBeenCalled();
     });
 
@@ -135,6 +136,20 @@ describe("ZeeliVaultSelection", () => {
     it("shows the link's last error in one red line", () => {
         renderSelection({ link: { ...link, lastError: "Zeeli Vault refused the token." } });
         expect(screen.getByText("Zeeli Vault refused the token.").className).toContain("text-danger");
+    });
+
+    it("chooses which keys the App receives side by side", async () => {
+        renderSelection();
+        await waitFor(() => expect(within(received()).getByText("DATABASE_URL")).toBeTruthy());
+        const choices = within(screen.getByRole("radiogroup", { name: "Keys this App receives" }));
+        expect(choices.getAllByRole("radio").map((radio) => radio.getAttribute("value"))).toEqual([
+            "ALL",
+            "SELECTED",
+            "NONE",
+        ]);
+        fireEvent.click(choices.getByRole("radio", { name: "None" }));
+        expect(screen.getByText("This App receives no Zeeli Vault variables.")).toBeTruthy();
+        expect(screen.getByRole("button", { name: /Save/ })).toBeTruthy();
     });
 
     it("says when the App receives nothing", async () => {

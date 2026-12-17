@@ -214,6 +214,8 @@ const IN_HANDLER: Record<string, Decide> = {
     streamBuildLogs: () => "pass",
     // A Replica no one has: 404 for everyone.
     streamReplicaLogs: () => 404,
+    // A Deployment of App A, named without its App.
+    getDeployment: (c) => resource(c, "app", "read"),
     listEnvironments: (c) => resource(c, "project", "read"),
     // Named with Project A, which only those who create its Apps may browse repositories for.
     listGitHubRepositories: (c) => passIf(c.createApps),

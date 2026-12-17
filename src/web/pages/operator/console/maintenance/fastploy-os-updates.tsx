@@ -92,7 +92,9 @@ function RunRow({ run, open }: { run: MaintenanceRunView; open: boolean }) {
         <details className="op-run" open={open}>
             <summary className="focus-visible:focus-ring-inset">
                 <IconChevronRight aria-hidden />
-                <span className="op-name">{run.computeName}</span>
+                <span className="op-name" title={`Compute ${run.computeName}`}>
+                    {run.computeName}
+                </span>
                 <span className="op-org" />
                 <span className="op-ver">{run.bundleVersion}</span>
                 <span className="op-st">
@@ -105,7 +107,9 @@ function RunRow({ run, open }: { run: MaintenanceRunView; open: boolean }) {
             <div className="op-run-steps">
                 {run.steps.map((step) => (
                     <div key={step.id} className="op-run-step">
-                        <span className="op-srv">{step.serverName}</span>
+                        <span className="op-srv" title={`Server ${step.serverName}`}>
+                            {step.serverName}
+                        </span>
                         <span className="op-part">
                             {step.component ? maintenanceComponentLabels[step.component] : ""}
                         </span>

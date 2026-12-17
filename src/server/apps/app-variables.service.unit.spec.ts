@@ -1,6 +1,5 @@
 const mocks = vi.hoisted(() => ({
     findUniqueOrThrow: vi.fn(),
-    findMany: vi.fn(),
     update: vi.fn(),
     withMutableApp: vi.fn(),
     publish: vi.fn(),
@@ -10,7 +9,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("../utils/live-changes.utils", () => ({ liveChanges: { publish: mocks.publish } }));
 vi.mock("../adapters/db.client", () => {
-    const app = { findUniqueOrThrow: mocks.findUniqueOrThrow, findMany: mocks.findMany, update: mocks.update };
+    const app = { findUniqueOrThrow: mocks.findUniqueOrThrow, update: mocks.update };
     return {
         default: {
             client: {
@@ -126,20 +125,6 @@ describe("AppVariablesService", () => {
             "not a valid variable name",
         );
         expect(mocks.withMutableApp).not.toHaveBeenCalled();
-    });
-
-    it("decrypts several Apps' variables for server-side analysis", async () => {
-        mocks.findMany.mockResolvedValue([
-            { id: "a", encryptedVariables: stored },
-            { id: "b", encryptedVariables: null },
-        ]);
-
-        expect(await appVariablesService.getForApps(["a", "b"])).toEqual(
-            new Map([
-                ["a", { TOKEN: "secret", PEM: "a\nb" }],
-                ["b", {}],
-            ]),
-        );
     });
 
     it("keeps Preview variables apart from the App's variables, with their own revision", async () => {

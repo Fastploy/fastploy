@@ -57,7 +57,7 @@ it("lists where backups can go, Fastploy Backups first with its space, the defau
     expect(result.text).toBe(
         [
             "Backups can go to:",
-            "  Fastploy Backups (Fastploy's own storage for database backups, 1.3 GB of 20 GB used), the default",
+            "  Fastploy Backups (Fastploy's own storage for database backups, 1.25 GB of 20 GB used), the default",
             "    eu: 2 GB of images, 300 MB of continuous backups (counted)",
             "    us: empty",
             "  my-r2",
@@ -105,7 +105,7 @@ describe("backups list", () => {
                 "  db backups: 0 * * * * UTC to r2, continuous, restorable up to 2026-09-27T09:58:30Z",
                 "Latest Backups:",
                 "  run-1  2026-09-27T10:00:00Z  completed, 512 MB, restore test passed",
-                "  run-1  2026-09-27T10:00:00Z  completed, 0.6 KB, restore test FAILED",
+                "  run-1  2026-09-27T10:00:00Z  completed, 620 B, restore test FAILED",
                 "  run-0  2026-09-27T10:00:00Z  failed: Compute offline.",
             ].join("\n"),
         );

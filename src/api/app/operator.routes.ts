@@ -149,13 +149,7 @@ export const operatorRoutes = [
     }),
     bind(operatorContracts.listOperatorAudit, ({ operator }) => platformOperatorService.listAuditEvents(operator)),
     bind(operatorContracts.getOperatorHealth, ({ operator }) => platformOperatorService.getHealth(operator)),
-    bind(operatorContracts.getOperatorTeam, async ({ operator }) => {
-        const { members, invitations } = await platformOperatorService.listPlatformTeam(operator);
-        return {
-            members: members.map(({ _count, ...item }) => ({ ...item, sessions: _count.sessions })),
-            invitations,
-        };
-    }),
+    bind(operatorContracts.getOperatorTeam, ({ operator }) => platformOperatorService.listPlatformTeam(operator)),
     bind(operatorContracts.getOperatorMaintenance, async ({ operator }) => {
         const [organizations, updates] = await Promise.all([
             platformOperatorService.listOrganizations(operator),

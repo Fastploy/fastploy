@@ -1,6 +1,8 @@
 import { act, render as baseRender, cleanup, fireEvent, screen } from "@testing-library/react";
 import type { ComponentType, ReactElement, ReactNode } from "react";
 import { createTestRouter } from "@/__tests__/router-test.utils";
+import { TooltipProvider } from "@/web/components/ui/tooltip";
+import { useAppStatus } from "@/web/lib/states/zustand.states";
 import StackTabs, { StackAlerts } from "./stack-tabs";
 import { createTestStack } from "./stack-test.fixture";
 
@@ -10,7 +12,11 @@ function render(ui: ReactElement, options: { wrapper?: ComponentType<{ children:
     routing = createTestRouter();
     const Inner = options.wrapper;
     return baseRender(ui, {
-        wrapper: ({ children }) => <routing.wrapper>{Inner ? <Inner>{children}</Inner> : children}</routing.wrapper>,
+        wrapper: ({ children }) => (
+            <routing.wrapper>
+                <TooltipProvider>{Inner ? <Inner>{children}</Inner> : children}</TooltipProvider>
+            </routing.wrapper>
+        ),
     });
 }
 
@@ -29,7 +35,15 @@ vi.mock("@/web/components/custom/compose-editor", () => ({
 }));
 type Input = { params: { stackId: string; deploymentId: string }; body: { automatic: boolean; enabled: boolean } };
 /** Each change goes through the API; the fakes take what the request names. */
+const GB = 1024 ** 3;
 vi.mock("@/web/lib/api/use-api", () => ({
+    // How full each Volume is, as the Compute last reported it.
+    useApiQuery: () => ({
+        data: [
+            { appId: "app-db", volumeId: "volume-db", isBaseVolume: true, usedBytes: 4.2 * GB, capacityBytes: 20 * GB },
+            { appId: "app-db", volumeId: "volume-wal", isBaseVolume: true, usedBytes: 1 * GB, capacityBytes: 5 * GB },
+        ],
+    }),
     useApiMutation: ({ path }: { path: string }) => ({
         mutateAsync: async ({ params, body }: Input) => {
             if (path.endsWith("/retry")) return mocks.retry(params.deploymentId);
@@ -51,16 +65,66 @@ afterEach(() => {
 });
 
 describe("StackTabs", () => {
-    it("lists each service with its App kind and last deployment", () => {
-        show("overview");
-        expect(screen.getByText("web").closest("a")?.getAttribute("href")).toBe("/project-1/env-1/app-web");
-        expect(screen.getByText("PostgreSQL")).toBeTruthy();
-        expect(screen.getAllByText("Deployed")).toHaveLength(1);
+    it("lists each service with its Replicas, domain and commit, or a database's engine and Volume, and its state", () => {
+        act(() =>
+            useAppStatus.getState().setAppStatus([
+                {
+                    appId: "app-web",
+                    appName: "web",
+                    projectId: "project-1",
+                    projectName: "Shop",
+                    environmentId: "env-1",
+                    deploymentStatus: "ERROR",
+                    hasDeployment: true,
+                    replicas: 3,
+                    readyReplicas: 3,
+                },
+            ]),
+        );
+        show(
+            "overview",
+            createTestStack({
+                members: createTestStack().members.map((member) =>
+                    member.serviceName === "web"
+                        ? {
+                              ...member,
+                              overriddenFields: ["replicas"],
+                              overrides: [{ key: "replicas", dashboard: "3", file: "2" }],
+                          }
+                        : member,
+                ),
+            }),
+        );
+        const web = screen.getByText("web").closest("a") as HTMLElement;
+        expect(web.getAttribute("href")).toBe("/project-1/env-1/app-web");
+        expect(web.textContent).toContain("3 Replicas · shop.example.com · a3f9c21");
+        expect(web.textContent).toContain("Drifted");
+        expect(web.textContent).toContain("Last deploy failed");
+        expect(screen.getByText("db").closest("a")?.textContent).toContain(
+            "PostgreSQL 18 · Volume pg-data (4.2 of 20 GB)",
+        );
+        expect(
+            screen.queryByText("Changing one opens a pull request to fastploy.yaml or keeps an override."),
+        ).toBeNull();
+        expect(screen.getByRole("button", { name: "More information" })).toBeTruthy();
+    });
+
+    it("names each of a database's Volumes with how full that one is, or its size before a report", () => {
+        const [web, db] = createTestStack().members;
+        const volumes = [
+            { id: "volume-db", name: "pg-data", size: 20_480 },
+            { id: "volume-wal", name: "pg-wal", size: 5120 },
+            { id: "volume-new", name: "pg-tmp", size: 1024 },
+        ];
+        show("overview", createTestStack({ members: [web, { ...db, volumes }] }));
+        expect(screen.getByText("db").closest("a")?.textContent).toContain(
+            "PostgreSQL 18 · Volume pg-data (4.2 of 20 GB) · Volume pg-wal (1 of 5 GB) · Volume pg-tmp (1 GB)",
+        );
     });
 
     it("says nothing is applied yet for a Stack without services", () => {
         show("overview", createTestStack({ members: [] }));
-        expect(screen.getByText("Nothing applied yet")).toBeTruthy();
+        expect(screen.getByText("Nothing deployed yet")).toBeTruthy();
     });
 
     it("shows the plan, the file for people who can change it, and hides it from others", () => {

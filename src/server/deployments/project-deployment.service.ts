@@ -1,5 +1,6 @@
 import {
     appPendingChanges,
+    changedVariableNames,
     pendingChangesNeedBuild,
     zeeliVaultValuesChanged,
 } from "@/server/deployments/app-pending-changes.utils";
@@ -42,16 +43,19 @@ class ProjectDeploymentService {
         });
         if (apps.length === 0) return [];
         const appIds = apps.map(({ id }) => id);
-        const [snapshots, delivered, failed] = await Promise.all([
+        const [{ snapshots, problems }, delivered, failed] = await Promise.all([
             appService.getSnapshotsForEnvironment(environmentId, appIds),
             this.getLastDelivered(appIds),
             this.getLatestFailed(appIds),
         ]);
         const currentById = new Map(snapshots.map((snapshot) => [snapshot.id, snapshot]));
-        return apps.flatMap((app) => {
+        return apps.flatMap((app): PendingAppChange[] => {
+            const previous = delivered.get(app.id);
+            // Its changes can't be compared, and a deploy would stop on the same problem: it is listed with it.
+            const problem = problems.get(app.id);
+            if (problem) return [{ appId: app.id, name: app.name, changes: [], isNew: !previous, problem }];
             const current = currentById.get(app.id);
             if (!current) return [];
-            const previous = delivered.get(app.id);
             const before = previous ? decodeComparableSnapshot(previous.encryptedApp) : undefined;
             const changes = appPendingChanges(current, before);
             if (zeeliVaultValuesChanged(app.vaultDigest, previous)) changes.push(ZEELI_VAULT_PENDING_CHANGE);
@@ -59,7 +63,17 @@ class ProjectDeploymentService {
             if (failed.has(app.id)) changes.push(FAILED_DEPLOY_CHANGE);
             if (changes.length === 0) return [];
             const needsBuild = pendingChangesNeedBuild(changes, current, before);
-            return [{ appId: app.id, name: app.name, changes: [...new Set(changes)], isNew: !previous, needsBuild }];
+            const variables = changes.includes("Variables") ? changedVariableNames(current, before) : [];
+            return [
+                {
+                    appId: app.id,
+                    name: app.name,
+                    changes: [...new Set(changes)],
+                    isNew: !previous,
+                    needsBuild,
+                    ...(variables.length > 0 && { variables }),
+                },
+            ];
         });
     }
 

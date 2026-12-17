@@ -53,6 +53,41 @@ describe("UserGroupUtils", () => {
         };
     });
 
+    test("lists the Apps a person may read, and none for an owner, who reads them all", () => {
+        const readable = {
+            ...makeProjectPermission(true, []),
+            project: {
+                apps: [
+                    { id: "a-1", name: "web" },
+                    { id: "a-2", name: "api" },
+                ],
+            },
+        };
+        const perApp = {
+            ...makeProjectPermission(false, [
+                {
+                    id: "permission-b",
+                    appId: "b-1",
+                    permission: RolePermissionEnum.READ,
+                    roleProjectPermissionId: null,
+                    createdAt: new Date(0),
+                    updatedAt: new Date(0),
+                },
+            ]),
+            projectId: "project-456",
+            project: {
+                apps: [
+                    { id: "b-1", name: "db" },
+                    { id: "b-2", name: "cache" },
+                ],
+            },
+        };
+        const group = { ...makeGroup("User"), roleProjectPermissions: [readable, perApp] };
+        expect(UserGroupUtils.readableAppIds({ ...regularSession, userGroup: group })).toEqual(["a-1", "a-2", "b-1"]);
+        expect(UserGroupUtils.readableAppIds({ ...regularSession, userGroup: undefined })).toEqual([]);
+        expect(UserGroupUtils.readableAppIds(adminSession)).toBeUndefined();
+    });
+
     test("owners and admins are admins by their role, without a group", () => {
         expect(UserGroupUtils.isAdmin(adminSession)).toBe(true);
         expect(UserGroupUtils.isAdmin({ ...regularSession, organizationRole: "admin", userGroup: undefined })).toBe(

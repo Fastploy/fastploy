@@ -27,5 +27,13 @@ describe("Spark", () => {
     it("names what it draws and takes the tone of a value past its level", () => {
         render(<Spark values={[1, 2]} tone="warn" label="CPU, last hour" />);
         expect(screen.getByRole("img", { name: "CPU, last hour" }).getAttribute("class")).toBe("spark warn");
+        expect(document.querySelector("path.area")).toBeNull();
+    });
+
+    it("washes the space under the line when asked, and only once there is a line", () => {
+        const { container, rerender } = render(<Spark values={[0, 100]} max={100} area label="CPU" />);
+        expect(container.querySelector("path.area")?.getAttribute("d")).toBe("M0.0,28.0L120.0,0.0L120,28L0,28Z");
+        rerender(<Spark values={[5]} area label="CPU" />);
+        expect(container.querySelector("path.area")).toBeNull();
     });
 });

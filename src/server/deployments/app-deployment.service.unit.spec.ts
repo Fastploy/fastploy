@@ -208,7 +208,7 @@ describe("Deployment execution", () => {
             "app-a",
             "DEPLOYMENT_FAILED",
             "This deployment's build failed.",
-            "deployments",
+            "deploy-1",
         );
         expect(notifications.deploymentFinished).toHaveBeenCalledExactlyOnceWith(
             expect.objectContaining({ succeeded: false, detail: "This deployment's build failed." }),
@@ -246,7 +246,7 @@ describe("Deployment execution", () => {
             "app-a",
             "DEPLOYMENT_FAILED",
             errorMessage,
-            "deployments",
+            "deploy-1",
         );
 
         await service.run("app-a", "deploy-1", async () => "DEPLOYING");
@@ -345,7 +345,7 @@ describe("Deployment execution", () => {
             where: { id: "deploy-5", appId: "app-a", status: "DEPLOYING" },
             data: { status: "ERROR", errorMessage: reason, failedStage: "IMAGE" },
         });
-        expect(alerts.openForApp).toHaveBeenCalledExactlyOnceWith("app-a", "DEPLOYMENT_FAILED", reason, "deployments");
+        expect(alerts.openForApp).toHaveBeenCalledExactlyOnceWith("app-a", "DEPLOYMENT_FAILED", reason, "deploy-5");
         // A failed rollout may have run the App or placed its Volumes: the Environment decides whether it holds data.
         expect(environments.markDeployed).toHaveBeenCalledTimes(2);
         expect(notifications.deploymentFinished.mock.calls).toEqual([
@@ -378,7 +378,7 @@ describe("Deployment execution", () => {
             where: { id: "deploy-3", appId: "app-a", buildJobName: "build-3", status: { in: ["PENDING", "BUILDING"] } },
             data: { status: "ERROR", errorMessage: reason, failedStage: "BUILD" },
         });
-        expect(alerts.openForApp).toHaveBeenCalledExactlyOnceWith("app-a", "DEPLOYMENT_FAILED", reason, "deployments");
+        expect(alerts.openForApp).toHaveBeenCalledExactlyOnceWith("app-a", "DEPLOYMENT_FAILED", reason, "deploy-3");
         expect(notifications.deploymentFinished).toHaveBeenCalledExactlyOnceWith({
             appId: "app-a",
             deploymentId: "deploy-3",

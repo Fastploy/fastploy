@@ -6,17 +6,19 @@ import { keys } from "@/shared/api/keys";
 import { ApiProblem } from "@/shared/api/problem";
 import { appContracts } from "@/shared/contracts/app";
 import { isDeleting } from "@/shared/status/registry";
-import { environmentPath, projectPath } from "@/shared/utils/dashboard-paths.utils";
+import { environmentPath, projectPath, stackPath } from "@/shared/utils/dashboard-paths.utils";
 import BreadcrumbSetter from "@/web/components/breadcrumbs-setter";
 import { ErrorBlock } from "@/web/components/custom/error-block";
+import { CanvasSkeleton } from "@/web/components/custom/route-skeleton";
 import { presentFailure } from "@/web/lib/api/problem-ui";
 import { useApiQuery } from "@/web/lib/api/use-api";
 import { useSearchParams } from "@/web/lib/hooks/use-search-params";
 import { usePermissions } from "@/web/lib/permissions/use-permissions";
 import { ProjectRedirect } from "../project-redirect";
+import { CanvasBackupsProvider } from "./canvas-facts";
 import CreateProjectActions from "./create-project-actions";
 import EnvironmentSwitcher from "./environment-switcher";
-import ProjectOverview, { CanvasSkeleton } from "./project-overview";
+import ProjectOverview from "./project-overview";
 
 type Canvas = OutputOf<typeof appContracts.getProjectCanvas>;
 
@@ -100,7 +102,7 @@ function EnvironmentCanvas({
     const { permissions } = usePermissions();
     const canManage = permissions?.can.manageOrganization === true;
     return (
-        <>
+        <CanvasBackupsProvider value={canvas.backups}>
             <ProjectOverview
                 key={environment.id}
                 apps={canvas.apps}
@@ -124,7 +126,7 @@ function EnvironmentCanvas({
                         canManage={canManage}
                         zeeliVaultLink={canvas.zeeliVaultLink}
                         githubInstallations={canvas.githubInstallations}
-                        hasFileStack={canvas.stacks.some(({ configurationMode }) => configurationMode === "FILE")}
+                        fileStackHref={fileStackHref(canvas.stacks)}
                     />
                 }
                 createActions={
@@ -145,8 +147,14 @@ function EnvironmentCanvas({
                 appContent={appContent}
             />
             <ProjectTrail project={canvas.project} />
-        </>
+        </CanvasBackupsProvider>
     );
+}
+
+/** The page of the fastploy.yaml the Environment follows; an imported Compose Stack has none. */
+function fileStackHref(stacks: Canvas["stacks"]) {
+    const stack = stacks.find(({ configurationMode }) => configurationMode === "FILE");
+    return stack && stackPath({ ...stack, stackId: stack.id });
 }
 
 /**

@@ -1,8 +1,11 @@
 import { bind } from "@/api/bind";
+import { requireApiAppAccess } from "@/api/v1/app/app-access";
 import dataAccess from "@/server/adapters/db.client";
+import deploymentPageService from "@/server/deployments/deployment-page.service";
 import { pageRead, takePage } from "@/server/utils/cursor-page.utils";
 import { deploymentsContracts } from "@/shared/contracts/app/deployments";
 import { imageCopyOf } from "@/shared/model/deployment-info.model";
+import { ApiNotFoundException } from "@/shared/model/service.exception.model";
 import type { UserSession } from "@/shared/model/sim-session.model";
 import { UserGroupUtils } from "@/shared/utils/role.utils";
 
@@ -73,6 +76,8 @@ export const deploymentsRoutes = [
                 failedStage: true,
                 imageCopyStartedAt: true,
                 imageStorageBusySince: true,
+                buildStartedAt: true,
+                buildFinishedAt: true,
                 trigger: true,
                 triggeredBy: true,
                 createdAt: true,
@@ -89,16 +94,29 @@ export const deploymentsRoutes = [
         });
         const { items, nextCursor } = takePage(rows, query.limit);
         return {
-            items: items.map(({ app, imageCopyStartedAt, imageStorageBusySince, ...deployment }) => ({
-                ...deployment,
-                imageCopy: imageCopyOf({ ...deployment, imageCopyStartedAt, imageStorageBusySince }) ?? null,
-                appName: app.name,
-                gitBranch: app.gitBranch,
-                projectId: app.project.id,
-                projectName: app.project.name,
-                environmentId: app.environmentId,
-                environmentName: app.environment.name,
-            })),
+            items: items.map(
+                ({
+                    app,
+                    imageCopyStartedAt,
+                    imageStorageBusySince,
+                    buildStartedAt,
+                    buildFinishedAt,
+                    ...deployment
+                }) => ({
+                    ...deployment,
+                    buildSeconds:
+                        buildStartedAt && buildFinishedAt
+                            ? Math.round((buildFinishedAt.getTime() - buildStartedAt.getTime()) / 1000)
+                            : null,
+                    imageCopy: imageCopyOf({ ...deployment, imageCopyStartedAt, imageStorageBusySince }) ?? null,
+                    appName: app.name,
+                    gitBranch: app.gitBranch,
+                    projectId: app.project.id,
+                    projectName: app.project.name,
+                    environmentId: app.environmentId,
+                    environmentName: app.environment.name,
+                }),
+            ),
             nextCursor,
         };
     }),
@@ -113,5 +131,17 @@ export const deploymentsRoutes = [
             }),
         ]);
         return { active, failedLastDay, failedLastDayStillRunning };
+    }),
+    // After `/deployments/summary`, which its path would match too.
+    bind(deploymentsContracts.getDeployment, async ({ identity, params: { deploymentId } }) => {
+        const found = await dataAccess.client.appDeployment.findFirst({
+            where: { id: deploymentId, app: { project: { organizationId: identity.session.organizationId } } },
+            select: { appId: true },
+        });
+        if (!found) throw new ApiNotFoundException();
+        await requireApiAppAccess(identity, found.appId, "read");
+        const page = await deploymentPageService.get(found.appId, deploymentId);
+        if (!page) throw new ApiNotFoundException();
+        return page;
     }),
 ];

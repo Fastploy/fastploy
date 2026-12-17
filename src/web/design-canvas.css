@@ -10,11 +10,21 @@
     position: relative;
     overflow: hidden;
     background-color: var(--canvas);
+    container: canvas / inline-size;
 }
-/* While the Environment loads, the canvas is its ground alone, as tall as the canvas it stands for */
+/* While the Environment loads, the canvas is its dotted ground alone, as tall as the canvas it stands for */
 .canvas-loading {
     height: 100%;
     min-height: 420px;
+}
+.canvas-loading::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background-image: radial-gradient(circle, var(--canvas-dot) 1px, transparent 1.5px);
+    background-size: 20px 20px;
+    -webkit-mask-image: radial-gradient(ellipse 85% 80% at 50% 50%, var(--canvas) 45%, transparent 100%);
+    mask-image: radial-gradient(ellipse 85% 80% at 50% 50%, var(--canvas) 45%, transparent 100%);
 }
 .canvas .fastploy-canvas {
     --xy-background-color: transparent;
@@ -124,6 +134,9 @@
 }
 .nf-line.muted {
     color: var(--ink-3);
+}
+.node .meter {
+    height: 3px;
 }
 .nf-more {
     flex: none;
@@ -289,6 +302,7 @@
     padding: 0 10px;
     border: 1px dashed var(--line-strong);
     border-radius: var(--r-md);
+    box-shadow: 0 0 0 1px var(--line);
     font-size: var(--t-12);
     color: var(--ink-3);
     white-space: nowrap;
@@ -349,12 +363,44 @@
     text-overflow: ellipsis;
     white-space: nowrap;
 }
-.dom-row .more {
-    flex: none;
-    margin-left: auto;
+/* A domain not live yet, or a public database's address, keeps a quiet lock, as the design draws a built-in domain */
+.dom-row.pending > svg {
+    color: var(--ink-4);
+}
+/* Past six rows the rest fold into one, which opens Domains */
+.dom-row.dom-more {
+    padding: 0;
+}
+.dom-more > a {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    height: 100%;
+    padding: 0 10px;
+    border-radius: inherit;
     font-family: var(--font);
     font-size: var(--t-12);
     color: var(--ink-3);
+    outline: none;
+}
+.dom-more > a:hover {
+    color: var(--ink);
+}
+.dom-more > a:focus-visible {
+    box-shadow: 0 0 0 2px var(--focus);
+}
+.dom-more svg {
+    flex: none;
+    width: 13px;
+    height: 13px;
+    color: var(--ink-4);
+}
+.dom-more svg.end {
+    width: 12px;
+    height: 12px;
+    margin-left: auto;
 }
 .dom-row.dimmed {
     opacity: 0.4;
@@ -418,6 +464,13 @@
     stroke-linecap: round;
     stroke-dasharray: 2 22;
     animation: edge-pulse 1.1s linear infinite;
+}
+/* The arrowhead at the callee, in the line's colour */
+.fastploy-canvas .fastploy-traffic-head {
+    fill: var(--edge);
+}
+.fastploy-canvas .fastploy-edge-public .fastploy-traffic-head {
+    fill: var(--accent);
 }
 .fastploy-canvas .fastploy-edge-focused:not(.fastploy-edge-public) .fastploy-traffic-line {
     stroke: var(--ink-2);
@@ -556,10 +609,6 @@
     stroke-dasharray: 4 4;
     opacity: 1;
 }
-.hud-map .react-flow__minimap-node.internet {
-    fill: var(--accent);
-    opacity: 0.35;
-}
 .hud-map .react-flow__minimap-mask {
     fill: var(--glass);
 }
@@ -593,6 +642,12 @@
     opacity: 0;
     visibility: hidden;
     pointer-events: none;
+}
+/* Where the centred dock would reach it, the legend gives way */
+@container canvas (width < 840px) {
+    .hud-legend {
+        display: none;
+    }
 }
 @media (max-width: 1200px) {
     .canvas:has(.side-panel:not(.full)) .hud-dock :is(.icon-btn, .vr) {
@@ -637,8 +692,10 @@
     margin-top: 28px;
     text-align: left;
 }
+/* A card's thumb and words start at its top, however many lines its neighbours' words take */
 .start-card {
-    display: block;
+    display: flex;
+    flex-direction: column;
     width: 100%;
     padding: 6px;
     border-radius: var(--r-card);
@@ -678,6 +735,7 @@
     height: 20px;
 }
 .start-card .txt {
+    display: block;
     padding: 10px 8px 8px;
 }
 .start-card .txt b {
@@ -694,6 +752,10 @@
     margin-top: 20px;
     font-size: var(--t-12);
     color: var(--ink-3);
+}
+/* An empty canvas has nothing to map and no traffic to explain */
+.canvas:has(.start) :is(.hud-map, .hud-legend) {
+    display: none;
 }
 
 /* The App panel slides over the canvas and keeps it visible: 680px when there is room, else the canvas keeps 400px */
@@ -855,8 +917,10 @@
     font-size: var(--t-12);
     color: var(--ink-3);
 }
+/* One column the phone's width: a long name or alert ellipsizes inside its card instead of widening the list */
 .mobile-list {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     align-content: start;
     gap: 10px;
     min-height: 0;
@@ -866,6 +930,7 @@
 }
 .ml-card {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 8px;
     width: 100%;
     padding: 12px 14px;
@@ -976,7 +1041,7 @@
         width: 100%;
         border-radius: 0;
     }
-    .hud-map,
+    .hud-map.react-flow__minimap,
     .hud-legend {
         display: none;
     }
@@ -1015,6 +1080,10 @@
         transform: none;
     }
     .canvas:has(.side-panel) .hud-dock {
+        display: none;
+    }
+    /* New floats where the dock would be; Tidy and Lock wait for a wider screen */
+    .canvas .react-flow .hud-dock:not(.select-dock) {
         display: none;
     }
     /* Select mode's bar spans the phone: the count and close above, the four actions in a row of equal buttons */
@@ -1128,27 +1197,42 @@ nav.crumbs + .crumbs-slot {
     display: flex;
     align-items: center;
     flex-wrap: wrap;
-    gap: 6px 14px;
+    gap: 8px 10px;
     margin-top: 6px;
     min-width: 0;
     font-size: var(--t-12);
     color: var(--ink-3);
 }
-.stack-meta > span {
+.stack-meta > :is(span, a) {
     display: inline-flex;
     align-items: center;
     gap: 5px;
     min-width: 0;
 }
-.stack-meta svg {
-    flex: none;
-    width: 13px;
-    height: 13px;
+.stack-meta .repo {
+    color: var(--ink-2);
+}
+.stack-meta .repo:hover {
+    color: var(--ink);
 }
 .stack-meta .mono {
     font-family: var(--mono);
     font-size: 11.5px;
     color: var(--ink-2);
+}
+.st-apps .row {
+    min-height: 54px;
+}
+/* On a phone every App's state takes its own line, under its name */
+@media (max-width: 767px) {
+    .st-apps .row {
+        flex-wrap: wrap;
+        row-gap: 6px;
+    }
+    .st-apps .st-state {
+        flex-basis: 100%;
+        padding-left: 40px;
+    }
 }
 
 /* A run whose deploys ended with a failure keeps its pill red until it is dismissed. */

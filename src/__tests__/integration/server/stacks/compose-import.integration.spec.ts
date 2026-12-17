@@ -8,6 +8,7 @@ import appService from "@/server/apps/app.service";
 import appSourceOwnershipService from "@/server/apps/app-source-ownership.service";
 import appDeploymentService from "@/server/deployments/app-deployment.service";
 import projectDeploymentService from "@/server/deployments/project-deployment.service";
+import projectConnectionsService from "@/server/projects/project-connections.service";
 import stackService from "@/server/stacks/stack.service";
 import type { SaveStackDraftInput } from "@/shared/model/stack.model";
 
@@ -71,10 +72,8 @@ describe("Compose import into native Apps", () => {
         await appSourceOwnershipService.assertVolumeEditable(db, { id: volume.id, containerMountPath: "/custom/data" });
         const pending = await projectDeploymentService.getPending(organization.id, environment.id, imported.appIds);
         expect(pending).toHaveLength(2);
-        expect(await stackService.getImportedConnections(organization.id, environment.id, imported.appIds)).toEqual([
-            { source: web.id, target: postgres.id },
-        ]);
-        expect(await stackService.getImportedConnections(organization.id, environment.id, [web.id])).toEqual([]);
+        const connections = await projectConnectionsService.forEnvironments(organization.id, [environment.id]);
+        expect(connections.get(environment.id)).toEqual([{ source: web.id, target: postgres.id, variables: [] }]);
         const deployment = await stackService.createReleaseAndDeploy(organization.id, imported.stackId);
         const child = await db.stackDeploymentApp.findFirstOrThrow({
             where: { stackDeploymentId: deployment.id, appId: web.id },

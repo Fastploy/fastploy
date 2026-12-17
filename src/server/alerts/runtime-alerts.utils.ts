@@ -1,5 +1,6 @@
 import type { AlertKind } from "@prisma/client";
 import { dateFormat } from "@/shared/format/date";
+import { serverPath } from "@/shared/utils/dashboard-paths.utils";
 import type { Problem } from "../runtime/rollout-decide.utils";
 import type { LossBlock } from "../runtime/server-loss.utils";
 import { type AlertInput, serverSubjectName } from "./alert.service";
@@ -19,7 +20,7 @@ export function serverAlert(server: ServerRow, kind: AlertKind, detail: string):
         kind,
         subjectId: server.id,
         subjectName: serverSubjectName(server.name, server.compute.name),
-        path: `/compute/${server.computeId}`,
+        path: serverPath(server.computeId, server.name),
         detail,
         computeId: server.computeId,
     };

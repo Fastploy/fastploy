@@ -22,7 +22,6 @@ vi.mock("@/web/components/custom/choice-select", () => ({
 }));
 
 import { CoresInput, MegabytesInput } from "./resource-inputs";
-import { formatCores, formatMegabytes } from "./resource-inputs.utils";
 
 afterEach(cleanup);
 
@@ -73,9 +72,4 @@ describe("CoresInput", () => {
         fireEvent.blur(cores);
         expect(cores.value).toBe("1.5");
     });
-});
-
-it("formats sizes in MB and GB, and millicores as cores", () => {
-    expect([formatMegabytes(512), formatMegabytes(1536), formatMegabytes(6144)]).toEqual(["512 MB", "1.5 GB", "6 GB"]);
-    expect([formatCores(250), formatCores(4000)]).toEqual(["0.25", "4"]);
 });

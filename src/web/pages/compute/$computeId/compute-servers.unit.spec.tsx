@@ -4,6 +4,7 @@ import type { ComputeNodeLifecycleModel } from "@/shared/model/compute-managemen
 
 const mocks = vi.hoisted(() => ({
     input: vi.fn(),
+    series: vi.fn(),
     fromMutation: vi.fn(),
     forgetServer: vi.fn(),
     retryCleanup: vi.fn(),
@@ -32,10 +33,11 @@ vi.mock("../compute-dialogs", () => ({
 import { createTestApi } from "@/__tests__/api-test-client";
 import { createTestRouter } from "@/__tests__/router-test.utils";
 import { computeContracts } from "@/shared/contracts/app/compute";
+import { monitoringContracts } from "@/shared/contracts/app/monitoring";
 import { TooltipProvider } from "@/web/components/ui/tooltip";
 import ComputeServers from "./compute-servers";
 
-type ServersProps = Omit<Parameters<typeof ComputeServers>[0], "levels" | "onOpenServer">;
+type ServersProps = Omit<Parameters<typeof ComputeServers>[0], "computeName" | "levels" | "onOpenServer">;
 
 /** The columns with the product's usage levels, opening a Server's drawer the way the page does. */
 function Servers(props: ServersProps) {
@@ -43,6 +45,7 @@ function Servers(props: ServersProps) {
     return (
         <TooltipProvider>
             <ComputeServers
+                computeName="Production"
                 levels={{ cpu: 70, memory: 70, disk: 80 }}
                 openServer={open}
                 onOpenServer={setOpen}
@@ -65,6 +68,10 @@ function render(ui: ReactElement) {
     api.answer(computeContracts.retryServerCleanup, named(mocks.retryCleanup));
     api.answer(computeContracts.keepServer, named(mocks.keepServer));
     api.answer(computeContracts.setServerRoles, named(mocks.setRole, "roles"));
+    api.answer(monitoringContracts.getServerSeries, (received) => {
+        mocks.series(received.query);
+        return { points: [], markers: [] };
+    });
     const routing = createTestRouter("/compute/compute-1");
     return renderInto(ui, {
         wrapper: ({ children }) => (
@@ -302,7 +309,9 @@ it("shows each Server's state, size, roles and usage, in the warn colour at its 
     expect(lost.getByText("No data")).toBeTruthy();
     // Its details say what the full disk needs, in one line.
     const details = await openDetails("fsn-3");
-    expect(details.getByText("Disk 86% full, 86 GB of 100 GB. Free space or give fsn-3 a larger disk.")).toBeTruthy();
+    // Its head names the Compute too, which can share the Server's name.
+    expect(details.getByText("Server on Compute Production · Apps")).toBeTruthy();
+    expect(details.getByText("Disk 86% full, 86 of 100 GB. Free space or give fsn-3 a larger disk.")).toBeTruthy();
 });
 
 it("says what a roles change moves before it changes the roles", async () => {
@@ -376,8 +385,18 @@ it("names the roles, one health line and the containers in the Server details", 
         0,
     );
     expect(sheet.getByText("containerd v2.4.3")).toBeTruthy();
-    expect(sheet.getByText("2 cores")).toBeTruthy();
-    expect(sheet.getByText("Ubuntu 26.04 · amd64")).toBeTruthy();
+    expect(sheet.getByText("2 CPU · 4 GB")).toBeTruthy();
+    expect(sheet.getByText("ubuntu 26.04")).toBeTruthy();
+    expect(sheet.getByText("amd64")).toBeTruthy();
+    expect(sheet.getByText("Connected")).toBeTruthy();
+    expect(sheet.getByRole("button", { name: "Copy IP address" })).toBeTruthy();
+    expect(sheet.getByRole("button", { name: "About health" })).toBeTruthy();
+    // Its usage over the last day, read for this Server alone.
+    expect(sheet.getByText("last 24 hours")).toBeTruthy();
+    await waitFor(() =>
+        expect(mocks.series).toHaveBeenCalledWith({ computeId: "compute-1", serverName: "build-1", range: "24h" }),
+    );
+    expect(sheet.getByRole("button", { name: "Remove Server" })).toBeTruthy();
     cleanup();
 
     render(
@@ -400,7 +419,8 @@ it("names the roles, one health line and the containers in the Server details", 
     expect(within(card("new-1")).getAllByText("Offline").length).toBeGreaterThan(0);
     const details = await openDetails("new-1");
     expect(details.getByText("Not set up yet")).toBeTruthy();
-    expect(details.getAllByText("Not reported yet")).toHaveLength(2);
+    expect(details.getAllByText("Not reported yet")).toHaveLength(1);
+    expect(details.getByText("Not connected")).toBeTruthy();
 });
 
 it("tells a firewall that does not work from containers that do not answer", async () => {

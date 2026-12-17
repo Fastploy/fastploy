@@ -1,6 +1,6 @@
 import * as z from "zod";
 import { defineContract } from "@/shared/api/contract";
-import { METRIC_RANGE_KEYS, type MetricRange } from "@/shared/model/metrics.model";
+import { METRIC_RANGE_KEYS, type MetricRange, metricMarkerZodModel } from "@/shared/model/metrics.model";
 import { serverResourceZodModel } from "@/shared/model/server-resource.model";
 
 /** Every ready one when none is named. */
@@ -108,7 +108,8 @@ export const monitoringContracts = {
         query: serversQuery.extend({ range: z.enum(METRIC_RANGE_KEYS as [MetricRange, ...MetricRange[]]) }),
         response: z.object({
             points: z.array(serverPoint),
-            markers: z.array(z.object({ at: z.number(), label: z.string(), failed: z.boolean() })),
+            /** The Deployments of the Apps the person may read on those Compute; none for one Server. */
+            markers: z.array(metricMarkerZodModel),
         }),
         access: signedIn,
     }),

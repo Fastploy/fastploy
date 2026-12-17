@@ -1,19 +1,10 @@
 import { useNavigate } from "@tanstack/react-router";
 import { useLayoutEffect, useMemo, useRef } from "react";
 import { toast } from "sonner";
-import { appContracts } from "@/shared/contracts/app";
-import { useApiMutation } from "@/web/lib/api/use-api";
-import { useDateFormat } from "@/web/lib/hooks/use-date-format";
+import { deploymentPath } from "@/shared/utils/dashboard-paths.utils";
 import { useDeployApp } from "@/web/lib/hooks/use-deploy-app";
-import {
-    isDeploymentActive,
-    useAppStatus,
-    useConfirmDialog,
-    useDeploymentActivity,
-} from "@/web/lib/states/zustand.states";
-import { deploymentLogsHref } from "@/web/lib/utils/deployment-links.utils";
-import { Toast } from "@/web/lib/utils/toast.utils";
-import { rollbackPrompt } from "@/web/pages/project/app/$appId/overview/deployments.utils";
+import { isDeploymentActive, useAppStatus, useDeploymentActivity } from "@/web/lib/states/zustand.states";
+import { useConfirmedRollBack } from "@/web/pages/project/app/$appId/overview/use-deployment-history";
 import { useCancelDeployment } from "@/web/pages/project/app/$appId/use-cancel-deployment";
 import type { DeploymentListRow } from "./deployment-row";
 
@@ -60,27 +51,19 @@ function useRedeploy() {
         });
 }
 
-/** Rolls back to a replaced Deployment once someone confirms what comes back, then opens the new Deployment's log. */
+/** Rolls back to a replaced Deployment once someone confirms what comes back, then opens the new Deployment's page. */
 function useRollBackTo() {
     const navigate = useNavigate();
-    const { formatDateTime } = useDateFormat();
-    const openDialog = useConfirmDialog((state) => state.openConfirmDialog);
-    const rollBack = useApiMutation(appContracts.rollBackApp, { problems: "caller" });
+    const rollBack = useConfirmedRollBack();
     return async (row: DeploymentListRow) => {
-        const prompt = rollbackPrompt(
-            {
-                image: row.image ?? undefined,
-                gitCommit: row.gitCommitHash ?? undefined,
-                gitCommitMessage: row.gitCommitMessage ?? undefined,
-            },
-            formatDateTime(row.createdAt),
-        );
-        if (!(await openDialog({ ...prompt, okButton: "Roll back" }))) return;
-        const started = await Toast.fromMutation(
-            () => rollBack.mutateAsync({ params: { appId: row.appId, deploymentId: row.id } }),
-            (result) => result.message,
-        );
-        if (started) await navigate({ href: deploymentLogsHref({ ...row, deploymentId: started.deploymentId }) });
+        const started = await rollBack(row.appId, {
+            deploymentId: row.id,
+            createdAt: new Date(row.createdAt),
+            image: row.image ?? undefined,
+            gitCommit: row.gitCommitHash ?? undefined,
+            gitCommitMessage: row.gitCommitMessage ?? undefined,
+        });
+        if (started) await navigate({ href: deploymentPath(started) });
     };
 }
 

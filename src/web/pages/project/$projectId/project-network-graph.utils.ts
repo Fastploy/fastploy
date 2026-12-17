@@ -1,4 +1,12 @@
-import { type Edge, type InternalNode, MarkerType, Position, type Viewport } from "@xyflow/react";
+import {
+    type Edge,
+    getViewportForBounds,
+    type InternalNode,
+    type Node,
+    type ReactFlowInstance,
+    type Viewport,
+} from "@xyflow/react";
+import type { Route, RouteLink, RouteNode } from "./canvas-edge-routing.utils";
 
 /** A card with its label above it, as the design draws them; a database's Volumes hang below this height. */
 export const NODE_WIDTH = 252;
@@ -7,56 +15,82 @@ const EDGE_INSET = 24;
 
 type Rect = { x: number; y: number; width: number; height: number };
 
-/** The Internet card: its label above, then one row per public App inside the card's padding. */
+/** The Internet card: its label above, then one row per public domain inside the card's padding. */
 export const INTERNET_WIDTH = 268;
 export const INTERNET_HEADER = 30;
 export const INTERNET_ROW = 34;
 const INTERNET_PADDING = 4;
 
-/** Cards in one column closer than this are neighbours, and a line runs straight between them. */
-const NEIGHBOUR_GAP = 80;
+/** The room a fit leaves around the Apps on a desktop: the zoom bar and dock below them. */
+const DESKTOP_ROOM = { top: 72, right: 48, bottom: 88, left: 72 };
+/** A phone shows only the zoom bar and New, so its narrow canvas keeps the Apps as large as it can. */
+const PHONE_ROOM = { top: 24, right: 16, bottom: 72, left: 16 };
 
-/** Where a line meets a card: level with its header, so a Volume strip below never moves it. */
-const anchorY = ({ y, height }: Rect) => y + Math.min(height, NODE_HEIGHT) / 2;
-
-export function rectOf(node: InternalNode): Rect {
+/**
+ * How a fit frames the Apps: the room around them, with the panel's width added on the right. A fit never zooms in
+ * past 105%; a Project too big at the floor zoom starts `startLeft` from the canvas's left edge.
+ */
+export function canvasFit(rightInset: number, phone: boolean) {
+    const room = phone ? PHONE_ROOM : DESKTOP_ROOM;
     return {
-        x: node.internals.positionAbsolute.x,
-        y: node.internals.positionAbsolute.y,
-        width: node.measured.width ?? NODE_WIDTH,
-        height: node.measured.height ?? NODE_HEIGHT,
+        room: { ...room, right: room.right + rightInset },
+        panel: rightInset,
+        maxZoom: 1.05,
+        startLeft: phone ? 16 : 24,
     };
 }
 
+/** Below this width beside the panel, cards stay readable down to 65% rather than 75%, as the design fits. */
+const NARROW_CANVAS = 760;
+
+/** How far out a fit may zoom: as far as cards stay readable on a canvas this wide beside the panel. */
+export function fitFloor(canvasWidth: number, fit: CanvasFit) {
+    return canvasWidth - fit.panel > NARROW_CANVAS ? 0.75 : 0.65;
+}
+
+export type CanvasFit = ReturnType<typeof canvasFit>;
+
 /**
- * Where a traffic line starts and ends. It leaves the side that faces its target and enters the side
- * that faces its source, so a line never crosses its own cards. A line from the Internet card leaves
- * its App's row.
+ * The viewport a fit lands on: the Apps centred in the room the fit leaves. A Project still too big for that room at
+ * the floor zoom starts at its beginning, the Internet at the top left, rather than cut on both sides, as the design
+ * fits.
  */
-export function trafficEnds(source: Rect, target: Rect, row?: number) {
-    const sy = row === undefined ? anchorY(source) : source.y + INTERNET_HEADER + row * INTERNET_ROW + INTERNET_ROW / 2;
-    const ty = anchorY(target);
-    if (target.x >= source.x + source.width)
-        return { sx: source.x + source.width, sy, sp: Position.Right, tx: target.x, ty, tp: Position.Left };
-    if (target.x + target.width <= source.x)
-        return { sx: source.x, sy, sp: Position.Left, tx: target.x + target.width, ty, tp: Position.Right };
-    const below = target.y >= source.y;
-    const gap = below ? target.y - (source.y + source.height) : source.y - (target.y + target.height);
-    // Further apart, a straight drop would cross the cards between them: go around their right side.
-    if (gap > NEIGHBOUR_GAP)
-        return {
-            sx: source.x + source.width,
-            sy,
-            sp: Position.Right,
-            tx: target.x + target.width,
-            ty,
-            tp: Position.Right,
-        };
-    const sx = source.x + source.width / 2;
-    const tx = target.x + target.width / 2;
-    return below
-        ? { sx, sy: source.y + source.height, sp: Position.Bottom, tx, ty: target.y, tp: Position.Top }
-        : { sx, sy: source.y, sp: Position.Top, tx, ty: target.y + target.height, tp: Position.Bottom };
+export function fitViewport(bounds: Rect, canvas: { width: number; height: number }, fit: CanvasFit): Viewport {
+    const { room } = fit;
+    const padding = {
+        top: `${room.top}px`,
+        right: `${room.right}px`,
+        bottom: `${room.bottom}px`,
+        left: `${room.left}px`,
+    } as const;
+    const centred = getViewportForBounds(
+        bounds,
+        canvas.width,
+        canvas.height,
+        fitFloor(canvas.width, fit),
+        fit.maxZoom,
+        padding,
+    );
+    const { zoom } = centred;
+    const tooWide = bounds.width * zoom > canvas.width - room.left - room.right;
+    const tooTall = bounds.height * zoom > canvas.height - room.top - room.bottom;
+    return {
+        x: tooWide ? fit.startLeft - bounds.x * zoom : centred.x,
+        y: tooTall ? room.top - bounds.y * zoom : centred.y,
+        zoom,
+    };
+}
+
+/** Moves the canvas to the fit of its shown nodes, over `duration` milliseconds; with nothing to fit it stays. */
+export function fitCanvas(
+    flow: Pick<ReactFlowInstance<Node, Edge>, "getNodes" | "getNodesBounds" | "setViewport">,
+    canvas: { width: number; height: number },
+    fit: CanvasFit,
+    duration = 0,
+) {
+    const nodes = flow.getNodes().filter(({ hidden }) => !hidden);
+    if (nodes.length === 0 || canvas.width <= 0 || canvas.height <= 0) return;
+    void flow.setViewport(fitViewport(flow.getNodesBounds(nodes), canvas, fit), { duration });
 }
 
 /**
@@ -86,6 +120,21 @@ export function focusViewport(
         y: canvas.height / 2 - (node.internals.positionAbsolute.y * zoom + nodeHeight / 2),
         zoom,
     };
+}
+
+/**
+ * The next nodes with the size React Flow measured for each last time. React Flow hides a node it has no size for
+ * until it measures it, so a node rebuilt without one, as on every change the canvas reads, would blink out for a frame.
+ */
+export function keepMeasured<T extends { id: string; measured?: { width?: number; height?: number } }>(
+    next: T[],
+    current: T[],
+): T[] {
+    const measured = new Map(current.flatMap(({ id, measured }) => (measured ? [[id, measured] as const] : [])));
+    return next.map((node) => {
+        const size = node.measured ?? measured.get(node.id);
+        return size ? { ...node, measured: size } : node;
+    });
 }
 
 interface PlacedBox {
@@ -140,59 +189,47 @@ type BlockOptions = {
     sizeOf: (appId: string) => { width: number; height: number };
     isPublic: (appId: string) => boolean;
     isDatabase: (appId: string) => boolean;
+    /** Between two columns of Apps, and under each card. */
     gap: { column: number; row: number };
 };
 
 /**
- * Apps in columns by how far a request travels. The first column is where traffic starts: every App
- * the Internet reaches, on top, and every App nobody calls. Each other App sits one column right of
- * its furthest caller, and databases come last. Within a column an App sits near the Apps that call
- * it, so lines cross as little as they can. A cycle stops where it closes.
+ * The design's columns (canvas.js `layout`): the Apps the Internet reaches, then the private Apps, then the databases.
+ * Within a column an App sits near the Apps that call it, so lines cross as little as they can.
  */
-export function trafficColumns(ids: string[], links: TrafficLink[], options: Omit<BlockOptions, "sizeOf" | "gap">) {
+export function trafficLayers(ids: string[], links: TrafficLink[], options: Omit<BlockOptions, "sizeOf" | "gap">) {
     const inBlock = new Set(ids);
     const callers = new Map<string, string[]>(ids.map((id) => [id, []]));
     for (const { source, target } of links)
         if (source !== target && inBlock.has(source) && inBlock.has(target)) callers.get(target)?.push(source);
-    const depth = new Map<string, number>();
-    const visiting = new Set<string>();
-    const depthOf = (id: string): number => {
-        const known = depth.get(id);
-        if (known !== undefined) return known;
-        if (visiting.has(id) || options.isPublic(id)) return 0;
-        visiting.add(id);
-        const from = (callers.get(id) ?? []).filter((caller) => !options.isDatabase(caller)).map(depthOf);
-        visiting.delete(id);
-        const value = from.length ? Math.max(...from) + 1 : 0;
-        depth.set(id, value);
-        return value;
-    };
-    const apps = ids.filter((id) => !options.isDatabase(id));
-    const databaseColumn = apps.length ? Math.max(...apps.map(depthOf)) + 1 : 0;
-    const columns: string[][] = [];
-    for (const id of ids) {
-        const index = options.isDatabase(id) ? databaseColumn : depthOf(id);
-        columns[index] = [...(columns[index] ?? []), id];
-    }
+    const kind = (id: string) => (options.isDatabase(id) ? 2 : options.isPublic(id) ? 0 : 1);
+    const layers = [0, 1, 2].map((layer) => ids.filter((id) => kind(id) === layer)).filter((layer) => layer.length);
     const row = new Map<string, number>();
-    return columns
-        .filter((column) => column.length > 0)
-        .map((column, index) => {
-            const key = (id: string) => {
-                if (index === 0) return options.isPublic(id) ? 0 : 1;
-                const placed = (callers.get(id) ?? []).flatMap((caller) => row.get(caller) ?? []);
-                return placed.length ? placed.reduce((sum, value) => sum + value, 0) / placed.length : Infinity;
-            };
-            const ordered = column
-                .map((id, position) => ({ id, position, key: key(id) }))
-                .sort((a, b) => a.key - b.key || a.position - b.position)
-                .map(({ id }) => id);
-            for (const [position, id] of ordered.entries()) row.set(id, position);
-            return ordered;
-        });
+    return layers.map((layer, index) => {
+        const key = (id: string) => {
+            const placed = (callers.get(id) ?? []).flatMap((caller) => row.get(caller) ?? []);
+            return index === 0 || !placed.length
+                ? Infinity
+                : placed.reduce((sum, value) => sum + value, 0) / placed.length;
+        };
+        const ordered = layer
+            .map((id, position) => ({ id, position, key: key(id) }))
+            .sort((a, b) => a.key - b.key || a.position - b.position)
+            .map(({ id }) => id);
+        for (const [position, id] of ordered.entries()) row.set(id, position);
+        return ordered;
+    });
 }
 
-/** Positions for one block of Apps laid out in traffic columns from `origin`, and the block's size. */
+/** Wrapped columns of one kind of App sit this close; the canvas the rows are chosen for, less its HUD. */
+const WRAP_GAP = 64;
+const FIT_VIEW = { width: 1300, height: 690 };
+
+/**
+ * Positions for one block of Apps laid out in the design's columns from `origin`, and the block's size. A column that
+ * holds many Apps wraps into several, with the row count whose grid best fits the canvas, so twenty Apps read as a
+ * tidy grid instead of a tall stack.
+ */
 export function layoutBlock(
     ids: string[],
     links: TrafficLink[],
@@ -200,19 +237,35 @@ export function layoutBlock(
     options: BlockOptions,
 ) {
     const positions = new Map<string, { x: number; y: number }>();
-    let width = 0;
-    let height = 0;
-    for (const [index, column] of trafficColumns(ids, links, options).entries()) {
-        const x = origin.x + index * (NODE_WIDTH + options.gap.column);
-        let y = origin.y;
-        for (const id of column) {
-            positions.set(id, { x, y });
-            y += options.sizeOf(id).height + options.gap.row;
-        }
-        width = x + NODE_WIDTH - origin.x;
-        height = Math.max(height, y - options.gap.row - origin.y);
+    const layers = trafficLayers(ids, links, options);
+    if (layers.length === 0) return { positions, width: 0, height: 0 };
+    const pitch = Math.max(...ids.map((id) => options.sizeOf(id).height)) + options.gap.row;
+    const dims = (rows: number) => {
+        const cols = layers.map((layer) => Math.ceil(layer.length / rows));
+        const width =
+            cols.reduce((sum, count) => sum + count * NODE_WIDTH + (count - 1) * WRAP_GAP, 0) +
+            (layers.length - 1) * options.gap.column;
+        return { rows, cols, score: Math.min(FIT_VIEW.width / width, FIT_VIEW.height / (rows * pitch)) };
+    };
+    const most = Math.max(...layers.map((layer) => layer.length));
+    let best = dims(most);
+    for (let rows = 2; rows < most; rows++) {
+        const next = dims(rows);
+        if (next.score > best.score + 0.01) best = next;
     }
-    return { positions, width, height };
+    const totalHeight = best.rows * pitch;
+    let x = origin.x;
+    for (const [index, layer] of layers.entries()) {
+        // Wrapped columns of one layer share a top edge; the layer as a whole is centred.
+        const top = origin.y + (totalHeight - Math.min(layer.length, best.rows) * pitch) / 2;
+        for (let column = 0; column < best.cols[index]; column++) {
+            for (const [k, id] of layer.slice(column * best.rows, (column + 1) * best.rows).entries())
+                positions.set(id, { x, y: top + k * pitch });
+            x += NODE_WIDTH + (column < best.cols[index] - 1 ? WRAP_GAP : 0);
+        }
+        x += options.gap.column;
+    }
+    return { positions, width: x - options.gap.column - origin.x, height: totalHeight - options.gap.row };
 }
 
 /** Each Stack as one block of traffic columns inside its frame, one Stack under the next from `top`. */
@@ -242,11 +295,12 @@ export function internetCard(
     publicApps: { id: string; position: { x: number; y: number }; height: number }[],
     left: number,
     gap: number,
+    rowCount = publicApps.length,
 ) {
     if (publicApps.length === 0) return undefined;
     const centre = (app: (typeof publicApps)[number]) => app.position.y + Math.min(app.height, NODE_HEIGHT) / 2;
     const rows = [...publicApps].sort((a, b) => centre(a) - centre(b));
-    const height = INTERNET_HEADER + rows.length * INTERNET_ROW + INTERNET_PADDING;
+    const height = INTERNET_HEADER + rowCount * INTERNET_ROW + INTERNET_PADDING;
     const middle = (centre(rows[0]) + centre(rows[rows.length - 1])) / 2;
     return {
         x: left - gap - INTERNET_WIDTH,
@@ -289,19 +343,72 @@ export function trafficPath(appId: string, links: TrafficLink[], reachedFromInte
     return path;
 }
 
-export type TrafficEdgeData = { row?: number };
-const TRAFFIC_COLOR = { public: "var(--accent)", private: "var(--edge)" } as const;
+export type TrafficEdgeData = { route?: Route };
+/** One line the Internet card sends: from a domain row, the `row`-th, to the App it reaches. */
+export type InternetLine = { appId: string; row: number };
+
+/** Where a node's card part sits: under its 18px label and 6px gap, above the Volumes a database hangs under it. */
+const LABEL_SPACE = 24;
+export const ATTACHED_SPACE = 32;
+/** A domain row's centre on the Internet card: past the card's 6px padding, each row 32px and 2px apart. */
+const internetRowCentre = (top: number, row: number) => top + LABEL_SPACE + 6 + row * INTERNET_ROW + 16;
+
+type PlacedNode = {
+    id: string;
+    position: { x: number; y: number };
+    measured?: { width?: number; height?: number };
+    width?: number;
+    height?: number;
+};
+
+/** A node as the routes see it, from where it is and the size React Flow measured, else the one it was given. */
+export function routeNode(node: PlacedNode, attached = 0): RouteNode {
+    const width = node.measured?.width ?? node.width ?? NODE_WIDTH;
+    const height = node.measured?.height ?? node.height ?? NODE_HEIGHT;
+    const top = node.position.y + LABEL_SPACE;
+    const cardHeight = Math.max(0, height - LABEL_SPACE - attached * ATTACHED_SPACE);
+    return {
+        id: node.id,
+        l: node.position.x,
+        r: node.position.x + width,
+        t: node.position.y,
+        b: node.position.y + height,
+        out: node.position.x + width,
+        h: cardHeight,
+        mid: top + cardHeight / 2,
+    };
+}
+
+/** The lines to route: one from each of the Internet card's rows, one for every call between Apps. */
+export function routeLinks(internet: { y: number } | undefined, lines: InternetLine[], links: TrafficLink[]) {
+    return [
+        ...(internet
+            ? lines.map(({ appId, row }) => ({
+                  id: internetEdgeId(appId, row),
+                  source: "INTERNET",
+                  target: appId,
+                  pub: true,
+                  rowY: internetRowCentre(internet.y, row),
+              }))
+            : []),
+        ...links.map(({ source, target }) => ({ id: internalEdgeId(source, target), source, target, pub: false })),
+    ] satisfies RouteLink[];
+}
+
+const internetEdgeId = (appId: string, row: number) => `INTERNET-${appId}-${row}`;
+const internalEdgeId = (source: string, target: string) => `internal-${source}-${target}`;
 
 /**
- * A line from the Internet card's row to each public App, and one for every call between Apps. With
- * an App open, its own lines stand out and the others fade.
+ * A line from each of the Internet card's rows to the App it reaches, and one for every call between Apps, each on its
+ * route. With an App open, its own lines stand out and the others fade.
  */
 export function trafficEdges(
-    internetRows: string[],
+    lines: InternetLine[],
     links: TrafficLink[],
     selectedAppId: string | undefined,
+    routes: Map<string, Route>,
 ): Edge<TrafficEdgeData>[] {
-    const edge = (id: string, source: string, target: string, kind: "public" | "private", row?: number) => {
+    const edge = (id: string, source: string, target: string, kind: "public" | "private") => {
         const onPath = source === selectedAppId || target === selectedAppId;
         const focus = selectedAppId ? ` fastploy-edge-${onPath ? "focused" : "dimmed"}` : "";
         return {
@@ -309,13 +416,20 @@ export function trafficEdges(
             source,
             target,
             type: "traffic",
-            data: { row },
+            data: { route: routes.get(id) },
             className: `fastploy-edge-${kind}${focus}`,
-            markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14, color: TRAFFIC_COLOR[kind] },
         };
     };
+    // Domains folded into one row share one line per App.
+    const seen = new Set<string>();
+    const internet = lines.flatMap(({ appId, row }) => {
+        const id = internetEdgeId(appId, row);
+        if (!routes.has(id) || seen.has(id)) return [];
+        seen.add(id);
+        return [edge(id, "INTERNET", appId, "public")];
+    });
     return [
-        ...internetRows.map((appId, row) => edge(`INTERNET-${appId}`, "INTERNET", appId, "public", row)),
-        ...links.map(({ source, target }) => edge(`internal-${source}-${target}`, source, target, "private")),
+        ...internet,
+        ...links.map(({ source, target }) => edge(internalEdgeId(source, target), source, target, "private")),
     ];
 }

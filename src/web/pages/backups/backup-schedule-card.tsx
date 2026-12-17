@@ -104,7 +104,9 @@ export function BackupScheduleCard({
 function ScheduleWhat({ policy, place }: { policy: BackupPolicyRow; place?: string }) {
     const { formatDate, formatDateTime, timeZone } = useDateFormat();
     const deleted = Boolean(policy.keptUntil);
+    // A database's own Backup is what a schedule is unless it says otherwise, so only the other kinds are named.
     const details = [
+        policy.kind === "DATABASE_LOGICAL" ? undefined : (BACKUP_KIND_LABELS[policy.kind] ?? policy.kind),
         rowSchedule(policy, timeZone),
         `to ${policy.storageName}`,
         policy.keptUntil ? `restorable until ${formatDate(policy.keptUntil)}` : undefined,
@@ -128,8 +130,7 @@ function ScheduleWhat({ policy, place }: { policy: BackupPolicyRow; place?: stri
                 <ChevronDown aria-hidden="true" className="bk-chev" />
             </span>
             <span className="bk-facts" title={scheduleSummary(policy, timeZone)}>
-                <span>{BACKUP_KIND_LABELS[policy.kind] ?? policy.kind}</span>
-                {details.map((fact) => ` · ${fact}`)}
+                {details.join(" · ")}
                 {policy.nextRunAt && (
                     <span className="bk-next-narrow"> · next {nextRunLabel(policy.nextRunAt, timeZone)}</span>
                 )}

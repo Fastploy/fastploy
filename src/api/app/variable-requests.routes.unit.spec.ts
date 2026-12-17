@@ -47,7 +47,7 @@ describe("variable request routes", () => {
         expect(code).toBe(200);
         expect(body).toEqual({
             projectName: "Shop",
-            destination: "Variables of web in Shop / Production",
+            destination: "Shop / Production / web",
             requestedBy: "agent@example.test",
             note: "for checkout",
             canWrite: true,
@@ -60,7 +60,7 @@ describe("variable request routes", () => {
         const call = appRoutesUnderTest(variableRequestsRoutes, member);
         mocks.get.mockResolvedValue(request({ preview: true, requestedBy: null, note: null }));
         expect((await call("GET", "/variable-requests/r-1")).body).toMatchObject({
-            destination: "Preview variables of web in Shop / Production",
+            destination: "Preview variables of Shop / Production / web",
             requestedBy: null,
             canWrite: false,
         });

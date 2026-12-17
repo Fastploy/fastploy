@@ -5,7 +5,7 @@ import type { DeployableApp } from "@/web/lib/hooks/use-deploy-app";
 import type { Permissions } from "@/web/lib/permissions/use-permissions";
 import { commandFilter } from "@/web/lib/utils/command-filter.utils";
 
-/** What the palette's search route found: the Projects, Apps, App domains, commits and Domains the person may open. */
+/** What the palette's search route found: the Projects, Apps, Stacks, App domains, commits and Domains the person may open. */
 export type PaletteMatches = OutputOf<typeof appContracts.searchPalette>;
 
 /** What a command source sees when the palette lists its commands. */
@@ -27,7 +27,7 @@ type CommandBase = {
     /** Unique among everything the palette lists at once, such as `app:<id>`. */
     id: string;
     label: string;
-    /** The heading the command is listed under, such as "Go to" or "Apps". */
+    /** The heading the command is listed under, such as "Jump to", "Pages" or "Actions". */
     group: string;
     icon: ComponentType<{ className?: string }>;
     /** Where the object lives, shown after the label, such as "Storefront · Production". It is searched too. */
@@ -38,6 +38,8 @@ type CommandBase = {
     allowed?: (permissions: Permissions) => boolean;
     /** Why the command cannot run now, such as "Deploying now": it is listed, disabled, with this reason. */
     unavailable?: string;
+    /** Listed ahead of everything else, as the actions about the App on screen are. */
+    pinned?: boolean;
 };
 
 /** A destination of the dashboard, the same for everyone allowed to open it, reached with `G` then `shortcut`. */
@@ -64,8 +66,8 @@ type PaletteGroup = { heading: string; commands: PaletteCommand[] };
 /** How long `G` waits for its letter. */
 export const SHORTCUT_WINDOW_MS = 1500;
 
-/** How many objects of one kind the palette lists; typing narrows them down. */
-const OBJECTS_PER_GROUP = 10;
+/** How many objects of one kind the palette lists, such as Apps or Projects; typing narrows them down. */
+const OBJECTS_PER_KIND = 10;
 
 /**
  * Every command the palette offers, by area. An area registers its destinations once, with their `G` shortcuts, and a
@@ -127,10 +129,16 @@ function assertUnique(values: string[], message: (value: string) => string) {
     }
 }
 
-/** Without a search, actions come first, then destinations, then objects; a better match moves ahead. */
-const KIND_ORDER: Record<PaletteCommand["kind"], number> = { action: 0, navigation: 1, object: 2 };
+/** Without a search, objects come first, then destinations, then actions, as the design's palette lists them. */
+const KIND_ORDER: Record<PaletteCommand["kind"], number> = { object: 0, navigation: 1, action: 2 };
 
-/** Groups commands under their headings, best matches first, otherwise actions, destinations, then objects. */
+/** What an object is, from the start of its ID, such as `app` for `app:<id>`, so each kind is capped on its own. */
+const kindOf = (command: PaletteCommand) => `${command.group}:${command.id.split(":")[0]}`;
+
+/**
+ * Groups commands under their headings, best matches first, otherwise pinned ones, objects, destinations, then
+ * actions.
+ */
 function groupByBestMatch(commands: PaletteCommand[], search: string): PaletteGroup[] {
     const scored = commands
         .map((command, order) => ({
@@ -140,12 +148,21 @@ function groupByBestMatch(commands: PaletteCommand[], search: string): PaletteGr
         }))
         .filter(({ score }) => score > 0)
         .sort(
-            (a, b) => b.score - a.score || KIND_ORDER[a.command.kind] - KIND_ORDER[b.command.kind] || a.order - b.order,
+            (a, b) =>
+                b.score - a.score ||
+                Number(b.command.pinned ?? false) - Number(a.command.pinned ?? false) ||
+                KIND_ORDER[a.command.kind] - KIND_ORDER[b.command.kind] ||
+                a.order - b.order,
         );
     const groups = new Map<string, PaletteCommand[]>();
+    const perKind = new Map<string, number>();
     for (const { command } of scored) {
         const grouped = groups.get(command.group) ?? [];
-        if (command.kind !== "object" || grouped.length < OBJECTS_PER_GROUP) grouped.push(command);
+        const listedOfKind = perKind.get(kindOf(command)) ?? 0;
+        if (command.kind !== "object" || listedOfKind < OBJECTS_PER_KIND) {
+            grouped.push(command);
+            perKind.set(kindOf(command), listedOfKind + 1);
+        }
         groups.set(command.group, grouped);
     }
     return [...groups].map(([heading, grouped]) => ({ heading, commands: grouped }));

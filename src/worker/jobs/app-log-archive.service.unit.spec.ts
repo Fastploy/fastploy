@@ -32,6 +32,7 @@ describe("app-log-archive.service", () => {
             id,
             replicaId: id,
             appId: "app-1",
+            deploymentId: null,
             environmentId: "environment-1",
             serverId: "server-1",
             serverName: "server-1",

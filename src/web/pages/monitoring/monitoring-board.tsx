@@ -1,9 +1,11 @@
 import * as TabsPrimitive from "@radix-ui/react-tabs";
 import { IconChevronRight, IconSelector } from "@tabler/icons-react";
 import { lazy, memo, type ReactNode, Suspense, useMemo } from "react";
-import { formatMetricBytes, formatMetricPercent, formatMetricRate } from "@/shared/format/number";
-import type { MetricRange, ServerMetricPoint } from "@/shared/model/metrics.model";
+import { formatByteRate, formatBytes, formatPercent } from "@/shared/format/number";
+import type { MetricMarker, MetricRange, ServerMetricPoint } from "@/shared/model/metrics.model";
+import { serverPath } from "@/shared/utils/dashboard-paths.utils";
 import { MoreRows } from "@/web/components/custom/list-limit";
+import { ChartMarksLegend } from "@/web/components/custom/metric-chart-card";
 import {
     DropdownMenu,
     DropdownMenuCheckboxItem,
@@ -13,7 +15,7 @@ import {
     DropdownMenuTrigger,
 } from "@/web/components/ui/dropdown-menu";
 import { Link } from "@/web/components/ui/link";
-import { type ChartPoint, rangeWindow } from "@/web/lib/utils/metric-chart.utils";
+import { type ChartPoint, hasValue, rangeWindow } from "@/web/lib/utils/metric-chart.utils";
 import { cn } from "@/web/lib/utils/utils";
 import {
     diskTrend,
@@ -147,7 +149,15 @@ export function LinesPicker({
     );
 }
 
-function Legend({ series, threshold }: { series: MonitoringChartSeries[]; threshold?: string }) {
+function Legend({
+    series,
+    markers,
+    threshold,
+}: {
+    series: MonitoringChartSeries[];
+    markers: boolean;
+    threshold?: string;
+}) {
     return (
         <div className="legend">
             {series.map(({ key, label, color }) => (
@@ -156,17 +166,15 @@ function Legend({ series, threshold }: { series: MonitoringChartSeries[]; thresh
                     {label}
                 </span>
             ))}
-            {threshold && (
-                <span>
-                    <i className="thr" aria-hidden="true" />
-                    {threshold}
-                </span>
-            )}
+            <ChartMarksLegend markers={markers} threshold={threshold} />
         </div>
     );
 }
 
-const shareFormat = (value: number) => `${Math.round(value)}%`;
+/** The ranges whose Deployments the chart marks: over a week or a month they would crowd it into a fence. */
+const MARKED_RANGES: ReadonlySet<MetricRange> = new Set(["live", "1h", "6h", "24h"]);
+/** One empty list, so the memoised chart does not draw again for a fresh one each render. */
+const NO_MARKERS: MetricMarker[] = [];
 
 type ChartLines = {
     /** One entry per line, for the legend. */
@@ -209,14 +217,17 @@ function chartLines(
 
 const PLOT_SKELETON = <div className="skel h-full w-full" />;
 
-/** The plot under the chart's head: a skeleton of its height while loading, a note while the range is empty. */
+/**
+ * The plot under the chart's head: a skeleton of its height while loading, a note while the range holds no reading of
+ * the lines drawn, rather than an empty grid.
+ */
 function ChartPlot({
     rows,
     label,
     ...chart
 }: { rows?: ChartPoint[]; label: string } & Omit<MonitoringChartProps, "rows">) {
     if (!rows) return <div className="chart-plot">{PLOT_SKELETON}</div>;
-    if (rows.length === 0)
+    if (!hasValue(rows, chart.series))
         return (
             <div className="chart-plot">
                 <p className="chart-empty">
@@ -246,6 +257,7 @@ export function UsageChart({
     now,
     lines,
     summed,
+    markers = NO_MARKERS,
     threshold,
     picker,
 }: {
@@ -254,6 +266,8 @@ export function UsageChart({
     now: number;
     lines?: ServerLine[];
     summed: ServerMetricPoint[] | undefined;
+    /** The Deployments on the Compute in view, from the summed series. */
+    markers?: MetricMarker[];
     /** The Organization's Alert level for a share; the network has none. */
     threshold?: number;
     picker?: ReactNode;
@@ -269,11 +283,12 @@ export function UsageChart({
         [stat, lines, summed, span.stepMs, snapMs],
     );
     const level = threshold === undefined ? undefined : { value: threshold, label: `Alert at ${threshold}%` };
+    const marked = MARKED_RANGES.has(range) ? markers : NO_MARKERS;
     return (
         <div className="chart-wrap">
             <div className="chart-head">
                 {picker}
-                <Legend series={chart.legend} threshold={level?.label} />
+                <Legend series={chart.legend} markers={marked.length > 0} threshold={level?.label} />
                 <span className="end">{rangeNote(range)}</span>
             </div>
             <ChartPlot
@@ -281,12 +296,13 @@ export function UsageChart({
                 rows={ready ? chart.rows : undefined}
                 series={chart.drawn}
                 joined={!network}
-                format={network ? formatMetricRate : shareFormat}
+                format={network ? formatByteRate : formatPercent}
                 domain={span.domain}
                 stepMs={span.stepMs}
                 maxValue={network ? undefined : 100}
                 bytes={network}
                 threshold={level}
+                markers={marked}
             />
         </div>
     );
@@ -310,7 +326,7 @@ function DiskProjection({ points, range }: { points?: ServerMetricPoint[]; range
         );
     return (
         <div className="proj">
-            <b>+{formatMetricBytes(trend.perDay)} a day</b>
+            <b>+{formatBytes(trend.perDay)} a day</b>
             {trend.daysLeft !== undefined && (
                 <>
                     {" · "}
@@ -364,17 +380,18 @@ function DiskRow({
     const share = shareOf(server, "disk") ?? 0;
     const tone = shareTone(share, "disk");
     return (
-        <Link href={`/compute/${server.computeId}`} className="disk-row focus-visible:focus-ring-inset">
+        <Link href={serverPath(server.computeId, server.name)} className="disk-row focus-visible:focus-ring-inset">
             <div className="stack-2">
-                <span>{server.name}</span>
-                <span className="truncate">{server.computeName}</span>
+                <span title={server.name}>{server.name}</span>
+                <span className="truncate" title={`Compute ${server.computeName}`}>
+                    Compute {server.computeName}
+                </span>
             </div>
             <div className="use">
                 <div className="nums">
-                    <b className={toneText(tone)}>{formatMetricPercent(share)}</b>
+                    <b className={toneText(tone)}>{formatPercent(share)}</b>
                     <span>
-                        {formatMetricBytes(server.diskUsageAbsolut ?? 0)} of{" "}
-                        {formatMetricBytes(server.diskUsageCapacity ?? 0)}
+                        {formatBytes(server.diskUsageAbsolut ?? 0)} of {formatBytes(server.diskUsageCapacity ?? 0)}
                     </span>
                 </div>
                 <div className="bar">

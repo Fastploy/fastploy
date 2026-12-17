@@ -765,10 +765,9 @@ describe("Platform operator security boundary", () => {
             },
         });
 
-        const [overview, users, team, user, detail] = await Promise.all([
+        const [overview, users, user, detail] = await Promise.all([
             platformOperatorService.getOverview(owner),
             platformOperatorService.listUsers(owner),
-            platformOperatorService.listPlatformTeam(owner),
             platformOperatorService.getUser(owner, member.userId),
             platformOperatorService.getOrganization(owner, organization.id),
         ]);
@@ -777,7 +776,6 @@ describe("Platform operator security boundary", () => {
         expect(overview.counts.users).toBe(users.length);
         expect(overview.counts.activeSessions).toBe(2);
         expect(users.find(({ email }) => email === "member@example.com")?._count.sessions).toBe(1);
-        expect(team.members[0]._count.sessions).toBe(1);
         expect(user?.sessions).toHaveLength(1);
         expect(detail?.members[0].user._count.sessions).toBe(1);
 

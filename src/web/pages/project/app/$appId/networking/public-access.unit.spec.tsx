@@ -4,8 +4,9 @@ import { createTestApi } from "@/__tests__/api-test-client";
 import { settingRoute, settingsWrapper } from "@/__tests__/app-settings-test.utils";
 import { createTestApp } from "@/__tests__/app-test.utils";
 import { renderManaged } from "@/__tests__/managed-file-test.utils";
+import { createTestRouter } from "@/__tests__/router-test.utils";
 import { appContracts } from "@/shared/contracts/app";
-import PublicAccess from "./public-access";
+import PublicAccess, { PublicAccessPointer } from "./public-access";
 
 const mocks = vi.hoisted(() => ({
     setPublicAccess: vi.fn(),
@@ -52,7 +53,7 @@ afterEach(() => {
 
 const toggle = () => screen.getByRole("switch", { name: "Public access" });
 
-it("opens PostgreSQL at once and shows the strings to paste, pooled for serverless", async () => {
+it("opens PostgreSQL at once and shows the address to paste", async () => {
     mocks.setPublicAccess.mockResolvedValue({ status: "success" });
     render(<PublicAccess app={createTestApp({ id: "db-1", name: "orders", appType: "POSTGRES" })} readonly={false} />);
     expect(toggle().getAttribute("aria-checked")).toBe("false");
@@ -74,12 +75,11 @@ it("opens PostgreSQL at once and shows the strings to paste, pooled for serverle
     });
     const open = createTestApp({ id: "db-1", appType: "POSTGRES", publicDomain: "orders.acme.fastploy.app" });
     render(<PublicAccess app={open} readonly={false} />);
-    expect(await screen.findByDisplayValue("orders.acme.fastploy.app")).toBeTruthy();
-    expect(screen.getByDisplayValue("5432")).toBeTruthy();
-    // The strings carry the password, so they stay hidden until copied.
-    expect(screen.getByRole("button", { name: "Copy Connection URL" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Copy Pooled URL" })).toBeTruthy();
-    expect(screen.queryByDisplayValue("postgresql://direct")).toBeNull();
+    expect(await screen.findByText("orders.acme.fastploy.app:5432")).toBeTruthy();
+    expect(screen.getByText("On, over TLS, for clients outside Fastploy")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Copy Public address" })).toBeTruthy();
+    // The URLs carry the password; Connect lists them, masked.
+    expect(screen.queryByText("postgresql://direct")).toBeNull();
 });
 
 it("asks before restarting MySQL, and changes nothing when declined", async () => {
@@ -108,4 +108,16 @@ it("marks the switch fastploy.yaml sets, locks it for viewers, and hides strings
     expect(toggle().hasAttribute("disabled")).toBe(true);
     expect(screen.queryByLabelText("In fastploy.yaml")).toBeNull();
     expect(mocks.credentials).not.toHaveBeenCalled();
+});
+
+it("says in Settings whether the database is open and links to Connect", () => {
+    const app = createTestApp({ id: "db-1", appType: "POSTGRES", projectId: "p-1", environmentId: "e-1" });
+    const routing = createTestRouter();
+    const inRouter = (ui: ReactElement) => renderUi(ui, { wrapper: routing.wrapper });
+    inRouter(<PublicAccessPointer app={app} />);
+    expect(screen.getByText("Off · set on Connect")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Connect" }).getAttribute("href")).toBe("/p-1/e-1/db-1/connect");
+    cleanup();
+    inRouter(<PublicAccessPointer app={{ ...app, publicDomain: "orders.acme.fastploy.app" }} />);
+    expect(screen.getByText("On, over TLS · set on Connect")).toBeTruthy();
 });

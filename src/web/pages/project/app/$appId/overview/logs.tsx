@@ -4,42 +4,49 @@ import type { AppExtendedModel } from "@/shared/model/app-extended.model";
 import { type ReplicaInfoModel, replicaLabel } from "@/shared/model/replica-info.model";
 import { RolePermissionEnum } from "@/shared/model/role-extended.model";
 import EmptyState from "@/web/components/custom/empty-state";
+import { FilterPicker } from "@/web/components/custom/filter-picker";
 import { LogsDialog } from "@/web/components/custom/logs-overlay";
 import LogsStreamed from "@/web/components/custom/logs-streamed";
 import RetryNotice from "@/web/components/custom/retry-notice";
 import { Button } from "@/web/components/ui/button";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/web/components/ui/select";
 import { Skeleton } from "@/web/components/ui/skeleton";
 import { presentFailure } from "@/web/lib/api/problem-ui";
 import { useLiveReplicas } from "@/web/lib/hooks/use-live-replicas";
+import type { LogSource } from "@/web/lib/hooks/use-replica-log-stream";
 import { TerminalDialog } from "./terminal-overlay";
 
+/** The picker's choice that reads every Replica as one log. */
+const ALL_REPLICAS = "all";
+
 /**
- * The App's console: one Replica's output as it arrives, with the Replica picked, its terminal and the full screen
- * on the console's own bar, as the design's panel draws it.
+ * The App's console: its Replicas' output as it arrives, all of them in time order or one picked, with that Replica's
+ * terminal and the full screen on the console's own bar, as the design's panel draws it.
  */
 export default function Logs({ app, role }: { app: AppExtendedModel; role: RolePermissionEnum }) {
-    const [selectedReplicaId, setSelectedReplicaId] = useState<string>();
-    // The fullscreen dialog streams the same Replica; one stream at a time.
+    const [choice, setChoice] = useState(ALL_REPLICAS);
+    // The fullscreen dialog streams the same Replicas; one stream each at a time.
     const [fullscreen, setFullscreen] = useState(false);
     const { data: replicas, error, refetch } = useLiveReplicas(app.id);
 
-    const selectedReplica = replicas?.find((replica) => replica.replicaId === selectedReplicaId) ?? replicas?.[0];
+    const { value, picked } = pickReplicas(replicas ?? [], choice);
+    const sources = useLogSources(replicas ?? [], picked);
+    const single = picked.length === 1 ? picked[0] : undefined;
     // The same elements between polls, so the console does not render its lines again for them.
     const lead = useMemo(
-        () =>
-            replicas &&
-            selectedReplica && (
-                <ReplicaPicker replicas={replicas} selected={selectedReplica} onSelect={setSelectedReplicaId} />
-            ),
-        [replicas, selectedReplica],
+        () => replicas && <ReplicaPicker replicas={replicas} value={value} onSelect={setChoice} />,
+        [replicas, value],
     );
     const tools = useMemo(
         () =>
-            selectedReplica && (
-                <ReplicaTools role={role} replicaId={selectedReplica.replicaId} onFullscreenChange={setFullscreen} />
+            sources.length > 0 && (
+                <ReplicaTools
+                    role={role}
+                    terminalReplicaId={single?.replicaId}
+                    sources={sources}
+                    onFullscreenChange={setFullscreen}
+                />
             ),
-        [role, selectedReplica],
+        [role, single?.replicaId, sources],
     );
 
     return (
@@ -52,68 +59,94 @@ export default function Logs({ app, role }: { app: AppExtendedModel; role: RoleP
                 ))}
             {replicas && replicas.length === 0 && <EmptyState size="sm" title="No running Replicas" />}
             {/* The console stays mounted under the fullscreen dialog, which its bar opens, but streams nothing then. */}
-            {selectedReplica && (
+            {sources.length > 0 && (
                 <div data-logs-console className="flex min-h-96 flex-1 flex-col">
-                    <LogsStreamed
-                        replicaId={fullscreen ? undefined : selectedReplica.replicaId}
-                        lead={lead}
-                        tools={tools}
-                        fullHeight
-                    />
+                    <LogsStreamed replicas={fullscreen ? undefined : sources} lead={lead} tools={tools} fullHeight />
                 </div>
             )}
         </section>
     );
 }
 
-/** Which Replica the console reads, by its number, state and Server; only when there are several. */
+/**
+ * The Replicas the console reads: the one picked while it runs, otherwise every Replica, which is the only one when
+ * there is one. A picked Replica that went away falls back to all of them.
+ */
+function pickReplicas(replicas: ReplicaInfoModel[], choice: string) {
+    const chosen = replicas.find(({ replicaId }) => replicaId === choice);
+    if (chosen && replicas.length > 1) return { value: chosen.replicaId, picked: [chosen] };
+    return { value: ALL_REPLICAS, picked: replicas };
+}
+
+/**
+ * The picked Replicas as the stream reads them, named by their number among the App's Replicas and their Server. The
+ * list keeps its identity while the same Replicas stay picked, so a poll that changes only a Replica's state does not
+ * open the streams again.
+ */
+function useLogSources(replicas: ReplicaInfoModel[], picked: ReplicaInfoModel[]) {
+    const key = JSON.stringify(
+        picked.map(
+            (replica): LogSource => ({
+                replicaId: replica.replicaId,
+                name: `Replica ${replicas.indexOf(replica) + 1}`,
+                detail: replica.serverName,
+            }),
+        ),
+    );
+    return useMemo(() => JSON.parse(key) as LogSource[], [key]);
+}
+
+/** Which Replicas the console reads: all of them, or one by its number, state and Server; only when there are several. */
 function ReplicaPicker({
     replicas,
-    selected,
+    value,
     onSelect,
 }: {
     replicas: ReplicaInfoModel[];
-    selected: ReplicaInfoModel;
-    onSelect: (replicaId: string) => void;
+    value: string;
+    onSelect: (choice: string) => void;
 }) {
     if (replicas.length < 2) return null;
     return (
-        <Select value={selected.replicaId} onValueChange={onSelect}>
-            <SelectTrigger className="h-8 w-auto min-w-44 text-xs" aria-label="Replica">
-                <SelectValue placeholder="Replica" />
-            </SelectTrigger>
-            <SelectContent>
-                {replicas.map((replica, index) => (
-                    <SelectItem key={replica.replicaId} value={replica.replicaId}>
-                        Replica {index + 1} · {replicaLabel(replica)}
-                        <span className="ml-2 font-mono text-muted-foreground">{replica.serverName}</span>
-                    </SelectItem>
-                ))}
-            </SelectContent>
-        </Select>
+        <FilterPicker
+            label="Replica"
+            hideLabel
+            value={value}
+            onChange={onSelect}
+            choices={[
+                { value: ALL_REPLICAS, label: `All ${replicas.length} Replicas` },
+                ...replicas.map((replica, index) => ({
+                    value: replica.replicaId,
+                    label: `Replica ${index + 1} · ${replicaLabel(replica)} · ${replica.serverName}`,
+                })),
+            ]}
+        />
     );
 }
 
-/** Open the Replica's terminal, or read its logs full screen. */
+/** Open the picked Replica's terminal, or read the logs full screen. */
 function ReplicaTools({
     role,
-    replicaId,
+    terminalReplicaId,
+    sources,
     onFullscreenChange,
 }: {
     role: RolePermissionEnum;
-    replicaId: string;
+    /** A terminal opens in one Replica, so it shows only while one is read. */
+    terminalReplicaId?: string;
+    sources: readonly LogSource[];
     onFullscreenChange: (open: boolean) => void;
 }) {
     return (
         <span className="ml-auto flex items-center gap-1">
-            {role === RolePermissionEnum.READWRITE && (
-                <TerminalDialog terminalInfo={{ replicaId }}>
-                    <Button variant="outline" size="sm">
-                        <Terminal /> Terminal
+            {role === RolePermissionEnum.READWRITE && terminalReplicaId && (
+                <TerminalDialog terminalInfo={{ replicaId: terminalReplicaId }}>
+                    <Button variant="ghost" size="icon" aria-label="Terminal" title="Open a terminal in this Replica">
+                        <Terminal />
                     </Button>
                 </TerminalDialog>
             )}
-            <LogsDialog replicaId={replicaId} onOpenChange={onFullscreenChange}>
+            <LogsDialog replicas={sources} onOpenChange={onFullscreenChange}>
                 <Button variant="ghost" size="icon" aria-label="Fullscreen logs" title="Fullscreen">
                     <Expand />
                 </Button>

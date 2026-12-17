@@ -21,8 +21,12 @@ import { useApiMutation } from "@/web/lib/api/use-api";
 import { useConfirmDialog } from "@/web/lib/states/zustand.states";
 import { Actions } from "@/web/lib/utils/actions.utils";
 import { Toast } from "@/web/lib/utils/toast.utils";
+import { deployable } from "./project-deploy-bar.utils";
 
 type Details = Record<string, StagedChange[]>;
+
+/** Discarding every App's changes at once. */
+const ALL_APPS = "*";
 
 const KIND_TEXT: Record<StagedChange["kind"], string> = { added: "Added", changed: "Changed", removed: "Removed" };
 
@@ -66,7 +70,37 @@ export function useStagedChanges(projectId: string, environmentId: string) {
         }
     };
 
-    return { details, discarding, load, discard };
+    /** Every change of the Apps that were deployed before, after asking: a new App has nothing to go back to. */
+    const discardAll = async (apps: PendingAppChange[]) => {
+        const targets = apps.filter(({ isNew }) => !isNew);
+        if (discarding || targets.length === 0) return;
+        const one = targets.length === 1;
+        const confirmed = await useConfirmDialog.getState().openConfirmDialog({
+            title: one
+                ? `Discard every change to ${targets[0].name}?`
+                : `Discard the changes to ${targets.length} Apps?`,
+            description:
+                "Each App goes back to what its running Deployment has. What was added since is deleted, with any data it holds.",
+            okButton: "Discard",
+            destructive: true,
+        });
+        if (!confirmed) return;
+        setDiscarding(ALL_APPS);
+        try {
+            await Toast.fromMutation(
+                () =>
+                    Promise.all(
+                        targets.map(({ appId }) => discardChanges.mutateAsync({ params: { appId }, body: {} })),
+                    ),
+                "Changes discarded",
+                "Discarding…",
+            );
+        } finally {
+            setDiscarding(undefined);
+        }
+    };
+
+    return { details, discarding, load, discard, discardAll };
 }
 
 /** Deleting what was added since, such as a Volume with its data, is asked first. */
@@ -100,7 +134,7 @@ export function ReviewChangesDialog({
     onDeploy,
     staged,
 }: ReviewProps) {
-    const selectedCount = changes.filter(({ appId }) => !excluded.has(appId)).length;
+    const selectedCount = deployable(changes, excluded).length;
     const toggle = (appId: string, checked: boolean) =>
         setExcluded((current) => {
             const next = new Set(current);
@@ -127,7 +161,7 @@ export function ReviewChangesDialog({
                             change={change}
                             details={staged.details?.[change.appId]}
                             loading={!staged.details}
-                            selected={!excluded.has(change.appId)}
+                            selected={!excluded.has(change.appId) && !change.problem}
                             disabled={pending}
                             discarding={staged.discarding}
                             onToggle={(checked) => toggle(change.appId, checked)}
@@ -178,12 +212,16 @@ function ReviewApp({
                 <Checkbox
                     id={id}
                     checked={selected}
-                    disabled={disabled}
+                    disabled={disabled || !!change.problem}
                     onCheckedChange={(checked) => onToggle(checked === true)}
                 />
                 <label htmlFor={id} className="min-w-0 flex-1 wrap-anywhere">
                     <span className="block text-heading-14">{change.name}</span>
-                    <span className="text-copy-13 text-muted-foreground">{change.changes.join(" · ")}</span>
+                    {change.problem ? (
+                        <span className="text-copy-13 text-danger-text">Can't deploy: {change.problem}</span>
+                    ) : (
+                        <span className="text-copy-13 text-muted-foreground">{change.changes.join(" · ")}</span>
+                    )}
                 </label>
                 {canDiscardAll && (
                     <Button variant="ghost" size="sm" disabled={disabled || !!discarding} onClick={() => onDiscard()}>
@@ -256,7 +294,7 @@ function ChangeList({
     );
 }
 
-/** "CPU cap 0.5 cores → 1 cores", or what happened when the values stay hidden, and its Discard. */
+/** "CPU cap 0.5 CPU → 1 CPU", or what happened when the values stay hidden, and its Discard. */
 function StagedChangeRow({
     item,
     disabled,

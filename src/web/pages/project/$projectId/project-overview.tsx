@@ -33,9 +33,11 @@ import { appPath, type EnvironmentRef, environmentPath } from "@/shared/utils/da
 import AppStatusIndicator from "@/web/components/custom/app-status-indicator";
 import { isCanvasKey } from "@/web/components/custom/graph-controls.utils";
 import { ProductIcon } from "@/web/components/custom/product-icons";
+import { CanvasSkeleton } from "@/web/components/custom/route-skeleton";
 import { confirmDiscardUnsavedChanges, hasUnsavedChanges } from "@/web/components/custom/settings-form-group.utils";
 import { Button } from "@/web/components/ui/button";
 import { Kbd } from "@/web/components/ui/kbd";
+import { Link } from "@/web/components/ui/link";
 import { Loader } from "@/web/components/ui/loader";
 import { SegmentedControl, SegmentedControlItem } from "@/web/components/ui/segmented-control";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/web/components/ui/tooltip";
@@ -248,12 +250,14 @@ function usePanelExpansion(shownAppId: string) {
  * one Deploy for all of them, or the run that follows them.
  */
 function TopbarActions({
+    apps,
     projectId,
     projectName,
     environmentId,
     pendingChanges,
     selection,
 }: {
+    apps: AppExtendedModel[];
     projectId: string;
     projectName: string;
     environmentId: string;
@@ -266,11 +270,13 @@ function TopbarActions({
             {selection.pending && <Loader label="Loading" size="sm" tone="ink" />}
             <span data-deploy-changes>
                 <ProjectDeployBar
+                    apps={apps}
                     projectId={projectId}
                     projectName={projectName}
                     environmentId={environmentId}
                     changes={pendingChanges}
                     onOpenDeployment={selection.openDeployment}
+                    onSelectApp={selection.selectApp}
                 />
             </span>
         </TopbarSlot>
@@ -328,6 +334,26 @@ function useNewShortcut(enabled: boolean, open: (page: NewMenuPage) => void) {
     }, []);
 }
 
+/**
+ * What the screen shows: a phone its list or canvas, with the bar that switches them; an empty Environment has nothing
+ * to list, so a phone shows the canvas's ways to start, as a wider screen does.
+ */
+function shownView(view: ProjectView, apps: AppExtendedModel[], stacks: ProjectStackSummary[]) {
+    const empty = apps.length === 0 && stacks.length === 0;
+    return { list: view.view === "list" && !empty, bar: view.phone && !empty };
+}
+
+/** The right-click menu of an App on the canvas: where it opened and for which App. */
+function useContextMenu() {
+    const [contextMenu, setContextMenu] = useState<{ appId: string; x: number; y: number }>();
+    const openContextMenu = useCallback(
+        (appId: string, position: { x: number; y: number }) => setContextMenu({ appId, ...position }),
+        [],
+    );
+    const closeContextMenu = useCallback(() => setContextMenu(undefined), []);
+    return { contextMenu, openContextMenu, closeContextMenu };
+}
+
 /** The network canvas with its right-click menu for Apps, or the phone's list of App cards. */
 function ProjectViews({
     apps,
@@ -336,6 +362,7 @@ function ProjectViews({
     pendingChanges,
     projectId,
     environmentId,
+    environmentName,
     rightInset,
     selection,
     view,
@@ -347,21 +374,20 @@ function ProjectViews({
     pendingChanges: PendingAppChange[];
     projectId: string;
     environmentId: string;
+    environmentName: string;
     rightInset: number;
     selection: AppSelection;
     view: ProjectView;
     createActions: ReactNode;
 }) {
-    const [contextMenu, setContextMenu] = useState<{ appId: string; x: number; y: number }>();
-    const openContextMenu = useCallback(
-        (appId: string, position: { x: number; y: number }) => setContextMenu({ appId, ...position }),
-        [],
-    );
+    const { contextMenu, openContextMenu, closeContextMenu } = useContextMenu();
     const select = useAppSelectMode(apps, projectId);
+    const shown = shownView(view, apps, stacks);
+    const dock = view.phone ? undefined : <CanvasDock createActions={createActions} />;
     return (
         <>
-            {view.phone && <PhoneViewBar view={view} select={select} />}
-            {view.view === "list" ? (
+            {shown.bar && <PhoneViewBar view={view} select={select} />}
+            {shown.list ? (
                 <MobileAppList
                     apps={apps}
                     stacks={stacks}
@@ -384,9 +410,13 @@ function ProjectViews({
                     onSelectApp={selection.selectApp}
                     onOpenDeployment={selection.openDeployment}
                     onAppContextMenu={openContextMenu}
-                    dock={view.phone ? undefined : <CanvasDock createActions={createActions} />}
+                    dock={dock}
                 >
-                    <StartCanvas show={apps.length === 0} canCreate={Boolean(createActions)} />
+                    <StartCanvas
+                        show={apps.length === 0}
+                        environmentName={environmentName}
+                        canCreate={Boolean(createActions)}
+                    />
                 </ProjectNetworkGraph>
             )}
             {view.phone && <PhoneFloat view={view} select={select} createActions={createActions} />}
@@ -396,7 +426,7 @@ function ProjectViews({
                     apps={apps}
                     selection={selection}
                     managedBy={fileStackName(stacks, contextMenu.appId)}
-                    onClose={() => setContextMenu(undefined)}
+                    onClose={closeContextMenu}
                 />
             )}
         </>
@@ -528,6 +558,7 @@ function AppPanel({
                         <AppActionButtons
                             app={app}
                             emphasis={projectHasChanges && !phone ? "secondary" : "primary"}
+                            compact
                             onDeleted={close}
                             managedBy={managedBy}
                         />
@@ -627,6 +658,7 @@ function ProjectWorkspace({
                 <EnvironmentCrumb switcher={environmentSwitcher} />
             </BreadcrumbSlot>
             <TopbarActions
+                apps={apps}
                 projectId={projectId}
                 projectName={projectName}
                 environmentId={environmentId}
@@ -648,6 +680,7 @@ function ProjectWorkspace({
                     pendingChanges={pendingChanges}
                     projectId={projectId}
                     environmentId={environmentId}
+                    environmentName={environmentName}
                     rightInset={rightInset}
                     selection={selection}
                     view={view}
@@ -766,15 +799,30 @@ const START_CARDS: [NewMenuPage, string, string, ReactNode][] = [
     ["compose", "Import Compose", "Each service becomes an App", <IconStack2Filled key="compose" />],
 ];
 
-/** An empty Environment: four ways to start, each opening New on its page, and the drop that imports Compose. */
-function StartCanvas({ show, canCreate }: { show: boolean; canCreate: boolean }) {
+/**
+ * An empty Environment: four ways to start, each opening New on its page, the drop that imports Compose, and the
+ * fastploy.yaml guide.
+ */
+function StartCanvas({
+    show,
+    environmentName,
+    canCreate,
+}: {
+    show: boolean;
+    environmentName: string;
+    canCreate: boolean;
+}) {
     const openNew = useOpenNewMenu();
     if (!show) return null;
     return (
         <div className="start">
             <div className="start-inner">
-                <h2>Add your first App</h2>
-                <p>{canCreate ? "Start from a repository, a database or an image." : "Nothing runs here yet."}</p>
+                <h2>Put something in {environmentName}</h2>
+                <p>
+                    {canCreate
+                        ? "Every App and database here gets its own private network, domains and Backups."
+                        : "Nothing runs here yet."}
+                </p>
                 {canCreate && (
                     <>
                         <div className="start-grid">
@@ -792,7 +840,11 @@ function StartCanvas({ show, canCreate }: { show: boolean; canCreate: boolean })
                             ))}
                         </div>
                         <p className="hint">
-                            Or press <Kbd>N</Kbd>, or drop a Compose file here
+                            Or press <Kbd>N</Kbd>, or drop a Compose file here ·{" "}
+                            <Link href="/docs/fastploy-yaml" className="link">
+                                fastploy.yaml
+                            </Link>{" "}
+                            deploys a whole repo
                         </p>
                     </>
                 )}
@@ -907,14 +959,6 @@ function CanvasPanel({ label, expanded, children }: { label: string; expanded?: 
             {children}
         </section>
     );
-}
-
-/**
- * The canvas while its Environment or its code loads: the canvas's own ground, empty. Nodes stand where the layout puts
- * them, which nothing knows before the Environment answers, so no stand-in boxes appear and jump.
- */
-export function CanvasSkeleton() {
-    return <div className="canvas canvas-loading" role="status" aria-busy="true" aria-label="Loading the canvas" />;
 }
 
 /** The tabs every App has (`appTabs`); a database adds Connect, and PostgreSQL Extensions, before Settings. */

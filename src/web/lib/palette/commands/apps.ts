@@ -1,6 +1,6 @@
 import { IconWorldFilled } from "@tabler/icons-react";
 import { environmentLabel } from "@/shared/format/environment";
-import { appPath, type EnvironmentRef } from "@/shared/utils/dashboard-paths.utils";
+import { appPath, deploymentPath, type EnvironmentRef } from "@/shared/utils/dashboard-paths.utils";
 import { ProductIcon } from "@/web/components/custom/product-icons";
 import { type ListedCommand, type PaletteContext, type PaletteMatches, registerCommands } from "../registry";
 import { deployBlocker } from "./deploy.utils";
@@ -24,7 +24,7 @@ function deployCommands(apps: App[], isDeploying: PaletteContext["isDeploying"])
         kind: "action",
         id: `deploy:${app.id}`,
         label: `Deploy ${app.name}`,
-        group: "Deploy",
+        group: "Actions",
         icon: ProductIcon.deployment,
         detail: placeOf(app),
         unavailable: deployBlocker(app, isDeploying),
@@ -33,7 +33,7 @@ function deployCommands(apps: App[], isDeploying: PaletteContext["isDeploying"])
     }));
 }
 
-/** The Apps, and the domains and commits of the Apps, the search route found. */
+/** The Apps, and the domains and commits of the Apps, the search route found; a commit opens its newest Deployment. */
 function appObjects({ apps, appDomains, commits }: PaletteMatches): ListedCommand[] {
     const projectOf = new Map(apps.map((app) => [app.id, app.projectId]));
     const readable = (appId: string) => (permissions: PaletteContext["permissions"]) =>
@@ -44,7 +44,7 @@ function appObjects({ apps, appDomains, commits }: PaletteMatches): ListedComman
                 kind: "object",
                 id: `app:${app.id}`,
                 label: app.name,
-                group: "Apps",
+                group: "Jump to",
                 icon: ProductIcon.app,
                 detail: placeOf(app),
                 href: appHref(app, app.id),
@@ -65,7 +65,7 @@ function appObjects({ apps, appDomains, commits }: PaletteMatches): ListedComman
             }),
         ),
         ...commits.map(
-            ({ sha, message, appId, appName, ...environment }): ListedCommand => ({
+            ({ sha, message, appId, appName, deploymentId }): ListedCommand => ({
                 kind: "object",
                 id: `commit:${appId}:${sha}`,
                 label: message?.split("\n")[0] || `Commit ${sha.slice(0, SHORT_SHA)}`,
@@ -73,7 +73,7 @@ function appObjects({ apps, appDomains, commits }: PaletteMatches): ListedComman
                 icon: ProductIcon.commit,
                 detail: `${sha.slice(0, SHORT_SHA)} · ${appName}`,
                 keywords: [sha],
-                href: appHref(environment, appId, "deployments"),
+                href: deploymentPath(deploymentId),
                 allowed: readable(appId),
             }),
         ),

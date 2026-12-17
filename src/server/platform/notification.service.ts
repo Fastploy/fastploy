@@ -14,7 +14,7 @@ import type {
     NotificationWebhookViewModel,
 } from "@/shared/model/notification-webhook.model";
 import { ServiceException } from "@/shared/model/service.exception.model";
-import { appPath } from "@/shared/utils/dashboard-paths.utils";
+import { deploymentPath } from "@/shared/utils/dashboard-paths.utils";
 
 type DeploymentOutcome = { appId: string; deploymentId: string; succeeded: boolean; detail?: string };
 type DeploymentEvent = Exclude<NotificationEvent, "alerts">;
@@ -44,18 +44,17 @@ const summaries: Record<DeploymentEvent, (target: string, detail?: string) => st
     "deployment.failed": (target, detail) => `Deployment failed for ${target}${detail ? `: ${detail}` : ""}`,
 };
 
-function deploymentLogsUrl(app: DeployedApp, outcome: DeploymentOutcome) {
+function deploymentLogsUrl(outcome: DeploymentOutcome) {
     const origin = configuredPublicOrigin();
     if (!origin) return undefined;
-    const path = appPath({ ...app, appId: outcome.appId, tab: "deployments", logs: outcome.deploymentId });
-    return `${origin}${path}`;
+    return `${origin}${deploymentPath(outcome.deploymentId)}`;
 }
 
 function deploymentMessage(app: DeployedApp, outcome: DeploymentOutcome, event: DeploymentEvent) {
     const deployment = app.deployments[0];
     const target = `${app.name} (${app.project.name} · ${app.environment.name})${commitLabel(deployment)}`;
     const summary = summaries[event](target, outcome.detail);
-    const logsUrl = deploymentLogsUrl(app, outcome);
+    const logsUrl = deploymentLogsUrl(outcome);
     return {
         event,
         text: logsUrl ? `${summary}\n${logsUrl}` : summary,

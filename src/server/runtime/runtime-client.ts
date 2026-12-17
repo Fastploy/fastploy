@@ -124,6 +124,7 @@ class RuntimeClient {
                 id: true,
                 appId: true,
                 environmentId: true,
+                deploymentId: true,
                 serverId: true,
                 desiredState: true,
                 phase: true,

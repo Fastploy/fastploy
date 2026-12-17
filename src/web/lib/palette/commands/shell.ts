@@ -55,7 +55,7 @@ const destinations: Destination[] = [
     },
 ];
 
-/** The pages of Settings, for the people who may open each. */
+/** The pages of Settings, for the people who may open each, listed with the other pages under "Settings". */
 const settingsPages: Destination[] = [
     { id: "settings:account", label: "Account and security", href: "/settings/account", icon: ProductIcon.settings },
     {
@@ -115,12 +115,13 @@ registerCommands("shell", {
         },
     ],
     destinations: [
-        ...destinations.map((command): NavigationCommand => ({ ...command, kind: "navigation", group: "Go to" })),
+        ...destinations.map((command): NavigationCommand => ({ ...command, kind: "navigation", group: "Pages" })),
         ...settingsPages.map(
             (command): NavigationCommand => ({
                 ...command,
                 kind: "navigation",
-                group: "Settings",
+                group: "Pages",
+                detail: "Settings",
                 keywords: ["settings", ...(command.keywords ?? [])],
             }),
         ),

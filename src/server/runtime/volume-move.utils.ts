@@ -1,4 +1,4 @@
-import { SizeConverter } from "@/shared/utils/size-converter.utils";
+import { formatBytes } from "@/shared/format/number";
 
 export type MovePhase = "STOPPING" | "COPYING" | "MOVED" | "FAILED";
 
@@ -80,7 +80,7 @@ export type MoveTarget = {
 /** `imageBytes` is what the Volumes' images are promised, `writtenBytes` what their files take, where it is known. */
 export type MoveNeeds = { imageBytes: number; writtenBytes?: number };
 
-const readable = (bytes: number) => SizeConverter.convertBytesToReadableSize(Math.max(bytes, 0));
+const readable = (bytes: number) => formatBytes(Math.max(bytes, 0));
 
 export function targetRefusal(target: MoveTarget, sourceServerId: string, needs: MoveNeeds): string | undefined {
     const name = target.name;

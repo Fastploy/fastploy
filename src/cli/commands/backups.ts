@@ -1,6 +1,7 @@
 import type { OutputOf } from "@/shared/api/client";
 import { v1Contracts } from "@/shared/contracts/v1";
 import { dateFormat } from "@/shared/format/date";
+import { formatBytes } from "@/shared/format/number";
 import type { BackupApiModel, RestoreApiModel } from "@/shared/model/backup-api.model";
 import { restoredData } from "@/shared/utils/restored-data.utils";
 import { api } from "../api";
@@ -13,15 +14,9 @@ const { formatDateTime } = dateFormat("UTC");
 
 type StorageConnection = OutputOf<typeof v1Contracts.listStorageConnections>[number];
 
-/** So a small Backup does not show as 0 GB. */
-function size(bytes: number) {
-    const power = Math.min(Math.max(Math.floor(Math.log(Math.max(bytes, 1)) / Math.log(1024)), 1), 3);
-    return `${Math.round((bytes / 1024 ** power) * 10) / 10} ${["KB", "MB", "GB"][power - 1]}`;
-}
-
 function describe({ kind, usage }: StorageConnection) {
     if (kind === "own") return "";
-    const used = usage ? `, ${size(usage.usedBytes)} of ${size(usage.allowanceBytes)} used` : "";
+    const used = usage ? `, ${formatBytes(usage.usedBytes)} of ${formatBytes(usage.allowanceBytes)} used` : "";
     return ` (Fastploy's own storage for database backups${used})`;
 }
 
@@ -33,7 +28,7 @@ function computeLines({ kind, computes }: StorageConnection) {
             [imagesBytes, "of images"],
             [continuousBackupsBytes, `of continuous backups${counted}`],
         ] as const;
-        const held = parts.filter(([bytes]) => bytes > 0).map(([bytes, what]) => `${size(bytes)} ${what}`);
+        const held = parts.filter(([bytes]) => bytes > 0).map(([bytes, what]) => `${formatBytes(bytes)} ${what}`);
         return `    ${name}: ${held.length ? held.join(", ") : "empty"}`;
     });
 }
@@ -97,7 +92,7 @@ const exactTime = (at: Date) => at.toISOString().replace(/\.\d{3}Z$/, "Z");
 const restorableUpTo = (at: Date | null) => (at ? `, restorable up to ${exactTime(at)}` : "");
 
 function backupLine(backup: BackupApiModel) {
-    const shown = backup.sizeBytes === null ? "" : `, ${size(backup.sizeBytes)}`;
+    const shown = backup.sizeBytes === null ? "" : `, ${formatBytes(backup.sizeBytes)}`;
     const tested = backup.verified === null ? "" : backup.verified ? ", restore test passed" : ", restore test FAILED";
     const error = backup.error ? `: ${backup.error}` : "";
     return `  ${backup.id}  ${exactTime(backup.createdAt)}  ${backup.status.toLowerCase()}${shown}${tested}${error}`;

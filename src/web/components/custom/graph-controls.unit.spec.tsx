@@ -101,3 +101,30 @@ it("zooms with + and -, and fits with F or 0, but not while someone types", () =
     expect(flow.zoomIn).toHaveBeenCalledTimes(1);
     field.remove();
 });
+
+it("fits the page's own way when the page has one, with F as with the button", () => {
+    const fitCanvas = vi.fn();
+    renderControls({ fitCanvas });
+    fireEvent.click(screen.getByRole("button", { name: "Fit everything" }));
+    fireEvent.keyDown(window, { key: "f" });
+    expect(fitCanvas).toHaveBeenCalledTimes(2);
+    expect(fitCanvas).toHaveBeenCalledWith(400);
+    expect(flow.fitView).not.toHaveBeenCalled();
+});
+
+it("tells the canvas of each zoom the person chose, and of a fit they asked for before it fits", () => {
+    const onZoom = vi.fn();
+    const onFit = vi.fn(() => expect(flow.fitView).not.toHaveBeenCalled());
+    renderControls({ onZoom, onFit });
+    fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
+    fireEvent.click(screen.getByRole("button", { name: "Zoom out" }));
+    fireEvent.click(screen.getByRole("button", { name: /reset to 100%/ }));
+    fireEvent.keyDown(window, { key: "+" });
+    expect(onZoom).toHaveBeenCalledTimes(4);
+    expect(onFit).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Fit everything" }));
+    expect(onFit).toHaveBeenCalledOnce();
+    expect(flow.fitView).toHaveBeenCalledOnce();
+    expect(onZoom).toHaveBeenCalledTimes(4);
+});

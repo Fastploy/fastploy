@@ -135,10 +135,14 @@ describe("Deployments timeline", () => {
         ]);
         renderTab({ app: { ...image, gitBranch: null } });
 
-        expect(await screen.findByText("Redeploy by Alex")).toBeTruthy();
-        expect(screen.getByText("Rollback by Alex")).toBeTruthy();
-        expect(screen.getByText("Deploy hook")).toBeTruthy();
-        expect(screen.getByText("Rollback after cancel by Ana")).toBeTruthy();
+        // How it started beside who started it, whose avatar names them; the trigger's hint says both.
+        const redeploy = await screen.findByTitle("Redeploy by Alex");
+        expect(redeploy.textContent).toBe("Redeploy");
+        expect(redeploy.previousElementSibling?.querySelector(".avatar")).toBeTruthy();
+        expect(redeploy.previousElementSibling?.querySelector(".sr-only")?.textContent).toBe("by Alex");
+        expect(screen.getByTitle("Rollback by Alex").textContent).toBe("Rollback");
+        expect(screen.getByTitle("Deploy hook").previousElementSibling?.textContent).toBe("");
+        expect(screen.getByTitle("Rollback after cancel by Ana").textContent).toBe("Rollback after cancel");
         expect(screen.getByText("Cancelled by Alex")).toBeTruthy();
         expect(screen.getAllByText("Cancelled").length).toBeGreaterThan(0);
         // An ended Deployment has nothing to cancel.
@@ -683,6 +687,20 @@ describe("Deployments timeline", () => {
         expect(within(failed).getByRole("button", { name: "Hide log" })).toBeTruthy();
     });
 
+    it("opens a Deployment's own page from its row and its menu, while its log still opens in place", async () => {
+        mocks.history.mockResolvedValue([
+            { deploymentId: "d4", status: "DEPLOYED", createdAt: minutesAgo(5), gitCommit: "9999999aaa" },
+        ]);
+        renderTab();
+        const row = (await screen.findByRole("button", { name: /9999999/ })).closest("li") as HTMLElement;
+        expect(within(row).getByRole("link", { name: "Open" }).getAttribute("href")).toBe("/deployments/d4");
+        openMenu(row);
+        expect(screen.getByRole("menuitem", { name: /Open Deployment/ }).getAttribute("href")).toBe("/deployments/d4");
+        fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+        fireEvent.click(within(row).getByRole("button", { name: "Logs" }));
+        expect(screen.getByText("build log d4")).toBeTruthy();
+    });
+
     it("names the readers' rows' log only, with no deploy action", async () => {
         mocks.history.mockResolvedValue([
             { deploymentId: "d4", status: "DEPLOYED", createdAt: minutesAgo(5), gitCommit: "9999999aaa" },
@@ -693,15 +711,12 @@ describe("Deployments timeline", () => {
         expect(within(current).queryByRole("button", { name: "Redeploy" })).toBeNull();
     });
 
-    it("widens the canvas panel for logs and narrows it when leaving", async () => {
+    it("leaves widening the canvas panel to its head, and narrows it when leaving", async () => {
         const setExpanded = vi.fn();
-        const view = renderTab({}, { expanded: false, setExpanded });
-        fireEvent.click(await screen.findByRole("button", { name: "Widen panel for logs" }));
-        expect(setExpanded).toHaveBeenCalledWith(true);
+        const view = renderTab({}, { expanded: true, setExpanded });
+        expect(await screen.findByRole("region", { name: "Deployments" })).toBeTruthy();
+        expect(screen.queryByRole("button", { name: /Widen panel|Narrow panel/ })).toBeNull();
         view.unmount();
-        expect(setExpanded).toHaveBeenLastCalledWith(false);
-        renderTab({}, { expanded: true, setExpanded });
-        fireEvent.click(await screen.findByRole("button", { name: "Narrow panel" }));
         expect(setExpanded).toHaveBeenLastCalledWith(false);
     });
 });

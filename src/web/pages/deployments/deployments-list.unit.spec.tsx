@@ -38,6 +38,7 @@ const row = (id: string, overrides: Partial<DeploymentRow> = {}): DeploymentRow 
     errorMessage: null,
     failedStage: null,
     imageCopy: null,
+    buildSeconds: null,
     createdAt: new Date("2026-11-24T14:00:00Z"),
     ...overrides,
 });
@@ -107,17 +108,15 @@ it("groups by day and says what shipped, who started it and how, and where a fai
     expect(within(today).getByText("a41f9c2")).toBeTruthy();
     // What started it shows in its column, the line that stands in for it on narrow pages, and the avatar's place.
     expect(within(today).getAllByText("Push to main").length).toBeGreaterThan(0);
-    expect(within(today).getByRole("list", { name: "Progress" }).textContent).toMatch(/QueuedBuildDeploy2:00Live/);
+    expect(within(today).getByRole("list", { name: "Progress" }).textContent).toBe("QueuedBuildDeployLive");
     expect(within(today).getByText(`Stopped at Pull. ${reason}`)).toBeTruthy();
     expect(
         within(today)
             .getAllByRole("link", { name: "Logs" })
             .map((link) => link.getAttribute("href")),
-    ).toEqual(["/project-1/env-1/app-1/deployments?logs=1", "/project-1/env-1/app-2/deployments?logs=2"]);
-    // The row opens its log.
-    expect(within(today).getByRole("link", { name: "App 1" }).getAttribute("href")).toBe(
-        "/project-1/env-1/app-1/deployments?logs=1",
-    );
+    ).toEqual(["/deployments/1", "/deployments/2"]);
+    // The row opens the Deployment's page.
+    expect(within(today).getByRole("link", { name: "App 1" }).getAttribute("href")).toBe("/deployments/1");
     // Under way it can be cancelled; failed, there is nothing to roll back to.
     expect(within(today).getByRole("button", { name: "Cancel" })).toBeTruthy();
     expect(within(today).queryByRole("button", { name: "Roll back" })).toBeNull();
@@ -169,9 +168,21 @@ it("shows a database's Deployment waiting for image storage, then copying its im
     ]);
     await screen.findAllByRole("list", { name: "Progress" });
     expect(screen.getAllByRole("list", { name: "Progress" }).map(({ textContent }) => textContent)).toEqual([
-        "Waiting for image storage2:00BuildDeployLive",
-        "Copying image2:00BuildDeployLive",
+        "Waiting for image storageBuildDeployLive",
+        "Copying imageBuildDeployLive",
     ]);
+    expect(screen.getAllByText("2:00").map((clock) => clock.className)).toEqual(["dur live", "dur live"]);
+});
+
+it("says how long a finished Build took, and nothing for a Deployment that built nothing", async () => {
+    renderList([
+        row("1", { gitCommitMessage: "Built one", buildSeconds: 71 }),
+        row("2", { gitCommitMessage: "Image one", image: "nginx:1.29" }),
+    ]);
+    const built = (await screen.findByText("Built one")).closest("li") as HTMLElement;
+    expect(within(built).getByTitle("Built in 1m 11s").textContent).toBe("1m 11s");
+    const image = screen.getByText("nginx:1.29").closest("li") as HTMLElement;
+    expect(image.querySelector(".dur")?.textContent).toBe("");
 });
 
 it("asks the API for what the filters choose, and offers to clear them when nothing matches", async () => {

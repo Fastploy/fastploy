@@ -1,6 +1,5 @@
 import { toast } from "sonner";
 import { HelpHint } from "@/web/components/ui/help-hint";
-import { Kbd } from "@/web/components/ui/kbd";
 import { Switch } from "@/web/components/ui/switch";
 import { useLetterShortcuts } from "@/web/lib/palette/letter-shortcuts";
 import { SetRow } from "../settings-parts";
@@ -21,11 +20,7 @@ export default function KeyboardShortcutsRow() {
                     </HelpHint>
                 </>
             }
-            hint={
-                <>
-                    Letter shortcuts, such as <Kbd>G</Kbd> then <Kbd>P</Kbd> for Projects
-                </>
-            }
+            hint="Letter shortcuts, such as G then P for Projects"
         >
             <Switch
                 aria-label="Keyboard shortcuts"

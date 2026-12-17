@@ -1,8 +1,12 @@
 import {
+    axisTop,
+    type ChartPoint,
+    edgeTicks,
+    hasValue,
     highestValue,
+    lonePoints,
     niceCeiling,
     rangeWindow,
-    timeTicks,
     valueAxisWidth,
     valueTicks,
     withGaps,
@@ -53,20 +57,61 @@ it("makes the value axis as wide as its longest label", () => {
     expect(valueAxisWidth([])).toBe(12);
 });
 
-it("puts time ticks on round times of the zone's clock, away from the edges", () => {
-    const end = Date.parse("2026-10-23T10:07:00Z");
-    const hour = timeTicks([end - 3_600_000, end], "UTC").map((at) => new Date(at).toISOString().slice(11, 16));
-    expect(hour).toEqual(["09:10", "09:20", "09:30", "09:40", "09:50", "10:00"]);
-    // Half an hour ahead of UTC, so the zone's whole hours fall at :30 UTC.
-    const kolkata = timeTicks([end - 6 * 3_600_000, end], "Asia/Kolkata").map((at) => new Date(at).toISOString());
-    expect(kolkata[0]).toBe("2026-10-23T04:30:00.000Z");
-    expect(kolkata).toHaveLength(6);
-    // Paris leaves summer time on 25 October; ticks stay on its midnights either side.
-    const week = timeTicks([Date.parse("2026-10-20T00:00:00Z"), Date.parse("2026-10-30T00:00:00Z")], "Europe/Paris");
-    expect(week.map((at) => new Date(at).toISOString())).toEqual([
-        "2026-10-21T22:00:00.000Z",
-        "2026-10-23T22:00:00.000Z",
-        "2026-10-25T23:00:00.000Z",
-        "2026-10-27T23:00:00.000Z",
-    ]);
+it("spreads five time ticks evenly over the span, both ends included", () => {
+    expect(edgeTicks([1000, 5000])).toEqual([1000, 2000, 3000, 4000, 5000]);
+});
+
+describe("axisTop", () => {
+    it("ends a share at 100 once the data reaches a fifth of it", () => {
+        expect(axisTop(25, { top: 100, floor: 1 })).toBe(100);
+        expect(axisTop(97, { top: 100, floor: 1 })).toBe(100);
+    });
+
+    it("gives an idle Server's CPU an axis of its own, so its line does not lie on the axis", () => {
+        expect(axisTop(0.4, { top: 100, floor: 1 })).toBe(1);
+        expect(axisTop(2, { top: 100, floor: 1 })).toBe(3);
+        expect(axisTop(0, { top: 100, floor: 1 })).toBe(1);
+    });
+
+    it("keeps a limit in view while the data comes near it, and fits quiet data without it", () => {
+        expect(axisTop(0.5, { limit: 1 })).toBe(1);
+        expect(axisTop(1.2, { limit: 1 })).toBe(2);
+        expect(axisTop(0.004, { limit: 1 })).toBe(0.005);
+    });
+
+    it("rounds bytes in their unit, from 1 KB", () => {
+        expect(axisTop(300 * 1024 ** 2, { limit: 512 * 1024 ** 2, floor: 1024, base: 1024 })).toBe(600 * 1024 ** 2);
+        expect(axisTop(0, { floor: 1024, base: 1024 })).toBe(1024);
+    });
+});
+
+describe("lonePoints", () => {
+    const rows: ChartPoint[] = [
+        { at: 0, cpu: 1 },
+        { at: 1, cpu: 2 },
+        { at: 2, cpu: null },
+        { at: 3, cpu: 4 },
+        { at: 4 },
+        { at: 5, cpu: 6 },
+    ];
+
+    it("finds the values between gaps that no line reaches", () => {
+        expect([...lonePoints(rows, "cpu")]).toEqual([3, 5]);
+    });
+
+    it("finds only a series' single value when the chart joins lines across gaps", () => {
+        expect([...lonePoints(rows, "cpu", true)]).toEqual([]);
+        expect([...lonePoints([{ at: 0 }, { at: 1, cpu: 3 }], "cpu", true)]).toEqual([1]);
+    });
+});
+
+describe("hasValue", () => {
+    const series = [{ key: "cpu" }];
+
+    it("says whether a series has a reading to draw", () => {
+        expect(hasValue([{ at: 5, cpu: 0 }], series)).toBe(true);
+        expect(hasValue([{ at: 5, cpu: null }, { at: 6 }], series)).toBe(false);
+        expect(hasValue([{ at: 5, other: 3 }], series)).toBe(false);
+        expect(hasValue([], series)).toBe(false);
+    });
 });

@@ -249,7 +249,7 @@ export class AppDeploymentService {
                 if (count > 0) {
                     appChanged(appId);
                     const { errorMessage } = data;
-                    await alertService.openForApp(appId, "DEPLOYMENT_FAILED", errorMessage, "deployments");
+                    await alertService.openForApp(appId, "DEPLOYMENT_FAILED", errorMessage, id);
                     announce({ appId, deploymentId: id, succeeded: false, detail: errorMessage });
                 }
                 throw error;
@@ -322,7 +322,7 @@ export class AppDeploymentService {
             if (failed.count === 0) return;
             appChanged(appId);
             announce({ appId, deploymentId: id, succeeded: false, detail: reason });
-            await alertService.openForApp(appId, "DEPLOYMENT_FAILED", reason, "deployments");
+            await alertService.openForApp(appId, "DEPLOYMENT_FAILED", reason, id);
         });
     }
 
@@ -337,7 +337,7 @@ export class AppDeploymentService {
         if (count === 0) return false;
         appChanged(appId);
         announce({ appId, deploymentId: id, succeeded: !failure, detail: failure });
-        if (failure) await alertService.openForApp(appId, "DEPLOYMENT_FAILED", failure, "deployments");
+        if (failure) await alertService.openForApp(appId, "DEPLOYMENT_FAILED", failure, id);
         else await alertService.resolveForApp(appId, "DEPLOYMENT_FAILED");
         // A rollout that failed may still have run the App or placed its Volumes.
         await environmentService.markDeployed(appId);

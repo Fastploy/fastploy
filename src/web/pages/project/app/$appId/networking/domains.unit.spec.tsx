@@ -210,6 +210,14 @@ it("offers Add custom domain even when the App has no ports yet", () => {
     expect(screen.getByRole("button", { name: "Add custom domain" }).hasAttribute("disabled")).toBe(false);
 });
 
+it("lists each domain with whether it is live, its port, and which one is generated", () => {
+    render(<AppDomainsList app={createTestApp({ domains: [appDomain("ACTIVE"), builtIn("ACTIVE")] })} readonly />);
+    const rows = within(screen.getByRole("list", { name: "Domains" })).getAllByRole("listitem");
+    expect(rows).toHaveLength(2);
+    expect(rows[0].textContent).toMatch(/Live· port \d+$/);
+    expect(rows[1].textContent).toMatch(/Live· port \d+· Generated$/);
+});
+
 it("offers Generate domain only while the App has no generated domain, and generates one", async () => {
     mocks.generateAppDomain.mockReturnValue({ appDomainId: "generated", status: "PENDING_DNS" });
     render(<AppDomainsList app={createTestApp({ domains: [appDomain("ACTIVE")] })} readonly={false} />);

@@ -1,4 +1,4 @@
-import { SizeConverter } from "@/shared/utils/size-converter.utils";
+import { formatBytes } from "@/shared/format/number";
 
 const MIB = 1024 ** 2;
 const GIB = 1024 ** 3;
@@ -7,7 +7,7 @@ const BLOCKS_PER_FILE_BYTES = 8 * 1024;
 /** What a database writes beside its data while it is restored: its WAL or journal, and the indexes it sorts. */
 const DATABASE_OVERHEAD_BYTES = 2 * GIB;
 
-const readable = (bytes: number) => SizeConverter.convertBytesToReadableSize(Math.max(bytes, 0));
+const readable = (bytes: number) => formatBytes(Math.max(bytes, 0));
 const roundedUp = (bytes: number) => Math.ceil(bytes / MIB) * MIB;
 
 /** The codes of a Test restore that ended before it said anything about its Backup. */

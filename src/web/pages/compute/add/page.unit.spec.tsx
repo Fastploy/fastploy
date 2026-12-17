@@ -55,14 +55,14 @@ describe("Add Server", () => {
         expect(await screen.findByText("3 Servers → 4 · survives losing 2 Servers")).toBeTruthy();
         expect(screen.getByText("1 Server → 2 · gains failover")).toBeTruthy();
         expect(screen.getByText("No Servers → 1 · no failover until a second Server")).toBeTruthy();
-        expect(screen.getByText("for Apps · Web traffic on Falkenstein")).toBeTruthy();
+        expect(screen.getByText("for Apps · Web traffic on Compute Falkenstein")).toBeTruthy();
 
         fireEvent.click(screen.getByRole("radio", { name: "Builds" }));
         fireEvent.click(screen.getByRole("switch"));
         expect(screen.getByText("Runs builds and no Apps, and serves no web traffic.")).toBeTruthy();
-        expect(
-            screen.getByText("at least 60 GiB free on an ext4 or XFS root disk, more on a larger disk"),
-        ).toBeTruthy();
+        const disk = screen.getByText("with Builds").parentElement as HTMLElement;
+        expect(disk.textContent).toBe("60 GiB on an ext4 or XFS root diskwith Builds");
+        expect(screen.getByText("443, 51820")).toBeTruthy();
         // Without Web traffic, the internet needs no ports open to it.
         expect(screen.queryByText("10000–65535")).toBeNull();
 
@@ -108,7 +108,9 @@ describe("Add Server", () => {
         ]);
         await act(async () => fireEvent.click(await screen.findByRole("button", { name: "Show command" })));
         expect(await screen.findByText("fsn-4")).toBeTruthy();
-        expect(screen.getByRole("link", { name: "Open Falkenstein" }).getAttribute("href")).toBe("/compute/fsn");
+        expect(screen.getByRole("link", { name: "Open Compute Falkenstein" }).getAttribute("href")).toBe(
+            "/compute/fsn",
+        );
     });
 
     it("says why the Server can't install, at the step that failed", async () => {
@@ -149,7 +151,7 @@ describe("Add Server", () => {
 
     it("keeps a Compute that hasn't connected yet to its first Server's roles", async () => {
         renderPage([summary("fsn", "Falkenstein", 0, "CONNECTING")], "/compute/add?compute=fsn");
-        await screen.findByText("for Apps · Web traffic on Falkenstein");
+        await screen.findByText("for Apps · Web traffic on Compute Falkenstein");
         expect((screen.getByRole("switch") as HTMLButtonElement).disabled).toBe(true);
     });
 

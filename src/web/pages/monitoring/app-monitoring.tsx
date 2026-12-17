@@ -1,26 +1,15 @@
 import { IconBoxFilled } from "@tabler/icons-react";
 import { memo } from "react";
 import { environmentLabel } from "@/shared/format/environment";
-import { formatMetricCores } from "@/shared/format/number";
+import { formatBytes, formatCores, formatPercent } from "@/shared/format/number";
 import type { AppMonitoringUsageModel } from "@/shared/model/app-monitoring-usage.model";
 import { appPath } from "@/shared/utils/dashboard-paths.utils";
-import { SizeConverter } from "@/shared/utils/size-converter.utils";
 import AppStatusIndicator from "@/web/components/custom/app-status-indicator";
 import { Link } from "@/web/components/ui/link";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/web/components/ui/tooltip";
 import { cn } from "@/web/lib/utils/utils";
 import { replicaSummary, rowLimit } from "./monitoring-tables.utils";
 import { TableMore } from "./table-more";
-
-/** "389 MB", "1.2 GB": whole megabytes, one decimal from a gigabyte. */
-function formatMemory(bytes: number) {
-    return SizeConverter.convertBytesToReadableSize(bytes, bytes >= 1024 ** 3 ? 1 : 0);
-}
-
-/** "0.4%", or "<0.1%" for an App that is idle but running. */
-function formatShare(percent: number) {
-    return percent > 0 && percent < 0.1 ? "<0.1%" : `${percent.toFixed(1)}%`;
-}
 
 const CPU_TIP = "CPU in use, as a share of its Compute's CPU";
 
@@ -32,11 +21,11 @@ function CpuCell({ item }: { item: AppMonitoringUsageModel }) {
                     <span className="meter">
                         <span style={{ width: `${Math.min(100, item.cpuUsagePercent)}%` }} />
                     </span>
-                    <span className="tnum">{formatShare(item.cpuUsagePercent)}</span>
+                    <span className="tnum">{formatPercent(item.cpuUsagePercent)}</span>
                 </div>
             </TooltipTrigger>
             <TooltipContent>
-                <p>{formatMetricCores(item.cpuUsage)}</p>
+                <p>{formatCores(item.cpuUsage)}</p>
                 <p className="tip-sub">Of {item.computeName}'s CPU</p>
             </TooltipContent>
         </Tooltip>
@@ -100,15 +89,17 @@ export const AppsTable = memo(function AppsTable({ apps, severalComputes, open, 
                                 <AppStatusIndicator appId={item.appId} appearance="word" />
                             </td>
                             <td className="soft c-compute">
-                                <span className="truncate">{item.computeName}</span>
+                                <span className="truncate" title={`Compute ${item.computeName}`}>
+                                    {item.computeName}
+                                </span>
                             </td>
                             <td className="num c-replicas">{replicaSummary(item)}</td>
                             <td className="c-cpu">
                                 <CpuCell item={item} />
                             </td>
-                            <td className="num c-mem">{formatMemory(item.ramUsageBytes)}</td>
+                            <td className="num c-mem">{formatBytes(item.ramUsageBytes)}</td>
                             <td className="m-line">
-                                <b>{formatMemory(item.ramUsageBytes)}</b> memory · {replicaSummary(item)} Replicas
+                                <b>{formatBytes(item.ramUsageBytes)}</b> memory · {replicaSummary(item)} Replicas
                             </td>
                         </tr>
                     ))}

@@ -101,10 +101,12 @@ const BUDGETS = {
     "save App resource limits": 12,
     // Through /api/app, which records the deploy in Activity.
     "deploy App": 54,
-    // The cards' facts about every App (logo, reach, newest Deployment, variables) are one more read.
-    "Projects page": 5,
+    // The cards' facts about every App (logo, reach, newest Deployment) are one more read; the preview's connections,
+    // read as the canvas reads them (the Apps with their Stack names, and the shared variables), are three.
+    "Projects page": 8,
     "project canvas": 52,
-    "App page": 48,
+    // Connects to reads the Environment's connections as the canvas does: three reads.
+    "App page": 51,
     "Deployments page": 10,
     "Compute page": 5,
     "link file Stack": 3,

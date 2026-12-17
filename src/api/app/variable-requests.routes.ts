@@ -8,7 +8,8 @@ type Request = Awaited<ReturnType<typeof variableRequestService.get>>;
 function destination(request: Request) {
     const place = `${request.environment.project.name} / ${request.environment.name}`;
     if (!request.app) return `Shared variables of ${place}`;
-    return `${request.preview ? "Preview variables" : "Variables"} of ${request.app.name} in ${place}`;
+    const app = `${place} / ${request.app.name}`;
+    return request.preview ? `Preview variables of ${app}` : app;
 }
 
 export const variableRequestsRoutes = [

@@ -31,14 +31,18 @@ type PrivateNetworkingProps = { app: AppExtendedModel; serviceName?: string };
 export function PrivateDomain({ app, serviceName }: PrivateNetworkingProps) {
     const domain = serviceName ?? ResourceNameUtils.toPrivateDomain(app.id);
     return (
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <span className="text-label-14">Private domain</span>
-            <span className="truncate font-mono text-copy-13">{domain}</span>
+        <div className="flex min-w-0 items-center justify-between gap-4">
+            <div className="stack-2">
+                <span className="flex items-center gap-2">
+                    Private domain
+                    <HelpHint>
+                        Apps in this Environment reach it here, or with the reference variable{" "}
+                        {referenceVariable(referenceName(app), "HOST")}.
+                    </HelpHint>
+                </span>
+                <span className="truncate font-mono">{domain}</span>
+            </div>
             <CopyButton value={domain} label="private domain" />
-            <HelpHint>
-                Apps in this Environment reach it here, or with the reference variable{" "}
-                {referenceVariable(referenceName(app), "HOST")}.
-            </HelpHint>
         </div>
     );
 }

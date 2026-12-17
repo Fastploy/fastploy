@@ -1,29 +1,38 @@
-import { cleanup, render } from "@testing-library/react";
+import { cleanup, render, renderHook } from "@testing-library/react";
 
 const flow = vi.hoisted(() => ({
     viewport: { x: 0, y: 0, zoom: 1 },
     size: { width: 1400, height: 800 },
     setViewport: vi.fn(),
+    nodes: [{ id: "web" }, { id: "gone", hidden: true }],
+    getNodesBounds: vi.fn((_nodes: unknown[]) => ({ x: 0, y: 0, width: 400, height: 300 })),
     node: {
         measured: { width: 300, height: 100 },
         internals: { positionAbsolute: { x: 900, y: 300 } },
     },
 }));
-vi.mock("@xyflow/react", () => ({
+// React Flow hands out one instance for the canvas's life.
+const instance = vi.hoisted(() => ({
+    getInternalNode: () => flow.node,
+    getViewport: () => flow.viewport,
+    setViewport: (...args: unknown[]) => flow.setViewport(...args),
+    getNodes: () => flow.nodes,
+    getNodesBounds: (nodes: unknown[]) => flow.getNodesBounds(nodes),
+}));
+vi.mock("@xyflow/react", async (importOriginal) => ({
+    getViewportForBounds: (await importOriginal<typeof import("@xyflow/react")>()).getViewportForBounds,
     useNodesInitialized: () => true,
-    useReactFlow: () => ({
-        getInternalNode: () => flow.node,
-        getViewport: () => flow.viewport,
-        setViewport: flow.setViewport,
-    }),
+    useReactFlow: () => instance,
     useViewportStore: (select: (state: { width: number; height: number }) => number) => select(flow.size),
 }));
 
-import { CanvasFocus } from "./canvas-viewport";
+import { CanvasFocus, FitToCanvas, useAutoFit } from "./canvas-viewport";
+import { canvasFit, fitViewport } from "./project-network-graph.utils";
 
 afterEach(() => {
     cleanup();
     flow.setViewport.mockReset();
+    flow.getNodesBounds.mockClear();
     flow.viewport = { x: 0, y: 0, zoom: 1 };
     flow.size = { width: 1400, height: 800 };
 });
@@ -70,4 +79,63 @@ it("leaves an App in view, or no open App, where it is", () => {
     render(<CanvasFocus appId="web" rightInset={0} shown />);
     render(<CanvasFocus rightInset={900} shown />);
     expect(flow.setViewport).not.toHaveBeenCalled();
+});
+
+describe("FitToCanvas", () => {
+    const options = canvasFit(0, false);
+    const fitted = (size: { width: number; height: number }) => [
+        fitViewport({ x: 0, y: 0, width: 400, height: 300 }, size, options),
+        { duration: 0 },
+    ];
+
+    it("fits the Apps once measured and again whenever the canvas changes size, as the sidebar folds", () => {
+        const { result } = renderHook(() => useAutoFit());
+        const { rerender } = render(<FitToCanvas fit={options} autoFit={result.current} appOpen={false} />);
+        expect(flow.setViewport).toHaveBeenCalledExactlyOnceWith(...fitted(flow.size));
+        // Only the shown nodes are fitted.
+        expect(flow.getNodesBounds).toHaveBeenCalledWith([{ id: "web" }]);
+
+        rerender(<FitToCanvas fit={options} autoFit={result.current} appOpen={false} />);
+        expect(flow.setViewport).toHaveBeenCalledOnce();
+
+        flow.size = { width: 1210, height: 800 };
+        rerender(<FitToCanvas fit={options} autoFit={result.current} appOpen={false} />);
+        expect(flow.setViewport).toHaveBeenCalledTimes(2);
+    });
+
+    it("leaves the canvas where the person panned or zoomed it, until they ask for a fit", () => {
+        const { result } = renderHook(() => useAutoFit());
+        const autoFit = result.current;
+        // A fit or a focus moves the canvas without an event.
+        autoFit.onMoveStart(null, flow.viewport);
+        const { rerender } = render(<FitToCanvas fit={options} autoFit={autoFit} appOpen={false} />);
+        expect(flow.setViewport).toHaveBeenCalledOnce();
+
+        autoFit.onMoveStart(new MouseEvent("wheel"), flow.viewport);
+        flow.size = { width: 1000, height: 800 };
+        rerender(<FitToCanvas fit={options} autoFit={autoFit} appOpen={false} />);
+        expect(flow.setViewport).toHaveBeenCalledOnce();
+
+        autoFit.release();
+        flow.size = { width: 1100, height: 800 };
+        rerender(<FitToCanvas fit={options} autoFit={autoFit} appOpen={false} />);
+        expect(flow.setViewport).toHaveBeenCalledTimes(2);
+
+        autoFit.hold();
+        flow.size = { width: 1200, height: 800 };
+        rerender(<FitToCanvas fit={options} autoFit={autoFit} appOpen={false} />);
+        expect(flow.setViewport).toHaveBeenCalledTimes(2);
+    });
+
+    it("leaves an open App to the focus, and fits again once its panel closes", () => {
+        const { result } = renderHook(() => useAutoFit());
+        const open = canvasFit(520, false);
+        const { rerender } = render(<FitToCanvas fit={open} autoFit={result.current} appOpen />);
+        flow.size = { width: 1000, height: 800 };
+        rerender(<FitToCanvas fit={open} autoFit={result.current} appOpen />);
+        expect(flow.setViewport).not.toHaveBeenCalled();
+
+        rerender(<FitToCanvas fit={options} autoFit={result.current} appOpen={false} />);
+        expect(flow.setViewport).toHaveBeenCalledExactlyOnceWith(...fitted(flow.size));
+    });
 });

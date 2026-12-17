@@ -4,7 +4,7 @@ import { environmentLabel } from "@/shared/format/environment";
 import type { AlertEmailSettingsModel } from "@/shared/model/alert.model";
 import { organizationAdminRoles } from "@/shared/model/role-extended.model";
 import type { UserSession } from "@/shared/model/sim-session.model";
-import { appPath } from "@/shared/utils/dashboard-paths.utils";
+import { appPath, deploymentPath } from "@/shared/utils/dashboard-paths.utils";
 import { UserGroupUtils } from "@/shared/utils/role.utils";
 import dataAccess from "../adapters/db.client";
 import { isEmailDeliveryEnabled } from "../config/platform-config";
@@ -88,7 +88,7 @@ class AlertService {
             else
                 await tx.alert.updateMany({
                     where: { openKey: alert.openKey },
-                    data: { detail: alert.detail, subjectName: alert.subjectName },
+                    data: { detail: alert.detail, subjectName: alert.subjectName, path: alert.path },
                 });
         });
         publishAlert({ id, organizationId: input.organizationId, appId: input.appId, kind: input.kind });
@@ -125,13 +125,17 @@ class AlertService {
     ): Promise<void> {
         const open = await dataAccess.client.alert.findMany({
             where: { kind, resolvedAt: null },
-            select: { subjectId: true, computeId: true, detail: true, subjectName: true },
+            select: { subjectId: true, computeId: true, detail: true, subjectName: true, path: true },
         });
         const opened = new Map(open.map((alert) => [alert.subjectId, alert]));
-        // A renamed Server or App changes only the name, which the open Alert takes too.
-        const changed = ({ subjectId, detail, subjectName }: AlertInput) => {
+        // A renamed Server or App changes its name and the link that opens it, which the open Alert takes too.
+        const changed = ({ subjectId, detail, subjectName, path }: AlertInput) => {
             const alert = opened.get(subjectId);
-            return alert?.detail !== detail.slice(0, MAX_DETAIL_LENGTH) || alert.subjectName !== subjectName;
+            return (
+                alert?.detail !== detail.slice(0, MAX_DETAIL_LENGTH) ||
+                alert.subjectName !== subjectName ||
+                alert.path !== path
+            );
         };
         const fresh = Map.groupBy(problems.filter(changed), ({ subjectId }) => subjectId);
         const current = new Set(problems.map(({ subjectId }) => subjectId));
@@ -152,8 +156,11 @@ class AlertService {
         );
     }
 
-    /** Never throws: an Alert must not affect the Deployment or watch that saw it. */
-    async openForApp(appId: string, kind: AlertKind, detail: string, tab?: string): Promise<void> {
+    /**
+     * Never throws: an Alert must not affect the Deployment or watch that saw it. One about a Deployment opens that
+     * Deployment's page, the rest the App.
+     */
+    async openForApp(appId: string, kind: AlertKind, detail: string, deploymentId?: string): Promise<void> {
         try {
             const app = await dataAccess.client.app.findUnique({
                 where: { id: appId },
@@ -174,7 +181,7 @@ class AlertService {
                 kind,
                 subjectId: appId,
                 subjectName: appSubjectName(app.name, app),
-                path: appPath({ ...app, appId, tab }),
+                path: deploymentId ? deploymentPath(deploymentId) : appPath({ ...app, appId }),
                 detail,
                 appId,
                 computeId: app.environment.computeId,
