@@ -3,6 +3,7 @@ import {
     openFromInternet,
     openPorts,
     remedyCommand,
+    scanReach,
     securityGaps,
     sshRuleNote,
     sshStat,
@@ -170,6 +171,20 @@ describe("summaryLine", () => {
             "Waiting for the first reports",
         );
         expect(summaryLine({ state: null, counts: counts(0, 0, 0, 0) }, [])).toBe("No Servers yet");
+    });
+
+    it("says nothing to fix only of the Servers that reported, and how open ports were counted", () => {
+        const servers = [server("a"), server("b", { status: "WAITING" }), server("c", { status: "WAITING" })];
+        expect(summaryLine({ state: "PROTECTED", counts: counts(0, 0, 0, 0) }, servers)).toBe(
+            "Nothing to fix on 1 of 3 Servers",
+        );
+        expect(summaryLine({ state: "PROTECTED", counts: counts(0, 0, 0, 0) }, servers.slice(1))).toBe(
+            "Waiting for the first reports",
+        );
+        expect(scanReach([server("a", { openTcpPorts: [] }), server("b", { openTcpPorts: null })])).toBe(
+            "on 1 of 2 Servers",
+        );
+        expect(scanReach([server("a", { openTcpPorts: [] })])).toBeUndefined();
     });
 });
 

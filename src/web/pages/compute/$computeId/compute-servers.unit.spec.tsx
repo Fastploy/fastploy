@@ -261,7 +261,7 @@ const fullServer = (overrides: Record<string, unknown> = {}) => ({
 
 /** Opens a Server's drawer from its column's head, as a click does. */
 async function openDetails(name: string) {
-    fireEvent.click(screen.getByRole("button", { name: `${name} details` }));
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(`^${name}, .*: open its details$`) }));
     return within(await screen.findByRole("dialog"));
 }
 
@@ -439,11 +439,13 @@ it("says nothing of containers on a Server whose install has not set them up yet
     expect((await openDetails("new-1")).queryByText("Containers not answering")).toBeNull();
 });
 
-it("says a lost Server's Replicas run on other Servers until it is back", async () => {
+it("says a lost Server's Replicas run on other Servers until it is back, or that its Apps are down with none up", async () => {
     render(
         <Servers
             computeId="compute-1"
-            servers={[fullServer({ name: "app-2", connected: false, lost: true })] as never}
+            servers={
+                [fullServer({ name: "app-1" }), fullServer({ name: "app-2", connected: false, lost: true })] as never
+            }
             lifecycleNodes={[]}
         />,
     );
@@ -452,6 +454,28 @@ it("says a lost Server's Replicas run on other Servers until it is back", async 
     ).toBeTruthy();
     const details = await openDetails("app-2");
     expect(details.getByText("app-2 is lost")).toBeTruthy();
+    cleanup();
+    render(
+        <Servers
+            computeId="compute-1"
+            servers={[fullServer({ name: "app-2", connected: false, lost: true })] as never}
+            lifecycleNodes={[]}
+        />,
+    );
+    expect(
+        within(card("app-2")).getByText("Its Apps are down until it is back: no other Server is up to take them."),
+    ).toBeTruthy();
+});
+
+it("names a connected Server's health problem on its column, not only in its details", () => {
+    render(
+        <Servers
+            computeId="compute-1"
+            servers={[fullServer({ name: "app-1", firewallOk: false })] as never}
+            lifecycleNodes={[]}
+        />,
+    );
+    expect(screen.getByRole("button", { name: "app-1, Firewall not working: open its details" })).toBeTruthy();
 });
 
 it("offers to forget a Server Fastploy can't reach, even the Compute's last, after its name is confirmed", async () => {
@@ -468,7 +492,7 @@ it("offers to forget a Server Fastploy can't reach, even the Compute's last, aft
             lifecycleNodes={[]}
         />,
     );
-    // Not heard from for under 5 minutes: it may still come back, so it is removed, not forgotten.
+    // Not lost yet: it may still come back, so it is removed, not forgotten.
     expect((await openDetails("quiet-1")).queryByRole("button", { name: "Forget Server" })).toBeNull();
     cleanup();
     render(

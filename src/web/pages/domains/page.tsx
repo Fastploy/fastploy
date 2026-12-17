@@ -5,6 +5,8 @@ import { type DomainRow, domainContracts } from "@/shared/contracts/app/domains"
 import BreadcrumbSetter from "@/web/components/breadcrumbs-setter";
 import { CloudflareLogo } from "@/web/components/custom/cloudflare-logo";
 import { ErrorBlock } from "@/web/components/custom/error-block";
+import { Alert, AlertDescription } from "@/web/components/ui/alert";
+import { Button } from "@/web/components/ui/button";
 import { Skeleton } from "@/web/components/ui/skeleton";
 import { presentFailure } from "@/web/lib/api/problem-ui";
 import { useApiQuery } from "@/web/lib/api/use-api";
@@ -62,6 +64,9 @@ function Domains() {
     return (
         <>
             <DomainsHead listing={listing} domains={domains} failed={Boolean(list.error)} />
+            {listing && projects.error && (
+                <ProjectsUnread retrying={projects.isFetching} onRetry={() => void projects.refetch()} />
+            )}
             {listing ? (
                 <DomainsList
                     domains={domains}
@@ -77,6 +82,20 @@ function Domains() {
                 <DomainsSkeleton />
             )}
         </>
+    );
+}
+
+/** Without the Projects, App domains still list, but can't say which Project and Environment each App is in. */
+function ProjectsUnread({ retrying, onRetry }: { retrying: boolean; onRetry: () => void }) {
+    return (
+        <Alert variant="warning" className="mb-4">
+            <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
+                <p>Fastploy couldn't load your Projects, so App domains don't say which Project they are in.</p>
+                <Button type="button" variant="outline" size="sm" onClick={onRetry} disabled={retrying}>
+                    {retrying ? "Trying again…" : "Try again"}
+                </Button>
+            </AlertDescription>
+        </Alert>
     );
 }
 

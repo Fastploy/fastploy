@@ -26,7 +26,7 @@ export function SecurityFindings({ servers }: { servers: ServerSecurityView[] })
         <>
             {findings.length === 0 && waiting.length === 0 ? (
                 <div className="empty">
-                    <IconShieldCheck className="art ok-text" aria-hidden="true" />
+                    <IconShieldCheck className="art text-ok-text" aria-hidden="true" />
                     <h3>Nothing to fix</h3>
                     <p>Each Server checks itself again on its next report, and Fastploy scans it from outside.</p>
                 </div>

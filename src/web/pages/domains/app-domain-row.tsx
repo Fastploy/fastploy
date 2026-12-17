@@ -94,13 +94,16 @@ export function AppDomainLine({ appDomain, place }: { appDomain: AppDomainRow; p
                 <AppDomainStatus status={appDomain.status} />
             </span>
             <span className="row-actions">
-                <CopyButton value={url} label="URL" className="size-6" />
+                <CopyButton value={url} label={`URL of ${appDomain.address}`} className="size-6" />
                 {appDomain.status === "ACTIVE" && (
                     <RowIconLink href={url} label={`Visit ${appDomain.address}`} external>
                         <IconExternalLinkFilled />
                     </RowIconLink>
                 )}
-                <RowIconLink href={networkingPath(appDomain.app)} label="Networking settings">
+                <RowIconLink
+                    href={networkingPath(appDomain.app)}
+                    label={`Networking settings of ${appDomain.app.name}`}
+                >
                     <IconSettingsFilled />
                 </RowIconLink>
             </span>

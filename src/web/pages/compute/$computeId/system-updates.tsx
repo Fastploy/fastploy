@@ -13,14 +13,23 @@ import {
     systemUpdateSettingsZodModel,
 } from "@/shared/model/system-updates.model";
 import { formatWindowStart, weekdayNames } from "@/shared/utils/restart-window.utils";
-import { FilterPicker } from "@/web/components/custom/filter-picker";
+import { FilterPicker, SearchPicker } from "@/web/components/custom/filter-picker";
 import { MoreRows } from "@/web/components/custom/more-rows";
 import { RelativeTime } from "@/web/components/custom/relative-time";
 import { StatusWord } from "@/web/components/custom/status-word";
 import type { WordTone } from "@/web/components/custom/status-word.utils";
+import { SubmitButton } from "@/web/components/custom/submit-button";
 import { UnsavedChangesFooter } from "@/web/components/custom/unsaved-changes-footer";
 import { Button } from "@/web/components/ui/button";
-import { Form, FormControl, FormDescription, FormField, FormItem, FormLabel } from "@/web/components/ui/form";
+import {
+    Form,
+    FormControl,
+    FormDescription,
+    FormField,
+    FormItem,
+    FormLabel,
+    FormMessage,
+} from "@/web/components/ui/form";
 import { HelpHint } from "@/web/components/ui/help-hint";
 import { Switch } from "@/web/components/ui/switch";
 import { useApiMutation, useApiQuery } from "@/web/lib/api/use-api";
@@ -157,7 +166,9 @@ function UpdateSettings({ computeId, view }: { computeId: string; view: SystemUp
                         dirty={form.formState.isDirty}
                         onDiscard={() => form.reset(view.settings)}
                         error={save.problem?.summary}
-                    />
+                    >
+                        <SubmitButton pending={save.isPending}>Save changes</SubmitButton>
+                    </UnsavedChangesFooter>
                 </form>
             </Form>
         </section>
@@ -214,31 +225,46 @@ function WindowFields({ form }: { form: ReturnType<typeof useForm<SystemUpdateSe
                     control={form.control}
                     name="restartDay"
                     render={({ field }) => (
-                        <FilterPicker
-                            label="Day"
-                            value={String(field.value)}
-                            onChange={(value) => field.onChange(Number(value))}
-                            choices={weekdayNames.map((day, index) => ({ value: String(index), label: day }))}
-                        />
+                        <FormItem className="gap-1">
+                            <FilterPicker
+                                label="Day"
+                                value={String(field.value)}
+                                onChange={(value) => field.onChange(Number(value))}
+                                choices={weekdayNames.map((day, index) => ({ value: String(index), label: day }))}
+                            />
+                            <FormMessage />
+                        </FormItem>
                     )}
                 />
                 <FormField
                     control={form.control}
                     name="restartHour"
                     render={({ field }) => (
-                        <FilterPicker
-                            label="Time"
-                            value={String(field.value)}
-                            onChange={(value) => field.onChange(Number(value))}
-                            choices={hours}
-                        />
+                        <FormItem className="gap-1">
+                            <FilterPicker
+                                label="Time"
+                                value={String(field.value)}
+                                onChange={(value) => field.onChange(Number(value))}
+                                choices={hours}
+                            />
+                            <FormMessage />
+                        </FormItem>
                     )}
                 />
                 <FormField
                     control={form.control}
                     name="timeZone"
                     render={({ field }) => (
-                        <FilterPicker label="Time zone" value={field.value} onChange={field.onChange} choices={zones} />
+                        <FormItem className="gap-1">
+                            <SearchPicker
+                                label="Time zone"
+                                value={field.value}
+                                onChange={field.onChange}
+                                choices={zones}
+                                searchLabel="Search time zones"
+                            />
+                            <FormMessage />
+                        </FormItem>
                     )}
                 />
             </div>
@@ -356,7 +382,7 @@ function RunRow({ run }: { run: SystemUpdateRunView }) {
                 <RelativeTime at={run.createdAt} className="cp-run-when" />
             </div>
             {run.lastError && !run.steps.some((step) => step.error) && (
-                <p className="cp-run-err danger-text">{run.lastError}</p>
+                <p className="cp-run-err text-danger-text">{run.lastError}</p>
             )}
             <ul className="cp-run-steps">
                 {run.steps.map((step) => {
@@ -373,7 +399,7 @@ function RunRow({ run }: { run: SystemUpdateRunView }) {
                                 </span>
                             )}
                             {step.waitingFor && <span className="cp-run-line cp-quiet">{step.waitingFor}</span>}
-                            {step.error && <span className="cp-run-line danger-text">{step.error}</span>}
+                            {step.error && <span className="cp-run-line text-danger-text">{step.error}</span>}
                             {step.output && (
                                 <details className="cp-run-line cp-sec-more">
                                     <summary>Output</summary>

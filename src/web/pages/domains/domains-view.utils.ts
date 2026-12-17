@@ -70,7 +70,7 @@ export function filterEntries<E extends { name: string; appDomains: AppDomainRow
 }
 
 /** An open certificate Alert, with the Domains entry it links to: a Domain's ID or a built-in domain's name. */
-export type CertificateAlert = Pick<AlertRow, "id" | "kind" | "subjectName" | "detail">;
+export type CertificateAlert = Pick<AlertRow, "id" | "kind" | "detail">;
 
 const CERTIFICATE_KINDS = new Set<AlertRow["kind"]>(["CERTIFICATE_EXPIRING", "CERTIFICATE_FAILED"]);
 

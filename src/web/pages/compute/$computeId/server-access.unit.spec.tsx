@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { ApiProblem } from "@/shared/api/problem";
 import { securityContracts } from "@/shared/contracts/app/security";
 import type { ServerAccessServer, ServerAccessView } from "@/shared/model/server-access.model";
@@ -88,7 +88,8 @@ describe("ServerSignIns", () => {
                 })}
             />,
         );
-        expect(screen.getByText("No sign-ins in the last 30 days")).toBeTruthy();
+        // Only the Server that reported can be said to have had none.
+        expect(screen.getByText("No sign-ins in the last 30 days on the Servers that reported")).toBeTruthy();
         expect(screen.getByText("Waiting for the first report")).toBeTruthy();
         expect(screen.getByText(/^Update the Server Agent\./)).toBeTruthy();
     });

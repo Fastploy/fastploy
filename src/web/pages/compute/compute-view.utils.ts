@@ -19,6 +19,8 @@ export type ServerView = {
     ip?: string;
     system?: string;
     forgettable: boolean;
+    /** What its Agent says is wrong, while it is connected: "Firewall not working", "Low disk". */
+    problems: string[];
 };
 
 export type Measure = "cpu" | "memory" | "disk";
@@ -72,15 +74,32 @@ export function serverView(server: ComputeServerModel): ServerView {
         ip: server.ip ?? undefined,
         system: systemOf(server),
         forgettable: server.forgettable,
+        // A Server that isn't connected reports nothing, so what it said last may no longer hold.
+        problems: server.connected ? healthProblems(server) : [],
     };
 }
 
-/** "138 of 160 GB": what a disk's share is of. */
-export function diskAmount(server: ComputeServerModel) {
+/** "11.2 of 32 GB" beside a measure, from what the Server reports. */
+export function amountOf(server: ComputeServerModel, measure: Measure) {
     const { resources } = server;
-    if (!resources?.diskUsageCapacity) return undefined;
-    const { used, capacity } = diskUsage(resources);
-    return `${formatMetricBytes(used)} of ${formatMetricBytes(capacity)}`;
+    if (!resources) return undefined;
+    if (measure === "cpu") return `${Number(resources.cpuUsage.toFixed(2))} of ${resources.cpuCapacity} cores`;
+    if (measure === "memory")
+        return `${formatMetricBytes(resources.ramUsage)} of ${formatMetricBytes(resources.ramCapacity)}`;
+    if (!resources.diskUsageCapacity) return undefined;
+    const disk = diskUsage(resources);
+    return `${formatMetricBytes(disk.used)} of ${formatMetricBytes(disk.capacity)}`;
+}
+
+/**
+ * What a lost or offline Server's absence means. A lost Server's Replicas start on the others, if any is up; an
+ * offline one has gone quiet, and counts as lost if it stays so.
+ */
+export function downLine(state: "lost" | "offline", othersUp: boolean) {
+    if (state === "offline") return "Fastploy hasn't heard from it. If it stays quiet, it counts as lost.";
+    return othersUp
+        ? "Its Replicas are replaced on the other Servers until it is back."
+        : "Its Apps are down until it is back: no other Server is up to take them.";
 }
 
 /** The measure furthest past its level, if any is at or past it. */
@@ -91,16 +110,20 @@ export function pastLevel(server: ServerView, levels: UsageLevels): Measure | un
 
 type Tone = "ok" | "warn" | "danger";
 
-/** A Server's word: Lost, Offline, the measure past its level ("Disk 86%"), or Online. */
+/** A Server's word: Lost, Offline, what its Agent says is wrong, the measure past its level ("Disk 86%"), or Online. */
 export function serverStatus(server: ServerView, levels: UsageLevels): { tone: Tone; text: string; measure?: Measure } {
     if (server.state === "lost") return { tone: "danger", text: "Lost" };
     if (server.state === "offline") return { tone: "warn", text: "Offline" };
+    if (server.problems.length > 0) return { tone: "warn", text: server.problems[0] };
     const measure = pastLevel(server, levels);
     if (!measure) return { tone: "ok", text: "Online" };
     return { tone: "warn", text: `${MEASURE_NAMES[measure]} ${server[measure]}%`, measure };
 }
 
-export type Rollup = { tone: Tone; text: string; also?: string; lost: ServerView[]; warn: ServerView[] };
+/** One line of the rollup, with the Servers it is about, which its link or tooltip names. */
+type RollupPart = { tone: Tone; text: string; servers: ServerView[] };
+
+export type Rollup = RollupPart & { also?: RollupPart };
 
 /** "fsn-3 disk 86%", "2 disks over 85%", "3 Servers over a usage level". */
 function usageWords(warn: ServerView[], levels: UsageLevels) {
@@ -122,37 +145,56 @@ function downWords(down: ServerView[], word: string) {
     return down.length === 1 ? `${down[0].name} ${word}` : `${down.length} Servers ${word}`;
 }
 
+/** "fsn-3: Firewall not working", "2 Servers need a look". */
+function problemWords(unwell: ServerView[]) {
+    return unwell.length === 1 ? `${unwell[0].name}: ${unwell[0].problems[0]}` : `${unwell.length} Servers need a look`;
+}
+
 /** The worst Server state wins, with its count; the next worst rides along as `also`. */
 export function rollup(servers: ServerView[], levels: UsageLevels): Rollup {
     const lost = servers.filter(({ state }) => state === "lost");
     const offline = servers.filter(({ state }) => state === "offline");
-    const warn = servers.filter((server) => server.state === "online" && pastLevel(server, levels));
-    const lines = [
-        lost.length > 0 && { tone: "danger" as const, text: downWords(lost, "lost") },
-        offline.length > 0 && { tone: "warn" as const, text: downWords(offline, "offline") },
-        warn.length > 0 && { tone: "warn" as const, text: usageWords(warn, levels) },
-    ].filter((line) => line !== false);
+    const online = servers.filter(({ state }) => state === "online");
+    const unwell = online.filter(({ problems }) => problems.length > 0);
+    const warn = online.filter((server) => server.problems.length === 0 && pastLevel(server, levels));
+    const lines: RollupPart[] = [
+        ...(lost.length > 0 ? [{ tone: "danger" as const, text: downWords(lost, "lost"), servers: lost }] : []),
+        ...(offline.length > 0
+            ? [{ tone: "warn" as const, text: downWords(offline, "offline"), servers: offline }]
+            : []),
+        ...(unwell.length > 0 ? [{ tone: "warn" as const, text: problemWords(unwell), servers: unwell }] : []),
+        ...(warn.length > 0 ? [{ tone: "warn" as const, text: usageWords(warn, levels), servers: warn }] : []),
+    ];
     const [first, second] = lines;
-    if (!first) return { tone: "ok", text: servers.length === 1 ? "Online" : "All online", lost, warn };
-    return { ...first, also: second?.text, lost: [...lost, ...offline], warn };
+    if (!first) return { tone: "ok", text: servers.length === 1 ? "Online" : "All online", servers: [] };
+    return { ...first, also: second };
 }
 
 const names = (list: string[]) =>
     list.length < 2 ? list.join("") : `${list.slice(0, -1).join(", ")} and ${list.at(-1)}`;
 
-const serverWord = (count: number) => `${count} ${count === 1 ? "Server" : "Servers"}`;
+/** "3 Servers", "1 Server". */
+export const serversWord = (count: number) => `${count} ${count === 1 ? "Server" : "Servers"}`;
 
 /**
  * What losing a Server would do, in the design's words: "Survives losing 1 Server", "No failover: 1 Server", or
- * "Failover used up until fsn-2 is back". The count is `computeResilience`'s, which the Overview says too.
+ * "Failover used up until fsn-2 is back". The count is `computeResilience`'s, which the Overview says too. With no
+ * Server up, nothing is left to fail over to, and that comes first.
  */
 export function failover(servers: Pick<ComputeServerModel, "name" | "connected">[]): {
-    tone: "ok" | "warn" | "muted";
+    tone: "ok" | "warn" | "danger" | "muted";
     text: string;
     detail: string;
 } {
     if (servers.length === 0) return { tone: "muted", text: "No Servers yet", detail: "Add a Server to run Apps on." };
     const down = servers.filter(({ connected }) => !connected).map(({ name }) => name);
+    if (down.length === servers.length) {
+        return {
+            tone: "danger",
+            text: servers.length === 1 ? `Down until ${down[0]} is back` : "Every Server is down",
+            detail: "Its Apps are down until a Server is back.",
+        };
+    }
     if (servers.length === 1) {
         return {
             tone: "muted",
@@ -171,26 +213,23 @@ export function failover(servers: Pick<ComputeServerModel, "name" | "connected">
     return { tone: "ok", text: title, detail };
 }
 
-/** "3 Servers", "1 Server". */
-export const serversWord = serverWord;
-
 /** "3 Servers → 4 · still survives losing 1 Server": what adding one more Server does to a Compute. */
 export function addOutcome(count: number) {
-    const after = `${count === 0 ? "No Servers" : serverWord(count)} → ${count + 1}`;
+    const after = `${count === 0 ? "No Servers" : serversWord(count)} → ${count + 1}`;
     if (count === 0) return `${after} · no failover until a second Server`;
     if (count === 1) return `${after} · gains failover`;
     const before = Math.floor(count / 2);
     const next = Math.floor((count + 1) / 2);
     return next > before
-        ? `${after} · survives losing ${serverWord(next)}`
-        : `${after} · still survives losing ${serverWord(next)}`;
+        ? `${after} · survives losing ${serversWord(next)}`
+        : `${after} · still survives losing ${serversWord(next)}`;
 }
 
 /**
  * What is wrong with a Server, in one line. Containers start only while the firewall works, so when neither does,
  * the firewall is named as the cause. Until its install sets up containerd, its containers cannot answer yet.
  */
-export function healthProblems(
+function healthProblems(
     server: Pick<
         ComputeServerModel,
         "memoryOk" | "diskOk" | "pidOk" | "runtimeHealthy" | "firewallOk" | "containerdVersion"

@@ -33,7 +33,7 @@ export default function BlockedAddresses({ computeId, view }: { computeId: strin
             <BlockAddressForm computeId={computeId} viewerAddress={view.viewer.address} />
             {view.viewer.addressBlocked && (
                 <p className="cp-warn-line">
-                    <IconAlertTriangle className="warn-text" aria-hidden="true" />
+                    <IconAlertTriangle className="text-warn-text" aria-hidden="true" />
                     Your own address, {view.viewer.address}, is blocked: you cannot reach this Compute's Apps directly.
                     This dashboard stays reachable.
                 </p>
@@ -82,14 +82,14 @@ function BlockedAddressRow({ computeId, address }: { computeId: string; address:
     );
 }
 
-const emptyAddress: BlockedAddressFormModel = { address: "", note: "", expiry: "WEEK" };
+const emptyAddress: BlockedAddressFormModel = { address: "", note: "", expiry: "NEVER" };
 
 const expiryOptions: { value: BlockedAddressFormModel["expiry"]; label: string }[] = [
+    { value: "NEVER", label: "Until removed" },
     { value: "HOUR", label: "1 hour" },
     { value: "DAY", label: "1 day" },
     { value: "WEEK", label: "7 days" },
     { value: "MONTH", label: "30 days" },
-    { value: "NEVER", label: "Never" },
 ];
 
 /** Blocks an address or range in one line: the address, a note, how long, and Block. */
@@ -138,7 +138,7 @@ function BlockAddressForm({ computeId, viewerAddress }: { computeId: string; vie
             </Button>
             {blocksViewer && (
                 <p className="cp-warn-line">
-                    <IconAlertTriangle className="warn-text" aria-hidden="true" />
+                    <IconAlertTriangle className="text-warn-text" aria-hidden="true" />
                     This is your own address. You would lose access to this Compute's Apps.
                 </p>
             )}

@@ -154,7 +154,7 @@ describe("TerminalSessions", () => {
         expect(screen.getAllByText("owner@example.com · The browser closed the terminal.")).toHaveLength(3);
         expect(screen.getByText("owner@example.com · Open")).toBeTruthy();
         expect(screen.getByText("owner@example.com · Connecting")).toBeTruthy();
-        expect(screen.getAllByText("Live")).toHaveLength(2);
+        expect(screen.getAllByText("Live")).toHaveLength(1);
         expect(screen.getAllByRole("button", { name: "Recording" })).toHaveLength(1);
     });
 

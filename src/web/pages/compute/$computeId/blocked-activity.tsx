@@ -46,6 +46,8 @@ export default function BlockedActivity({
                         Packets the Servers' firewalls drop from blocked countries and addresses show here, counted at
                         each Server's security report.
                     </p>
+                    {/* Countries are still named from DB-IP's data, which its licence asks to credit. */}
+                    <DbIpCredit month={view.countryDataMonth} />
                 </div>
             ) : (
                 <div className="cp-blocked-traffic">

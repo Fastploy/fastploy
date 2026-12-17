@@ -18,8 +18,11 @@ import { useUsageLevels } from "./use-usage-levels";
 
 /** While a Compute sets up or is removed, the list is read again this often; both finish within minutes. */
 const SETTLING_REFRESH_MS = 5_000;
-/** A Server going quiet, or filling up, shows within this. */
-const SERVERS_REFRESH_MS = 10_000;
+/**
+ * A connected Compute's Server going quiet, or filling up, shows within this on the list; its own page reads more
+ * often. Each read takes the Compute's Projects, Volumes and live usage, so the list asks less.
+ */
+const SERVERS_REFRESH_MS = 30_000;
 
 /** The Organization's Computes, for owners and admins; No access for anyone else. */
 export default function ComputeListPage() {
@@ -33,14 +36,17 @@ export default function ComputeListPage() {
     );
 }
 
-/** Each Compute's page, the read its own page makes, for its Servers, Projects and usage. */
-function useComputePages(computeIds: string[]) {
+/**
+ * Each Compute's page, the read its own page makes, for its Servers, Projects and usage. Only a connected Compute's
+ * Servers change on their own; one setting up or being removed is read again with the list, as its status moves.
+ */
+function useComputePages(computes: { id: string; status: string }[]) {
     const { client } = useApiContext();
     return useQueries({
-        queries: computeIds.map((computeId) => ({
+        queries: computes.map(({ id: computeId, status }) => ({
             ...apiQuery(client, computeContracts.getCompute, { params: { computeId } }),
             placeholderData: keepPreviousData,
-            refetchInterval: SERVERS_REFRESH_MS,
+            refetchInterval: status === "READY" ? SERVERS_REFRESH_MS : (false as const),
         })),
         combine: (results) => {
             const pages = new Map<string, ComputePage>();
@@ -61,7 +67,7 @@ function Computes() {
                 state.data?.some(({ status }) => describeStatus("compute", status).busy) ? SETTLING_REFRESH_MS : false,
         },
     );
-    const pages = useComputePages((list.data ?? []).map(({ id }) => id));
+    const pages = useComputePages(list.data ?? []);
     const levels = useUsageLevels();
     const computes = list.data;
     return (

@@ -93,10 +93,15 @@ export function summaryLine(
     servers: Server[],
 ) {
     if (servers.length === 0) return "No Servers yet";
-    if (view.state === null) return "Waiting for the first reports";
+    const reported = servers.filter((server) => server.status === "REPORTED").length;
+    if (view.state === null || reported === 0) return "Waiting for the first reports";
     const total = severityOrder.reduce((sum, severity) => sum + view.counts[severity], 0);
-    const reach = plural(servers.filter((server) => server.findings.length > 0).length || servers.length, "Server");
-    if (total === 0) return `Nothing to fix on ${plural(servers.length, "Server")}`;
+    const reach = plural(servers.filter((server) => server.findings.length > 0).length || reported, "Server");
+    // Only the Servers that reported can be said to have nothing to fix.
+    if (total === 0)
+        return reported === servers.length
+            ? `Nothing to fix on ${plural(reported, "Server")}`
+            : `Nothing to fix on ${reported} of ${plural(servers.length, "Server")}`;
     const worst = severityOrder.find((severity) => view.counts[severity] > 0) ?? "low";
     const count = view.counts[worst];
     const rest = total - count;
@@ -108,6 +113,12 @@ export function openPorts(servers: Server[]): number[] | null {
     const scanned = servers.filter((server) => server.openTcpPorts !== null);
     if (scanned.length === 0) return null;
     return [...new Set(scanned.flatMap((server) => server.openTcpPorts ?? []))].sort((a, b) => a - b);
+}
+
+/** What the open ports were counted on: every Server, or "on 1 of 3 Servers" while some aren't scanned yet. */
+export function scanReach(servers: Server[]) {
+    const scanned = servers.filter((server) => server.openTcpPorts !== null).length;
+    return scanned === servers.length ? undefined : `on ${scanned} of ${plural(servers.length, "Server")}`;
 }
 
 const sshWords: Record<ServerSshState, string> = {

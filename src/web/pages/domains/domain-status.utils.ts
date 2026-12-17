@@ -34,6 +34,14 @@ export function domainState(domain: DomainRow): DomainState {
     return domain.status === "VERIFIED" ? "CONNECTED" : "VERIFYING";
 }
 
+/**
+ * Whether Check DNS can help: not once the domain is connected, not while the page still reads its DNS, and not while
+ * Cloudflare refuses the connection, which is fixed in Integrations instead.
+ */
+export function canCheckDns(state: DomainState) {
+    return state !== "CONNECTED" && state !== "CHECKING" && state !== "CLOUDFLARE_REFUSED";
+}
+
 /** The App domains that carry a domain: whether some need attention, or how many are live. */
 export function appDomainsSummary(appDomains: readonly Pick<AppDomainRow, "status">[]) {
     if (appDomains.length === 0) return { text: "No App domains", attention: false };

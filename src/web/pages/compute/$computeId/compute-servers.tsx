@@ -5,13 +5,12 @@ import {
     IconChevronRight,
     IconInfoCircle,
 } from "@tabler/icons-react";
-import { Fragment, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import type { ServerInstallState } from "@/shared/agent-protocol/v1/enroll";
 import { computeContracts } from "@/shared/contracts/app/compute";
 import { formatMetricBytes } from "@/shared/format/number";
 import type { ComputeNodeLifecycleModel, ComputeServerModel } from "@/shared/model/compute-management.model";
 import { type ServerRole, serverRolesDescription, serverRolesLabel } from "@/shared/model/server-info.model";
-import { diskUsage } from "@/shared/utils/disk-usage.utils";
 import { ProductIcon } from "@/web/components/custom/product-icons";
 import { Button } from "@/web/components/ui/button";
 import { Link } from "@/web/components/ui/link";
@@ -25,7 +24,8 @@ import { cn } from "@/web/lib/utils/utils";
 import { RemoveServerDialog } from "../compute-dialogs";
 import { CleanupCommand } from "../compute-removal-content";
 import {
-    healthProblems,
+    amountOf,
+    downLine,
     MEASURE_NAMES,
     type Measure,
     type ServerView,
@@ -47,7 +47,8 @@ const PHONE_COLUMNS = 3;
 
 /**
  * The Compute's Servers as columns, each its state, size and roles over its CPU, memory and disk, and those still
- * installing or being removed after them. A column opens the Server's details, which `?server=` names.
+ * installing or being removed before them: those carry what to do, so a phone's fold never hides them. A column opens
+ * the Server's details, which `?server=` names.
  */
 export default function ComputeServers({
     computeId,
@@ -74,21 +75,17 @@ export default function ComputeServers({
     const count = servers.length + pending.length;
     // A phone shows the first three columns, then "Show all", as a list does; side by side they fit everywhere else.
     const [shown, setShown] = useState(false);
-    const folds = count > PHONE_COLUMNS + 1;
+    const folds = servers.length > Math.max(PHONE_COLUMNS - pending.length, 0) + 1;
+    const othersUp = (name: string) => servers.some((other) => other.connected && other.name !== name);
+    // A link to a Server that is gone, or one just forgotten, leaves nothing to open: the address stops naming it.
+    const stale = openServer !== undefined && !open;
+    useEffect(() => {
+        if (stale) onOpenServer(undefined);
+    }, [stale, onOpenServer]);
 
     return (
         <>
             <div className={cn("cp-res", count === 1 && "one", count > 6 && "many", folds && !shown && "folded")}>
-                {servers.map((server) => (
-                    <ServerColumn
-                        key={server.name}
-                        computeId={computeId}
-                        server={server}
-                        levels={levels}
-                        removal={lifecycleByName.get(server.name)}
-                        onOpen={() => onOpenServer(server.name)}
-                    />
-                ))}
                 {pending.map((node) =>
                     node.install ? (
                         <InstallColumn key={node.name} computeId={computeId} name={node.name} install={node.install} />
@@ -96,6 +93,17 @@ export default function ComputeServers({
                         <CleanupColumn key={node.name} computeId={computeId} node={node} />
                     ),
                 )}
+                {servers.map((server) => (
+                    <ServerColumn
+                        key={server.name}
+                        computeId={computeId}
+                        server={server}
+                        othersUp={othersUp(server.name)}
+                        levels={levels}
+                        removal={lifecycleByName.get(server.name)}
+                        onOpen={() => onOpenServer(server.name)}
+                    />
+                ))}
             </div>
             {folds && (
                 <div className={cn("more-row cp-res-more", shown && "open")}>
@@ -113,6 +121,7 @@ export default function ComputeServers({
             <ServerDrawer
                 computeId={computeId}
                 server={open}
+                othersUp={open ? othersUp(open.name) : false}
                 levels={levels}
                 lifecycle={open && lifecycleByName.get(open.name)}
                 terminal={open && terminalServers.find(({ name }) => name === open.name)}
@@ -200,12 +209,14 @@ function RemovalNote({ computeId, name, error }: { computeId: string; name: stri
 function ServerColumn({
     computeId,
     server,
+    othersUp,
     levels,
     removal,
     onOpen,
 }: {
     computeId: string;
     server: ComputeServerModel;
+    othersUp: boolean;
     levels: UsageLevels;
     removal?: ComputeNodeLifecycleModel;
     onOpen: () => void;
@@ -213,12 +224,12 @@ function ServerColumn({
     const view = serverView(server);
     const reporting = view.state === "online" && server.resources;
     return (
-        <div className={cn("cp-srv-col", view.state === "lost" && "is-lost")}>
+        <div className="cp-srv-col">
             <button
                 type="button"
                 className="cp-srv-col-head focus-visible:focus-ring-inset"
                 onClick={onOpen}
-                aria-label={`${server.name} details`}
+                aria-label={`${server.name}, ${serverStatus(view, levels).text}: open its details`}
             >
                 <ServerHead view={view} levels={levels} />
             </button>
@@ -227,9 +238,7 @@ function ServerColumn({
                 {view.state !== "online" && (
                     <div className="cp-srv-gone">
                         <b>{view.state === "lost" ? "Lost" : "Offline"}</b>
-                        {view.state === "lost"
-                            ? "Its Replicas are replaced on the other Servers until it is back."
-                            : "Fastploy has not heard from it. It counts as lost after 5 minutes."}
+                        {downLine(view.state, othersUp)}
                     </div>
                 )}
             </div>
@@ -250,8 +259,8 @@ function ServerColumn({
 function InstallColumn({ computeId, name, install }: { computeId: string; name: string; install: ServerInstallState }) {
     const { label } = installBadges[install.state];
     return (
-        <div className="cp-srv-col">
-            <div className="cp-srv-col-head static">
+        <div className="cp-srv-col cp-keep">
+            <div className="cp-srv-col-head">
                 <span className="cp-srv-id">
                     <span className={cn("dot", install.state === "FAILED" ? "danger" : "warn")} aria-hidden="true" />
                     <span className="mono" title={name}>
@@ -315,8 +324,8 @@ function CleanupColumn({ computeId, node }: { computeId: string; node: ComputeNo
         `Disconnects ${node.name} from Fastploy. Run the cleanup command to remove the software.`,
     );
     return (
-        <div className="cp-srv-col is-removing">
-            <div className="cp-srv-col-head static">
+        <div className="cp-srv-col cp-keep is-removing">
+            <div className="cp-srv-col-head">
                 <span className="cp-srv-id">
                     <span className={cn("dot", failed ? "danger" : "warn")} aria-hidden="true" />
                     <span className="mono" title={node.name}>
@@ -430,9 +439,9 @@ const unknown = "Not reported yet";
 
 /** The Server's facts, as its Agent reported them at its last hello and heartbeat. */
 function serverFacts(server: ComputeServerModel, view: ServerView) {
-    const problems = healthProblems(server);
+    const health = view.state === "online" ? view.problems.join(", ") || "OK" : "Not reported right now";
     return [
-        ["Health", problems.length ? problems.join(", ") : "OK"],
+        ["Health", health],
         ["Address", server.ip ?? unknown],
         ["System", view.system ?? unknown],
         ["CPU", server.cpuMillis === null ? unknown : `${server.cpuMillis / 1000} cores`],
@@ -440,18 +449,6 @@ function serverFacts(server: ComputeServerModel, view: ServerView) {
         ["Kernel", server.kernelVersion ?? unknown],
         ["Containers", server.containerdVersion ? `containerd ${server.containerdVersion}` : "Not set up yet"],
     ] as const;
-}
-
-/** "11.2 of 32 GB" beside a measure, from what the Server reports. */
-function amountOf(server: ComputeServerModel, measure: Measure) {
-    const { resources } = server;
-    if (!resources) return undefined;
-    if (measure === "cpu") return `${Number(resources.cpuUsage.toFixed(2))} of ${resources.cpuCapacity} cores`;
-    if (measure === "memory")
-        return `${formatMetricBytes(resources.ramUsage)} of ${formatMetricBytes(resources.ramCapacity)}`;
-    if (!resources.diskUsageCapacity) return undefined;
-    const disk = diskUsage(resources);
-    return `${formatMetricBytes(disk.used)} of ${formatMetricBytes(disk.capacity)}`;
 }
 
 /** What needs doing, in one line: a lost Server, a stopped removal, a health problem, or a measure past its level. */
@@ -467,24 +464,26 @@ function advice(
     server: ComputeServerModel,
     view: ServerView,
     levels: UsageLevels,
+    othersUp: boolean,
     lifecycle?: ComputeNodeLifecycleModel,
 ): Advice | undefined {
     if (view.state === "lost")
         return {
             tone: "danger",
             what: `${server.name} is lost`,
-            next: "Its Replicas run on the other Servers until it is back. If it is gone for good, forget it.",
+            next: `${downLine("lost", othersUp)} If it is gone for good, forget it.`,
         };
     if (view.state === "offline")
         return {
             tone: "warn",
             what: `Fastploy can't reach ${server.name}`,
-            next: "It counts as lost after 5 minutes, and its Replicas start on the other Servers.",
+            next: othersUp
+                ? "If it stays quiet, it counts as lost, and its Replicas start on the other Servers."
+                : "If it stays quiet, it counts as lost. No other Server is up to take its Replicas.",
         };
     if (lifecycle?.lastError) return { tone: "danger", what: "Removal stopped", next: lifecycle.lastError };
-    const problems = healthProblems(server);
-    if (problems.length)
-        return { tone: "warn", what: problems.join(", "), next: "Fastploy reports this from the Server's Agent." };
+    if (view.problems.length)
+        return { tone: "warn", what: view.problems.join(", "), next: "Fastploy reports this from the Server's Agent." };
     const { measure } = serverStatus(view, levels);
     if (!measure) return undefined;
     const amount = measure === "cpu" ? undefined : amountOf(server, measure);
@@ -498,6 +497,7 @@ function advice(
 function ServerDrawer({
     computeId,
     server,
+    othersUp,
     levels,
     lifecycle,
     terminal,
@@ -505,18 +505,23 @@ function ServerDrawer({
 }: {
     computeId: string;
     server?: ComputeServerModel;
+    othersUp: boolean;
     levels: UsageLevels;
     lifecycle?: ComputeNodeLifecycleModel;
     terminal?: TerminalServer;
     onClose: () => void;
 }) {
+    // The drawer slides out with the Server it showed, rather than going blank as it closes.
+    const [shown, setShown] = useState(server);
+    if (server && server !== shown) setShown(server);
     return (
         <Sheet open={server !== undefined} onOpenChange={(open) => !open && onClose()}>
-            <SheetContent aria-describedby={undefined} className="compute">
-                {server && (
+            <SheetContent className="compute">
+                {shown && (
                     <ServerDetails
                         computeId={computeId}
-                        server={server}
+                        server={shown}
+                        othersUp={othersUp}
                         levels={levels}
                         lifecycle={lifecycle}
                         terminal={terminal}
@@ -530,19 +535,21 @@ function ServerDrawer({
 function ServerDetails({
     computeId,
     server,
+    othersUp,
     levels,
     lifecycle,
     terminal,
 }: {
     computeId: string;
     server: ComputeServerModel;
+    othersUp: boolean;
     levels: UsageLevels;
     lifecycle?: ComputeNodeLifecycleModel;
     terminal?: TerminalServer;
 }) {
     const view = serverView(server);
     const status = serverStatus(view, levels);
-    const note = advice(server, view, levels, lifecycle);
+    const note = advice(server, view, levels, othersUp, lifecycle);
     const forget = useForgetServer(
         computeId,
         server.name,

@@ -45,6 +45,7 @@ export function ServerSignIns({ view }: { view: ServerAccessView }) {
         .flatMap((server) => server.signIns.map((signIn) => ({ server: server.name, signIn })))
         .sort((a, b) => new Date(b.signIn.at).getTime() - new Date(a.signIn.at).getTime());
     const waiting = view.servers.filter((server) => server.status !== "REPORTED");
+    const reported = view.servers.length - waiting.length;
     const gaps = view.servers.filter((server) => server.status === "REPORTED" && server.signInGap);
     return (
         <>
@@ -54,7 +55,13 @@ export function ServerSignIns({ view }: { view: ServerAccessView }) {
                 help="Who signed in to each Server in the last 30 days, other than the Server terminal."
             />
             <div className="list-group">
-                {signIns.length === 0 && <p className="cp-empty-line">No sign-ins in the last 30 days</p>}
+                {signIns.length === 0 && reported > 0 && (
+                    <p className="cp-empty-line">
+                        {waiting.length > 0
+                            ? "No sign-ins in the last 30 days on the Servers that reported"
+                            : "No sign-ins in the last 30 days"}
+                    </p>
+                )}
                 <MoreRows
                     limit={SIGN_INS_SHOWN}
                     noun="sign-ins"
@@ -64,7 +71,7 @@ export function ServerSignIns({ view }: { view: ServerAccessView }) {
                             className="row cp-signin"
                         >
                             <span className="cp-acct">{signIn.account}</span>
-                            <span className={cn("cp-method", signIn.method === "SSH_PASSWORD" && "warn-text")}>
+                            <span className={cn("cp-method", signIn.method === "SSH_PASSWORD" && "text-warn-text")}>
                                 {signIn.method === "SSH_PASSWORD" ? (
                                     <IconAlertTriangle aria-hidden="true" />
                                 ) : (
@@ -123,7 +130,7 @@ export function SshKeys({ computeId, view }: { computeId: string; view: ServerAc
             )}
             {notes.map((note) => (
                 <p key={note} className="cp-off-note">
-                    <IconAlertTriangle className="warn-text" aria-hidden="true" />
+                    <IconAlertTriangle className="text-warn-text" aria-hidden="true" />
                     {note}
                 </p>
             ))}

@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import type { ReactNode } from "react";
 import { createTestApi, testMe } from "@/__tests__/api-test-client";
 import { createTestRouter } from "@/__tests__/router-test.utils";
+import { ApiProblem } from "@/shared/api/problem";
 import { appContracts } from "@/shared/contracts/app";
 import { computeContracts } from "@/shared/contracts/app/compute";
 import { TooltipProvider } from "@/web/components/ui/tooltip";
@@ -116,5 +117,53 @@ describe("Add Server", () => {
         expect(await screen.findByRole("heading", { name: "The Server can't install yet" })).toBeTruthy();
         expect(screen.getByText("ufw is active. Turn it off.")).toBeTruthy();
         expect(screen.getByRole("button", { name: "New setup code" })).toBeTruthy();
+    });
+
+    it("makes a new Compute once: a new setup code and another Server go to the Compute it made", async () => {
+        const api = renderPage([summary("fsn", "Falkenstein", 3)]);
+        fireEvent.click(await screen.findByRole("radio", { name: /New Compute/ }));
+        await act(async () => fireEvent.click(screen.getByRole("button", { name: "Show command" })));
+        expect(await screen.findByText(setup.installerCommand)).toBeTruthy();
+        await act(async () => fireEvent.click(screen.getByRole("button", { name: "New setup code" })));
+        await act(async () => fireEvent.click(screen.getByRole("button", { name: "Back" })));
+        await act(async () => fireEvent.click(screen.getByRole("button", { name: "Show command" })));
+        await screen.findByText(setup.installerCommand);
+        expect(api.calls.filter(({ contract }) => contract === computeContracts.createCompute)).toHaveLength(1);
+        const codes = api.calls.filter(({ contract }) => contract === computeContracts.createServerSetup);
+        expect(codes).toHaveLength(2);
+        // Its first Server still joins with Apps and Web traffic.
+        for (const code of codes)
+            expect(code).toMatchObject({ params: { computeId: "new" }, body: { roles: ["general", "ingress"] } });
+    });
+
+    it("names a new Compute so it doesn't collide, and refuses a name a Compute has", async () => {
+        renderPage([summary("fsn", "production", 3), summary("hel", "Production 2", 1)]);
+        fireEvent.click(await screen.findByRole("radio", { name: /New Compute/ }));
+        expect((screen.getByLabelText("Compute name") as HTMLInputElement).value).toBe("Production 3");
+        fireEvent.change(screen.getByLabelText("Compute name"), { target: { value: "production" } });
+        fireEvent.click(screen.getByRole("button", { name: "Show command" }));
+        expect(screen.getByText("A Compute already has this name.")).toBeTruthy();
+    });
+
+    it("keeps a Compute that hasn't connected yet to its first Server's roles", async () => {
+        renderPage([summary("fsn", "Falkenstein", 0, "CONNECTING")], "/compute/add?compute=fsn");
+        await screen.findByText("for Apps · Web traffic on Falkenstein");
+        expect((screen.getByRole("switch") as HTMLButtonElement).disabled).toBe(true);
+    });
+
+    it("says a Compute the link names isn't here, instead of choosing another", async () => {
+        renderPage([summary("fsn", "Falkenstein", 3)], "/compute/add?compute=gone");
+        expect(await screen.findByRole("heading", { name: "This Compute isn't here" })).toBeTruthy();
+        expect(screen.queryByRole("button", { name: "Show command" })).toBeNull();
+    });
+
+    it("offers to try again when a setup code is refused", async () => {
+        const api = renderPage([summary("fsn", "Falkenstein", 3)]);
+        api.answer(computeContracts.createServerSetup, new ApiProblem(500, { detail: "boom" }));
+        await act(async () => fireEvent.click(await screen.findByRole("button", { name: "Show command" })));
+        expect(await screen.findByText("Fastploy couldn't make a setup code.")).toBeTruthy();
+        api.answer(computeContracts.createServerSetup, setup);
+        await act(async () => fireEvent.click(screen.getByRole("button", { name: "Try again" })));
+        expect(await screen.findByText(setup.installerCommand)).toBeTruthy();
     });
 });

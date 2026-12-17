@@ -262,7 +262,7 @@ describe("BlockedAddresses", () => {
             />,
         );
         expect(screen.queryByText("Direct visitors")).toBeNull();
-        expect(screen.getByText("Until removed")).toBeTruthy();
+        expect(document.querySelector(".cp-exp")?.textContent).toBe("Until removed");
         expect(screen.getByText(/Your own address, 203.0.113.7, is blocked/)).toBeTruthy();
         fireEvent.click(screen.getByRole("button", { name: "Unblock 203.0.113.7" }));
         await waitFor(() =>
@@ -300,6 +300,18 @@ describe("BlockedAddresses", () => {
             ]),
         );
         await waitFor(() => expect((screen.getByLabelText("Address or range") as HTMLInputElement).value).toBe(""));
+    });
+
+    it("blocks until removed unless a time is chosen", async () => {
+        render(<BlockedAddresses computeId="compute-1" view={view()} />);
+        expect((screen.getByRole("radio", { name: "Until removed" }) as HTMLInputElement).checked).toBe(true);
+        fireEvent.change(screen.getByLabelText("Address or range"), { target: { value: "198.51.100.8" } });
+        fireEvent.click(screen.getByRole("button", { name: "Block" }));
+        await waitFor(() =>
+            expect(sent(securityContracts.addBlockedAddress)).toEqual([
+                { params: { computeId: "compute-1" }, body: { address: "198.51.100.8", note: "", expiry: "NEVER" } },
+            ]),
+        );
     });
 });
 

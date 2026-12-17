@@ -62,7 +62,7 @@ export default function FirewallRules({
         >
             {view.lockdown === "OFF" && (
                 <p className="cp-off-note">
-                    <IconAlertTriangle className="warn-text" aria-hidden="true" />
+                    <IconAlertTriangle className="text-warn-text" aria-hidden="true" />
                     Lockdown is off, so these rules do nothing.
                 </p>
             )}
@@ -154,7 +154,7 @@ function FirewallRuleRow({
             <td>{rule.serverName ?? "All"}</td>
             <td>
                 {rule.expiresAt ? (
-                    <span className="warn-text">
+                    <span className="text-warn-text">
                         <ClosesAt at={rule.expiresAt} />
                     </span>
                 ) : (

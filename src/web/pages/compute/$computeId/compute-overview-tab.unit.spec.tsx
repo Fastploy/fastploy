@@ -96,7 +96,7 @@ it("says failover is used up while a Server is down", async () => {
     expect(screen.getByText(/^Failover used up until fra-2 is back: Their Replicas are replaced/)).toBeTruthy();
 });
 
-it("explains Servers it cannot read", async () => {
+it("says a Compute being removed, which answers without its Servers, is being removed", async () => {
     renderTab(page({ servers: null }));
-    expect(await screen.findByText("Can't load Servers")).toBeTruthy();
+    expect(await screen.findByText("Removing this Compute")).toBeTruthy();
 });

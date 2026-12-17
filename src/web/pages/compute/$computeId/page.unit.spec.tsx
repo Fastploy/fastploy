@@ -146,6 +146,8 @@ describe("Compute detail page", () => {
     it("keeps build capacity, image storage and removal in Settings", async () => {
         await renderPage();
         expect(await screen.findByText("Image storage of compute-1")).toBeTruthy();
+        expect(screen.getByText(/How much CPU and memory each build gets/)).toBeTruthy();
+        expect(screen.getByRole("link", { name: "Learn more" }).getAttribute("href")).toBe("/docs/builds");
         expect(screen.getByText("Move its Environments to another Compute first.")).toBeTruthy();
         const remove = screen
             .getAllByRole("button", { name: "Remove Compute" })
