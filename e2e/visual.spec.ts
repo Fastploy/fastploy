@@ -119,6 +119,14 @@ const screens: Screen[] = [
         path: () => "/operator",
         ready: (page) => [page.getByRole("heading", { name: "Platform", exact: true })],
     },
+    { name: "docs-home", role: "owner", path: () => "/docs", ready: (page) => [heading(page, "Docs")] },
+    {
+        name: "docs-page",
+        role: "owner",
+        path: () => "/docs/domains",
+        // The pager comes with the page's Markdown, so the whole page has arrived.
+        ready: (page) => [page.getByRole("link", { name: "Next The CLI" })],
+    },
     {
         name: "component-gallery",
         role: "owner",
