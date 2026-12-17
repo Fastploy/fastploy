@@ -356,7 +356,7 @@ function RunRow({ run }: { run: SystemUpdateRunView }) {
                 <RelativeTime at={run.createdAt} className="cp-run-when" />
             </div>
             {run.lastError && !run.steps.some((step) => step.error) && (
-                <p className="cp-run-err danger-text">{run.lastError}</p>
+                <p className="cp-run-err text-danger-text">{run.lastError}</p>
             )}
             <ul className="cp-run-steps">
                 {run.steps.map((step) => {
@@ -373,7 +373,7 @@ function RunRow({ run }: { run: SystemUpdateRunView }) {
                                 </span>
                             )}
                             {step.waitingFor && <span className="cp-run-line cp-quiet">{step.waitingFor}</span>}
-                            {step.error && <span className="cp-run-line danger-text">{step.error}</span>}
+                            {step.error && <span className="cp-run-line text-danger-text">{step.error}</span>}
                             {step.output && (
                                 <details className="cp-run-line cp-sec-more">
                                     <summary>Output</summary>

@@ -8,6 +8,7 @@ import {
     IconKey,
     IconX,
 } from "@tabler/icons-react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { AGENT_INSTALL_STEPS } from "@/shared/agent-protocol/v1/enroll";
 import { computeContracts } from "@/shared/contracts/app/compute";
@@ -21,6 +22,8 @@ import {
 import BreadcrumbSetter from "@/web/components/breadcrumbs-setter";
 import { CopyButton } from "@/web/components/custom/copy-button";
 import { ErrorBlock } from "@/web/components/custom/error-block";
+import { ProductIcon } from "@/web/components/custom/product-icons";
+import { StatePage } from "@/web/components/custom/state-page";
 import { Button } from "@/web/components/ui/button";
 import { Input } from "@/web/components/ui/input";
 import { Link } from "@/web/components/ui/link";
@@ -41,7 +44,8 @@ import { installStepLabels } from "../server-install-steps";
 import { type InstallStep, useServerSetup } from "../use-server-setup";
 import { Requirements } from "./requirements";
 
-const NEW = "new";
+/** The "New Compute" choice: not a Compute id, which is a UUID. */
+const NEW = "+new";
 /** A setup code installs one Server within this long of being made. */
 const CODE_LIFETIME_MS = 60 * 60 * 1000;
 
@@ -75,26 +79,71 @@ function AddServer() {
     const asked = useSearchParams().get("compute") ?? undefined;
     if (list.error) return <ErrorBlock presentation={presentFailure(list.error)} />;
     if (!list.data) return <FlowSkeleton />;
-    return <AddServerFlow computes={list.data.filter(({ status }) => status !== "DECOMMISSIONING")} asked={asked} />;
+    const computes = list.data.filter(({ status }) => status !== "DECOMMISSIONING");
+    if (asked && !computes.some(({ id }) => id === asked)) return <UnknownCompute />;
+    // A Compute being removed still holds its name, so a new one can't take it.
+    const taken = list.data.map(({ name }) => name.toLowerCase());
+    return <AddServerFlow computes={computes} taken={taken} asked={asked} />;
 }
 
-type ComputeOption = { id: string; name: string; serverCount?: number };
+/** A link to add a Server to a Compute that is gone, or was never this Organization's. */
+function UnknownCompute() {
+    return (
+        <StatePage
+            icon={ProductIcon.compute}
+            title="This Compute isn't here"
+            actions={
+                <>
+                    <Button asChild>
+                        <Link href="/compute/add">Choose a Compute</Link>
+                    </Button>
+                    <Button variant="outline" asChild>
+                        <Link href="/compute">Open Compute</Link>
+                    </Button>
+                </>
+            }
+        >
+            It was removed, or it belongs to another Organization. Choose the Compute the new Server joins.
+        </StatePage>
+    );
+}
+
+type ComputeOption = { id: string; name: string; status: string; serverCount?: number };
+
+/** The Compute this flow made, so a new setup code or another Server goes to it rather than making it again. */
+type Created = { id: string; name: string };
+
+/** "Production", or the first "Production N" no Compute of the Organization has. */
+export function freeComputeName(taken: readonly string[]) {
+    const used = new Set(taken.map((name) => name.toLowerCase()));
+    if (!used.has("production")) return "Production";
+    let n = 2;
+    while (used.has(`production ${n}`)) n += 1;
+    return `Production ${n}`;
+}
+
+type IssueTarget = { create: string } | { computeId: string; roles: ServerRole[] };
 
 /** Issues the installer command and its setup code: for a new Compute by name, or for one more Server's roles. */
-function useIssueSetup() {
+function useIssueSetup(onCreated: (created: Created) => void) {
     const server = useServerSetup();
+    const queryClient = useQueryClient();
     const createCompute = useApiMutation(computeContracts.createCompute);
     const createServerSetup = useApiMutation(computeContracts.createServerSetup);
     const [issuedAt, setIssuedAt] = useState<number>();
-    const issue = (target: { create: string } | { computeId: string; roles: ServerRole[] }) =>
+    const issue = (target: IssueTarget) =>
         server.begin(async () => {
-            const issued =
-                "create" in target
-                    ? await createCompute.mutateAsync({ body: { name: target.create } })
-                    : await createServerSetup.mutateAsync({
-                          params: { computeId: target.computeId },
-                          body: { roles: target.roles },
-                      });
+            if ("create" in target) {
+                const issued = await createCompute.mutateAsync({ body: { name: target.create } });
+                onCreated({ id: issued.computeId, name: target.create });
+                void queryClient.invalidateQueries({ queryKey: ["app", "computes"] });
+                setIssuedAt(Date.now());
+                return issued;
+            }
+            const issued = await createServerSetup.mutateAsync({
+                params: { computeId: target.computeId },
+                body: { roles: target.roles },
+            });
             setIssuedAt(Date.now());
             return issued;
         });
@@ -102,18 +151,20 @@ function useIssueSetup() {
 }
 
 /** Which Compute the Server joins, or the new one's name, and the roles it takes there. */
-function useChoice(computes: ComputeOption[], asked?: string) {
+function useChoice(computes: ComputeOption[], taken: readonly string[], created?: Created, asked?: string) {
     const [chosen, setChosen] = useState<string>();
-    const [name, setName] = useState("Production");
+    const [name, setName] = useState(() => freeComputeName(taken));
     const [runs, setRuns] = useState<Runs>("general");
     const [web, setWeb] = useState(true);
-    const first = computes.length === 0;
-    const known = asked && computes.some(({ id }) => id === asked) ? asked : undefined;
-    const pick = chosen ?? known ?? computes[0]?.id ?? NEW;
-    const creating = first || pick === NEW;
+    const first = computes.length === 0 && !created;
+    const pick = chosen ?? asked ?? computes[0]?.id ?? NEW;
+    const creating = pick === NEW;
     const compute = computes.find(({ id }) => id === pick);
+    // A Compute's first Server, new or still to connect, joins with Apps and Web traffic: it takes no other roles.
+    const firstServer = creating || (compute ? compute.status === "CONNECTING" : pick === created?.id);
     return {
         computes,
+        taken,
         first,
         pick,
         setChosen,
@@ -125,9 +176,9 @@ function useChoice(computes: ComputeOption[], asked?: string) {
         setRuns,
         web,
         setWeb,
-        // A new Compute's first Server joins with Apps and Web traffic: the change that makes it takes no roles.
-        roles: creating ? DEFAULT_SERVER_ROLES : rolesOf(runs, web),
-        computeName: creating ? name.trim() : (compute?.name ?? ""),
+        firstServer,
+        roles: firstServer ? DEFAULT_SERVER_ROLES : rolesOf(runs, web),
+        computeName: creating ? name.trim() : (compute?.name ?? (pick === created?.id ? created.name : "")),
     };
 }
 
@@ -137,16 +188,35 @@ type Choice = ReturnType<typeof useChoice>;
 function nameProblem(choice: Choice) {
     if (!choice.creating) return undefined;
     const parsed = computeCreateZodModel.safeParse({ name: choice.name });
-    return parsed.success ? undefined : parsed.error.issues[0]?.message;
+    if (!parsed.success) return parsed.error.issues[0]?.message;
+    if (choice.taken.includes(choice.name.trim().toLowerCase())) return "A Compute already has this name.";
+    return undefined;
 }
 
-function AddServerFlow({ computes, asked }: { computes: ComputeOption[]; asked?: string }) {
-    const choice = useChoice(computes, asked);
+function AddServerFlow({
+    computes,
+    taken,
+    asked,
+}: {
+    computes: ComputeOption[];
+    taken: readonly string[];
+    asked?: string;
+}) {
+    const [created, setCreated] = useState<Created>();
+    const choice = useChoice(computes, taken, created, asked);
     const [step, setStep] = useState<1 | 2>(1);
     const [nameError, setNameError] = useState<string>();
-    const { server, issuedAt, issue: issueFor } = useIssueSetup();
+    const {
+        server,
+        issuedAt,
+        issue: issueFor,
+    } = useIssueSetup((made) => {
+        setCreated(made);
+        // The Compute exists now: the flow goes on with it, for a new code, Back, or another Server.
+        choice.setChosen(made.id);
+    });
     const issue = () =>
-        issueFor(choice.creating ? { create: choice.name } : { computeId: choice.pick, roles: choice.roles });
+        issueFor(choice.creating ? { create: choice.name.trim() } : { computeId: choice.pick, roles: choice.roles });
 
     const showCommand = () => {
         const problem = nameProblem(choice);
@@ -190,6 +260,8 @@ function ChooseStep({ choice, nameError, onShow }: { choice: Choice; nameError?:
                 <div className="cp-col">
                     {first ? (
                         <FirstComputeField name={choice.name} onName={choice.setName} error={nameError} />
+                    ) : !choice.compute && choice.pick !== NEW ? (
+                        <MadeComputeField name={choice.computeName} />
                     ) : (
                         <ComputeChoice
                             computes={choice.computes}
@@ -205,7 +277,7 @@ function ChooseStep({ choice, nameError, onShow }: { choice: Choice; nameError?:
                         web={choice.web}
                         onRuns={choice.setRuns}
                         onWeb={choice.setWeb}
-                        locked={choice.creating}
+                        locked={choice.firstServer}
                         roles={roles}
                     />
                     <div className="cp-foot">
@@ -223,6 +295,18 @@ function ChooseStep({ choice, nameError, onShow }: { choice: Choice; nameError?:
                 <RequirementsColumn roles={roles} computeName={choice.computeName} first={first} />
             </div>
         </section>
+    );
+}
+
+/** The Compute this flow made, while the list of Compute catches up with it. */
+function MadeComputeField({ name }: { name: string }) {
+    return (
+        <div className="field">
+            <span className="label">Compute</span>
+            <span className="hint">
+                Joins <b>{name}</b>, made with the first setup code.
+            </span>
+        </div>
     );
 }
 
@@ -457,7 +541,6 @@ function useTimeLeft(issuedAt: number | undefined) {
     return { text: `${minutes}:${String(seconds).padStart(2, "0")}`, soon: left < 5 * 60_000, over: left === 0 };
 }
 
-/** The command and the setup code, beside the installer's steps, which tick in place; then what was installed. */
 /** What was installed, and where to go next. */
 function InstalledStep({
     serverName,
@@ -500,15 +583,26 @@ function InstalledStep({
 /** The installer command and the setup code to copy, and how long the code lasts. */
 function CommandBox({
     setup,
+    failed,
     issuedAt,
     onNewCode,
 }: {
     setup: ReturnType<typeof useServerSetup>["setup"];
+    failed: boolean;
     issuedAt?: number;
     onNewCode: () => void;
 }) {
     const left = useTimeLeft(issuedAt);
     const newCode = useSingleFlightCallback(async () => onNewCode());
+    if (!setup && failed)
+        return (
+            <div className="cp-cmd-body" role="alert">
+                <span className="cp-expires text-danger-text">Fastploy couldn't make a setup code.</span>
+                <Button size="xs" variant="outline" onClick={() => void newCode()}>
+                    Try again
+                </Button>
+            </div>
+        );
     if (!setup)
         return (
             <div className="cp-cmd-body" role="status" aria-label="Preparing the command">
@@ -551,6 +645,7 @@ function CommandBox({
     );
 }
 
+/** The command and the setup code, beside the installer's steps, which tick in place; then what was installed. */
 function RunStep({
     computeName,
     roles,
@@ -588,7 +683,7 @@ function RunStep({
             </div>
             <div className="cp-cols even">
                 <div className="cp-col">
-                    <CommandBox setup={setup} issuedAt={issuedAt} onNewCode={onNewCode} />
+                    <CommandBox setup={setup} failed={server.failed} issuedAt={issuedAt} onNewCode={onNewCode} />
                     <div className="cp-notes">
                         <div>
                             <IconKey aria-hidden="true" />
@@ -678,7 +773,7 @@ function InstallSteps({ steps }: { steps: InstallStep[] }) {
                             <span className="glyph" aria-hidden="true">
                                 {state === "RUNNING" ? (
                                     <Spinner />
-                                ) : state === "SUCCEEDED" ? (
+                                ) : state === "SUCCEEDED" || state === "SKIPPED" ? (
                                     <IconCheck />
                                 ) : state === "FAILED" ? (
                                     <IconX />
@@ -701,7 +796,7 @@ function stateWords(state: string) {
     return { RUNNING: "In progress", SUCCEEDED: "Done", FAILED: "Failed", SKIPPED: "Skipped" }[state] ?? "Waiting";
 }
 
-/** The flow's own shape while the Compute list loads, so the page does not move when it arrives. */
+/** Where the flow is: choosing, or running the command. */
 function StepBars({ step }: { step: 1 | 2 }) {
     return (
         <div className="cp-steps">
@@ -727,6 +822,7 @@ function ChooseHead({ first }: { first: boolean }) {
     );
 }
 
+/** The flow's own shape while the Compute list loads, so the page does not move when it arrives. */
 function FlowSkeleton() {
     return (
         <div className="cp-flow" role="status" aria-label="Loading">

@@ -64,7 +64,7 @@ export function ServerSignIns({ view }: { view: ServerAccessView }) {
                             className="row cp-signin"
                         >
                             <span className="cp-acct">{signIn.account}</span>
-                            <span className={cn("cp-method", signIn.method === "SSH_PASSWORD" && "warn-text")}>
+                            <span className={cn("cp-method", signIn.method === "SSH_PASSWORD" && "text-warn-text")}>
                                 {signIn.method === "SSH_PASSWORD" ? (
                                     <IconAlertTriangle aria-hidden="true" />
                                 ) : (
@@ -123,7 +123,7 @@ export function SshKeys({ computeId, view }: { computeId: string; view: ServerAc
             )}
             {notes.map((note) => (
                 <p key={note} className="cp-off-note">
-                    <IconAlertTriangle className="warn-text" aria-hidden="true" />
+                    <IconAlertTriangle className="text-warn-text" aria-hidden="true" />
                     {note}
                 </p>
             ))}

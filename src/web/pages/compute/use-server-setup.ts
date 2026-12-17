@@ -43,6 +43,8 @@ function useInstall(setup: Setup | undefined) {
 export function useServerSetup() {
     const queryClient = useQueryClient();
     const [setup, setSetup] = useState<Setup>();
+    // The last code asked for was refused: the change has shown its problem, and the page offers to ask again.
+    const [failed, setFailed] = useState(false);
     const request = useRef(0);
     useEffect(() => {
         return () => {
@@ -53,14 +55,20 @@ export function useServerSetup() {
     const begin = async (issue: () => Promise<IssuedSetup>) => {
         const version = ++request.current;
         setSetup(undefined);
+        setFailed(false);
         // A refused change has shown its problem already.
         const issued = await issue().catch(() => undefined);
-        if (!issued || request.current !== version) return;
+        if (request.current !== version) return;
+        if (!issued) {
+            setFailed(true);
+            return;
+        }
         setSetup({ computeId: issued.computeId, command: issued.installerCommand, setupCode: issued.setupCode });
     };
     const reset = () => {
         request.current += 1;
         setSetup(undefined);
+        setFailed(false);
     };
 
     const install = useInstall(setup);
@@ -72,5 +80,5 @@ export function useServerSetup() {
     }, [installed, queryClient]);
 
     const serverName = setup ? (install.data?.serverName ?? undefined) : undefined;
-    return { setup, steps, serverName, installed, begin, reset };
+    return { setup, failed, steps, serverName, installed, begin, reset };
 }

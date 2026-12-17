@@ -8,13 +8,13 @@ export function BlockingNotices({ view }: { view: Pick<TrafficBlockingView, "loc
         <>
             {view.lockdownOff && (
                 <p className="cp-off-note">
-                    <IconAlertTriangle className="warn-text" aria-hidden="true" />
+                    <IconAlertTriangle className="text-warn-text" aria-hidden="true" />
                     Lockdown is off, so the Servers block nothing. Turn on a lockdown to block visitors.
                 </p>
             )}
             {view.outdatedServers.length > 0 && (
                 <p className="cp-off-note">
-                    <IconAlertTriangle className="warn-text" aria-hidden="true" />
+                    <IconAlertTriangle className="text-warn-text" aria-hidden="true" />
                     Update the Server Agent on {view.outdatedServers.join(", ")}: blocking starts there once managed
                     maintenance updates it.
                 </p>

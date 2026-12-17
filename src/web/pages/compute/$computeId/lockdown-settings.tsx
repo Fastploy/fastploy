@@ -155,7 +155,7 @@ function LockdownLines({ servers, ssh }: { servers: ServerLockdownStatus[]; ssh:
                     <IconServer aria-hidden="true" />
                     <span className="mono">{server.name}</span>
                     <StatusWord tone={statusBadges[server.status].tone}>{statusBadges[server.status].label}</StatusWord>
-                    {server.error && <span className="danger-text">{server.error}</span>}
+                    {server.error && <span className="text-danger-text">{server.error}</span>}
                 </div>
             ))}
             {servers

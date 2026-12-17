@@ -75,7 +75,7 @@ export default function CountryBlocking({ computeId, view }: { computeId: string
             <BlockedChips selected={selected} onUnblock={toggle} />
             {viewerCountry && (
                 <p className="cp-warn-line">
-                    <IconAlertTriangle className="warn-text" aria-hidden="true" />
+                    <IconAlertTriangle className="text-warn-text" aria-hidden="true" />
                     You appear to be in {countryName(viewerCountry)}. Blocking it also blocks you from this Compute's
                     Apps; this dashboard stays reachable.
                 </p>
