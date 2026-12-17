@@ -254,7 +254,8 @@ function SortHead({
     const dir = sort?.key === column ? sort.dir : undefined;
     return (
         <th className={HEAD_CLASS[column]} aria-sort={dir === 1 ? "ascending" : dir === -1 ? "descending" : undefined}>
-            <span className="inline-flex items-center gap-2">
+            {/* The sort button reaches 6px past its text, so the help dot keeps a finger's room from it. */}
+            <span className="inline-flex items-center gap-3">
                 <button
                     type="button"
                     className="st-sort focus-visible:focus-ring"
