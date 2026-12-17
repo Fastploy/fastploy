@@ -9,7 +9,7 @@ import { TooltipProvider } from "@/web/components/ui/tooltip";
 
 vi.mock("@/web/components/breadcrumbs-setter", () => ({ default: () => null }));
 
-import AddServerPage, { freeComputeName } from "./page";
+import AddServerPage from "./page";
 
 afterEach(cleanup);
 
@@ -137,11 +137,9 @@ describe("Add Server", () => {
     });
 
     it("names a new Compute so it doesn't collide, and refuses a name a Compute has", async () => {
-        expect(freeComputeName([])).toBe("Production");
-        expect(freeComputeName(["production", "Production 2"])).toBe("Production 3");
-        renderPage([summary("fsn", "Production", 3)]);
+        renderPage([summary("fsn", "production", 3), summary("hel", "Production 2", 1)]);
         fireEvent.click(await screen.findByRole("radio", { name: /New Compute/ }));
-        expect((screen.getByLabelText("Compute name") as HTMLInputElement).value).toBe("Production 2");
+        expect((screen.getByLabelText("Compute name") as HTMLInputElement).value).toBe("Production 3");
         fireEvent.change(screen.getByLabelText("Compute name"), { target: { value: "production" } });
         fireEvent.click(screen.getByRole("button", { name: "Show command" }));
         expect(screen.getByText("A Compute already has this name.")).toBeTruthy();

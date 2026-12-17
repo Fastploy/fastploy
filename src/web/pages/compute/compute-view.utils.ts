@@ -121,7 +121,7 @@ export function serverStatus(server: ServerView, levels: UsageLevels): { tone: T
 }
 
 /** One line of the rollup, with the Servers it is about, which its link or tooltip names. */
-export type RollupPart = { tone: Tone; text: string; servers: ServerView[] };
+type RollupPart = { tone: Tone; text: string; servers: ServerView[] };
 
 export type Rollup = RollupPart & { also?: RollupPart };
 
@@ -229,7 +229,7 @@ export function addOutcome(count: number) {
  * What is wrong with a Server, in one line. Containers start only while the firewall works, so when neither does,
  * the firewall is named as the cause. Until its install sets up containerd, its containers cannot answer yet.
  */
-export function healthProblems(
+function healthProblems(
     server: Pick<
         ComputeServerModel,
         "memoryOk" | "diskOk" | "pidOk" | "runtimeHealthy" | "firewallOk" | "containerdVersion"

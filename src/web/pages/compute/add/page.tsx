@@ -114,7 +114,7 @@ type ComputeOption = { id: string; name: string; status: string; serverCount?: n
 type Created = { id: string; name: string };
 
 /** "Production", or the first "Production N" no Compute of the Organization has. */
-export function freeComputeName(taken: readonly string[]) {
+function freeComputeName(taken: readonly string[]) {
     const used = new Set(taken.map((name) => name.toLowerCase()));
     if (!used.has("production")) return "Production";
     let n = 2;
