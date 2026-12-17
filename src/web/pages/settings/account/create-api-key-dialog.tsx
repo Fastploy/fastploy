@@ -20,7 +20,7 @@ import {
     DialogHeader,
     DialogTitle,
 } from "@/web/components/ui/dialog";
-import { Form, FormControl, FormField, FormItem, FormLabel } from "@/web/components/ui/form";
+import { Form, FormField } from "@/web/components/ui/form";
 import { presentFailure } from "@/web/lib/api/problem-ui";
 import { useApiMutation } from "@/web/lib/api/use-api";
 import { useDateFormat } from "@/web/lib/hooks/use-date-format";
@@ -100,7 +100,7 @@ function NewKeyForm({
                     projectIds: data.projectIds,
                     environmentIds: [],
                     source: "SETTINGS",
-                } as never),
+                }),
             });
         } catch (error) {
             setProblem(presentFailure(error).summary);
@@ -139,23 +139,19 @@ function NewKeyForm({
                             control={form.control}
                             name="role"
                             render={({ field }) => (
-                                <FormItem className="gap-2">
-                                    <FormLabel asChild>
-                                        <span>Access</span>
-                                    </FormLabel>
-                                    <div role="radiogroup" aria-label="Access" className="st-access-opts">
+                                <fieldset className="grid gap-2">
+                                    <legend className="label mb-2">Access</legend>
+                                    <div className="st-access-opts">
                                         {restApiKeyRoleChoices.map(([role, label]) => (
                                             <label key={role} className="st-radio-card">
-                                                <FormControl>
-                                                    <input
-                                                        type="radio"
-                                                        className="radio"
-                                                        name={field.name}
-                                                        value={role}
-                                                        checked={field.value === role}
-                                                        onChange={() => field.onChange(role)}
-                                                    />
-                                                </FormControl>
+                                                <input
+                                                    type="radio"
+                                                    className="radio"
+                                                    name={field.name}
+                                                    value={role}
+                                                    checked={field.value === role}
+                                                    onChange={() => field.onChange(role)}
+                                                />
                                                 <span className="stack-2">
                                                     <span>{label}</span>
                                                     <span>{ROLE_REACH[role]}</span>
@@ -163,7 +159,7 @@ function NewKeyForm({
                                             </label>
                                         ))}
                                     </div>
-                                </FormItem>
+                                </fieldset>
                             )}
                         />
                         {projects.length > 0 && (

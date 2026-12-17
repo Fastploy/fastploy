@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
 import { createTestApi } from "@/__tests__/api-test-client";
 import { ApiProblem } from "@/shared/api/problem";
@@ -69,7 +69,7 @@ describe("CreateApiKeyDialog", () => {
     it("offers no Project list when there is nothing to limit to", () => {
         renderDialog([]);
         expect(screen.queryByText("Projects")).toBeNull();
-        expect(screen.getByRole("radiogroup", { name: "Access" })).toBeTruthy();
+        expect(screen.getByRole("group", { name: "Access" })).toBeTruthy();
         expect(screen.getByRole<HTMLInputElement>("radio", { name: /Full access/ }).checked).toBe(true);
     });
 });
@@ -111,4 +111,13 @@ describe("keyExpiresSoon", () => {
         expect(keyExpiresSoon(key(null), now)).toBe(false);
         expect(keyExpiresSoon(key(new Date("2026-12-10T00:00:00Z"), "CLI"), now)).toBe(false);
     });
+});
+
+it("names the Access choices as one group with no repeated ids", () => {
+    renderDialog([]);
+    const radios = within(screen.getByRole("group", { name: "Access" })).getAllByRole("radio");
+    expect(radios.length).toBeGreaterThan(1);
+    const ids = [...document.querySelectorAll("[id]")].map((element) => element.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    cleanup();
 });

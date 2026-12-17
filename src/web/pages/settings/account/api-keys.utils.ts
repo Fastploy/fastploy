@@ -1,7 +1,7 @@
 import { type RestApiKeyMetadata, restApiKeyRoleLabels } from "@/shared/model/rest-api-key.model";
 
 /** What a key may do and reach. */
-export function keySummary(key: RestApiKeyMetadata) {
+export function keySummary(key: Pick<RestApiKeyMetadata, "role" | "projectIds" | "environmentIds" | "source">) {
     const reach = key.environmentIds.length
         ? `${key.environmentIds.length} ${key.environmentIds.length === 1 ? "Environment" : "Environments"}`
         : key.projectIds.length
