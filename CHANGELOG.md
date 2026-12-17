@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.89.0](https://github.com/Fastploy/fastploy/compare/v0.88.0...v0.89.0) (2026-12-17)
+
+### Features
+
+* **ui:** the redesign's Domains, Compute, Settings, Platform console, sign-in and Docs ([#170](https://github.com/Fastploy/fastploy/issues/170)) ([f69f4b3](https://github.com/Fastploy/fastploy/commit/f69f4b346eae5bed6ea8c82384f82c40956119c7))
+
 ## [0.88.0](https://github.com/Fastploy/fastploy/compare/v0.87.1...v0.88.0) (2026-12-16)
 
 ### Features
