@@ -6,7 +6,8 @@ import type { TeamGroup, TeamMember } from "@/shared/contracts/app/team";
 import { memberGroupName } from "@/shared/model/role-extended.model";
 import { TooltipProvider } from "@/web/components/ui/tooltip";
 
-const mocks = vi.hoisted(() => ({ confirm: vi.fn(), deleteUser: vi.fn(), save: vi.fn() }));
+const mocks = vi.hoisted(() => ({ confirm: vi.fn(), deleteUser: vi.fn(), save: vi.fn(), setAccess: vi.fn() }));
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("@/web/lib/states/zustand.states", () => ({
     useConfirmDialog: (selector: (state: { openConfirmDialog: typeof mocks.confirm }) => unknown) =>
         selector({ openConfirmDialog: mocks.confirm }),
@@ -57,6 +58,7 @@ describe("UsersTable", () => {
         api = createTestApi();
         api.answer(appContracts.removeMember, ({ params }) => mocks.deleteUser(params.memberId));
         api.answer(appContracts.saveMember, ({ body }) => mocks.save(body));
+        api.answer(appContracts.setMembersAccess, ({ body }) => mocks.setAccess(body));
         vi.stubGlobal(
             "ResizeObserver",
             class {
@@ -146,5 +148,82 @@ describe("UsersTable", () => {
         expect(screen.getByText("admin@example.com")).toBeTruthy();
         rerender(<UsersTable users={[admin, member]} userGroups={groups} session={session} query="zed" />);
         expect(screen.getByText("No member's name or email holds “zed”.")).toBeTruthy();
+    });
+
+    const ops = person({
+        id: "u5",
+        memberId: "u5",
+        email: "ops@example.com",
+        name: "Omar Ops",
+        userGroupId: "g-ops",
+        userGroup: { name: "Ops" },
+        createdAt: new Date("2025-01-01T00:00:00Z"),
+    });
+    const names = () =>
+        screen
+            .getAllByRole("row")
+            .slice(1)
+            .map((row) => row.querySelector(".st-c-who .stack-2 > span")?.firstChild?.textContent);
+
+    it("picks members, never the Owner or oneself, and gives them one access together", async () => {
+        mocks.setAccess.mockReturnValue(undefined);
+        render(<UsersTable users={[owner, admin, member, ops]} userGroups={groups} session={session} />, { wrapper });
+        expect(screen.queryByRole("checkbox", { name: "Pick owner@example.com" })).toBeNull();
+        expect(screen.queryByRole("checkbox", { name: "Pick Ada Admin" })).toBeNull();
+        fireEvent.click(screen.getByRole("checkbox", { name: "Pick every member shown" }));
+        const bar = screen.getByRole("toolbar", { name: "Picked members" });
+        expect(within(bar).getByText("2 members picked")).toBeTruthy();
+        fireEvent.keyDown(within(bar).getByRole("button", { name: /Change access/ }), { key: "Enter" });
+        fireEvent.click(await screen.findByRole("menuitem", { name: "Admin" }));
+        await waitFor(() => expect(mocks.setAccess).toHaveBeenCalledWith({ userIds: ["u2", "u5"], access: "admin" }));
+        await waitFor(() => expect(screen.queryByRole("toolbar", { name: "Picked members" })).toBeNull());
+    });
+
+    it("removes the picked members after one confirmation, and stops at the first refusal", async () => {
+        mocks.confirm.mockResolvedValue(true);
+        mocks.deleteUser.mockImplementation((id: string) => {
+            if (id === "u5") throw new Error("refused");
+        });
+        render(<UsersTable users={[admin, member, ops]} userGroups={groups} session={session} />, { wrapper });
+        fireEvent.click(screen.getByRole("checkbox", { name: "Pick Mia Member" }));
+        fireEvent.click(screen.getByRole("checkbox", { name: "Pick Omar Ops" }));
+        fireEvent.click(
+            within(screen.getByRole("toolbar", { name: "Picked members" })).getByRole("button", { name: "Remove" }),
+        );
+        await waitFor(() =>
+            expect(mocks.confirm).toHaveBeenCalledWith(expect.objectContaining({ title: "Remove 2 members?" })),
+        );
+        await waitFor(() => expect(mocks.deleteUser).toHaveBeenCalledTimes(2));
+        // One was refused, so the picked members stay picked to try again.
+        expect(screen.getByRole("toolbar", { name: "Picked members" })).toBeTruthy();
+    });
+
+    it("filters by access and says when nobody has it", () => {
+        const { rerender } = render(
+            <UsersTable users={[owner, admin, member, ops]} userGroups={groups} session={session} access="g-ops" />,
+            { wrapper },
+        );
+        expect(names()).toEqual(["Omar Ops"]);
+        rerender(
+            <UsersTable users={[owner, admin, member, ops]} userGroups={groups} session={session} access="owner" />,
+        );
+        expect(names()).toEqual(["owner@example.com"]);
+        rerender(<UsersTable users={[member]} userGroups={groups} session={session} access="admin" />);
+        expect(screen.getByText("No member has this access.")).toBeTruthy();
+    });
+
+    it("sorts by any column: ascending, descending, then back to the Team's order", () => {
+        render(<UsersTable users={[member, ops, admin]} userGroups={groups} session={session} />, { wrapper });
+        expect(names()).toEqual(["Mia Member", "Omar Ops", "Ada Admin"]);
+        const member_ = screen.getByRole("button", { name: "Member" });
+        fireEvent.click(member_);
+        expect(names()).toEqual(["Ada Admin", "Mia Member", "Omar Ops"]);
+        expect(member_.closest("th")?.getAttribute("aria-sort")).toBe("ascending");
+        fireEvent.click(member_);
+        expect(names()).toEqual(["Omar Ops", "Mia Member", "Ada Admin"]);
+        fireEvent.click(member_);
+        expect(names()).toEqual(["Mia Member", "Omar Ops", "Ada Admin"]);
+        fireEvent.click(screen.getByRole("button", { name: "Joined" }));
+        expect(names()[0]).toBe("Omar Ops");
     });
 });

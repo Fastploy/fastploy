@@ -65,7 +65,7 @@ it("sorts by a text column and remembers the sort and the columns for the next v
         screen
             .getAllByRole("row")
             .slice(1)
-            .map((row) => row.cells[0]?.textContent);
+            .map((row) => row.querySelector("td")?.textContent);
     expect(names()).toEqual(["Beta", "Alpha"]);
     fireEvent.click(screen.getByRole("button", { name: "Name" }));
     expect(names()).toEqual(["Alpha", "Beta"]);
