@@ -6,7 +6,7 @@ import {
     type OperatorMaintenanceView,
 } from "@/shared/model/maintenance.model";
 import EmptyState from "@/web/components/custom/empty-state";
-import { MoreRows } from "@/web/components/custom/more-rows";
+import { MoreRows } from "@/web/components/custom/list-limit";
 import { ConsoleSection, HelpDot, StateMark, Tip, When, Word } from "../../console-ui";
 
 type Mark = "off" | "check" | "cross" | "busy";

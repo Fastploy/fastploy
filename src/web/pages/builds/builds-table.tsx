@@ -14,6 +14,7 @@ import type { GlobalBuildJobModel } from "@/shared/model/global-build-job.model"
 import { appPath } from "@/shared/utils/dashboard-paths.utils";
 import EmptyState from "@/web/components/custom/empty-state";
 import { ErrorBlock } from "@/web/components/custom/error-block";
+import { useLoadMore } from "@/web/components/custom/list-limit";
 import { ProductIcon } from "@/web/components/custom/product-icons";
 import { RelativeTime } from "@/web/components/custom/relative-time";
 import { Button } from "@/web/components/ui/button";
@@ -37,8 +38,6 @@ import { Toast } from "@/web/lib/utils/toast.utils";
 import { type Filters, filterBuilds, isFiltered } from "../deployments/deployments-filters";
 import { BuildLogsDialog } from "./build-logs-dialog";
 
-/** Builds show 25 at a time, as the design pages its list. */
-const BUILDS_PAGE = 25;
 const SKELETON_ROWS = ["a", "b", "c", "d"];
 
 function buildDuration(item: GlobalBuildJobModel) {
@@ -321,7 +320,7 @@ function BuildsEmpty({ filtered, onClear }: { filtered: boolean; onClear: () => 
 function BuildsList({ rows, onLogs }: { rows: GlobalBuildJobModel[]; onLogs: (build: GlobalBuildJobModel) => void }) {
     const { permissions } = usePermissions();
     const stopBuild = useStopBuild();
-    const [shown, setShown] = useState(BUILDS_PAGE);
+    const { items, foot } = useLoadMore(rows);
     return (
         <>
             <div className="list-group">
@@ -334,7 +333,7 @@ function BuildsList({ rows, onLogs }: { rows: GlobalBuildJobModel[]; onLogs: (bu
                     <span className="num">Duration</span>
                 </div>
                 <ul aria-label="Builds">
-                    {rows.slice(0, shown).map((item) => (
+                    {items.map((item) => (
                         <BuildRow
                             key={item.name}
                             item={item}
@@ -345,17 +344,7 @@ function BuildsList({ rows, onLogs }: { rows: GlobalBuildJobModel[]; onLogs: (bu
                     ))}
                 </ul>
             </div>
-            {rows.length > shown && (
-                <div className="list-foot">
-                    <span>
-                        Showing {shown} of {rows.length}
-                    </span>
-                    <span className="grow" />
-                    <Button size="sm" variant="outline" onClick={() => setShown(shown + BUILDS_PAGE)}>
-                        Load more
-                    </Button>
-                </div>
-            )}
+            {foot}
         </>
     );
 }

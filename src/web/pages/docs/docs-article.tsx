@@ -6,7 +6,7 @@ import { Link } from "@/web/components/ui/link";
 import { docsPageIcon } from "./docs-icons";
 import { renderMarkdown } from "./docs-markdown";
 import { DocsMenu, DocsToc, useReadingHeading } from "./docs-nav";
-import { DOCS_PAGES, type DocsPage, docsPath } from "./docs-pages";
+import { DOCS_PAGES, type DocsPage, docsMarkdownQuery, docsPath } from "./docs-pages";
 
 function Pager({ page }: { page: DocsPage }) {
     const index = DOCS_PAGES.indexOf(page);
@@ -29,27 +29,12 @@ function Pager({ page }: { page: DocsPage }) {
     );
 }
 
-/** The page's Markdown, as `public/docs` serves it to agents; it changes only with a release. */
-async function fetchDocsMarkdown(slug: string) {
-    const response = await fetch(`/docs/${slug}.md`);
-    if (!response.ok) throw new Error(`The docs page ${slug} answered ${response.status}.`);
-    return response.text();
-}
-
 /**
  * One page of the docs: the nav of every page beside it, with this page's sections under its name, and the page's
  * group above its title.
  */
 export function DocsArticle({ page }: { page: DocsPage }) {
-    const {
-        data: markdown,
-        isError,
-        refetch,
-    } = useQuery({
-        queryKey: ["docs", page.slug],
-        queryFn: () => fetchDocsMarkdown(page.slug),
-        staleTime: Number.POSITIVE_INFINITY,
-    });
+    const { data: markdown, isError, refetch } = useQuery(docsMarkdownQuery(page.slug));
     useEffect(() => {
         document.title = `${page.title} · Fastploy docs`;
     }, [page]);
@@ -66,8 +51,8 @@ export function DocsArticle({ page }: { page: DocsPage }) {
     return (
         <div className="docs dc-article">
             <BreadcrumbSetter items={crumbs} />
-            {/* The nav comes with the page's sections, so they never push the pages below them down. */}
-            {rendered && <DocsToc current={page} headings={headings} reading={reading} />}
+            {/* A switch waits for the text, so its sections come with the nav; a first load adds them after. */}
+            <DocsToc current={page} headings={headings} reading={reading} />
             <article className="dc-prose">
                 <DocsMenu current={page} />
                 <div className="dc-kicker">

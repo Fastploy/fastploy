@@ -2,7 +2,7 @@ import {
     IconBrandDiscordFilled as DiscordIcon,
     IconPencil as EditIcon,
     IconKey as KeyIcon,
-    IconCirclePlusFilled as PlusIcon,
+    IconPlus as PlusIcon,
     IconSend as SendIcon,
     IconBrandSlack as SlackIcon,
     IconTrash as TrashIcon,
@@ -14,11 +14,11 @@ import { type NotificationWebhookViewModel, notificationEventLabels } from "@/sh
 import { CopyButton } from "@/web/components/custom/copy-button";
 import EmptyState from "@/web/components/custom/empty-state";
 import { LearnMore } from "@/web/components/custom/learn-more";
+import { useShowAll } from "@/web/components/custom/list-limit";
 import { Button } from "@/web/components/ui/button";
 import { DialogBody, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/web/components/ui/dialog";
 import { DropdownMenuItem, DropdownMenuSeparator } from "@/web/components/ui/dropdown-menu";
 import { useApiMutation } from "@/web/lib/api/use-api";
-import { usePagedItems } from "@/web/lib/hooks/use-paged-items";
 import { useDialogContext } from "@/web/lib/states/dialog-context";
 import { useConfirmDialog, useDialog } from "@/web/lib/states/zustand.states";
 import { Actions } from "@/web/lib/utils/actions.utils";
@@ -36,7 +36,7 @@ export default function NotificationWebhooks({
     webhooks: NotificationWebhookViewModel[];
     environments: WebhookEnvironment[];
 }) {
-    const paged = usePagedItems(webhooks);
+    const paged = useShowAll(webhooks, { limit: 5, noun: "webhooks" });
     return (
         <SetSection
             id="webhooks"
@@ -61,7 +61,7 @@ export default function NotificationWebhooks({
                     {paged.items.map((webhook) => (
                         <WebhookRow key={webhook.id} webhook={webhook} environments={environments} />
                     ))}
-                    {paged.pager}
+                    {paged.more}
                 </div>
             )}
             <div>

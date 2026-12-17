@@ -128,28 +128,25 @@ All in `src/web/lib/states/zustand.states.ts`.
 
 Select slices (`useDialog((state) => state.openDialog)`); outside React read a store with its `getState()`, such as `useDialog.getState()`.
 
-## Data tables
+## Tables and long lists
 
-`SimpleDataTable` (`src/web/components/custom/simple-data-table.tsx`). Columns are tuples `[accessorKey, header, visibleByDefault, renderCell?]`:
+A table is `Table` with its parts (`src/web/components/ui/table.tsx`), which draws the design's `.data-table`. How long
+any list gets is one rule (`docs/design-system.md`, "Lists: how long they get"), drawn by `list-limit.tsx`:
 
 ```tsx
-<SimpleDataTable
-    tableIdentifier="users"
-    emptyTitle="No users yet"
-    columns={[
-        ["email", "Email", true],
-        ["createdAt", "Created", true, (item) => formatDateTime(item.createdAt)],
-    ]}
-    data={users}
-    toolbar={inviteButton}
-    actionCol={(item) => <UserActions user={item} />}
-/>
+// A list inside a card: 5, then "Show all 12 connections" in place.
+const connections = useShowAll(data.connections, { limit: SUMMARY_ROWS, noun: "connections" });
+<ul>{connections.items.map((item) => <ConnectionRow key={item.id} connection={item} />)}</ul>
+{connections.more}
+
+// A list that is the page: 25, then "Showing 25 of 312" and Load more.
+const users = useLoadMore(data.users, { noun: "users" });
+<TableBody>{users.items.map((user) => <UserRow key={user.id} user={user} />)}</TableBody>
+{users.foot}
 ```
 
-Props: `toolbar`, `tableIdentifier`, `hideSearchBar`, `showSelectCheckbox`, `onItemClick`, `onItemClickLink`, `actionCol`, `onRowSelectionUpdate`, `columnFilters`, `emptyTitle`, `emptyDescription`.
-
-- Search shows only above eight rows, when rows exceed a page, or while filtered; pagination only when rows exceed a page.
-- `localStorage` keeps sorting, column visibility, page size; `sessionStorage` keeps search and page index. The key is `tableIdentifier`, else the pathname.
+A list read from the API a page at a time (`useApiInfiniteQuery`) reads `LOAD_MORE_STEP` rows per page and draws
+`ListFoot` with `onMore={fetchNextPage}`.
 
 ## Dialogs
 

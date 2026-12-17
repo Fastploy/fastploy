@@ -14,6 +14,7 @@ import { appContracts } from "@/shared/contracts/app";
 import type { ProjectSummary as ProjectSummaryModel } from "@/shared/contracts/app/projects";
 import { ConfirmByName } from "@/web/components/custom/confirm-by-name";
 import EmptyState from "@/web/components/custom/empty-state";
+import { useLoadMore } from "@/web/components/custom/list-limit";
 import { ProductIcon } from "@/web/components/custom/product-icons";
 import { SearchInput } from "@/web/components/custom/search-input";
 import { Button } from "@/web/components/ui/button";
@@ -38,7 +39,6 @@ import { StatusBadge } from "@/web/components/ui/status-badge";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/web/components/ui/tooltip";
 import { presentFailure } from "@/web/lib/api/problem-ui";
 import { useApiMutation } from "@/web/lib/api/use-api";
-import { usePagedItems } from "@/web/lib/hooks/use-paged-items";
 import { Actions } from "@/web/lib/utils/actions.utils";
 import {
     documentCookies,
@@ -47,6 +47,7 @@ import {
     readProjectsView,
     rememberPref,
 } from "@/web/lib/utils/browser-prefs.utils";
+import { LOAD_MORE_GRID_STEP, LOAD_MORE_STEP } from "@/web/lib/utils/list-limit.utils";
 import { Toast } from "@/web/lib/utils/toast.utils";
 import { cn } from "@/web/lib/utils/utils";
 import { AddServerLink } from "../compute/add-server-link";
@@ -120,7 +121,7 @@ export default function ProjectsList({
                         </SegmentedControl>
                     </div>
                     <ProjectCards
-                        // Cards page by twelve and rows by ten, so the pager starts over with the view.
+                        // Cards load 24 at a time and rows 25, so Load more starts over with the view.
                         key={view}
                         projects={filteredProjects}
                         apps={apps}
@@ -288,7 +289,7 @@ function ProjectCards({
     canDelete: boolean;
     onDeleteWithoutBackup: DeleteWithoutBackup;
 }) {
-    const paged = usePagedItems(projects, { grid: view === "cards" });
+    const paged = useLoadMore(projects, { step: view === "cards" ? LOAD_MORE_GRID_STEP : LOAD_MORE_STEP });
     if (projects.length === 0)
         return (
             <div className="empty">
@@ -314,7 +315,7 @@ function ProjectCards({
                     </li>
                 ))}
             </ul>
-            {paged.pager}
+            {paged.foot}
         </div>
     );
 }

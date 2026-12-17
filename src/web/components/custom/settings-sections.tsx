@@ -241,8 +241,8 @@ function SectionIndex({
                 className={cn(
                     "sticky space-y-1 overflow-y-auto overscroll-contain",
                     stickyOffset
-                        ? "top-[calc(var(--settings-sticky-top,0px)+5.5rem)] max-h-[calc(100dvh-var(--settings-sticky-top,0px)-6.5rem)]"
-                        : "top-[calc(var(--settings-sticky-top,0px)+1rem)] max-h-[calc(100dvh-var(--settings-sticky-top,0px)-2rem)]",
+                        ? "top-[calc(var(--settings-sticky-top,0px)+5.5rem)] max-h-[calc(100dvh-var(--topbar)-var(--settings-sticky-top,0px)-7.5rem)]"
+                        : "top-[calc(var(--settings-sticky-top,0px)+1rem)] max-h-[calc(100dvh-var(--topbar)-var(--settings-sticky-top,0px)-3rem)]",
                 )}
             >
                 {sections.map(({ id, title, indexGroup }, index) => (

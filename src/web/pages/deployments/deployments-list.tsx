@@ -3,20 +3,20 @@ import { appContracts } from "@/shared/contracts/app";
 import { deploymentTriggerZodModel } from "@/shared/model/deployment-info.model";
 import EmptyState from "@/web/components/custom/empty-state";
 import { ErrorBlock } from "@/web/components/custom/error-block";
+import { ListFoot } from "@/web/components/custom/list-limit";
 import { ProductIcon } from "@/web/components/custom/product-icons";
 import { Button } from "@/web/components/ui/button";
-import { Loader } from "@/web/components/ui/loader";
 import { Skeleton } from "@/web/components/ui/skeleton";
 import { presentFailure } from "@/web/lib/api/problem-ui";
 import { useApiInfiniteQuery } from "@/web/lib/api/use-api";
 import { useDateFormat } from "@/web/lib/hooks/use-date-format";
 import { usePermissions } from "@/web/lib/permissions/use-permissions";
+import { LOAD_MORE_STEP } from "@/web/lib/utils/list-limit.utils";
 import { deploymentOrigin } from "@/web/pages/project/app/$appId/overview/deployments.utils";
 import { dayLabel, groupByDay, isRequestedRebuild } from "./deployment-history.utils";
 import { DeploymentListItem, type DeploymentListRow } from "./deployment-row";
 import { useDeployingApps, useDeploymentCommands } from "./deployment-row-actions";
 import { deploymentsQuery, type Filters, isFiltered } from "./deployments-filters";
-import { DEPLOYMENTS_PAGE_SIZE } from "./deployments-paging";
 
 /** How long the search waits after the last key before it asks the API. */
 const SEARCH_DELAY_MS = 250;
@@ -67,7 +67,7 @@ function DeploymentsSkeleton() {
 export default function DeploymentsList({ filters, onClear }: { filters: Filters; onClear: () => void }) {
     const search = useDebounced(filters.search.trim());
     const list = useApiInfiniteQuery(appContracts.listDeployments, {
-        query: { limit: DEPLOYMENTS_PAGE_SIZE, ...deploymentsQuery(filters, search) },
+        query: { limit: LOAD_MORE_STEP, ...deploymentsQuery(filters, search) },
     });
     const rows = useMemo(() => list.data?.pages.flatMap(({ items }) => items.map(listRow)) ?? [], [list.data]);
     if (list.error) return <ErrorBlock presentation={presentFailure(list.error)} />;
@@ -76,24 +76,11 @@ export default function DeploymentsList({ filters, onClear }: { filters: Filters
         <div>
             <DeploymentDays rows={rows} filtered={isFiltered(filters)} onClear={onClear} />
             {list.hasNextPage && (
-                <div className="list-foot">
-                    <span>Showing {rows.length}</span>
-                    <span className="grow" />
-                    <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={list.isFetchingNextPage}
-                        onClick={() => void list.fetchNextPage()}
-                    >
-                        {list.isFetchingNextPage ? (
-                            <>
-                                <Loader size="sm" /> Loading
-                            </>
-                        ) : (
-                            "Load more"
-                        )}
-                    </Button>
-                </div>
+                <ListFoot
+                    shown={rows.length}
+                    loading={list.isFetchingNextPage}
+                    onMore={() => void list.fetchNextPage()}
+                />
             )}
         </div>
     );

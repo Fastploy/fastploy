@@ -494,21 +494,20 @@ always over the page. `globals.css` sets this on every element ("Scrollbars"), a
 
 ## Lists: how long they get
 
-With `onItemClickLink` or `onItemClick`, a `SimpleDataTable` row is one target: its first column
-becomes a link or button that covers the row, and other controls in the row sit above it. Put the
-row's name column first. In a container narrower than 36rem the rows stack into cards: the first
-column as the title, the other columns as labelled lines.
-
-One rule, so moving between pages never changes how a list behaves:
+One rule, so moving between pages never changes how a list behaves (DESIGN.md, "When things
+grow"). The parts live in `src/web/components/custom/list-limit.tsx`, the numbers in
+`src/web/lib/utils/list-limit.utils.ts`:
 
 - **A list never scrolls inside a capped height.** The page scrolls. Only floating layers (menus,
   popovers, dropdowns), logs, terminals and code output scroll in place. `yarn lint:design` fails
   on `max-h-*` with `overflow-auto` in one class string (`capped-scroll`); a real exception goes on
   the allowlist with its reason.
-- **A list that grows pages, 10 rows at a time.** Tables use `SimpleDataTable`; any other list
-  uses `usePagedItems(items)`, and a grid of cards `usePagedItems(items, { grid: true })` (12, which
-  fills rows of 2, 3 or 4). Both draw the one `Pager` and show it only when there is a second page.
-  Sizes live in `src/web/lib/utils/pagination.utils.ts`.
+- **A list where it sits** (a card's connections, a schedule's Backups, a Stack's Apps) shows its
+  first 5, then a "Show all N" row that opens the rest in place: `useShowAll(items, { limit, noun })`,
+  or `MoreRows` for rows already drawn. It folds only when at least two rows would hide.
+- **A list that is the page** (Projects, Users, Alerts, Builds, Deployments) shows 25, cards 24
+  (rows of 2, 3 or 4), then the `.list-foot` "Showing 25 of 312" and Load more: `useLoadMore(items)`,
+  or `ListFoot` for a list read from the API a page at a time (25 per read).
 - **A summary on another page shows `SUMMARY_ROWS` (5) rows** and a "View all" link in its
   `PageSection` `actions` slot, never a scroll box.
 - **A row is one tap target.** Give the row's main link `LIST_ROW_LINK` and the row `relative`;
@@ -531,8 +530,6 @@ their live state, then Recent Deployments beside Compute and Busiest Apps. See "
   form is dirty, so a page at rest shows no Save buttons. Reset the form to its saved values on
   success so the footer goes away again.
 - `PageSection` groups related cards under one heading inside a page or tab.
-- `SimpleDataTable` shows search only for lists longer than eight rows (or ones that page or
-  are filtered), and pagination only when rows exceed a page.
 
 ## Forms
 
@@ -606,7 +603,7 @@ the Account, General and Notifications settings pages, so no card sits inside th
 `src/web/components/ui/` holds shadcn/Radix primitives. `src/web/components/custom/` holds composed
 product components. Reach for an existing composed component before building one:
 `StatusBadge`, `Surface`, `EmptyState`, `Kpi`, `PageShell`, `PageHeader`, `PublicPage`,
-`SimpleDataTable`, `SubmitButton`, `Loader`. A key to press is a `Kbd` keycap.
+`Table`, `ListRow`, `SubmitButton`, `Loader`. A key to press is a `Kbd` keycap.
 
 The primitives draw the redesign's own component classes. `src/web/design-components.css` is the
 mockup's `assets/ui.css`, ported and imported into Tailwind's `components` layer, so a utility on
@@ -668,9 +665,9 @@ Every page follows these, so the product reads as one surface:
 
 - **Page top.** `PageHeader` with a title and at most one short description; one primary action.
   A description never lists the sections below it.
-- **Lists.** Tables of records (Deployments, Builds, Backups activity, Team, Domains with many
-  rows) use `SimpleDataTable`: search above 8 rows, paging at 10. Short lists inside a card use
-  `ListRow`. No other list shapes.
+- **Lists.** Tables of records (Deployments, Builds, Team, API keys) use `Table` (the design's
+  `.data-table`); short lists inside a card use `ListRow`. No other list shapes. How long they get
+  is the one rule in "Lists: how long they get".
 - **Many of a thing.** Once a page can hold more than a handful of items (Domains, Projects,
   Compute), it is a dense list with one row per item and details on demand (a row opens a sheet
   or expands), not a stack of tall cards.

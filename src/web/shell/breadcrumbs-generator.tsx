@@ -1,4 +1,4 @@
-import { IconLayoutSidebarLeftExpandFilled as Expand, IconSelector as Selector } from "@tabler/icons-react";
+import { IconMenu2 as Menu, IconSelector as Selector } from "@tabler/icons-react";
 import { Fragment, useEffect } from "react";
 import { DeploymentActivityButton } from "@/web/components/custom/deployment-activity-panel";
 import {
@@ -56,7 +56,7 @@ function Crumb({ crumb, here }: { crumb: Breadcrumb; here: boolean }) {
 }
 
 /**
- * The design's top bar on every page: on a phone the button to the sidebar, the trail with slashes, the page's own
+ * The design's top bar on every page: on a phone the menu button that opens the sidebar, the trail with slashes, the page's own
  * trail controls, and the deploy activity at the end. A phone shows only the page's own crumb.
  */
 export function BreadcrumbsGenerator() {
@@ -77,7 +77,7 @@ export function BreadcrumbsGenerator() {
                 className="icon-btn sm menu-toggle focus-visible:focus-ring"
                 onClick={toggleSidebar}
             >
-                <Expand aria-hidden />
+                <Menu aria-hidden />
             </button>
             <nav className="crumbs" aria-label="Breadcrumb">
                 {breadcrumbs?.map((crumb, index) => (

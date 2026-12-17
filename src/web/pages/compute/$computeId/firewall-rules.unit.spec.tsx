@@ -162,15 +162,16 @@ it("adds a rule for every Server, warning before a database port faces the whole
     await waitFor(() => expect(mocks.toastSuccess).toHaveBeenCalledWith("Firewall rule added"));
 });
 
-it("pages more than ten rules", () => {
+it("shows five rules, then all of them on request", () => {
     const rules = Array.from({ length: 11 }, (_, index) => ({
         ...view().rules[1],
         id: `rule-${index}`,
         label: `Rule ${index}`,
     }));
     render(<FirewallRules computeId="compute-1" reported={[]} view={view({ rules })} />);
-    expect(screen.getAllByText(/^Rule \d+$/)).toHaveLength(10);
-    expect(screen.getByText("Page 1 of 2")).toBeTruthy();
+    expect(screen.getAllByText(/^Rule \d+$/)).toHaveLength(5);
+    fireEvent.click(screen.getByRole("button", { name: "Show all 11 rules" }));
+    expect(screen.getAllByText(/^Rule \d+$/)).toHaveLength(11);
 });
 
 const reportedServer = (overrides: Partial<ServerSecurityView> = {}): ServerSecurityView => ({

@@ -3,7 +3,7 @@ import type { OutputOf } from "@/shared/api/client";
 import type { appContracts } from "@/shared/contracts/app";
 import { computeFleetStatus } from "@/shared/status/compute";
 import EmptyState from "@/web/components/custom/empty-state";
-import { MoreRows } from "@/web/components/custom/more-rows";
+import { MoreRows } from "@/web/components/custom/list-limit";
 import { Link } from "@/web/components/ui/link";
 import { ListRowGroup } from "@/web/components/ui/list-row";
 import { useDateFormat } from "@/web/lib/hooks/use-date-format";

@@ -294,15 +294,22 @@
     gap: 10px;
     min-width: 0;
 }
+/* An Environment's line is a link of its own over the row's: it opens that Environment, not the default one. */
 .board-row .env {
+    position: relative;
+    z-index: var(--z-raised);
     display: grid;
     grid-template-columns: 82px minmax(0, 1fr);
     align-items: center;
     gap: 12px;
+    border-radius: var(--r-sm);
 }
 .board-row .env-name {
     font-size: var(--t-12);
     color: var(--ink-3);
+}
+.board-row .env:hover .env-name {
+    color: var(--ink);
 }
 .board-row .env-more {
     font-size: var(--t-12);
@@ -2597,8 +2604,76 @@ button.stat[aria-selected="true"] .stat-label {
 }
 .backups .bk-run-list {
     border-radius: var(--r-md);
+    background: var(--raised);
     box-shadow: 0 0 0 1px var(--line);
     overflow: hidden;
+}
+.backups :is(.bk-list, .bk-run-list) > .more-row {
+    border-top: 1px solid var(--line);
+}
+/* One Backup: its dot, when, its facts, a failure in full; Restore and ⋯ under the pointer */
+.backups .run {
+    display: grid;
+    grid-template-columns: 8px minmax(0, 1fr) auto;
+    gap: calc(var(--spacing) * 3);
+    align-items: start;
+    padding: 9px 10px 9px 12px;
+}
+.backups .run + .run {
+    border-top: 1px solid var(--line);
+}
+.backups .run:hover {
+    background: var(--hover);
+}
+.backups .run-dot {
+    width: 7px;
+    height: 7px;
+    margin-top: 6px;
+    border-radius: 50%;
+    background: var(--ink-4);
+}
+.backups .run-dot.success {
+    background: var(--ok);
+}
+.backups .run-dot.destructive {
+    background: var(--danger);
+}
+.backups .run-dot.warning {
+    background: var(--warn);
+}
+.backups .run-dot.info {
+    background: var(--info);
+}
+.backups .run .when {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: calc(var(--spacing) * 2);
+    font-size: var(--t-13);
+    font-weight: 500;
+    color: var(--ink);
+    font-variant-numeric: tabular-nums;
+}
+.backups .run .facts-line {
+    font-size: var(--t-12);
+    color: var(--ink-3);
+}
+.backups .run .problem {
+    font-size: var(--t-12);
+    color: var(--danger-text);
+    overflow-wrap: anywhere;
+}
+.backups .run-actions {
+    display: flex;
+    align-items: center;
+    gap: calc(var(--spacing) * 1);
+    opacity: 0;
+    transition: opacity var(--fast);
+}
+.backups .run:hover .run-actions,
+.backups .run:focus-within .run-actions,
+.backups .run:has([data-state="open"]) .run-actions {
+    opacity: 1;
 }
 .backups .bk-activity-note {
     margin-top: calc(var(--spacing) * 4);
@@ -2682,7 +2757,8 @@ button.stat[aria-selected="true"] .stat-label {
     height: calc(var(--spacing) * 3.5);
 }
 @media (hover: none) {
-    .backups .bk-acts {
+    .backups .bk-acts,
+    .backups .run-actions {
         opacity: 1;
     }
     .backups .bk-rest:has(~ .bk-acts) {
@@ -2693,13 +2769,15 @@ button.stat[aria-selected="true"] .stat-label {
     .backups .bk-sched {
         grid-template-columns: minmax(0, 1fr) auto;
     }
-    .backups .bk-acts {
+    .backups .bk-acts,
+    .backups .run-actions {
         opacity: 1;
     }
     .backups .bk-rest:has(~ .bk-acts) {
         display: none;
     }
-    .backups .bk-act-label {
+    /* The row's buttons wait in its ⋯ menu, which holds them too */
+    .backups .bk-act {
         display: none;
     }
 }
@@ -2738,9 +2816,6 @@ button.stat[aria-selected="true"] .stat-label {
     }
     .backups .bk-next-narrow {
         display: inline;
-    }
-    .backups .bk-acts > :not(:last-child) {
-        display: none;
     }
     .backups .bk-runs {
         padding-left: calc(var(--spacing) * 2.5);
@@ -6489,14 +6564,14 @@ button.stat[aria-selected="true"] .stat-label {
 }
 .docs .dc-toc {
     position: sticky;
-    top: calc(var(--topbar) + 24px);
+    top: 24px;
     display: grid;
     gap: 1px;
     font-size: var(--t-13);
 }
 /* A nav taller than the window scrolls on its own, so its last pages stay in reach */
 .docs.dc-article > .dc-toc {
-    max-height: calc(100svh - var(--topbar) - 48px);
+    max-height: calc(100dvh - var(--topbar) - 64px);
     overflow-y: auto;
     overscroll-behavior: contain;
     scrollbar-width: thin;
@@ -6622,14 +6697,14 @@ button.stat[aria-selected="true"] .stat-label {
     font-size: var(--t-20);
     font-weight: 600;
     color: var(--ink);
-    scroll-margin-top: calc(var(--topbar) + 24px);
+    scroll-margin-top: 24px;
 }
 .docs .dc-copy h3 {
     margin: 28px 0 8px;
     font-size: var(--t-16);
     font-weight: 600;
     color: var(--ink);
-    scroll-margin-top: calc(var(--topbar) + 24px);
+    scroll-margin-top: 24px;
 }
 .docs .dc-copy :is(h2, h3) a {
     color: inherit;

@@ -3,17 +3,18 @@
  * content panel inset with one hairline, the top bar, the ⌘K palette and the generative avatars. Imported into
  * Tailwind's components layer after design-components.css, so utilities still win.
  *
- * Two differences from the mockup, both so the page keeps scrolling the document (sticky headers, scroll
- * restoration and the browser's own find all rely on it): the sidebar sticks to the viewport instead of the frame
- * being one screen tall, and the content panel clips sideways instead of scrolling itself. The phone breakpoint is
- * the product's 767px, so the shell turns into a drawer exactly where the pages' own `md:` layouts change.
+ * As in the mockup, the frame is one screen tall and never scrolls: the sidebar stands still and keeps its rounded
+ * panel beside it, and only the page under the top bar scrolls (`.content`, which the router restores and resets).
+ * The phone breakpoint is the product's 767px, so the shell turns into a drawer exactly where the pages' own `md:`
+ * layouts change.
  */
 
 .app {
     position: relative;
     display: grid;
     grid-template-columns: var(--sidebar) minmax(0, 1fr);
-    min-height: 100svh;
+    height: 100dvh;
+    overflow: hidden;
     background: var(--frame);
 }
 .app[data-sidebar="rail"] {
@@ -79,9 +80,6 @@
 
 /* Sidebar */
 .sidebar {
-    position: sticky;
-    top: 0;
-    height: 100svh;
     display: flex;
     flex-direction: column;
     min-height: 0;
@@ -388,25 +386,44 @@
     display: flex;
     flex-direction: column;
     min-width: 0;
-    min-height: calc(100svh - 16px);
+    min-height: 0;
     margin: 8px 8px 8px 0;
     border-radius: var(--r-card);
     background: var(--panel);
     box-shadow: 0 0 0 1px var(--line);
-    overflow-x: clip;
+    overflow: hidden;
     position: relative;
 }
+/* The page under the top bar: the one part of the frame that scrolls. */
+.content {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+    position: relative;
+}
+/* Paper has no screen to fit: the whole page prints, without the sidebar. */
+@media print {
+    .app,
+    .main,
+    .content {
+        display: block;
+        height: auto;
+        overflow: visible;
+    }
+    .sidebar,
+    .sb-resize {
+        display: none;
+    }
+}
 .topbar {
-    position: sticky;
-    top: 0;
-    z-index: var(--z-sticky);
     display: flex;
     align-items: center;
     gap: 12px;
     height: var(--topbar);
     padding: 0 12px 0 16px;
     border-bottom: 1px solid var(--line);
-    border-radius: var(--r-card) var(--r-card) 0 0;
     background: var(--panel);
     flex: none;
     min-width: 0;
@@ -520,7 +537,7 @@
 }
 .settings-nav {
     position: sticky;
-    top: calc(var(--topbar) + 24px);
+    top: 24px;
     display: grid;
     gap: 1px;
 }
@@ -791,12 +808,8 @@
     }
     .main {
         margin: 0;
-        min-height: 100svh;
         border-radius: 0;
         box-shadow: none;
-    }
-    .topbar {
-        border-radius: 0;
     }
     .menu-toggle {
         display: inline-grid;

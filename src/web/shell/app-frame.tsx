@@ -309,7 +309,7 @@ export function AppFrame({
                     {sidebar}
                 </nav>
                 {!phone && <ResizeHandle width={width} rail={shownAsRail} handleProps={handleProps} />}
-                {/* Clip, not hide: a hidden overflow would stop the top bar and page indexes sticking. */}
+                {/* One screen tall: only its page (`.content`) scrolls, so its corners and the sidebar stay put. */}
                 <main className="main page-frame">{children}</main>
             </div>
         </FrameContext>

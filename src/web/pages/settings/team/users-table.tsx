@@ -11,6 +11,7 @@ import { toast } from "sonner";
 import { appContracts } from "@/shared/contracts/app";
 import type { TeamGroup, TeamMember } from "@/shared/contracts/app/team";
 import { memberRemovalRefusal } from "@/shared/utils/organization-member.utils";
+import { useLoadMore } from "@/web/components/custom/list-limit";
 import { Avatar } from "@/web/components/ui/avatar";
 import { Button } from "@/web/components/ui/button";
 import { Checkbox } from "@/web/components/ui/checkbox";
@@ -27,7 +28,6 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/web/components/ui/too
 import { presentFailure } from "@/web/lib/api/problem-ui";
 import { useApiMutation } from "@/web/lib/api/use-api";
 import { useDateFormat } from "@/web/lib/hooks/use-date-format";
-import { usePagedItems } from "@/web/lib/hooks/use-paged-items";
 import { useConfirmDialog } from "@/web/lib/states/zustand.states";
 import { Actions } from "@/web/lib/utils/actions.utils";
 import { Toast } from "@/web/lib/utils/toast.utils";
@@ -71,7 +71,7 @@ export default function UsersTable({
     const [sort, setSort] = useState<MemberSort>(null);
     const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
     const shown = shownMembers(users, { query, access, sort });
-    const paged = usePagedItems(shown);
+    const paged = useLoadMore(shown);
     // Someone removed, or filtered out, is no longer picked.
     const selected = shown.filter((member) => picked.has(member.id));
     const choosable = shown.filter((member) => selectable(member, session));
@@ -228,7 +228,7 @@ export default function UsersTable({
                         )}
                     </tbody>
                 </table>
-                {paged.pager}
+                {paged.foot}
             </div>
         </div>
     );

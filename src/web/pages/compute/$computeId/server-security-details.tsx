@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import type { ServerSecuritySummary, ServerSecurityView } from "@/shared/model/server-security.model";
 import type { SecurityFinding, SecuritySeverity } from "@/shared/utils/server-security-findings.utils";
 import { CopyButton } from "@/web/components/custom/copy-button";
-import { MoreRows } from "@/web/components/custom/more-rows";
+import { MoreRows } from "@/web/components/custom/list-limit";
 import { RelativeTime } from "@/web/components/custom/relative-time";
 import { cn } from "@/web/lib/utils/utils";
 import { installBadges } from "../server-install-steps";

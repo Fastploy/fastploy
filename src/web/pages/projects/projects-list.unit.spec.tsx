@@ -226,13 +226,17 @@ describe("ProjectsTable", () => {
         expect(screen.queryByRole("button", { name: /menu$/ })).toBeNull();
     });
 
-    it("pages Project cards past twelve, and rows past ten", () => {
-        const many = Array.from({ length: 13 }, (_, index) => project(`p${index}`, `Project ${index}`));
+    it("shows 24 Project cards and 25 rows, then more on request", () => {
+        const many = Array.from({ length: 27 }, (_, index) => project(`p${index}`, `Project ${index}`));
         renderTable(many);
-        expect(screen.getAllByRole("link", { name: /^Open Project \d+$/ })).toHaveLength(12);
-        expect(screen.getByText("Page 1 of 2")).toBeTruthy();
+        expect(screen.getAllByRole("link", { name: /^Open Project \d+$/ })).toHaveLength(24);
+        expect(screen.getByText("Showing 24 of 27")).toBeTruthy();
+        fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+        expect(screen.getAllByRole("link", { name: /^Open Project \d+$/ })).toHaveLength(27);
+        expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
         fireEvent.click(screen.getByRole("radio", { name: "List" }));
-        expect(screen.getAllByRole("link", { name: /^Open Project \d+$/ })).toHaveLength(10);
+        expect(screen.getAllByRole("link", { name: /^Open Project \d+$/ })).toHaveLength(25);
+        expect(screen.getByText("Showing 25 of 27")).toBeTruthy();
     });
 
     it("says where the first App will run, with New Project for admins only", async () => {

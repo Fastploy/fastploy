@@ -10,19 +10,19 @@ import {
     MAX_BLOCKED_ADDRESSES,
     type TrafficBlockingView,
 } from "@/shared/model/traffic-blocking.model";
+import { useShowAll } from "@/web/components/custom/list-limit";
 import { Button } from "@/web/components/ui/button";
 import { Input } from "@/web/components/ui/input";
 import { SegmentedControl, SegmentedControlItem } from "@/web/components/ui/segmented-control";
 import { useApiForm } from "@/web/lib/api/use-api-form";
 import { useDateFormat } from "@/web/lib/hooks/use-date-format";
-import { usePagedItems } from "@/web/lib/hooks/use-paged-items";
 import { Actions } from "@/web/lib/utils/actions.utils";
 import { cn } from "@/web/lib/utils/utils";
 import { SecuritySubHead } from "./security-layout";
 import { useSecurityChange } from "./security-queries";
 
 export default function BlockedAddresses({ computeId, view }: { computeId: string; view: TrafficBlockingView }) {
-    const paged = usePagedItems(view.addresses);
+    const paged = useShowAll(view.addresses, { limit: 5, noun: "addresses" });
     return (
         <>
             <SecuritySubHead
@@ -49,8 +49,8 @@ export default function BlockedAddresses({ computeId, view }: { computeId: strin
                         <BlockedAddressRow key={address.id} computeId={computeId} address={address} />
                     ))
                 )}
+                {paged.more}
             </div>
-            {paged.pager}
         </>
     );
 }

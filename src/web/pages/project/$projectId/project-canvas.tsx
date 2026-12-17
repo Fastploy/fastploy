@@ -1,6 +1,8 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { notFound } from "@tanstack/react-router";
-import { type ReactNode, useMemo } from "react";
+import { type ReactNode, useLayoutEffect, useMemo } from "react";
 import type { OutputOf } from "@/shared/api/client";
+import { keys } from "@/shared/api/keys";
 import { ApiProblem } from "@/shared/api/problem";
 import { appContracts } from "@/shared/contracts/app";
 import { isDeleting } from "@/shared/status/registry";
@@ -41,7 +43,6 @@ export default function ProjectCanvas({
     appContent?: ReactNode;
 }) {
     const search = useSearchParams();
-    const { permissions } = usePermissions();
     const {
         data: canvas,
         error,
@@ -53,13 +54,17 @@ export default function ProjectCanvas({
     );
     const selectedApp = appId ? canvas?.apps.find(({ id }) => id === appId) : undefined;
     // The previous Environment's canvas, shown while the next one loads, says nothing about where to go.
-    const leaveFor = leavingFor(isPlaceholderData ? undefined : canvas, {
-        environmentId,
-        appId,
-        appShown: selectedApp !== undefined,
-        search,
-    });
-    if (leaveFor) return <ProjectRedirect href={leaveFor} />;
+    const settled = isPlaceholderData ? undefined : canvas;
+    const leaveFor = leavingFor(settled, { environmentId, appId, appShown: selectedApp !== undefined, search });
+    // The canvas's ground stays while the redirect opens the Environment's path, so the frame never blanks.
+    if (leaveFor)
+        return (
+            <>
+                <CanvasSkeleton />
+                {!environmentId && settled && <SeedEnvironmentCanvas canvas={settled} />}
+                <ProjectRedirect href={leaveFor} />
+            </>
+        );
 
     // Another Organization's Project, one the person may not read, and one without Environments are not found.
     if (error instanceof ApiProblem && error.status === 404) throw notFound();
@@ -67,8 +72,33 @@ export default function ProjectCanvas({
     if (!canvas) return <CanvasSkeleton />;
     const environment = canvas.environments.find(({ id }) => id === canvas.environmentId);
     if (!environment) throw notFound();
-    const canManage = permissions?.can.manageOrganization === true;
+    return (
+        <EnvironmentCanvas
+            canvas={canvas}
+            environment={environment}
+            projectId={projectId}
+            selectedAppId={selectedApp?.id}
+            appContent={selectedApp && appContent}
+        />
+    );
+}
 
+/** The canvas of one Environment the API answered, with its switcher, the New menu and the top bar's trail. */
+function EnvironmentCanvas({
+    canvas,
+    environment,
+    projectId,
+    selectedAppId,
+    appContent,
+}: {
+    canvas: Canvas;
+    environment: Canvas["environments"][number];
+    projectId: string;
+    selectedAppId?: string;
+    appContent?: ReactNode;
+}) {
+    const { permissions } = usePermissions();
+    const canManage = permissions?.can.manageOrganization === true;
     return (
         <>
             <ProjectOverview
@@ -82,7 +112,7 @@ export default function ProjectCanvas({
                 environmentId={environment.id}
                 environmentName={environment.name}
                 githubInstallations={canvas.githubInstallations}
-                selectedAppId={selectedApp?.id}
+                selectedAppId={selectedAppId}
                 environmentSwitcher={
                     <EnvironmentSwitcher
                         key="environment-switcher"
@@ -112,11 +142,27 @@ export default function ProjectCanvas({
                         />
                     )
                 }
-                appContent={selectedApp && appContent}
+                appContent={appContent}
             />
             <ProjectTrail project={canvas.project} />
         </>
     );
+}
+
+/**
+ * A Project's path reads its default Environment's canvas, then redirects to that Environment's path. The answer is
+ * the same canvas, so it is kept under that Environment's key too: the redirect draws it at once instead of reading it
+ * again behind a second loading state. It renders before the redirect, so its layout effect runs before the redirect's.
+ */
+function SeedEnvironmentCanvas({ canvas }: { canvas: Canvas }) {
+    const queryClient = useQueryClient();
+    useLayoutEffect(() => {
+        if (!canvas.environmentId) return;
+        const input = { params: { projectId: canvas.project.id }, query: { environmentId: canvas.environmentId } };
+        const key = keys.of(appContracts.getProjectCanvas, input);
+        if (queryClient.getQueryData(key) === undefined) queryClient.setQueryData(key, canvas);
+    }, [queryClient, canvas]);
+    return null;
 }
 
 /** Projects, then this Project with every other one a click away, as the top bar's trail. */

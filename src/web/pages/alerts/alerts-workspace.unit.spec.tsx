@@ -181,9 +181,11 @@ describe("AlertsWorkspace", () => {
     it("shows 25 rows, then more on request", async () => {
         render(Array.from({ length: 30 }, (_, index) => alert(`o${index}`)));
         await screen.findByText("Showing 25 of 30");
+        expect(queue("Open Alerts").getAllByRole("button")).toHaveLength(25);
         fireEvent.click(screen.getByRole("button", { name: "Load more" }));
-        expect(screen.getByText("All 30")).toBeTruthy();
         expect(queue("Open Alerts").getAllByRole("button")).toHaveLength(30);
+        expect(screen.queryByText(/^Showing/)).toBeNull();
+        expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
     });
 
     it("says nothing needs attention when no Alert is open, with the way to the resolved ones", async () => {

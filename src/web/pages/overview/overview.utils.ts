@@ -334,8 +334,12 @@ export function lastDeployedByProject(deployments: OverviewDeployment[]) {
 /** A Project's Apps grouped by Environment, in the order the Environments first appear. */
 export function appsByEnvironment(apps: OverviewApp[]) {
     const groups = new Map<string, OverviewApp[]>();
-    for (const app of apps) groups.set(app.environmentName, [...(groups.get(app.environmentName) ?? []), app]);
-    return [...groups].map(([environmentName, environmentApps]) => ({ environmentName, apps: environmentApps }));
+    for (const app of apps) groups.set(app.environmentId, [...(groups.get(app.environmentId) ?? []), app]);
+    return [...groups].map(([environmentId, environmentApps]) => ({
+        environmentId,
+        environmentName: environmentApps[0].environmentName,
+        apps: environmentApps,
+    }));
 }
 
 /** Deployments that shipped one change together: the same commit or tag of one Environment, in one status. */

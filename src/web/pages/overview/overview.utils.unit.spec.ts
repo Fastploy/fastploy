@@ -260,12 +260,12 @@ it("lists a failed App on its own only while none of its open Alerts was read", 
 it("groups a Project's Apps by Environment in the order they appear", () => {
     const apps = [
         { id: "1", name: "web", environmentId: "env-1", environmentName: "Production" },
-        { id: "2", name: "web", environmentId: "env-1", environmentName: "Staging" },
+        { id: "2", name: "web", environmentId: "env-2", environmentName: "Staging" },
         { id: "3", name: "api", environmentId: "env-1", environmentName: "Production" },
     ];
     expect(appsByEnvironment(apps)).toEqual([
-        { environmentName: "Production", apps: [apps[0], apps[2]] },
-        { environmentName: "Staging", apps: [apps[1]] },
+        { environmentId: "env-1", environmentName: "Production", apps: [apps[0], apps[2]] },
+        { environmentId: "env-2", environmentName: "Staging", apps: [apps[1]] },
     ]);
 });
 

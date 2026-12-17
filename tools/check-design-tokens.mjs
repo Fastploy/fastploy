@@ -196,7 +196,7 @@ export const RULES = [
         pattern:
             /["'`][^"'`]*\b(?:max-h-[^\s"'`]+[^"'`]*\boverflow-(?:y-)?(?:auto|scroll)|overflow-(?:y-)?(?:auto|scroll)[^"'`]*\bmax-h-[^\s"'`]+)[^"'`]*["'`]/g,
         message:
-            "A list scrolling inside a capped height. Page it with SimpleDataTable or usePagedItems; only menus, popovers, logs and code scroll in place (allowlist those with a reason).",
+            "A list scrolling inside a capped height. Limit it with useShowAll or useLoadMore (list-limit.tsx); only menus, popovers, logs and code scroll in place (allowlist those with a reason).",
     },
     {
         id: "hand-rolled-empty-state",

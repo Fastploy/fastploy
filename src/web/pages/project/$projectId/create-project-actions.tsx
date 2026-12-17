@@ -9,7 +9,7 @@ import {
     IconFileImport as FileImport,
     IconBrandGithub as GitHub,
     IconLock as Lock,
-    IconCirclePlusFilled as Plus,
+    IconPlus as Plus,
     IconSearch as Search,
     IconTemplate as Stack,
     IconBoxMultiple as Terminal,

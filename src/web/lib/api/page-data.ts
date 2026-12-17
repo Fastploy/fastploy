@@ -33,6 +33,12 @@ export function readPages<C extends PagedContract>(contract: C, input: InputOf<C
     };
 }
 
+/** A read outside the API, such as a docs page's Markdown, by its TanStack Query options. */
+export function readQuery(options: { queryKey: readonly unknown[]; queryFn: () => Promise<unknown> }): PageRead {
+    return ({ queryClient }) =>
+        queryClient.getQueryData(options.queryKey) !== undefined ? Promise.resolve() : queryClient.query(options);
+}
+
 /** Starts a page's reads and settles once they have answered or `waitMs` passed, whichever comes first. */
 export async function startPageData(clients: DashboardClients, reads: PageRead[], waitMs = PAGE_DATA_WAIT_MS) {
     if (reads.length === 0) return;

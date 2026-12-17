@@ -2,10 +2,10 @@ import { IconMailFilled as MailIcon } from "@tabler/icons-react";
 import { appContracts } from "@/shared/contracts/app";
 import type { TeamInvitation } from "@/shared/contracts/app/team";
 import { CopyButton } from "@/web/components/custom/copy-button";
+import { useShowAll } from "@/web/components/custom/list-limit";
 import { Button } from "@/web/components/ui/button";
 import { useApiMutation } from "@/web/lib/api/use-api";
 import { useDateFormat } from "@/web/lib/hooks/use-date-format";
-import { usePagedItems } from "@/web/lib/hooks/use-paged-items";
 import { useConfirmDialog } from "@/web/lib/states/zustand.states";
 import { Actions } from "@/web/lib/utils/actions.utils";
 import { Toast } from "@/web/lib/utils/toast.utils";
@@ -14,7 +14,7 @@ import { Toast } from "@/web/lib/utils/toast.utils";
 export default function InvitationsCard({ invitations }: { invitations: TeamInvitation[] }) {
     const openDialog = useConfirmDialog((state) => state.openConfirmDialog);
     const { formatDate } = useDateFormat();
-    const paged = usePagedItems(invitations);
+    const paged = useShowAll(invitations, { limit: 5, noun: "invitations" });
     const revokeInvitation = useApiMutation(appContracts.revokeInvitation, { problems: "caller" });
     const resendInvitation = useApiMutation(appContracts.resendInvitation, { problems: "caller" });
     if (invitations.length === 0) return null;
@@ -82,8 +82,8 @@ export default function InvitationsCard({ invitations }: { invitations: TeamInvi
                         </div>
                     </div>
                 ))}
+                {paged.more}
             </div>
-            {paged.pager}
         </section>
     );
 }

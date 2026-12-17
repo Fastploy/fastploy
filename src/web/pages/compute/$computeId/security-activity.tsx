@@ -10,7 +10,7 @@ import {
 } from "@tabler/icons-react";
 import type { OutputOf } from "@/shared/api/client";
 import { securityContracts } from "@/shared/contracts/app/security";
-import { MoreRows } from "@/web/components/custom/more-rows";
+import { MoreRows } from "@/web/components/custom/list-limit";
 import { RelativeTime } from "@/web/components/custom/relative-time";
 import { useApiQuery } from "@/web/lib/api/use-api";
 import { Loaded } from "./security-queries";

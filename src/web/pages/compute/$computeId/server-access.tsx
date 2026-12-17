@@ -14,7 +14,7 @@ import type {
 import { shortFingerprint, signInMethod } from "@/shared/utils/server-access.utils";
 import { DialogFormFooter } from "@/web/components/custom/dialog-form-footer";
 import { InputFormField } from "@/web/components/custom/input-form-field";
-import { MoreRows } from "@/web/components/custom/more-rows";
+import { MoreRows } from "@/web/components/custom/list-limit";
 import { RelativeTime } from "@/web/components/custom/relative-time";
 import { StatusWord } from "@/web/components/custom/status-word";
 import type { WordTone } from "@/web/components/custom/status-word.utils";

@@ -4,12 +4,12 @@ import type { EnvironmentChoice } from "@/shared/contracts/app/backups";
 import type { BackupPolicyRow } from "@/shared/model/backup-policy-row.model";
 import { describeStatus } from "@/shared/status/registry";
 import { FilterPicker } from "@/web/components/custom/filter-picker";
+import { MoreRows, useLoadMore } from "@/web/components/custom/list-limit";
 import QueryTabs from "@/web/components/custom/query-tabs";
 import { SearchInput } from "@/web/components/custom/search-input";
 import { Link } from "@/web/components/ui/link";
 import { TabsContent, TabsList, TabsTrigger } from "@/web/components/ui/tabs";
 import { useDateFormat } from "@/web/lib/hooks/use-date-format";
-import { usePagedItems } from "@/web/lib/hooks/use-paged-items";
 import { Actions } from "@/web/lib/utils/actions.utils";
 import { cn } from "@/web/lib/utils/utils";
 import { dayLabel, groupByDay } from "@/web/pages/deployments/deployment-history.utils";
@@ -25,10 +25,13 @@ import { DatabaseRestoreDialog, type RestoreDatabase } from "./database-restore-
 import { PhysicalRestoreDialog } from "./physical-restore-dialog";
 import { useBackupActions } from "./use-backup-actions";
 
-/** Open every schedule while there are only a few; past that, each opens on demand. */
-const OPEN_BY_DEFAULT_LIMIT = 3;
 /** Past this many schedules, a search and a Project picker sit above them, as the design's long list has. */
 const TOOLS_FROM = 9;
+/** With that many, each Project shows its first schedules, then "Show all", until a search or a Project narrows them. */
+const SCHEDULES_SHOWN = 3;
+/** Activity shows a week of days at a time, and each day its first events, then "Show all". */
+const ACTIVITY_DAYS = 7;
+const DAY_EVENTS_SHOWN = 6;
 const ALL = "all";
 
 export default function BackupsTable({
@@ -51,8 +54,8 @@ export default function BackupsTable({
     const [project, setProject] = useState(ALL);
     const ordered = useMemo(() => byProjectOrder(rows), [rows]);
     const shown = useMemo(() => filterSchedules(ordered, query, project), [ordered, query, project]);
-    // An Alert links here: the first schedule that needs someone is on the page it lands on, and open.
-    const schedules = usePagedItems(shown, { reveal: (policy) => needsAttention(policy) });
+    // Many schedules fold under their Project; a search or a picked Project shows every match.
+    const folded = rows.length >= TOOLS_FROM && !query.trim() && project === ALL;
     const live = rows.filter(({ keptUntil }) => !keptUntil);
     const environmentName = (policy: BackupPolicyRow) =>
         environments.find(({ id }) => id === policy.environmentId)?.name;
@@ -81,7 +84,7 @@ export default function BackupsTable({
                         <p className="bk-empty">No schedule matches.</p>
                     ) : (
                         <section aria-label="Backup schedules" className="bk-groups">
-                            {byProject(schedules.items).map(({ key, name, projectId, policies }) => (
+                            {byProject(shown).map(({ key, name, projectId, policies }) => (
                                 <div key={key} className="bk-group">
                                     <p className="bk-group-label">
                                         {projectId ? <Link href={`/${projectId}`}>{name}</Link> : name}
@@ -96,24 +99,25 @@ export default function BackupsTable({
                                         )}
                                     </p>
                                     <ul className="bk-list" aria-label={`Backup schedules of ${name}`}>
-                                        {policies.map((policy) => (
-                                            <BackupScheduleCard
-                                                key={policy.id}
-                                                policy={policy}
-                                                actions={canChange(policy) ? actions : undefined}
-                                                defaultOpen={
-                                                    rows.length <= OPEN_BY_DEFAULT_LIMIT || needsAttention(policy)
-                                                }
-                                                app={policy.appId ? apps[policy.appId] : undefined}
-                                                environmentName={environmentName(policy)}
-                                            />
-                                        ))}
+                                        <MoreRows
+                                            item
+                                            limit={folded ? SCHEDULES_SHOWN : policies.length}
+                                            noun="schedules"
+                                            rows={policies.map((policy) => (
+                                                <BackupScheduleCard
+                                                    key={policy.id}
+                                                    policy={policy}
+                                                    actions={canChange(policy) ? actions : undefined}
+                                                    app={policy.appId ? apps[policy.appId] : undefined}
+                                                    environmentName={environmentName(policy)}
+                                                />
+                                            ))}
+                                        />
                                     </ul>
                                 </div>
                             ))}
                         </section>
                     )}
-                    {schedules.pager}
                 </TabsContent>
                 <TabsContent value="activity">
                     <BackupActivity events={events} environmentName={environmentName} databaseName={databaseName} />
@@ -287,56 +291,66 @@ function BackupActivity({
     databaseName: (id: string) => string | undefined;
 }) {
     const { formatDate, formatTime, formatDateTime } = useDateFormat();
-    const paged = usePagedItems(events);
     const now = new Date();
+    const days = groupByDay(
+        events.map((item) => ({ ...item, createdAt: new Date(item.at) })),
+        (date) => dayLabel(date, now, formatDate),
+    );
+    const shownDays = useLoadMore(days, { step: ACTIVITY_DAYS, noun: "days" });
     if (events.length === 0)
         return (
             <section aria-label="Backup activity">
                 <p className="bk-empty">No Backups yet.</p>
             </section>
         );
-    const items = paged.items.map((item) => ({ ...item, createdAt: new Date(item.at) }));
     return (
         <section aria-label="Backup activity">
-            {groupByDay(items, (date) => dayLabel(date, now, formatDate)).map(({ day, rows: dayEvents }) => (
+            {shownDays.items.map(({ day, rows: dayEvents }) => (
                 <div key={day}>
                     <p className="day-label">{day}</p>
                     <ol className="bk-tl" aria-label={day}>
-                        {dayEvents.map((event) => {
-                            const { policy, run, restore, at } = event;
-                            const { label, tone } = restore
-                                ? describeStatus("restoreRun", restore.status)
-                                : describeStatus("backupRun", run.status);
-                            const place = [policy.projectName, environmentName(policy)].filter(Boolean).join(" · ");
-                            const failed = (restore ?? run).status === "FAILED";
-                            const problem = failed && (restore ?? run).errorMessage;
-                            return (
-                                <li key={event.id} className="bk-tl-item">
-                                    <Glyph tone={tone} restore={Boolean(restore)} />
-                                    <div className="bk-tl-main">
-                                        <p className="bk-tl-title">
-                                            <span className="text-heading-14">{policy.appName}</span>{" "}
-                                            <span className="bk-muted">{place}</span>
-                                        </p>
-                                        <p className="bk-tl-desc">
-                                            <span className={cn(tone === "destructive" && "text-danger")}>{label}</span>
-                                            {" · "}
-                                            {eventFacts(event, databaseName, (time) => formatDateTime(time)).join(
-                                                " · ",
-                                            )}
-                                        </p>
-                                        {problem && <p className="bk-tl-problem">{problem}</p>}
-                                    </div>
-                                    <time className="bk-tl-end" dateTime={at} title={formatDateTime(at)}>
-                                        {formatTime(at)}
-                                    </time>
-                                </li>
-                            );
-                        })}
+                        <MoreRows
+                            item
+                            limit={DAY_EVENTS_SHOWN}
+                            noun="events"
+                            rows={dayEvents.map((event) => {
+                                const { policy, run, restore, at } = event;
+                                const { label, tone } = restore
+                                    ? describeStatus("restoreRun", restore.status)
+                                    : describeStatus("backupRun", run.status);
+                                const place = [policy.projectName, environmentName(policy)].filter(Boolean).join(" · ");
+                                const failed = (restore ?? run).status === "FAILED";
+                                const problem = failed && (restore ?? run).errorMessage;
+                                return (
+                                    <li key={event.id} className="bk-tl-item">
+                                        <Glyph tone={tone} restore={Boolean(restore)} />
+                                        <div className="bk-tl-main">
+                                            <p className="bk-tl-title">
+                                                <span className="text-heading-14">{policy.appName}</span>{" "}
+                                                <span className="bk-muted">{place}</span>
+                                            </p>
+                                            <p className="bk-tl-desc">
+                                                <span className={cn(tone === "destructive" && "text-danger")}>
+                                                    {label}
+                                                </span>
+                                                {" · "}
+                                                {eventFacts(event, databaseName, (time) => formatDateTime(time)).join(
+                                                    " · ",
+                                                )}
+                                            </p>
+                                            {problem && <p className="bk-tl-problem">{problem}</p>}
+                                        </div>
+                                        <time className="bk-tl-end" dateTime={at} title={formatDateTime(at)}>
+                                            {formatTime(at)}
+                                        </time>
+                                    </li>
+                                );
+                            })}
+                        />
                     </ol>
                 </div>
             ))}
-            {paged.pager}
+            {shownDays.foot}
             <p className="bk-activity-note">
                 Activity holds each schedule's latest 50 Backups and each Backup's latest 5 restores.
             </p>

@@ -181,7 +181,7 @@ it("asks the API for what the filters choose, and offers to clear them when noth
     const queries = api.calls
         .filter(({ contract }) => contract === appContracts.listDeployments)
         .map(({ query }) => query);
-    expect(queries.at(-1)).toMatchObject({ state: "failed", search: "cart", limit: "50" });
+    expect(queries.at(-1)).toMatchObject({ state: "failed", search: "cart", limit: "25" });
     fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
     expect(onClear).toHaveBeenCalledOnce();
 });

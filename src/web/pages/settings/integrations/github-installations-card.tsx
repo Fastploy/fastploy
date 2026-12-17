@@ -1,7 +1,7 @@
 import {
     IconArrowUpRight as ExternalIcon,
     IconBrandGithub as GithubIcon,
-    IconCirclePlusFilled as PlusIcon,
+    IconPlus as PlusIcon,
     IconRefresh as RefreshIcon,
     IconUnlink as UnlinkIcon,
 } from "@tabler/icons-react";

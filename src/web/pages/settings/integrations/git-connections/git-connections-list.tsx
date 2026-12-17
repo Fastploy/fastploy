@@ -6,7 +6,7 @@ import {
 import { useState } from "react";
 import { appContracts } from "@/shared/contracts/app";
 import type { GitConnectionView } from "@/shared/contracts/app/integrations";
-import { usePagedItems } from "@/web/lib/hooks/use-paged-items";
+import { useShowAll } from "@/web/components/custom/list-limit";
 import { useDeleteCredential } from "../integration-actions";
 import { EditDeleteMenu, IntegrationRow, IntegrationRows, RowMark } from "../integration-card";
 import { GitConnectionDialog } from "./git-connection-dialog";
@@ -18,15 +18,15 @@ const providers: Record<string, { label: string; icon: React.ComponentType }> = 
 const genericProvider = { label: "Other Git host", icon: GitIcon };
 
 export function GitConnectionsList({ connections }: { connections: GitConnectionView[] }) {
-    const paged = usePagedItems(connections);
+    const paged = useShowAll(connections, { limit: 5, noun: "connections" });
     return (
         <div>
             <IntegrationRows>
                 {paged.items.map((connection) => (
                     <GitConnectionRow key={connection.id} connection={connection} />
                 ))}
+                {paged.more}
             </IntegrationRows>
-            {paged.pager}
         </div>
     );
 }

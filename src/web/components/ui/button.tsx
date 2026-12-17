@@ -27,6 +27,7 @@ const buttonVariants = cva("focus-visible:focus-ring", {
             lg: "btn-lg",
             icon: "",
             "icon-sm": "",
+            "icon-xs": "",
         },
     },
     defaultVariants: {
@@ -51,7 +52,7 @@ const iconButtonVariants = cva("icon-btn focus-visible:focus-ring", {
             ghost: "",
             link: "",
         },
-        size: { icon: "", "icon-sm": "sm" },
+        size: { icon: "", "icon-sm": "sm", "icon-xs": "xs" },
     },
 });
 
@@ -65,7 +66,8 @@ interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
 }
 
 function buttonClasses(variant: ButtonVariant | null | undefined, size: ButtonSize | null | undefined) {
-    if (size === "icon" || size === "icon-sm") return iconButtonVariants({ variant: variant ?? "default", size });
+    if (size === "icon" || size === "icon-sm" || size === "icon-xs")
+        return iconButtonVariants({ variant: variant ?? "default", size });
     return buttonVariants({ variant, size });
 }
 

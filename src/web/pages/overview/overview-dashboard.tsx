@@ -7,7 +7,7 @@ import type { DeploymentStatus } from "@/shared/model/deployment-info.model";
 import { computeFleetStatus } from "@/shared/status/compute";
 import type { DeploymentRecordStatus } from "@/shared/status/registry";
 import { ErrorBlock } from "@/web/components/custom/error-block";
-import { MoreRows } from "@/web/components/custom/more-rows";
+import { MoreRows } from "@/web/components/custom/list-limit";
 import { RelativeTime } from "@/web/components/custom/relative-time";
 import { TechnicalDetails } from "@/web/components/custom/technical-details";
 import { Button } from "@/web/components/ui/button";

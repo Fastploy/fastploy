@@ -1,6 +1,6 @@
 ---
 name: frontend-ui-patterns
-description: Build and update Fastploy frontend pages, React components, forms, dialogs, tables, streaming UI, and Zustand state with the project's UI conventions and design tokens. Use when editing files under src/web; composing shadcn/ui; writing react-hook-form + Zod forms saved through /api/app contracts (SettingsFormCard, ActionFormDialog, useApiForm); opening dialogs; using SimpleDataTable; or fixing `yarn lint:design` failures.
+description: Build and update Fastploy frontend pages, React components, forms, dialogs, tables, streaming UI, and Zustand state with the project's UI conventions and design tokens. Use when editing files under src/web; composing shadcn/ui; writing react-hook-form + Zod forms saved through /api/app contracts (SettingsFormCard, ActionFormDialog, useApiForm); opening dialogs; limiting long lists; or fixing `yarn lint:design` failures.
 ---
 
 # Frontend UI Patterns
@@ -22,7 +22,7 @@ Before finishing, meet docs/code-quality.md (every function within Fallow's comp
 - Call an API change from an event handler through `useApiMutation`, or `Toast.fromMutation()` for a one-click action, not a bare `await`.
 - Navigate with `Link` from `@/web/components/ui/link` (it takes `href`), or `useNavigate()` from TanStack Router with `navigate({ href })`; read the query string with `useSearchParams` from `@/web/lib/hooks/use-search-params`.
 - Reuse the stores in `src/web/lib/states/zustand.states.ts` (`useDialog`, `useConfirmDialog`, `useInputDialog`) before adding local global state.
-- Use `SimpleDataTable` for tables before building custom table behavior.
+- Draw tables with `Table` (`src/web/components/ui/table.tsx`) and limit every list that grows with `useShowAll` or `useLoadMore` (`src/web/components/custom/list-limit.tsx`).
 - Style with shadcn/ui, Tailwind utilities, `cn()`, and design system tokens only.
 
 ## Design Tokens
@@ -91,7 +91,7 @@ One shape: `Header` (stays put) → `Body` (scrolls) → `Footer` (pinned).
 - Width comes from `size` (`sm|md|lg|xl|full` for dialogs, `sm|md|lg|xl` for sheets). `max-w-*` on `DialogContent`/`SheetContent` and `<ScrollArea className="max-h-[70vh]">` both fail lint.
 - `DialogHeader`/`SheetHeader` accept `leading`, `actions`, and `hideClose`.
 
-Compose before styling: reach for `StatusBadge`, `Surface`, `EmptyState`, `Kpi`, `PageShell`, `PageHeader`, `CenteredPage`, `SimpleDataTable`, `SubmitButton`, `CopyButton` before a styled `div`. `Card` is a section container; `Surface` is a single element inside one. Put variants in `cva`. An object's status is `<StatusBadge object="..." status={...} />`, worded by `src/shared/status/registry.ts`; add a new status there, never a local label map.
+Compose before styling: reach for `StatusBadge`, `Surface`, `EmptyState`, `Kpi`, `PageShell`, `PageHeader`, `CenteredPage`, `Table`, `ListRow`, `SubmitButton`, `CopyButton` before a styled `div`. `Card` is a section container; `Surface` is a single element inside one. Put variants in `cva`. An object's status is `<StatusBadge object="..." status={...} />`, worded by `src/shared/status/registry.ts`; add a new status there, never a local label map.
 
 Arbitrary values are fine for one-off sizes (`w-[200px]`, `min-h-[360px]`); the rules cover colour, type, shape, motion, spacing, layers, breakpoints and focus.
 
@@ -156,4 +156,4 @@ Arbitrary values are fine for one-off sizes (`w-[200px]`, `min-h-[360px]`); the 
 
 ## Reference
 
-See `REFERENCE.md` for examples: forms, API calls, stores, `SimpleDataTable`, dialogs, and real-time UI.
+See `REFERENCE.md` for examples: forms, API calls, stores, tables and long lists, dialogs, and real-time UI.

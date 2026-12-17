@@ -5,7 +5,7 @@ import { describeStatus } from "@/shared/status/registry";
 import { appPath } from "@/shared/utils/dashboard-paths.utils";
 import { SizeConverter } from "@/shared/utils/size-converter.utils";
 import EmptyState from "@/web/components/custom/empty-state";
-import { MoreRows } from "@/web/components/custom/more-rows";
+import { MoreRows } from "@/web/components/custom/list-limit";
 import { ProductIcon } from "@/web/components/custom/product-icons";
 import { RelativeTime } from "@/web/components/custom/relative-time";
 import { Button } from "@/web/components/ui/button";
@@ -16,7 +16,7 @@ import { Progress } from "@/web/components/ui/progress";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/web/components/ui/tooltip";
 import type { AppState } from "@/web/lib/utils/app-state.utils";
 import { deploymentLogsHref } from "@/web/lib/utils/deployment-links.utils";
-import { SUMMARY_ROWS } from "@/web/lib/utils/pagination.utils";
+import { SUMMARY_ROWS } from "@/web/lib/utils/list-limit.utils";
 import { USAGE_LEVELS, usageTextClass, usageTone } from "@/web/lib/utils/usage-tone.utils";
 import { cn } from "@/web/lib/utils/utils";
 import {

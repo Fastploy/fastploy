@@ -3,7 +3,7 @@ import { IconChevronRight, IconSelector } from "@tabler/icons-react";
 import { lazy, memo, type ReactNode, Suspense, useMemo } from "react";
 import { formatMetricBytes, formatMetricPercent, formatMetricRate } from "@/shared/format/number";
 import type { MetricRange, ServerMetricPoint } from "@/shared/model/metrics.model";
-import { MoreRows } from "@/web/components/custom/more-rows";
+import { MoreRows } from "@/web/components/custom/list-limit";
 import {
     DropdownMenu,
     DropdownMenuCheckboxItem,
