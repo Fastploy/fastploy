@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { createTestRouter } from "@/__tests__/router-test.utils";
 import { TooltipProvider } from "@/web/components/ui/tooltip";
-import { type ConsoleColumn, ConsoleList, stickyToolsRef } from "./console-list";
+import { type ConsoleColumn, ConsoleList } from "./console-list";
 
 type Row = { id: string; name: string; seats: number };
 
@@ -22,7 +22,7 @@ function renderList(rows: Row[], props: Partial<Parameters<typeof ConsoleList<Ro
             columns={columns}
             label="Rows"
             search="Search rows…"
-            empty="No rows yet"
+            empty={{ title: "No rows yet" }}
             text={(row) => row.name}
             {...props}
         />,
@@ -79,10 +79,10 @@ it("sorts by a text column and remembers the sort and the columns for the next v
 });
 
 it("puts the tools' height on the list's outer box, which stays while rows come and go", () => {
-    const outer = document.createElement("div");
-    const tools = document.createElement("div");
-    outer.append(tools);
-    Object.defineProperty(tools, "offsetHeight", { value: 48 });
-    stickyToolsRef(tools);
-    expect(outer.style.getPropertyValue("--tools-h")).toBe("48px");
+    const { container } = renderList(rows);
+    const outer = container.querySelector<HTMLElement>(".op-tools")?.parentElement;
+    expect(outer?.style.getPropertyValue("--tools-h")).toBe("0px");
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search rows…" }), { target: { value: "zzz" } });
+    expect(container.querySelector(".op-tools")?.parentElement).toBe(outer);
+    expect(outer?.style.getPropertyValue("--tools-h")).toBe("0px");
 });

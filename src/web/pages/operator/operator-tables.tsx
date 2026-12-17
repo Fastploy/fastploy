@@ -160,8 +160,7 @@ export function OrganizationsTable({ data, canManage }: { data: OperatorOrganiza
             rowKey={(item) => item.id}
             label="Organizations"
             search="Search Organizations…"
-            empty="No Organizations yet"
-            emptyIcon={IconBuildings}
+            empty={{ title: "No Organizations yet", icon: IconBuildings }}
             text={(item) => `${item.name} ${item.slug}`}
             filters={filters}
             columns={ORGANIZATION_COLUMNS}
@@ -331,8 +330,7 @@ export function UsersTable({
             rowKey={(item) => item.id}
             label="Users"
             search="Search users…"
-            empty="No users yet"
-            emptyIcon={IconUsers}
+            empty={{ title: "No users yet", icon: IconUsers }}
             text={(item) => `${item.name} ${item.email} ${roleWords(item.role)}`}
             filters={filters}
             columns={USER_COLUMNS}
@@ -426,8 +424,7 @@ export function PlatformTeamTable({
             rowKey={(item) => item.id}
             label="Platform team"
             search="Search the platform team…"
-            empty="No platform team yet"
-            emptyIcon={IconUsers}
+            empty={{ title: "No platform team yet", icon: IconUsers }}
             text={(item) => `${item.name} ${item.email}`}
             columns={[
                 {
@@ -587,7 +584,7 @@ export function PlatformInvitationsTable({ data, canRevoke }: { data: PlatformIn
             rowKey={(item) => item.id}
             label="Invitations"
             search="Search invitations…"
-            empty="No invitations yet"
+            empty={{ title: "No invitations yet" }}
             text={(item) => item.email}
             columns={[
                 {
@@ -743,8 +740,7 @@ export function ComputesTable({ data }: { data: ComputeRow[] }) {
             rowKey={(item) => item.id}
             label="Compute"
             search="Search Compute or Organization…"
-            empty="No Compute connected"
-            emptyIcon={IconServer}
+            empty={{ title: "No Compute connected", icon: IconServer }}
             text={(item) => `${item.name} ${item.organizationName}`}
             filters={filters}
             columns={[
@@ -853,8 +849,7 @@ export function AuditTable({ data }: { data: AuditRow[] }) {
             rowKey={(item) => item.id}
             label="Audit log"
             search="Search the Audit log…"
-            empty="No audit events yet"
-            emptyIcon={IconHistory}
+            empty={{ title: "No audit events yet", icon: IconHistory }}
             text={(item) =>
                 `${item.action} ${item.actorEmail ?? "System"} ${item.targetType} ${item.targetId ?? ""} ${item.reason ?? ""} ${item.outcome}`
             }
@@ -1004,8 +999,7 @@ export function OperationsTable({
             rowKey={(item) => item.id}
             label="Operations"
             search="Search these operations…"
-            empty="No operations yet"
-            emptyIcon={IconActivity}
+            empty={{ title: "No operations yet", icon: IconActivity }}
             text={(item) =>
                 `${item.kind} ${item.resource} ${item.organization} ${describeStatus("operator", item.status).label} ${triggerWords(item.trigger)} ${item.errorMessage ?? ""}`
             }
@@ -1112,7 +1106,7 @@ export function UserSessionsTable({ data }: { data: SessionRow[] }) {
             rowKey={(item) => item.id}
             label="Active sessions"
             search="Search sessions…"
-            empty="No active sessions"
+            empty={{ title: "No active sessions" }}
             text={(item) => `${item.userAgent ?? ""} ${item.ipAddress ?? ""}`}
             columns={[
                 {

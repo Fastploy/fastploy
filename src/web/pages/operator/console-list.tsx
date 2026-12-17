@@ -341,14 +341,13 @@ function storeView(id: string, view: z.infer<typeof storedView>) {
 function useListState<T>(id: string, columns: ConsoleColumn<T>[]) {
     const params = useSearchParams();
     const [stored] = useState(() => readStoredView(id));
+    const storedHidden = new Set(stored?.hidden);
     const [term, setTerm] = useState(() => params.get("q") ?? "");
     const [sort, setSort] = useState<Sort>(() => stored?.sort ?? null);
     const [hidden, setHidden] = useState(
         () =>
             new Set(
-                columns
-                    .filter((c) => (c.optional && stored ? stored.hidden.includes(c.key) : c.hidden))
-                    .map((c) => c.key),
+                columns.filter((c) => (c.optional && stored ? storedHidden.has(c.key) : c.hidden)).map((c) => c.key),
             ),
     );
     const [shown, setShown] = useState(PAGE);
@@ -377,7 +376,7 @@ function useListState<T>(id: string, columns: ConsoleColumn<T>[]) {
  * stays while its rows come and go (a search with no results, then a cleared one), from the tools' own ref, so a list
  * that first shows no rows still measures its tools once it has some.
  */
-export function stickyToolsRef(element: HTMLDivElement | null) {
+function stickyToolsRef(element: HTMLDivElement | null) {
     const outer = element?.parentElement;
     if (!element || !outer) return;
     const place = () => outer.style.setProperty("--tools-h", `${element.offsetHeight}px`);
@@ -418,6 +417,26 @@ function ListFoot({
     );
 }
 
+/** An empty list or search, with the server's pager kept below it so its other pages stay in reach. */
+function ListEmpty({
+    icon,
+    title,
+    pager,
+    onMore,
+}: {
+    icon?: ComponentType<{ className?: string }>;
+    title: string;
+    pager?: { text: string; actions?: ReactNode };
+    onMore: () => void;
+}) {
+    return (
+        <>
+            <EmptyState icon={icon} title={title} />
+            {pager && <ListFoot pager={pager} count={0} total={0} onMore={onMore} />}
+        </>
+    );
+}
+
 /** The rows `search` and the filters leave, as many as show, and the foot; or the empty result. */
 function ListBody<T>({
     view,
@@ -436,12 +455,7 @@ function ListBody<T>({
     onMore: () => void;
 }) {
     if (view.length === 0)
-        return (
-            <>
-                <EmptyState icon={IconSearch} title="No results match your search." />
-                {pager && <ListFoot pager={pager} count={0} total={0} onMore={onMore} />}
-            </>
-        );
+        return <ListEmpty icon={IconSearch} title="No results match your search." pager={pager} onMore={onMore} />;
     const count = pager || bare ? view.length : Math.min(shown, view.length);
     return (
         <>
@@ -471,7 +485,6 @@ export function ConsoleList<T>({
     label,
     search,
     empty,
-    emptyIcon,
     text,
     filters = NO_FILTERS,
     line,
@@ -489,9 +502,8 @@ export function ConsoleList<T>({
     label: string;
     /** The search field's placeholder, such as "Search Organizations…". */
     search: string;
-    /** What an empty list says. */
-    empty: string;
-    emptyIcon?: ComponentType<{ className?: string }>;
+    /** What an empty list says, and its icon. */
+    empty: { title: string; icon?: ComponentType<{ className?: string }> };
     /** The words search looks through. */
     text: (row: T) => string;
     filters?: readonly ConsoleFilter<T>[];
@@ -505,21 +517,23 @@ export function ConsoleList<T>({
     bare?: boolean;
 }) {
     const state = useListState(id, columns);
-    const viewMenu = columns.some((c) => c.optional);
     const { view, picked, filtered } = useListView(rows, text, filters, columns, state.deferredTerm, state.sort);
     const setFilter = useSetFilter();
+    const onFilter = (filter: string, value: string) => {
+        state.restart();
+        setFilter(filter, value);
+    };
 
     if (rows.length === 0)
         return (
             <div>
-                <EmptyState icon={emptyIcon} title={empty} />
-                {pager && <ListFoot pager={pager} count={0} total={0} onMore={state.more} />}
+                <ListEmpty icon={empty.icon} title={empty.title} pager={pager} onMore={state.more} />
             </div>
         );
 
     return (
         <div>
-            <div ref={stickyToolsRef} className="op-tools" hidden={bare && !viewMenu}>
+            <div ref={stickyToolsRef} className="op-tools" hidden={bare && !columns.some((c) => c.optional)}>
                 <ListTools
                     bare={bare}
                     search={search}
@@ -527,10 +541,7 @@ export function ConsoleList<T>({
                     onTerm={state.search}
                     filters={filters}
                     picked={picked}
-                    onFilter={(id, value) => {
-                        state.restart();
-                        setFilter(id, value);
-                    }}
+                    onFilter={onFilter}
                     shown={shownOf(filtered, view.length, rows.length)}
                     columns={columns}
                     hidden={state.hidden}
