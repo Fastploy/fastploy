@@ -1,6 +1,17 @@
 import * as SelectPrimitive from "@radix-ui/react-select";
-import { IconSelector } from "@tabler/icons-react";
+import { IconCheck, IconSelector } from "@tabler/icons-react";
+import { useState } from "react";
+import {
+    Command,
+    CommandEmpty,
+    CommandGroup,
+    CommandInput,
+    CommandItem,
+    CommandList,
+} from "@/web/components/ui/command";
+import { Popover, PopoverContent, PopoverTrigger } from "@/web/components/ui/popover";
 import { Select, SelectContent, SelectItem } from "@/web/components/ui/select";
+import { cn } from "@/web/lib/utils/utils";
 
 export type FilterChoice = { value: string; label: string };
 
@@ -64,5 +75,67 @@ export function FilterPicker({
                 )}
             </SelectContent>
         </Select>
+    );
+}
+
+/**
+ * A `FilterPicker` for a long list, such as the time zones: the same trigger, and a search over its choices in the
+ * menu, as the product's searchable select has.
+ */
+export function SearchPicker({
+    label,
+    value,
+    choices,
+    onChange,
+    searchLabel,
+}: {
+    label: string;
+    value: string;
+    choices: readonly FilterChoice[];
+    onChange: (value: string) => void;
+    /** The search field's placeholder, such as "Search time zones". */
+    searchLabel: string;
+}) {
+    const [open, setOpen] = useState(false);
+    const chosen = choices.find((choice) => choice.value === value);
+    return (
+        <Popover open={open} onOpenChange={setOpen}>
+            <PopoverTrigger
+                aria-label={`${label}: ${chosen?.label ?? value}`}
+                className="picker focus-visible:focus-ring"
+            >
+                <span className="picker-label" aria-hidden>
+                    {label}
+                </span>
+                <span className="picker-value">{chosen?.label ?? value}</span>
+                <IconSelector aria-hidden />
+            </PopoverTrigger>
+            <PopoverContent align="start" className="w-64 p-0">
+                <Command>
+                    <CommandInput placeholder={searchLabel} />
+                    <CommandList>
+                        <CommandEmpty>Nothing matches.</CommandEmpty>
+                        <CommandGroup>
+                            {choices.map((choice) => (
+                                <CommandItem
+                                    key={choice.value}
+                                    value={choice.label}
+                                    onSelect={() => {
+                                        onChange(choice.value);
+                                        setOpen(false);
+                                    }}
+                                >
+                                    <span className="truncate">{choice.label}</span>
+                                    <IconCheck
+                                        aria-hidden
+                                        className={cn("ml-auto size-4", choice.value !== value && "invisible")}
+                                    />
+                                </CommandItem>
+                            ))}
+                        </CommandGroup>
+                    </CommandList>
+                </Command>
+            </PopoverContent>
+        </Popover>
     );
 }

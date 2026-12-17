@@ -217,8 +217,10 @@ function SessionList({ computeId, sessions }: { computeId: string; sessions: Ser
                         </span>
                         <span className="cp-s-srv mono">{session.serverName}</span>
                         <span className="cp-len">
-                            {session.state !== "ENDED" ? (
+                            {session.state === "ACTIVE" ? (
                                 <span className="text-ok-text">Live</span>
+                            ) : session.state !== "ENDED" ? (
+                                "—"
                             ) : session.startedAt && session.endedAt ? (
                                 duration(session.startedAt, session.endedAt)
                             ) : (

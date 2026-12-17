@@ -13,7 +13,7 @@ import { useApiQuery } from "@/web/lib/api/use-api";
 import { Actions } from "@/web/lib/utils/actions.utils";
 import { cn } from "@/web/lib/utils/utils";
 import { stateBadges } from "./security-labels";
-import { openFromInternet, openPorts, securityGaps, sshStat, summaryLine } from "./security-overview.utils";
+import { openFromInternet, openPorts, scanReach, securityGaps, sshStat, summaryLine } from "./security-overview.utils";
 import { useComputeSecurity, useSecurityChange } from "./security-queries";
 
 const numbers = new Intl.NumberFormat("en-US");
@@ -126,6 +126,7 @@ function SummaryStats({
 }) {
     const blocking = useApiQuery(securityContracts.getTrafficBlocking, { params: { computeId } }).data;
     const ports = openPorts(view.servers);
+    const reach = scanReach(view.servers);
     const ssh = sshStat(view.servers);
     const blocked = blocking
         ? blocking.activity.countries.reduce((sum, { packets }) => sum + packets, blocking.activity.addressPackets)
@@ -140,9 +141,10 @@ function SummaryStats({
                 context={
                     ports === null
                         ? "Waiting for the outside scan"
-                        : ports.length === 0
-                          ? "Nothing answers from outside"
-                          : `${ports.slice(0, PORTS_SHOWN).join(", ")}${ports.length > PORTS_SHOWN ? ` +${ports.length - PORTS_SHOWN}` : ""}`
+                        : (reach ??
+                          (ports.length === 0
+                              ? "Nothing answers from outside"
+                              : `${ports.slice(0, PORTS_SHOWN).join(", ")}${ports.length > PORTS_SHOWN ? ` +${ports.length - PORTS_SHOWN}` : ""}`))
                 }
             />
             <Stat

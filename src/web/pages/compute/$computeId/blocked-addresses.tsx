@@ -82,14 +82,14 @@ function BlockedAddressRow({ computeId, address }: { computeId: string; address:
     );
 }
 
-const emptyAddress: BlockedAddressFormModel = { address: "", note: "", expiry: "WEEK" };
+const emptyAddress: BlockedAddressFormModel = { address: "", note: "", expiry: "NEVER" };
 
 const expiryOptions: { value: BlockedAddressFormModel["expiry"]; label: string }[] = [
+    { value: "NEVER", label: "Until removed" },
     { value: "HOUR", label: "1 hour" },
     { value: "DAY", label: "1 day" },
     { value: "WEEK", label: "7 days" },
     { value: "MONTH", label: "30 days" },
-    { value: "NEVER", label: "Never" },
 ];
 
 /** Blocks an address or range in one line: the address, a note, how long, and Block. */

@@ -14,8 +14,8 @@ vi.mock("@/web/lib/states/zustand.states", () => ({
     useConfirmDialog: (select: (state: object) => unknown) => select({ openConfirmDialog: mocks.confirm }),
 }));
 // Radix Select needs layout APIs jsdom lacks; a native select exercises the same choices.
-vi.mock("@/web/components/custom/filter-picker", () => ({
-    FilterPicker: ({
+vi.mock("@/web/components/custom/filter-picker", () => {
+    const Picker = ({
         label,
         hideLabel,
         value,
@@ -38,8 +38,9 @@ vi.mock("@/web/components/custom/filter-picker", () => ({
                 ))}
             </select>
         </span>
-    ),
-}));
+    );
+    return { FilterPicker: Picker, SearchPicker: Picker };
+});
 
 import { TooltipProvider } from "@/web/components/ui/tooltip";
 import SystemUpdates from "./system-updates";
