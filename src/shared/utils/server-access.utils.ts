@@ -17,6 +17,13 @@ export function describeSignIn(signIn: Pick<ServerSignIn, "account" | "source" |
     return `${signIn.account}${from} by ${METHOD_LABELS[signIn.method]}${as}`;
 }
 
+/** "SSH key as maya@laptop", "Password", "The console": how someone signed in, without who or from where. */
+export function signInMethod(signIn: Pick<ServerSignIn, "method" | "identity">) {
+    const label = METHOD_LABELS[signIn.method];
+    const as = signIn.identity ? ` as ${signIn.identity}` : "";
+    return `${label.charAt(0).toUpperCase()}${label.slice(1)}${as}`;
+}
+
 /** The same sign-in in every report gets the same key, whichever of the Server's records it came from. */
 export function signInKey(nodeId: string, signIn: Pick<ServerSignIn, "at" | "account" | "source">) {
     return `sign-in:${nodeId}:${Math.floor(signIn.at.getTime() / 1000)}:${signIn.account}:${signIn.source}`;

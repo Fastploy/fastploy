@@ -18,8 +18,8 @@ vi.mock("@/web/lib/states/zustand.states", () => ({
 }));
 vi.mock("./security-queries", () => ({ useTerminalServers: mocks.terminalServers }));
 vi.mock("./terminal-sessions", () => ({
-    OpenTerminalButton: ({ server }: { server: { id: string; name: string } }) => (
-        <button type="button">Open terminal on {server.name}</button>
+    OpenTerminalButton: ({ servers }: { servers: { id: string; name: string }[] }) => (
+        <button type="button">Open terminal on {servers[0].name}</button>
     ),
 }));
 vi.mock("@/web/lib/utils/toast.utils", () => ({ Toast: { fromMutation: mocks.fromMutation } }));
@@ -491,4 +491,28 @@ it("offers to forget a Server Fastploy can't reach, even the Compute's last, aft
     );
     await waitFor(() => expect(mocks.forgetServer).toHaveBeenCalledWith("compute-1", "gone-1", "gone-1"));
     expect(mocks.fromMutation).toHaveBeenCalledWith(expect.any(Function), "Server forgotten");
+});
+
+it("folds five or more Servers to three on a phone, with a button for the rest", () => {
+    render(
+        <Servers
+            computeId="compute-1"
+            servers={["fsn-1", "fsn-2", "fsn-3", "fsn-4", "fsn-5"].map((name) => fullServer({ name })) as never}
+            lifecycleNodes={[]}
+        />,
+    );
+    const grid = card("fsn-1").parentElement as HTMLElement;
+    expect(grid.className).toContain("folded");
+    fireEvent.click(screen.getByRole("button", { name: "Show all 5 Servers" }));
+    expect(grid.className).not.toContain("folded");
+    expect(screen.getByRole("button", { name: "Show fewer" }).getAttribute("aria-expanded")).toBe("true");
+    cleanup();
+    render(
+        <Servers
+            computeId="compute-1"
+            servers={["fsn-1", "fsn-2", "fsn-3", "fsn-4"].map((name) => fullServer({ name })) as never}
+            lifecycleNodes={[]}
+        />,
+    );
+    expect(screen.queryByRole("button", { name: /Show all/ })).toBeNull();
 });

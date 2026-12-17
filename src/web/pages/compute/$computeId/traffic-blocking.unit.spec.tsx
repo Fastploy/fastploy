@@ -16,6 +16,7 @@ import BlockedAddresses from "./blocked-addresses";
 import CloudflareOnly from "./cloudflare-only";
 import CountryBlocking from "./country-blocking";
 import { callsTo, renderWithApi } from "./security-test.utils";
+import TrafficBlocking from "./traffic-blocking";
 
 let api: ReturnType<typeof renderWithApi>["api"];
 /** A blocking section, with every change accepted. */
@@ -53,16 +54,23 @@ afterEach(() => {
     vi.clearAllMocks();
 });
 
+const traffic = { days: 7, countries: [{ country: "CN", packets: 900 }], addressPackets: 0 };
+const blockedChips = () =>
+    within(screen.getByRole("list", { name: "Blocked countries" }))
+        .queryAllByRole("listitem")
+        .map((item) => item.textContent);
+
 describe("CountryBlocking", () => {
     it("blocks countries found by name, from the map and by region, then saves them", async () => {
-        const { container } = render(<CountryBlocking computeId="compute-1" view={view()} />);
-        expect(screen.getByText("1 country blocked")).toBeTruthy();
+        const { container } = render(<CountryBlocking computeId="compute-1" view={view({ activity: traffic })} />);
+        expect(blockedChips()).toEqual(["Germany"]);
         expect(screen.queryByText("Unsaved changes")).toBeNull();
 
-        fireEvent.change(screen.getByLabelText("Find a country"), { target: { value: "fran" } });
+        fireEvent.click(screen.getByRole("button", { name: /Block countries or regions/ }));
+        fireEvent.change(await screen.findByLabelText("Find a country"), { target: { value: "fran" } });
         fireEvent.click(await screen.findByLabelText("France"));
         fireEvent.click(required(container.querySelector('[data-country="US"]')));
-        expect(screen.getByText("3 countries blocked")).toBeTruthy();
+        expect(blockedChips()).toEqual(["France", "Germany", "United States"]);
         fireEvent.click(screen.getByRole("button", { name: "Unblock Germany" }));
         expect(screen.getByText("Unsaved changes")).toBeTruthy();
 
@@ -73,13 +81,23 @@ describe("CountryBlocking", () => {
             ]),
         );
 
-        fireEvent.click(screen.getByRole("button", { name: "Oceania" }));
-        expect(screen.getByRole("button", { name: "Oceania" }).getAttribute("aria-pressed")).toBe("true");
-        fireEvent.click(screen.getByRole("button", { name: "Oceania" }));
+        fireEvent.click(screen.getByRole("button", { name: /^Oceania/ }));
+        expect(screen.getByRole("button", { name: /^Oceania/ }).getAttribute("aria-pressed")).toBe("true");
+        fireEvent.click(screen.getByRole("button", { name: /^Oceania/ }));
         fireEvent.click(screen.getByRole("button", { name: "Clear" }));
         expect(screen.getByText("No country is blocked")).toBeTruthy();
         fireEvent.click(screen.getByRole("button", { name: "Select all" }));
         expect(screen.getByRole("button", { name: /more$/ })).toBeTruthy();
+    });
+
+    it("blocks and unblocks a country from the most dropped list", () => {
+        render(<CountryBlocking computeId="compute-1" view={view({ activity: traffic })} />);
+        fireEvent.click(screen.getByRole("button", { name: "Block China" }));
+        expect(blockedChips()).toEqual(["China", "Germany"]);
+        expect(screen.getByText("Blocked", { selector: ".cp-blocked" })).toBeTruthy();
+        // The most dropped list comes first; the chip below unblocks it as well.
+        fireEvent.click(screen.getAllByRole("button", { name: "Unblock China" })[0]);
+        expect(blockedChips()).toEqual(["Germany"]);
     });
 
     it("warns people who block their own country, and says when nothing is enforced", () => {
@@ -89,40 +107,60 @@ describe("CountryBlocking", () => {
                 view={view({
                     lockdownOff: true,
                     outdatedServers: ["test-bed-2"],
+                    activity: traffic,
                     viewer: { address: null, country: "DE", addressBlocked: false },
                 })}
             />,
         );
         expect(screen.getByText(/You appear to be in Germany/)).toBeTruthy();
-        expect(screen.getByText(/Lockdown is off/)).toBeTruthy();
-        expect(screen.getByText(/Update the Server Agent on test-bed-2/)).toBeTruthy();
         expect(screen.getByRole("link", { name: "IP data by DB-IP" }).getAttribute("href")).toBe("https://db-ip.com");
     });
 
-    it("shows a country's name and flag while hovering it on the map", () => {
-        const { container } = render(<CountryBlocking computeId="compute-1" view={view()} />);
+    it("shows a country's name, its drops and whether it is blocked while hovering it on the map", () => {
+        const { container } = render(<CountryBlocking computeId="compute-1" view={view({ activity: traffic })} />);
         fireEvent.pointerMove(required(container.querySelector('[data-country="DE"]')), { clientX: 10, clientY: 10 });
-        expect(screen.getByText("Blocked")).toBeTruthy();
+        expect(screen.getByText("None dropped · Blocked, click to unblock")).toBeTruthy();
         fireEvent.pointerLeave(required(container.querySelector('[data-country="DE"]')?.closest("svg")));
-        expect(screen.queryByText("Blocked")).toBeNull();
+        expect(screen.queryByText("None dropped · Blocked, click to unblock")).toBeNull();
     });
 
-    it("says when no country matches", () => {
+    it("says when no country matches", async () => {
         render(<CountryBlocking computeId="compute-1" view={view()} />);
-        fireEvent.change(screen.getByLabelText("Find a country"), { target: { value: "atlantis" } });
+        fireEvent.click(screen.getByRole("button", { name: /Block countries or regions/ }));
+        fireEvent.change(await screen.findByLabelText("Find a country"), { target: { value: "atlantis" } });
         expect(screen.getByText("No country matches.")).toBeTruthy();
     });
 });
 
+describe("TrafficBlocking", () => {
+    it("says when nothing is enforced, and names what is never blocked", async () => {
+        renderWithApi(<TrafficBlocking computeId="compute-1" />, (test) =>
+            test.answer(
+                securityContracts.getTrafficBlocking,
+                view({ lockdownOff: true, outdatedServers: ["test-bed-2"] }),
+            ),
+        );
+        expect(await screen.findByText(/Lockdown is off, so the Servers block nothing/)).toBeTruthy();
+        expect(screen.getByText(/Update the Server Agent on test-bed-2/)).toBeTruthy();
+        expect(screen.getByRole("button", { name: "Never blocked" })).toBeTruthy();
+        expect(screen.getByRole("heading", { name: "Blocked addresses" })).toBeTruthy();
+        expect(screen.getByRole("heading", { name: "Only Cloudflare" })).toBeTruthy();
+    });
+});
+
 describe("BlockedActivity", () => {
+    const toggle = vi.fn();
+
     it("explains an empty map", () => {
-        renderPlain(<BlockedActivity view={view()} />);
+        render(<BlockedActivity view={view()} selected={new Set()} onToggle={toggle} />);
         expect(screen.getByText("Nothing blocked yet")).toBeTruthy();
     });
 
-    it("ranks countries, shades the map by count, and offers the numbers as a table", () => {
+    it("ranks countries, shades the map by count, and marks the blocked ones", () => {
         const { container } = render(
             <BlockedActivity
+                selected={new Set(["CN"])}
+                onToggle={toggle}
                 view={view({
                     activity: {
                         days: 30,
@@ -135,16 +173,17 @@ describe("BlockedActivity", () => {
                 })}
             />,
         );
-        expect(screen.getByText("4,052")).toBeTruthy();
-        const ranked = screen.getByRole("list", { name: "Most blocked countries" });
-        expect(
-            within(ranked)
-                .getAllByRole("listitem")
-                .map((item) => item.textContent),
-        ).toEqual(["United States4,000", "China40", "Blocked addresses12"]);
+        expect(screen.getByText("4,052 dropped in 30 days")).toBeTruthy();
+        expect([...container.querySelectorAll(".cp-top-row")].map((row) => row.textContent)).toEqual([
+            "United States4,000Block",
+            "China40BlockedUnblock",
+            "Blocked addresses12",
+        ]);
         expect(container.querySelector('[data-country="US"]')?.getAttribute("class")).toContain("fill-info");
+        expect(container.querySelector('[data-country="CN"]')?.getAttribute("class")).toContain("fill-danger");
         expect(container.querySelector('[data-country="FR"]')?.getAttribute("class")).toContain("fill-surface-active");
-        expect(screen.getByRole("table")).toBeTruthy();
+        fireEvent.click(required(container.querySelector('[data-country="FR"]')));
+        expect(toggle).toHaveBeenCalledWith("FR");
     });
 
     it("steps counts on a square-root scale", () => {
@@ -241,9 +280,26 @@ describe("BlockedAddresses", () => {
             />,
         );
         expect(screen.getByText(/No address is blocked/)).toBeTruthy();
-        fireEvent.click(screen.getByRole("button", { name: "Block address" }));
-        fireEvent.change(await screen.findByLabelText("Address or range"), { target: { value: "203.0.113.9" } });
+        expect((screen.getByRole("button", { name: "Block" }) as HTMLButtonElement).disabled).toBe(true);
+        fireEvent.change(screen.getByLabelText("Address or range"), { target: { value: "203.0.113.9" } });
         expect(await screen.findByText(/This is your own address/)).toBeTruthy();
+    });
+
+    it("blocks an address for the time chosen, with its note", async () => {
+        render(<BlockedAddresses computeId="compute-1" view={view()} />);
+        fireEvent.change(screen.getByLabelText("Address or range"), { target: { value: "198.51.100.7" } });
+        fireEvent.change(screen.getByLabelText("Note"), { target: { value: "Scanner" } });
+        fireEvent.click(screen.getByRole("radio", { name: "1 day" }));
+        fireEvent.click(screen.getByRole("button", { name: "Block" }));
+        await waitFor(() =>
+            expect(sent(securityContracts.addBlockedAddress)).toEqual([
+                {
+                    params: { computeId: "compute-1" },
+                    body: { address: "198.51.100.7", note: "Scanner", expiry: "DAY" },
+                },
+            ]),
+        );
+        await waitFor(() => expect((screen.getByLabelText("Address or range") as HTMLInputElement).value).toBe(""));
     });
 });
 

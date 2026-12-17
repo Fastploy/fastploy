@@ -1,6 +1,8 @@
 import { zodResolver } from "@hookform/resolvers/zod";
+import { IconAlertTriangle } from "@tabler/icons-react";
 import { useState, useTransition } from "react";
 import { useForm } from "react-hook-form";
+import { toast } from "sonner";
 import { computeContracts } from "@/shared/contracts/app/compute";
 import {
     type SystemUpdateAction,
@@ -11,21 +13,20 @@ import {
     systemUpdateSettingsZodModel,
 } from "@/shared/model/system-updates.model";
 import { formatWindowStart, weekdayNames } from "@/shared/utils/restart-window.utils";
-import { ChoiceSelect } from "@/web/components/custom/choice-select";
-import EmptyState from "@/web/components/custom/empty-state";
-import { LabeledFormField } from "@/web/components/custom/labeled-form-field";
+import { FilterPicker } from "@/web/components/custom/filter-picker";
+import { MoreRows } from "@/web/components/custom/more-rows";
 import { RelativeTime } from "@/web/components/custom/relative-time";
-import { SearchableSelect } from "@/web/components/custom/searchable-select";
-import { SettingsFormCard } from "@/web/components/custom/settings-form-card";
-import { SwitchFormField } from "@/web/components/custom/switch-form-field";
+import { StatusWord } from "@/web/components/custom/status-word";
+import type { WordTone } from "@/web/components/custom/status-word.utils";
+import { UnsavedChangesFooter } from "@/web/components/custom/unsaved-changes-footer";
 import { Button } from "@/web/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/web/components/ui/card";
-import { ListRow, ListRowGroup } from "@/web/components/ui/list-row";
-import { StatusBadge } from "@/web/components/ui/status-badge";
+import { Form, FormControl, FormDescription, FormField, FormItem, FormLabel } from "@/web/components/ui/form";
+import { HelpHint } from "@/web/components/ui/help-hint";
+import { Switch } from "@/web/components/ui/switch";
 import { useApiMutation, useApiQuery } from "@/web/lib/api/use-api";
 import { useApiForm } from "@/web/lib/api/use-api-form";
-import { usePagedItems } from "@/web/lib/hooks/use-paged-items";
 import { useConfirmDialog } from "@/web/lib/states/zustand.states";
+import { Actions } from "@/web/lib/utils/actions.utils";
 import { Toast } from "@/web/lib/utils/toast.utils";
 import { Loaded } from "./security-queries";
 
@@ -33,28 +34,31 @@ import { Loaded } from "./security-queries";
 const REFRESH_MS = 5_000;
 const EVERY_SERVER = "every";
 // Browsers list IANA zones without UTC, the default window's zone, so it goes first.
-const timeZones = [
+const zones = [
     "UTC",
     ...(typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("timeZone") : []).filter(
         (zone) => zone !== "UTC",
     ),
-];
+].map((zone) => ({ value: zone, label: zone }));
+const hours = Array.from({ length: 24 }, (_, hour) => ({
+    value: String(hour),
+    label: `${String(hour).padStart(2, "0")}:00`,
+}));
 
-const stateBadges: Record<string, { label: string; tone: "success" | "neutral" | "destructive" | "warning" }> = {
-    RUNNING: { label: "Running", tone: "neutral" },
-    COMPLETED: { label: "Done", tone: "success" },
-    FAILED: { label: "Failed", tone: "destructive" },
-    PENDING: { label: "Waiting", tone: "neutral" },
-    RESTARTING: { label: "Restarting", tone: "neutral" },
-    CHECKING: { label: "Checking", tone: "neutral" },
-    COMMITTING: { label: "Keeping kernel", tone: "neutral" },
-    SETTLING: { label: "Starting Apps", tone: "neutral" },
-    DONE: { label: "Done", tone: "success" },
-    SKIPPED: { label: "Not needed", tone: "neutral" },
+const stateBadges: Record<string, { label: string; tone: WordTone }> = {
+    RUNNING: { label: "Running", tone: "warn" },
+    COMPLETED: { label: "Done", tone: "ok" },
+    FAILED: { label: "Failed", tone: "danger" },
+    PENDING: { label: "Waiting", tone: "off" },
+    RESTARTING: { label: "Restarting", tone: "warn" },
+    CHECKING: { label: "Checking", tone: "warn" },
+    COMMITTING: { label: "Keeping kernel", tone: "warn" },
+    SETTLING: { label: "Starting Apps", tone: "warn" },
+    DONE: { label: "Done", tone: "ok" },
+    SKIPPED: { label: "Not needed", tone: "off" },
 };
 /** A step still waiting when its run ended never ran: a step before it failed. */
-const notRun = { label: "Did not run", tone: "neutral" } as const;
-const busyStates = new Set(["RUNNING", "RESTARTING", "CHECKING", "COMMITTING", "SETTLING"]);
+const notRun = { label: "Did not run", tone: "off" } as const;
 
 const isRunning = (view: SystemUpdatesView) => view.runs.some((run) => run.state === "RUNNING");
 
@@ -70,11 +74,16 @@ export default function SystemUpdates({ computeId }: { computeId: string }) {
 function UpdatesContent({ computeId, view }: { computeId: string; view: SystemUpdatesView }) {
     const running = isRunning(view);
     return (
-        <div className="grid gap-6">
+        <div className="cp-upd">
             <UpdateSettings computeId={computeId} view={view} />
             <KernelNotes notes={view.kernelNotes} />
             <UpdateNow computeId={computeId} view={view} running={running} />
-            <UpdateHistory runs={view.runs} />
+            <section className="section">
+                <div className="section-head">
+                    <h2>Runs</h2>
+                </div>
+                <UpdateHistory runs={view.runs} />
+            </section>
         </div>
     );
 }
@@ -83,17 +92,20 @@ function UpdatesContent({ computeId, view }: { computeId: string; view: SystemUp
 function KernelNotes({ notes }: { notes: string[] }) {
     if (notes.length === 0) return null;
     return (
-        <Card>
-            <CardHeader>
-                <CardTitle>Kernels that did not boot</CardTitle>
-                <CardDescription>Restarts skip these kernels until a newer one is installed.</CardDescription>
-            </CardHeader>
-            <CardContent className="grid gap-2 text-sm">
+        <section className="section">
+            <div className="section-head">
+                <h2>Kernels that did not boot</h2>
+                <span className="count">Restarts skip these kernels until a newer one is installed.</span>
+            </div>
+            <div className="list-group">
                 {notes.map((note) => (
-                    <p key={note}>{note}</p>
+                    <div key={note} className="row cp-kernel">
+                        <IconAlertTriangle aria-hidden className="text-warn-text" />
+                        <span>{note}</span>
+                    </div>
                 ))}
-            </CardContent>
-        </Card>
+            </div>
+        </section>
     );
 }
 
@@ -105,88 +117,128 @@ function UpdateSettings({ computeId, view }: { computeId: string; view: SystemUp
     const save = useApiForm(computeContracts.saveSystemUpdateSettings, {
         form,
         input: (values) => ({ params: { computeId }, body: values }),
+        onSuccess: () => toast.success("Update settings saved"),
     });
     const restarts = form.watch("automaticRestarts") || form.watch("monthlyUpdates");
     return (
-        <SettingsFormCard
-            title="Automatic updates"
-            description={
-                view.nextWindow
-                    ? `Next restart window: ${formatWindowStart(new Date(view.nextWindow), view.settings.timeZone)}`
-                    : "No restart window set."
-            }
-            form={form}
-            mutation={save}
-            saved="Update settings saved"
-        >
-            <SwitchFormField
-                control={form.control}
-                name="automaticSecurityUpdates"
-                label="Automatic security updates"
-                description="Install security fixes every day, without restarting."
-            />
-            <SwitchFormField
-                control={form.control}
-                name="automaticRestarts"
-                label="Automatic restarts"
-                description="Restart Servers that need it during the restart window, one at a time."
-            />
-            <SwitchFormField
-                control={form.control}
-                name="monthlyUpdates"
-                label="Monthly updates"
-                description="Install all updates in the first restart window of each month."
-            />
-            {restarts && <WindowFields form={form} />}
-        </SettingsFormCard>
+        <section className="section first">
+            <div className="section-head">
+                <h2>Automatic updates</h2>
+                <span className="count">
+                    {view.nextWindow
+                        ? `Next restart window: ${formatWindowStart(new Date(view.nextWindow), view.settings.timeZone)}`
+                        : "No restart window set."}
+                </span>
+            </div>
+            <Form {...form}>
+                <form onSubmit={Actions.handler(save.submit)}>
+                    <div className="list-group">
+                        <SwitchRow
+                            form={form}
+                            name="automaticSecurityUpdates"
+                            label="Automatic security updates"
+                            description="Install security fixes every day, without restarting."
+                        />
+                        <SwitchRow
+                            form={form}
+                            name="automaticRestarts"
+                            label="Automatic restarts"
+                            description="Restart Servers that need it during the restart window, one at a time."
+                        />
+                        <SwitchRow
+                            form={form}
+                            name="monthlyUpdates"
+                            label="Monthly updates"
+                            description="Install all updates in the first restart window of each month."
+                        />
+                        {restarts && <WindowFields form={form} />}
+                    </div>
+                    <UnsavedChangesFooter
+                        dirty={form.formState.isDirty}
+                        onDiscard={() => form.reset(view.settings)}
+                        error={save.problem?.summary}
+                    />
+                </form>
+            </Form>
+        </section>
+    );
+}
+
+type SwitchName = "automaticSecurityUpdates" | "automaticRestarts" | "monthlyUpdates";
+
+function SwitchRow({
+    form,
+    name,
+    label,
+    description,
+}: {
+    form: ReturnType<typeof useForm<SystemUpdateSettingsModel>>;
+    name: SwitchName;
+    label: string;
+    description: string;
+}) {
+    return (
+        <FormField
+            control={form.control}
+            name={name}
+            render={({ field }) => (
+                <FormItem className="row cp-upd-row flex-row items-center gap-4">
+                    <div className="cp-upd-text">
+                        <FormLabel>{label}</FormLabel>
+                        <FormDescription>{description}</FormDescription>
+                    </div>
+                    <FormControl>
+                        <Switch checked={!!field.value} onCheckedChange={field.onChange} />
+                    </FormControl>
+                </FormItem>
+            )}
+        />
     );
 }
 
 function WindowFields({ form }: { form: ReturnType<typeof useForm<SystemUpdateSettingsModel>> }) {
     return (
-        <fieldset className="space-y-2">
-            <legend className="text-label-14 text-foreground">Restart window</legend>
-            <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.5fr)]">
-                <LabeledFormField
+        <fieldset className="row cp-win-row">
+            <legend className="cp-upd-text">
+                <span className="cp-upd-label">
+                    Restart window
+                    <HelpHint label="When Servers restart">
+                        One at a time. Apps with Replicas on other Servers keep serving from them; the others are down
+                        for a few minutes.
+                    </HelpHint>
+                </span>
+                <span className="cp-upd-desc">For automatic restarts and monthly updates</span>
+            </legend>
+            <div className="cp-win-picks">
+                <FormField
                     control={form.control}
                     name="restartDay"
-                    label={<>Day</>}
                     render={({ field }) => (
-                        <ChoiceSelect
+                        <FilterPicker
+                            label="Day"
                             value={String(field.value)}
-                            onValueChange={(value) => field.onChange(Number(value))}
-                            formControl
-                            options={weekdayNames.map((day, index) => ({ value: String(index), label: day }))}
+                            onChange={(value) => field.onChange(Number(value))}
+                            choices={weekdayNames.map((day, index) => ({ value: String(index), label: day }))}
                         />
                     )}
                 />
-                <LabeledFormField
+                <FormField
                     control={form.control}
                     name="restartHour"
-                    label={<>Time</>}
                     render={({ field }) => (
-                        <ChoiceSelect
+                        <FilterPicker
+                            label="Time"
                             value={String(field.value)}
-                            onValueChange={(value) => field.onChange(Number(value))}
-                            formControl
-                            options={Array.from({ length: 24 }, (_, hour) => ({
-                                value: String(hour),
-                                label: `${String(hour).padStart(2, "0")}:00`,
-                            }))}
+                            onChange={(value) => field.onChange(Number(value))}
+                            choices={hours}
                         />
                     )}
                 />
-                <LabeledFormField
+                <FormField
                     control={form.control}
                     name="timeZone"
-                    label={<>Time zone</>}
                     render={({ field }) => (
-                        <SearchableSelect
-                            value={field.value}
-                            onChange={field.onChange}
-                            placeholder="Choose a time zone"
-                            items={timeZones.map((zone) => ({ value: zone, label: zone }))}
-                        />
+                        <FilterPicker label="Time zone" value={field.value} onChange={field.onChange} choices={zones} />
                     )}
                 />
             </div>
@@ -219,36 +271,38 @@ function UpdateNow({ computeId, view, running }: { computeId: string; view: Syst
         });
     };
     return (
-        <Card>
-            <CardHeader>
-                <CardTitle>Update now</CardTitle>
-                <CardDescription>Install updates or restart outside the restart window.</CardDescription>
-            </CardHeader>
-            <CardContent className="flex flex-wrap items-end gap-3">
-                <div className="min-w-48 flex-1">
-                    <ChoiceSelect
+        <section className="section">
+            <div className="section-head">
+                <h2>Update now</h2>
+                <span className="count">Install updates or restart outside the restart window.</span>
+            </div>
+            <div className="cp-now-row">
+                <div className="cp-now-pick">
+                    <FilterPicker
+                        label="Update"
+                        hideLabel
                         value={action}
-                        onValueChange={(value) => setAction(value as SystemUpdateAction)}
-                        triggerProps={{ "aria-label": "Update" }}
-                        options={Object.entries(systemUpdateActionLabels).map(([value, label]) => ({ value, label }))}
+                        onChange={(value) => setAction(value as SystemUpdateAction)}
+                        choices={Object.entries(systemUpdateActionLabels).map(([value, label]) => ({ value, label }))}
                     />
                 </div>
-                <div className="min-w-48 flex-1">
-                    <ChoiceSelect
+                <div className="cp-now-pick">
+                    <FilterPicker
+                        label="Servers"
+                        hideLabel
                         value={target}
-                        onValueChange={setTarget}
-                        triggerProps={{ "aria-label": "Servers" }}
-                        options={[
+                        onChange={setTarget}
+                        choices={[
                             { value: EVERY_SERVER, label: "Every Server" },
                             ...view.serverOptions.map((server) => ({ value: server.id, label: server.name })),
                         ]}
                     />
                 </div>
-                <Button onClick={() => void start()} disabled={pending || running}>
+                <Button variant="outline" onClick={() => void start()} disabled={pending || running}>
                     {running ? "An update is running" : "Start"}
                 </Button>
-            </CardContent>
-        </Card>
+            </div>
+        </section>
     );
 }
 
@@ -270,25 +324,22 @@ function confirmDescription(action: SystemUpdateAction, target: string, servers:
     return one ? `${one.name} restarts. ${apps}` : `Servers restart one at a time. ${apps}`;
 }
 
+const RUNS_SHOWN = 5;
+
 function UpdateHistory({ runs }: { runs: SystemUpdateRunView[] }) {
-    const paged = usePagedItems(runs);
     if (runs.length === 0) {
         return (
-            <EmptyState
-                size="sm"
-                title="No updates yet"
-                description="Runs from the restart window and the ones you start appear here."
-            />
+            <div className="list-group">
+                <p className="cp-empty-line">
+                    <span className="cp-upd-label">No updates yet</span>
+                    Runs from the restart window and the ones you start appear here.
+                </p>
+            </div>
         );
     }
     return (
-        <div>
-            <ListRowGroup>
-                {paged.items.map((run) => (
-                    <RunRow key={run.id} run={run} />
-                ))}
-            </ListRowGroup>
-            {paged.pager}
+        <div className="list-group">
+            <MoreRows limit={RUNS_SHOWN} noun="runs" rows={runs.map((run) => <RunRow key={run.id} run={run} />)} />
         </div>
     );
 }
@@ -296,51 +347,43 @@ function UpdateHistory({ runs }: { runs: SystemUpdateRunView[] }) {
 function RunRow({ run }: { run: SystemUpdateRunView }) {
     const badge = stateBadges[run.state];
     return (
-        <ListRow density="comfortable" className="flex-col items-stretch gap-2">
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                <span className="text-label-14 text-foreground">
+        <div className="cp-run">
+            <div className="cp-run-head">
+                <span className="cp-run-who">
                     {run.trigger === "WINDOW" ? "Restart window" : `Started by ${run.requestedByEmail ?? "someone"}`}
                 </span>
-                <StatusBadge tone={badge.tone} busy={run.state === "RUNNING"}>
-                    {badge.label}
-                </StatusBadge>
-                <RelativeTime at={run.createdAt} className="ml-auto text-copy-13 text-muted-foreground" />
+                <StatusWord tone={badge.tone}>{badge.label}</StatusWord>
+                <RelativeTime at={run.createdAt} className="cp-run-when" />
             </div>
             {run.lastError && !run.steps.some((step) => step.error) && (
-                <p className="text-copy-13 text-danger">{run.lastError}</p>
+                <p className="cp-run-err danger-text">{run.lastError}</p>
             )}
-            <ul className="space-y-2">
+            <ul className="cp-run-steps">
                 {run.steps.map((step) => {
                     const stepBadge =
                         run.state !== "RUNNING" && step.state === "PENDING" ? notRun : stateBadges[step.state];
                     return (
-                        <li key={step.id} className="text-copy-13">
-                            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                                <span className="font-mono text-foreground">{step.serverName}</span>
-                                <span className="text-muted-foreground">{systemUpdateActionLabels[step.action]}</span>
-                                <StatusBadge size="sm" tone={stepBadge.tone} busy={busyStates.has(step.state)}>
-                                    {stepBadge.label}
-                                </StatusBadge>
-                            </div>
+                        <li key={step.id} className="cp-run-step">
+                            <span className="mono">{step.serverName}</span>
+                            <span className="cp-quiet">{systemUpdateActionLabels[step.action]}</span>
+                            <StatusWord tone={stepBadge.tone}>{stepBadge.label}</StatusWord>
                             {step.kernelTarget && step.kernelTarget !== step.kernelBefore && (
-                                <p className="font-mono text-label-12 text-muted-foreground">
+                                <span className="cp-run-line mono cp-quiet">
                                     Kernel {step.kernelBefore} → {step.kernelTarget}
-                                </p>
+                                </span>
                             )}
-                            {step.waitingFor && <p className="text-muted-foreground">{step.waitingFor}</p>}
-                            {step.error && <p className="text-danger">{step.error}</p>}
+                            {step.waitingFor && <span className="cp-run-line cp-quiet">{step.waitingFor}</span>}
+                            {step.error && <span className="cp-run-line danger-text">{step.error}</span>}
                             {step.output && (
-                                <details className="mt-1">
-                                    <summary className="cursor-pointer text-muted-foreground">Output</summary>
-                                    <pre className="mt-1 max-h-64 overflow-auto rounded-md bg-surface-input p-3 font-mono text-label-12 text-muted-foreground">
-                                        {step.output}
-                                    </pre>
+                                <details className="cp-run-line cp-sec-more">
+                                    <summary>Output</summary>
+                                    <pre className="cp-run-out mono">{step.output}</pre>
                                 </details>
                             )}
                         </li>
                     );
                 })}
             </ul>
-        </ListRow>
+        </div>
     );
 }

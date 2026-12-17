@@ -4,6 +4,7 @@ import EmptyState from "@/web/components/custom/empty-state";
 import { SearchInput } from "@/web/components/custom/search-input";
 import { SettingsFilterProvider } from "@/web/components/custom/settings-filter";
 import { hiddenSections, hiddenSettings } from "@/web/components/custom/settings-filter.utils";
+import { scrollParent, scrollToSection } from "@/web/components/custom/settings-sections.utils";
 import { Button } from "@/web/components/ui/button";
 import { cn } from "@/web/lib/utils/utils";
 
@@ -291,26 +292,6 @@ function useOpenSection(id: string | undefined) {
     }, [id]);
 }
 
-/**
- * Scrolls only the section's own scroll container. `scrollIntoView` would also scroll every clipped
- * ancestor, shifting the canvas panel out of its frame and leaving a gap under it.
- */
-function scrollToSection(element: HTMLElement | null) {
-    if (!element) return;
-    const scroller = scrollParent(element);
-    const offset = Number.parseFloat(getComputedStyle(element).scrollMarginTop) || 0;
-    const scrollerTop = scroller === document.scrollingElement ? 0 : scroller.getBoundingClientRect().top;
-    const top = element.getBoundingClientRect().top - scrollerTop + scroller.scrollTop - offset;
-    scroller.scrollTo({ top, behavior: "smooth" });
-}
-
-function scrollParent(element: HTMLElement): Element {
-    for (let parent = element.parentElement; parent; parent = parent.parentElement) {
-        if (/(auto|scroll)/.test(getComputedStyle(parent).overflowY)) return parent;
-    }
-    return document.scrollingElement ?? document.documentElement;
-}
-
 /** The filter's text and the sections and settings it hides, worked out as the person types. */
 function useSectionFilter(listRef: RefObject<HTMLDivElement | null>) {
     const [filter, setFilter] = useState<{
@@ -332,7 +313,7 @@ function useSectionFilter(listRef: RefObject<HTMLDivElement | null>) {
  * last section once the page is scrolled to its end. A section picked from the index stays active
  * while its scroll plays out, even when the page ends before its heading can reach the top.
  */
-function useActiveSection(listRef: RefObject<HTMLDivElement | null>, visibleIds: string) {
+export function useActiveSection(listRef: RefObject<HTMLDivElement | null>, visibleIds: string) {
     const [active, setActive] = useState<string>();
     const picked = useRef<string | undefined>(undefined);
     useEffect(() => {

@@ -1,6 +1,6 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { IconLock, IconTrash } from "@tabler/icons-react";
-import { useState } from "react";
+import { IconAlertTriangle, IconChevronDown, IconInfoCircle, IconLock, IconPlus, IconTrash } from "@tabler/icons-react";
+import { type ReactNode, useState } from "react";
 import { type UseFormReturn, useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { securityContracts } from "@/shared/contracts/app/security";
@@ -20,24 +20,21 @@ import { InputFormField } from "@/web/components/custom/input-form-field";
 import { LabeledFormField } from "@/web/components/custom/labeled-form-field";
 import { RelativeTime } from "@/web/components/custom/relative-time";
 import { Button } from "@/web/components/ui/button";
-import { Card, CardContent } from "@/web/components/ui/card";
 import { DialogBody } from "@/web/components/ui/dialog";
 import { FormControl } from "@/web/components/ui/form";
 import { Input } from "@/web/components/ui/input";
-import { ListRow, ListRowGroup } from "@/web/components/ui/list-row";
 import { useApiContext } from "@/web/lib/api/api-provider";
 import { presentFailure } from "@/web/lib/api/problem-ui";
 import { useApiForm } from "@/web/lib/api/use-api-form";
 import { usePagedItems } from "@/web/lib/hooks/use-paged-items";
 import { useConfirmDialog } from "@/web/lib/states/zustand.states";
 import { Actions } from "@/web/lib/utils/actions.utils";
+import { cn } from "@/web/lib/utils/utils";
+import { SecuritySection } from "./security-layout";
 import { sshRuleNote } from "./security-overview.utils";
 import { useSecurityChange } from "./security-queries";
 
 const EVERY_SERVER = "every";
-
-const columns =
-    "grid min-w-0 flex-1 grid-cols-2 items-center gap-x-4 gap-y-1 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)]";
 
 export default function FirewallRules({
     computeId,
@@ -49,38 +46,77 @@ export default function FirewallRules({
     /** The Servers' security reports, which say whether SSH answers behind a rule for port 22. */
     reported: ComputeSecurityView["servers"];
 }) {
-    const paged = usePagedItems(view.rules);
+    const own = view.rules.filter((rule) => !rule.locked);
+    const locked = view.rules.filter((rule) => rule.locked);
+    const paged = usePagedItems(own);
+    const row = (rule: FirewallRuleView) => (
+        <FirewallRuleRow key={rule.id} computeId={computeId} rule={rule} note={sshRuleNote(rule, reported)} />
+    );
     return (
-        <Card>
-            <CardContent className="space-y-4">
-                {view.lockdown === "OFF" && (
-                    <p className="text-copy-13 text-warning">Lockdown is off, so these rules do nothing.</p>
-                )}
-                <div>
-                    <ListRowGroup>
-                        <ListRow className="hidden py-2 md:flex">
-                            <div className={`${columns} text-label-12 text-muted-foreground`}>
-                                <span>Rule</span>
-                                <span>Port</span>
-                                <span>Allowed from</span>
-                                <span>Applies to</span>
-                            </div>
-                            <span className="w-8 shrink-0" />
-                        </ListRow>
-                        {paged.items.map((rule) => (
-                            <FirewallRuleRow
-                                key={rule.id}
-                                computeId={computeId}
-                                rule={rule}
-                                note={sshRuleNote(rule, reported)}
-                            />
-                        ))}
-                    </ListRowGroup>
-                    {paged.pager}
-                </div>
-                <AddFirewallRuleDialog computeId={computeId} serverOptions={view.serverOptions} />
-            </CardContent>
-        </Card>
+        <SecuritySection
+            id="firewall"
+            title="Firewall"
+            count={`${own.length} ${own.length === 1 ? "rule" : "rules"}`}
+            help="Closed to the internet unless listed; the private network and Tailscale reach every port."
+            actions={<AddFirewallRuleDialog computeId={computeId} serverOptions={view.serverOptions} />}
+        >
+            {view.lockdown === "OFF" && (
+                <p className="cp-off-note">
+                    <IconAlertTriangle className="warn-text" aria-hidden="true" />
+                    Lockdown is off, so these rules do nothing.
+                </p>
+            )}
+            <div className={cn("cp-fw-wrap", view.lockdown === "OFF" && "cp-is-off")}>
+                <table className="data-table cp-fw">
+                    <thead>
+                        <tr>
+                            <th>Ports</th>
+                            <th>Protocol</th>
+                            <th>Allowed from</th>
+                            <th>Servers</th>
+                            <th>Open for</th>
+                            <th>
+                                <span className="sr-only">Actions</span>
+                            </th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {locked.length > 0 && <OpenedByFastploy rules={locked} row={row} />}
+                        {paged.items.map(row)}
+                        {own.length === 0 && (
+                            <tr className="cp-fw-empty">
+                                <td colSpan={6}>No rules of your own. Add one to open a port.</td>
+                            </tr>
+                        )}
+                    </tbody>
+                </table>
+            </div>
+            {paged.pager}
+            <p className="cp-fw-note">
+                <IconInfoCircle aria-hidden="true" />A firewall at your hosting provider must allow these ports too.
+            </p>
+        </SecuritySection>
+    );
+}
+
+/** The rules Fastploy keeps open itself, folded into one row that lists their ports. */
+function OpenedByFastploy({ rules, row }: { rules: FirewallRuleView[]; row: (rule: FirewallRuleView) => ReactNode }) {
+    const [open, setOpen] = useState(false);
+    return (
+        <>
+            <tr className={cn("cp-fw-group", open && "open")}>
+                <td colSpan={6}>
+                    <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
+                        <IconLock aria-hidden="true" />
+                        <b>Opened by Fastploy</b>
+                        <span className="chip chip-plain">{rules.length}</span>
+                        <span className="cp-ports-sum mono">{rules.map((rule) => rule.ports).join(" · ")}</span>
+                        <IconChevronDown className="cp-chev" aria-hidden="true" />
+                    </button>
+                </td>
+            </tr>
+            {open && rules.map(row)}
+        </>
     );
 }
 
@@ -107,47 +143,40 @@ function FirewallRuleRow({
         await removeRule.run({ params: { computeId }, body: { ruleId: rule.id } }, "Firewall rule removed");
     };
     return (
-        <ListRow>
-            <div className={columns}>
-                <span className="min-w-0 space-y-1">
-                    <span className="flex min-w-0 items-center gap-2 text-copy-14 text-foreground">
-                        {rule.locked && (
-                            <IconLock aria-label="Locked" className="size-3.5 shrink-0 text-muted-foreground" />
-                        )}
-                        <span className="truncate">{rule.label}</span>
+        <tr className={cn(rule.locked && "cp-locked")}>
+            <td>
+                <span className="cp-port mono">{rule.ports}</span>
+                <span className="cp-what">{rule.label}</span>
+                {note && <span className="cp-what">{note}</span>}
+            </td>
+            <td>{rule.protocols}</td>
+            <td className="cp-from">{rule.source ? <span className="mono">{rule.source}</span> : "Anyone"}</td>
+            <td>{rule.serverName ?? "All"}</td>
+            <td>
+                {rule.expiresAt ? (
+                    <span className="warn-text">
+                        <ClosesAt at={rule.expiresAt} />
                     </span>
-                    {rule.expiresAt && (
-                        <span className="block text-copy-13 text-warning">
-                            <ClosesAt at={rule.expiresAt} />
-                        </span>
-                    )}
-                    {note && <span className="block text-copy-13 text-muted-foreground">{note}</span>}
-                </span>
-                <span className="font-mono text-copy-13 text-foreground">
-                    {rule.ports} <span className="text-muted-foreground">{rule.protocols}</span>
-                </span>
-                <span className="min-w-0 truncate text-copy-13 text-muted-foreground">
-                    {rule.source ? <span className="font-mono">{rule.source}</span> : "Anyone"}
-                </span>
-                <span className="min-w-0 truncate text-copy-13 text-muted-foreground">
-                    {rule.serverName ?? "Every Server"}
-                </span>
-            </div>
-            <span className="flex w-8 shrink-0 justify-end">
-                {!rule.locked && (
+                ) : (
+                    <span className="cp-quiet">Always</span>
+                )}
+            </td>
+            <td className="cp-act">
+                {rule.locked ? (
+                    <IconLock aria-label="Locked" className="cp-lock-mark" />
+                ) : (
                     <Button
                         variant="ghost"
                         size="icon"
-                        className="size-8"
                         aria-label={`Remove ${rule.label}`}
                         disabled={removeRule.pending}
                         onClick={Actions.handler(remove)}
                     >
-                        <IconTrash className="size-4" />
+                        <IconTrash />
                     </Button>
                 )}
-            </span>
-        </ListRow>
+            </td>
+        </tr>
     );
 }
 
@@ -215,6 +244,7 @@ function AddFirewallRuleDialog({
             className="contents"
             trigger={
                 <Button size="sm" variant="outline">
+                    <IconPlus />
                     Add rule
                 </Button>
             }

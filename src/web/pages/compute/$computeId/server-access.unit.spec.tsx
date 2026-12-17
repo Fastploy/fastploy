@@ -44,28 +44,40 @@ afterEach(cleanup);
 beforeEach(() => vi.resetAllMocks());
 
 describe("ServerSignIns", () => {
-    it("shows each Server's last sign-in with the earlier ones behind it", () => {
-        render(
+    it("lists every Server's sign-ins newest first: who, how, from where, on which Server and when", () => {
+        const { container } = renderWithApi(
             <ServerSignIns
                 view={view({
                     servers: [
                         server({
-                            signIns: [signIn(48), signIn(72, { method: "CONSOLE", source: "" })],
+                            signIns: [
+                                signIn(72, { method: "CONSOLE", source: "" }),
+                                signIn(48, { identity: "maya@laptop" }),
+                            ],
                             signInGap: "This Server keeps its journal only until it restarts.",
+                        }),
+                        server({
+                            nodeId: "n-2",
+                            name: "test-bed-2",
+                            signIns: [signIn(1, { method: "SSH_PASSWORD", keyFingerprint: "" })],
                         }),
                     ],
                 })}
             />,
         );
-        expect(screen.getByText(/Last sign-in: root from 203.0.113.4 by SSH key,/)).toBeTruthy();
-        expect(screen.getByText("2 days ago")).toBeTruthy();
-        expect(screen.getByText("This Server keeps its journal only until it restarts.")).toBeTruthy();
-        expect(screen.getByText("1 earlier sign-in")).toBeTruthy();
-        expect(screen.getByText("root at the console")).toBeTruthy();
+        expect(screen.getByText("3 in the last 30 days")).toBeTruthy();
+        expect([...container.querySelectorAll(".cp-signin")].map((row) => row.textContent)).toEqual([
+            "rootPassword203.0.113.4test-bed-21 hour ago",
+            "rootSSH key as maya@laptopSHA256:aaaaaaaa…aaaaa203.0.113.4test-bed-12 days ago",
+            "rootThe consoleSHA256:aaaaaaaa…aaaaa—test-bed-13 days ago",
+        ]);
+        expect(
+            screen.getByText("This Server keeps its journal only until it restarts.", { exact: false }),
+        ).toBeTruthy();
     });
 
     it("says when there were none, when the first report is pending, and when the Agent is too old", () => {
-        render(
+        renderWithApi(
             <ServerSignIns
                 view={view({
                     servers: [
@@ -78,12 +90,20 @@ describe("ServerSignIns", () => {
         );
         expect(screen.getByText("No sign-ins in the last 30 days")).toBeTruthy();
         expect(screen.getByText("Waiting for the first report")).toBeTruthy();
-        expect(screen.getByText("Update the Server Agent")).toBeTruthy();
+        expect(screen.getByText(/^Update the Server Agent\./)).toBeTruthy();
     });
 
-    it("renders nothing without Servers", () => {
-        const { container } = render(<ServerSignIns view={view({ servers: [] })} />);
-        expect(container.innerHTML).toBe("");
+    it("folds sign-ins past the first five", () => {
+        renderWithApi(
+            <ServerSignIns
+                view={view({
+                    servers: [server({ signIns: Array.from({ length: 7 }, (_, hour) => signIn(hour + 1)) })],
+                })}
+            />,
+        );
+        expect(screen.getAllByText("203.0.113.4")).toHaveLength(5);
+        fireEvent.click(screen.getByRole("button", { name: "Show all 7 sign-ins" }));
+        expect(screen.getAllByText("203.0.113.4")).toHaveLength(7);
     });
 });
 

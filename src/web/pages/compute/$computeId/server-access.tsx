@@ -1,4 +1,5 @@
 import { zodResolver } from "@hookform/resolvers/zod";
+import { IconAlertTriangle, IconInfoCircle, IconKey } from "@tabler/icons-react";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
@@ -10,13 +11,13 @@ import type {
     SshKeyGroup,
     SshKeyRemovalView,
 } from "@/shared/model/server-access.model";
-import { describeSignIn, shortFingerprint } from "@/shared/utils/server-access.utils";
+import { shortFingerprint, signInMethod } from "@/shared/utils/server-access.utils";
 import { DialogFormFooter } from "@/web/components/custom/dialog-form-footer";
-import EmptyState from "@/web/components/custom/empty-state";
 import { InputFormField } from "@/web/components/custom/input-form-field";
+import { MoreRows } from "@/web/components/custom/more-rows";
 import { RelativeTime } from "@/web/components/custom/relative-time";
-import { Button } from "@/web/components/ui/button";
-import { Card, CardContent } from "@/web/components/ui/card";
+import { StatusWord } from "@/web/components/custom/status-word";
+import type { WordTone } from "@/web/components/custom/status-word.utils";
 import {
     Dialog,
     DialogBody,
@@ -26,78 +27,82 @@ import {
     DialogTitle,
 } from "@/web/components/ui/dialog";
 import { Form } from "@/web/components/ui/form";
-import { ListRow, ListRowGroup } from "@/web/components/ui/list-row";
-import { StatusBadge } from "@/web/components/ui/status-badge";
 import { presentFailure } from "@/web/lib/api/problem-ui";
 import { useApiMutation } from "@/web/lib/api/use-api";
 import { Actions } from "@/web/lib/utils/actions.utils";
+import { cn } from "@/web/lib/utils/utils";
+import { SecuritySubHead } from "./security-layout";
 
 const UPDATE_AGENT = "Sign-ins and SSH keys arrive with the next Fastploy OS update, which updates the Server Agent.";
 
-/** Each Server's latest sign-in, with the rest of the last 30 days behind it. */
-export function ServerSignIns({ view }: { view: ServerAccessView }) {
-    if (view.servers.length === 0) return null;
-    return (
-        <Card>
-            <CardContent className="space-y-6">
-                {view.servers.map((server) => (
-                    <section key={server.nodeId} aria-label={server.name} className="space-y-2">
-                        <span className="font-mono text-label-14 text-foreground">{server.name}</span>
-                        <SignInList server={server} />
-                    </section>
-                ))}
-            </CardContent>
-        </Card>
-    );
-}
+const SIGN_INS_SHOWN = 5;
+const KEYS_SHOWN = 5;
 
-function SignInList({ server }: { server: ServerAccessServer }) {
-    if (server.status !== "REPORTED") return <ServerWaiting server={server} />;
-    const [latest, ...older] = server.signIns;
+/** Every sign-in on the Servers in the last 30 days, newest first, other than the Server terminal. */
+export function ServerSignIns({ view }: { view: ServerAccessView }) {
+    const signIns = view.servers
+        .filter((server) => server.status === "REPORTED")
+        .flatMap((server) => server.signIns.map((signIn) => ({ server: server.name, signIn })))
+        .sort((a, b) => new Date(b.signIn.at).getTime() - new Date(a.signIn.at).getTime());
+    const waiting = view.servers.filter((server) => server.status !== "REPORTED");
+    const gaps = view.servers.filter((server) => server.status === "REPORTED" && server.signInGap);
     return (
-        <div className="space-y-2">
-            {latest ? (
-                <p className="text-copy-13 text-foreground">
-                    Last sign-in: {describeSignIn(latest)}, <RelativeTime at={latest.at} />
+        <>
+            <SecuritySubHead
+                title="Sign-ins"
+                count={signIns.length > 0 ? `${signIns.length} in the last 30 days` : undefined}
+                help="Who signed in to each Server in the last 30 days, other than the Server terminal."
+            />
+            <div className="list-group">
+                {signIns.length === 0 && <p className="cp-empty-line">No sign-ins in the last 30 days</p>}
+                <MoreRows
+                    limit={SIGN_INS_SHOWN}
+                    noun="sign-ins"
+                    rows={signIns.map(({ server, signIn }) => (
+                        <div
+                            key={`${server}-${signIn.at.toString()}-${signIn.account}-${signIn.source}`}
+                            className="row cp-signin"
+                        >
+                            <span className="cp-acct">{signIn.account}</span>
+                            <span className={cn("cp-method", signIn.method === "SSH_PASSWORD" && "warn-text")}>
+                                {signIn.method === "SSH_PASSWORD" ? (
+                                    <IconAlertTriangle aria-hidden="true" />
+                                ) : (
+                                    <IconKey aria-hidden="true" />
+                                )}
+                                {signInMethod(signIn)}
+                                {signIn.keyFingerprint && (
+                                    <span className="mono">{shortFingerprint(signIn.keyFingerprint)}</span>
+                                )}
+                            </span>
+                            <span className="cp-from mono">{signIn.source || "—"}</span>
+                            <span className="cp-s-srv mono">{server}</span>
+                            <RelativeTime at={signIn.at} className="cp-when" />
+                        </div>
+                    ))}
+                />
+                {waiting.map((server) => (
+                    <div key={server.nodeId} className="row cp-signin-wait">
+                        <span className="mono">{server.name}</span>
+                        <ServerWaiting server={server} />
+                    </div>
+                ))}
+            </div>
+            {gaps.map((server) => (
+                <p key={server.nodeId} className="cp-warn-line">
+                    <IconInfoCircle aria-hidden="true" />
+                    <span>
+                        <span className="mono">{server.name}</span>: {server.signInGap}
+                    </span>
                 </p>
-            ) : (
-                <p className="text-copy-13 text-muted-foreground">No sign-ins in the last 30 days</p>
-            )}
-            {server.signInGap && <p className="text-copy-13 text-muted-foreground">{server.signInGap}</p>}
-            {older.length > 0 && (
-                <details>
-                    <summary className="cursor-pointer text-copy-13 text-muted-foreground hover:text-foreground">
-                        {older.length} earlier {older.length === 1 ? "sign-in" : "sign-ins"}
-                    </summary>
-                    <ListRowGroup className="mt-2">
-                        {older.map((signIn) => (
-                            <ListRow key={`${signIn.at.toString()}-${signIn.account}-${signIn.source}`}>
-                                <span className="min-w-0 flex-1 text-copy-13 text-foreground">
-                                    {describeSignIn(signIn)}
-                                </span>
-                                <RelativeTime
-                                    at={signIn.at}
-                                    className="text-copy-13 text-muted-foreground tabular-nums"
-                                />
-                            </ListRow>
-                        ))}
-                    </ListRowGroup>
-                </details>
-            )}
-        </div>
+            ))}
+        </>
     );
 }
 
 function ServerWaiting({ server }: { server: ServerAccessServer }) {
-    if (server.status === "WAITING") {
-        return <p className="text-copy-13 text-muted-foreground">Waiting for the first report</p>;
-    }
-    return (
-        <div className="flex flex-wrap items-center gap-2 text-copy-13 text-muted-foreground">
-            <StatusBadge>Update the Server Agent</StatusBadge>
-            {UPDATE_AGENT}
-        </div>
-    );
+    if (server.status === "WAITING") return <span className="cp-quiet">Waiting for the first report</span>;
+    return <span className="cp-quiet">Update the Server Agent. {UPDATE_AGENT}</span>;
 }
 
 /** Every SSH key once, with each Server and account that accepts it, and the latest removals. */
@@ -105,30 +110,38 @@ export function SshKeys({ computeId, view }: { computeId: string; view: ServerAc
     const outdated = view.servers.filter(({ status }) => status === "UPDATE_AGENT");
     const notes = view.servers.flatMap((server) => keyNotes(server));
     return (
-        <Card>
-            <CardContent className="space-y-4">
-                {outdated.length > 0 && (
-                    <p className="text-copy-13 text-muted-foreground">
-                        {outdated.map(({ name }) => name).join(", ")}: {UPDATE_AGENT}
-                    </p>
-                )}
-                {notes.map((note) => (
-                    <p key={note} className="text-copy-13 text-warning">
-                        {note}
-                    </p>
-                ))}
+        <>
+            <SecuritySubHead
+                title="SSH keys"
+                count={view.keys.length || undefined}
+                help="The keys each account on the Servers accepts."
+            />
+            {outdated.length > 0 && (
+                <p className="cp-off-note">
+                    {outdated.map(({ name }) => name).join(", ")}: {UPDATE_AGENT}
+                </p>
+            )}
+            {notes.map((note) => (
+                <p key={note} className="cp-off-note">
+                    <IconAlertTriangle className="warn-text" aria-hidden="true" />
+                    {note}
+                </p>
+            ))}
+            <div className="list-group">
                 {view.keys.length === 0 ? (
-                    <EmptyState size="sm" title="No SSH keys on the Servers" />
+                    <p className="cp-empty-line">No SSH keys on the Servers</p>
                 ) : (
-                    <ListRowGroup>
-                        {view.keys.map((key) => (
+                    <MoreRows
+                        limit={KEYS_SHOWN}
+                        noun="keys"
+                        rows={view.keys.map((key) => (
                             <KeyRow key={key.fingerprint} computeId={computeId} sshKey={key} />
                         ))}
-                    </ListRowGroup>
+                    />
                 )}
-                <Removals removals={view.removals} />
-            </CardContent>
-        </Card>
+            </div>
+            <Removals removals={view.removals} />
+        </>
     );
 }
 
@@ -145,37 +158,30 @@ function keyNotes(server: ServerAccessServer) {
 
 function KeyRow({ computeId, sshKey }: { computeId: string; sshKey: SshKeyGroup }) {
     return (
-        <ListRow density="comfortable" className="items-start">
-            <div className="min-w-0 flex-1 space-y-1">
-                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                    <span className="font-mono text-copy-13 text-foreground" title={sshKey.fingerprint}>
-                        {shortFingerprint(sshKey.fingerprint)}
-                    </span>
-                    <span className="text-copy-13 text-muted-foreground">{sshKey.type}</span>
-                    {sshKey.comments.map((comment) => (
-                        <span key={comment} className="text-copy-13 text-foreground">
-                            {comment}
-                        </span>
-                    ))}
-                </div>
-                <ul className="space-y-1">
+        <div className="row cp-sshkey">
+            <div className="cp-cmw">
+                <span className="cp-cm">
+                    <span className="mono">{sshKey.comments.join(", ") || shortFingerprint(sshKey.fingerprint)}</span>
+                </span>
+                <ul className="cp-where">
                     {sshKey.uses.map((use) => (
-                        <li
-                            key={`${use.nodeId}-${use.account}-${use.file}`}
-                            className="flex flex-wrap items-center gap-x-2 gap-y-1 text-copy-13 text-muted-foreground"
-                        >
-                            <span className="font-mono text-foreground">
+                        <li key={`${use.nodeId}-${use.account}-${use.file}`}>
+                            <span className="mono">
                                 {use.account}@{use.serverName}
                             </span>
-                            <span className="font-mono">{use.file}</span>
+                            <span className="mono">{use.file}</span>
                             {use.from && <span>only from {use.from}</span>}
-                            {use.command && <span className="font-mono">runs {use.command}</span>}
+                            {use.command && <span className="mono">runs {use.command}</span>}
                             <RemoveKeyButton computeId={computeId} fingerprint={sshKey.fingerprint} use={use} />
                         </li>
                     ))}
                 </ul>
             </div>
-        </ListRow>
+            <span className="cp-fp mono" title={sshKey.fingerprint}>
+                {shortFingerprint(sshKey.fingerprint)}
+            </span>
+            <span className="cp-typ mono">{sshKey.type}</span>
+        </div>
     );
 }
 
@@ -220,9 +226,9 @@ function RemoveKeyButton({
     });
     return (
         <>
-            <Button variant="ghost" size="sm" className="text-danger hover:text-danger" onClick={() => setOpen(true)}>
+            <button type="button" className="cp-remove" onClick={() => setOpen(true)}>
                 Remove
-            </Button>
+            </button>
             <Dialog open={open} onOpenChange={(next) => (next ? setOpen(true) : close())}>
                 <DialogContent size="sm">
                     <DialogHeader>
@@ -258,48 +264,37 @@ function RemoveKeyButton({
     );
 }
 
-const REMOVAL_STATES: Record<
-    SshKeyRemovalView["state"],
-    { label: string; tone: "neutral" | "success" | "destructive" | "warning" }
-> = {
-    PENDING: { label: "Waiting for the Server", tone: "neutral" },
-    SUCCEEDED: { label: "Removed", tone: "success" },
-    FAILED: { label: "Failed", tone: "destructive" },
-    EXPIRED: { label: "Not picked up", tone: "warning" },
+const REMOVAL_STATES: Record<SshKeyRemovalView["state"], { label: string; tone: WordTone }> = {
+    PENDING: { label: "Waiting for the Server", tone: "warn" },
+    SUCCEEDED: { label: "Removed", tone: "ok" },
+    FAILED: { label: "Failed", tone: "danger" },
+    EXPIRED: { label: "Not picked up", tone: "warn" },
 };
 
 function Removals({ removals }: { removals: SshKeyRemovalView[] }) {
     if (removals.length === 0) return null;
     return (
-        <details>
-            <summary className="cursor-pointer text-copy-13 text-muted-foreground hover:text-foreground">
-                Recent removals
-            </summary>
-            <ListRowGroup className="mt-2">
+        <details className="cp-sec-more">
+            <summary>Recent removals</summary>
+            <div className="list-group">
                 {removals.map((removal) => (
-                    <ListRow key={removal.id} density="comfortable" className="items-start">
-                        <StatusBadge
-                            size="sm"
-                            tone={REMOVAL_STATES[removal.state].tone}
-                            busy={removal.state === "PENDING"}
-                        >
+                    <div key={removal.id} className="row cp-removal">
+                        <StatusWord tone={REMOVAL_STATES[removal.state].tone}>
                             {REMOVAL_STATES[removal.state].label}
-                        </StatusBadge>
-                        <div className="min-w-0 flex-1 space-y-1 text-copy-13">
-                            <p className="text-foreground">
-                                <span className="font-mono">
-                                    {removal.account}@{removal.serverName}
-                                </span>{" "}
-                                {shortFingerprint(removal.fingerprint)}
-                            </p>
-                            <p className="text-muted-foreground">
+                        </StatusWord>
+                        <span className="min-w-0 flex-1">
+                            <span className="mono">
+                                {removal.account}@{removal.serverName}
+                            </span>{" "}
+                            <span className="mono cp-quiet">{shortFingerprint(removal.fingerprint)}</span>
+                            <span className="cp-quiet block">
                                 {removal.requestedByEmail}, <RelativeTime at={removal.createdAt} />
                                 {removal.error && ` · ${removal.error}`}
-                            </p>
-                        </div>
-                    </ListRow>
+                            </span>
+                        </span>
+                    </div>
                 ))}
-            </ListRowGroup>
+            </div>
         </details>
     );
 }

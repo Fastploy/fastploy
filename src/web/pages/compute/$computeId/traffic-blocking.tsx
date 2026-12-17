@@ -1,57 +1,38 @@
-import { IconBan, IconChartBar, IconCloudLock, IconWorld } from "@tabler/icons-react";
-import type { SettingsSectionItem } from "@/web/components/custom/settings-sections";
-import BlockedActivity from "./blocked-activity";
+import { HelpHint } from "@/web/components/ui/help-hint";
+import { cn } from "@/web/lib/utils/utils";
 import BlockedAddresses from "./blocked-addresses";
 import CloudflareOnly from "./cloudflare-only";
 import CountryBlocking from "./country-blocking";
+import { SecuritySection } from "./security-layout";
 import { TrafficBlockingSection } from "./security-queries";
+import { BlockingNotices } from "./traffic-blocking-parts";
 
-/** The Security tab's blocking sections. Every one applies to every Server, and only while a lockdown is on. */
-export function trafficBlockingSections(computeId: string): SettingsSectionItem[] {
-    return [
-        {
-            id: "blocked-countries",
-            title: "Blocked countries",
-            description: "Visitors from these countries reach no website, database or exposed port on any Server.",
-            icon: <IconWorld />,
-            content: (
-                <TrafficBlockingSection computeId={computeId}>
-                    {(view) => <CountryBlocking computeId={computeId} view={view} />}
-                </TrafficBlockingSection>
-            ),
-        },
-        {
-            id: "blocked-addresses",
-            title: "Blocked addresses",
-            description: "Addresses and ranges every Server turns away.",
-            icon: <IconBan />,
-            content: (
-                <TrafficBlockingSection computeId={computeId}>
-                    {(view) => <BlockedAddresses computeId={computeId} view={view} />}
-                </TrafficBlockingSection>
-            ),
-        },
-        {
-            id: "cloudflare-only",
-            title: "Cloudflare only",
-            description: "Web traffic only through Cloudflare's proxy.",
-            icon: <IconCloudLock />,
-            content: (
-                <TrafficBlockingSection computeId={computeId}>
-                    {(view) => <CloudflareOnly computeId={computeId} view={view} />}
-                </TrafficBlockingSection>
-            ),
-        },
-        {
-            id: "blocked-attempts",
-            title: "Blocked attempts",
-            description: "Where blocked traffic came from.",
-            icon: <IconChartBar />,
-            content: (
-                <TrafficBlockingSection computeId={computeId}>
-                    {(view) => <BlockedActivity view={view} />}
-                </TrafficBlockingSection>
-            ),
-        },
-    ];
+/** The Security tab's blocking: what was blocked, countries, addresses and Only Cloudflare, on every Server. */
+export default function TrafficBlocking({ computeId }: { computeId: string }) {
+    return (
+        <SecuritySection
+            id="blocking"
+            title="Blocking"
+            actions={
+                <span className="cp-quiet-term">
+                    Never blocked
+                    <HelpHint label="Never blocked">
+                        This Compute's own Servers, private and loopback ranges, Cloudflare's edge (the proxy checks
+                        those visitors), and the control plane, which runs the outside scan.
+                    </HelpHint>
+                </span>
+            }
+        >
+            <TrafficBlockingSection computeId={computeId}>
+                {(view) => (
+                    <div className={cn(view.lockdownOff && "cp-is-off")}>
+                        <BlockingNotices view={view} />
+                        <CountryBlocking computeId={computeId} view={view} />
+                        <BlockedAddresses computeId={computeId} view={view} />
+                        <CloudflareOnly computeId={computeId} view={view} />
+                    </div>
+                )}
+            </TrafficBlockingSection>
+        </SecuritySection>
+    );
 }

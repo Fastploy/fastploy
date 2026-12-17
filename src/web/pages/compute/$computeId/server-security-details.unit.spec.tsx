@@ -1,6 +1,6 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import type { ServerSecuritySummary, ServerSecurityView } from "@/shared/model/server-security.model";
-import ServerSecurityDetails, { ServerFindings } from "./server-security-details";
+import { SecurityFindings } from "./server-security-details";
 
 const summary: ServerSecuritySummary = {
     os: "Ubuntu 26.04.1 LTS",
@@ -60,7 +60,7 @@ it("says that a Server's install failed instead of what its security is", () => 
         detail: "nft: no nf_tables.",
         reportedAt: new Date().toISOString(),
     } as const;
-    render(<ServerFindings servers={[server({ status: "NOT_INSTALLED", install, summary: null, findings: [] })]} />);
+    render(<SecurityFindings servers={[server({ status: "NOT_INSTALLED", install, summary: null, findings: [] })]} />);
     expect(screen.getByText("Install failed")).toBeTruthy();
     expect(screen.getByText("Turn on the firewall")).toBeTruthy();
     expect(screen.getByText("nft: no nf_tables.")).toBeTruthy();
@@ -68,23 +68,26 @@ it("says that a Server's install failed instead of what its security is", () => 
 });
 
 it("waits for a Fastploy OS update, or for the first report, with what is wrong already", () => {
-    render(<ServerSecurityDetails server={server({ status: "UPDATE_AGENT", summary: null })} />);
+    render(<SecurityFindings servers={[server({ status: "UPDATE_AGENT", summary: null, findings: [] })]} />);
     expect(screen.getByText("Waiting for Fastploy OS update")).toBeTruthy();
     cleanup();
-    render(<ServerSecurityDetails server={server({ status: "WAITING", summary: null })} />);
+    render(<SecurityFindings servers={[server({ status: "WAITING", summary: null })]} />);
     expect(screen.getByText("Waiting for the first report")).toBeTruthy();
     expect(screen.getByText("Port 111 is open to the internet")).toBeTruthy();
+    expect(screen.queryByText("System details")).toBeNull();
 });
 
-it("lists each finding with its severity, explanation and fix, then the system details", () => {
-    render(<ServerSecurityDetails server={server()} />);
+it("lists each finding with its severity, explanation, fix and Server, then the system details", () => {
+    render(<SecurityFindings servers={[server()]} />);
 
     expect(screen.getByText("High")).toBeTruthy();
     expect(screen.getByText("Port 111 is open to the internet")).toBeTruthy();
     expect(screen.getByText("rpcbind answers there.")).toBeTruthy();
-    // Commands in a remedy show as code.
+    // A command inside a sentence shows as code.
     expect(screen.getByText("ufw deny 111").tagName).toBe("CODE");
     expect(screen.getByText("ufw deny 111").parentElement?.textContent).toBe("Run ufw deny 111 to block it.");
+    expect(screen.getAllByText("test-bed-1").length).toBeGreaterThan(0);
+    expect(screen.getByText("System details")).toBeTruthy();
     expect(screen.getByText("3 days")).toBeTruthy();
     expect(screen.getByText("2 security, 5 other")).toBeTruthy();
     expect(screen.getByText("Needed")).toBeTruthy();
@@ -98,26 +101,82 @@ it("lists each finding with its severity, explanation and fix, then the system d
     expect(screen.getByText("111/tcp rpcbind, systemd · 51820/udp")).toBeTruthy();
 });
 
+it("offers a remedy that ends in one command as a command to copy on its Server", () => {
+    const finding = (remedy: string) => ({ id: remedy, severity: "low" as const, title: remedy, detail: "", remedy });
+    render(
+        <SecurityFindings
+            servers={[
+                server({
+                    findings: [
+                        finding("Run `timedatectl set-ntp true`."),
+                        finding("Check them with `systemctl status`."),
+                    ],
+                }),
+            ]}
+        />,
+    );
+    expect(screen.getByText("Run this on", { exact: false }).textContent).toBe("Run this on test-bed-1:");
+    expect(screen.getByText("Check them on", { exact: false }).textContent).toBe("Check them on test-bed-1:");
+    expect(screen.getAllByRole("button", { name: "Copy command" })).toHaveLength(2);
+    expect(screen.getByText("timedatectl set-ntp true").tagName).toBe("SPAN");
+});
+
+it("puts the worst findings first across the Servers, and folds the rest", () => {
+    const finding = (id: string, severity: "critical" | "high" | "medium" | "low") => ({
+        id,
+        severity,
+        title: id,
+        detail: "",
+        remedy: "",
+    });
+    render(
+        <SecurityFindings
+            servers={[
+                server({ findings: [finding("low one", "low"), finding("medium one", "medium")] }),
+                server({
+                    nodeId: "node-2",
+                    name: "test-bed-2",
+                    findings: [
+                        finding("critical one", "critical"),
+                        finding("high one", "high"),
+                        finding("low two", "low"),
+                        finding("low three", "low"),
+                    ],
+                }),
+            ]}
+        />,
+    );
+    expect([...document.querySelectorAll(".cp-f-t")].map((title) => title.textContent)).toEqual([
+        "critical one",
+        "high one",
+        "medium one",
+        "low one",
+    ]);
+    expect(screen.getByRole("button", { name: "Show all 6 findings" })).toBeTruthy();
+});
+
 it("says so when there is nothing to fix and describes a quiet, locked-down Server", () => {
     render(
-        <ServerSecurityDetails
-            server={server({
-                findings: [],
-                receivedAt: null,
-                scannedAt: null,
-                summary: {
-                    ...summary,
-                    uptimeSeconds: 3_600,
-                    securityUpdates: 0,
-                    otherUpdates: 0,
-                    automaticUpdates: false,
-                    restartRequired: false,
-                    sshPasswordLogin: false,
-                    firewall: true,
-                    openTcpPorts: [],
-                    publicListeners: [],
-                },
-            })}
+        <SecurityFindings
+            servers={[
+                server({
+                    findings: [],
+                    receivedAt: null,
+                    scannedAt: null,
+                    summary: {
+                        ...summary,
+                        uptimeSeconds: 3_600,
+                        securityUpdates: 0,
+                        otherUpdates: 0,
+                        automaticUpdates: false,
+                        restartRequired: false,
+                        sshPasswordLogin: false,
+                        firewall: true,
+                        openTcpPorts: [],
+                        publicListeners: [],
+                    },
+                }),
+            ]}
         />,
     );
 
@@ -134,8 +193,8 @@ it("says so when there is nothing to fix and describes a quiet, locked-down Serv
 it("counts uptime in the largest whole unit and shows SSH as off when it does not run", () => {
     const facts = (uptimeSeconds: number, sshActive = true) =>
         render(
-            <ServerSecurityDetails
-                server={server({ summary: { ...summary, uptimeSeconds, sshActive, openTcpPorts: [] } })}
+            <SecurityFindings
+                servers={[server({ summary: { ...summary, uptimeSeconds, sshActive, openTcpPorts: [] } })]}
             />,
         );
     facts(86_400);
@@ -153,9 +212,9 @@ it("counts uptime in the largest whole unit and shows SSH as off when it does no
     expect(screen.getByText("10 minutes")).toBeTruthy();
 });
 
-it("groups findings by Server under its state, score and last report", () => {
+it("heads each Server's system details with its state, score and last report", () => {
     render(
-        <ServerFindings
+        <SecurityFindings
             servers={[
                 server(),
                 server({ nodeId: "node-2", name: "test-bed-2", status: "WAITING", summary: null, findings: [] }),
@@ -164,21 +223,18 @@ it("groups findings by Server under its state, score and last report", () => {
         />,
     );
     const first = screen.getByRole("region", { name: "test-bed-1" });
-    expect(first.textContent).toContain("Needs attention");
-    expect(first.textContent).toContain("88 of 100");
+    expect(first.textContent).toContain("Needs attention, 88 of 100");
     expect(first.textContent).toContain("Reported 5 minutes ago · Scanned 1 hour ago");
     // Each relative time holds the full time on hover, as every list's does.
     expect([...first.querySelectorAll("time")].map((time) => time.getAttribute("title"))).toEqual([
         expect.stringMatching(/^\d+ \w{3} \d{4}, \d{2}:\d{2} UTC$/),
         expect.stringMatching(/^\d+ \w{3} \d{4}, \d{2}:\d{2} UTC$/),
     ]);
-    expect(screen.getByRole("region", { name: "test-bed-2" }).textContent).toBe(
-        "test-bed-2Waiting for the first report",
-    );
+    expect(screen.queryByRole("region", { name: "test-bed-2" })).toBeNull();
     expect(screen.getByRole("region", { name: "test-bed-3" }).textContent).toContain(
         "Reported never · Scanned not yet",
     );
     cleanup();
-    const { container } = render(<ServerFindings servers={[]} />);
+    const { container } = render(<SecurityFindings servers={[]} />);
     expect(container.textContent).toBe("");
 });
