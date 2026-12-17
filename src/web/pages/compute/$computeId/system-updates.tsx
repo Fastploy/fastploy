@@ -1,5 +1,5 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { IconAlertTriangle } from "@tabler/icons-react";
+import { IconAlertTriangleFilled } from "@tabler/icons-react";
 import { useState, useTransition } from "react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
@@ -109,7 +109,7 @@ function KernelNotes({ notes }: { notes: string[] }) {
             <div className="list-group">
                 {notes.map((note) => (
                     <div key={note} className="row cp-kernel">
-                        <IconAlertTriangle aria-hidden className="text-warn-text" />
+                        <IconAlertTriangleFilled aria-hidden className="text-warn-text" />
                         <span>{note}</span>
                     </div>
                 ))}

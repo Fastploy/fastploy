@@ -1,9 +1,9 @@
 import {
     IconArrowLeft as Back,
-    IconPlugConnected as Connect,
-    IconPackage as Image,
-    IconPlus as Plus,
-    IconTag as Tag,
+    IconPuzzleFilled as Connect,
+    IconPackageFilled as Image,
+    IconCirclePlusFilled as Plus,
+    IconTagFilled as Tag,
 } from "@tabler/icons-react";
 import { useId, useState } from "react";
 import type { RegistryConnectionChoice } from "@/shared/model/container-registry-connection-edit.model";

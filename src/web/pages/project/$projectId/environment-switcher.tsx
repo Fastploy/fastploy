@@ -1,13 +1,12 @@
 import {
     IconCheck as Check,
-    IconCopy as Copy,
-    IconFileExport as FileExport,
-    IconPencil as Pencil,
-    IconPlus as Plus,
+    IconCopyFilled as Copy,
+    IconFileDownloadFilled as FileExport,
+    IconPencilFilled as Pencil,
+    IconCirclePlusFilled as Plus,
     IconSelector as Selector,
-    IconSettings as Settings2,
-    IconTrash as Trash,
-    IconVariable as Variable,
+    IconSettingsFilled as Settings2,
+    IconTrashFilled as Trash,
 } from "@tabler/icons-react";
 import { useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
@@ -21,6 +20,7 @@ import { CatchUtils } from "@/shared/utils/catch.utils";
 import { environmentPath } from "@/shared/utils/dashboard-paths.utils";
 import { enumLabel } from "@/shared/utils/enum-label.utils";
 import { ChoiceSelect } from "@/web/components/custom/choice-select";
+import { ProductIcon } from "@/web/components/custom/product-icons";
 import { Button } from "@/web/components/ui/button";
 import {
     Dialog,
@@ -129,7 +129,7 @@ export default function EnvironmentSwitcher({
             {canManage && (
                 <SlotPortal id={ENVIRONMENT_TOOLS_SLOT_ID}>
                     <EnvironmentTool label="Shared variables" onClick={() => setVariablesOpen(true)}>
-                        <Variable aria-hidden="true" />
+                        <ProductIcon.variables aria-hidden="true" />
                     </EnvironmentTool>
                     <EnvironmentTool label="Environment settings" onClick={() => setManageOpen(true)}>
                         <Settings2 aria-hidden="true" />
@@ -343,7 +343,7 @@ function EnvironmentToolbar({
                             </DropdownMenuItem>
                         )}
                         <DropdownMenuItem onSelect={onVariables}>
-                            <Variable /> Shared variables
+                            <ProductIcon.variables /> Shared variables
                         </DropdownMenuItem>
                         <DropdownMenuItem onSelect={onManage}>
                             <Settings2 /> Environment settings

@@ -1,9 +1,9 @@
 import type { AppVolume } from "@prisma/client";
 import {
-    IconPencil as EditIcon,
-    IconPlayerPlay as Play,
-    IconPlus as Plus,
-    IconTrash as TrashIcon,
+    IconPencilFilled as EditIcon,
+    IconPlayerPlayFilled as Play,
+    IconCirclePlusFilled as Plus,
+    IconTrashFilled as TrashIcon,
 } from "@tabler/icons-react";
 import React from "react";
 import type { StorageChoice } from "@/shared/contracts/app/backups";

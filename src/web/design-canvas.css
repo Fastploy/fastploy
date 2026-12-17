@@ -831,12 +831,14 @@
 .sp-sub .truncate {
     min-width: 0;
 }
+/* --sp-gutter is the body's side padding, which the sticky tab bar and settings filter span (globals.css). */
 .sp-body {
+    --sp-gutter: 20px;
     flex: 1;
     min-height: 0;
     overflow: auto;
     overscroll-behavior: contain;
-    padding: 0 20px 40px;
+    padding: 0 var(--sp-gutter) 40px;
 }
 
 /* The phone's canvas: a list of App cards, with the canvas a tap away */
@@ -1000,7 +1002,7 @@
         margin-left: 0;
     }
     .sp-body {
-        padding: 0 16px 40px;
+        --sp-gutter: 16px;
     }
     .hud-dock .icon-btn:not(:first-of-type),
     .hud-dock .vr {

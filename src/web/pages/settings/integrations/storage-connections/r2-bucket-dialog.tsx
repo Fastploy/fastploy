@@ -10,7 +10,7 @@ import {
 } from "@/shared/model/cloudflare.model";
 import { CatchUtils } from "@/shared/utils/catch.utils";
 import { ChoiceSelect } from "@/web/components/custom/choice-select";
-import { CloudflareLogo } from "@/web/components/custom/cloudflare-logo";
+import { CloudflareLogo } from "@/web/components/custom/provider-logos";
 import { Button } from "@/web/components/ui/button";
 import {
     Dialog,

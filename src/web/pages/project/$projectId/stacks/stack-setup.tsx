@@ -1,11 +1,10 @@
 import {
     IconAlertCircleFilled as AlertCircle,
     IconCheck as Check,
-    IconBrandGithub as GithubIcon,
-    IconFileCode,
-    IconStack2,
-    IconVariable,
-    IconSearch as Search,
+    IconBrandGithubFilled as GithubIcon,
+    IconFileCodeFilled,
+    IconStack2Filled,
+    IconSearchFilled as Search,
     IconUpload as Upload,
 } from "@tabler/icons-react";
 import { useNavigate } from "@tanstack/react-router";
@@ -23,6 +22,7 @@ import type {
 import { stackIssueKey, uniqueStackIssues } from "@/shared/utils/stack-issues.utils";
 import { ComposeEditor } from "@/web/components/custom/compose-editor";
 import { EnvironmentVariableEditor } from "@/web/components/custom/environment-variable-editor";
+import { ProductIcon } from "@/web/components/custom/product-icons";
 import { SearchableSelect } from "@/web/components/custom/searchable-select";
 import { type SettingsSectionItem, SettingsSections } from "@/web/components/custom/settings-sections";
 import { StackServiceIdentity } from "@/web/components/custom/stack-service-details";
@@ -404,7 +404,7 @@ function setupSections(
         {
             id: "source",
             title: "Source",
-            icon: <IconFileCode />,
+            icon: <IconFileCodeFilled />,
             content: source,
         },
         {
@@ -420,7 +420,7 @@ function setupSections(
                     in the file.
                 </>
             ),
-            icon: <IconVariable />,
+            icon: <ProductIcon.variables />,
             content: (
                 <div className="space-y-3">
                     <MissingVariables analysis={state.analysis} />
@@ -438,7 +438,7 @@ function setupSections(
             id: "services",
             title: "Apps",
             description: "Choose which Apps get a domain.",
-            icon: <IconStack2 />,
+            icon: <IconStack2Filled />,
             content: <ServiceRows analysis={state.analysis} urls={urls} />,
         });
     }

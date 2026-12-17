@@ -1,9 +1,9 @@
 import {
-    IconCopy as CopyIcon,
-    IconDownload as DownloadIcon,
-    IconAdjustmentsHorizontal as MixerHorizontalIcon,
-    IconPlayerPause as PauseIcon,
-    IconPlayerPlay as PlayIcon,
+    IconCopyFilled as CopyIcon,
+    IconDownloadFilled as DownloadIcon,
+    IconAdjustmentsHorizontalFilled as MixerHorizontalIcon,
+    IconPlayerPauseFilled as PauseIcon,
+    IconPlayerPlayFilled as PlayIcon,
 } from "@tabler/icons-react";
 import { memo, type ReactNode, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";

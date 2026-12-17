@@ -1,10 +1,6 @@
-import {
-    IconEye as Eye,
-    IconEyeOff as EyeOff,
-    type TablerIcon as IconComponent,
-    IconRefresh as RefreshCw,
-} from "@tabler/icons-react";
+import { IconEyeFilled as Eye, type TablerIcon as IconComponent, IconRefresh as RefreshCw } from "@tabler/icons-react";
 import { type ComponentProps, useId } from "react";
+import { IconEyeOffGlyph } from "@/web/components/custom/eye-off-glyph";
 import { Alert, AlertDescription, AlertTitle } from "@/web/components/ui/alert";
 import { Button } from "@/web/components/ui/button";
 import { Input } from "@/web/components/ui/input";
@@ -49,7 +45,7 @@ export function SecretInput({
     onChange: (value: string) => void;
     note?: string | false;
 }) {
-    const EyeIcon = visible ? EyeOff : Eye;
+    const EyeIcon = visible ? IconEyeOffGlyph : Eye;
     const id = useId();
     return (
         <div className="flex flex-col gap-3">
@@ -135,7 +131,7 @@ export function SecretSummaryRow({
     visible: boolean;
     onVisibleChange: (visible: boolean) => void;
 }) {
-    const EyeIcon = visible ? EyeOff : Eye;
+    const EyeIcon = visible ? IconEyeOffGlyph : Eye;
     const displayValue = value ? (visible ? value : "************") : "Not configured";
     return (
         <div className="grid gap-1 md:grid-cols-[180px_minmax(0,1fr)] md:items-center">

@@ -1,14 +1,14 @@
 import type { AppVolume } from "@prisma/client";
 import {
-    IconDatabase as Disk,
-    IconDownload as Download,
-    IconPencil as EditIcon,
+    IconDatabaseFilled as Disk,
+    IconDownloadFilled as Download,
+    IconPencilFilled as EditIcon,
     IconHistory as HistoryIcon,
     IconArrowsExchange as MoveIcon,
-    IconPlus as Plus,
-    IconShare3 as Share2,
-    IconTrash as TrashIcon,
-    IconLinkOff as Unlink,
+    IconCirclePlusFilled as Plus,
+    IconShare3Filled as Share2,
+    IconTrashFilled as TrashIcon,
+    IconCircleXFilled as Unlink,
 } from "@tabler/icons-react";
 import React from "react";
 import { appContracts } from "@/shared/contracts/app";

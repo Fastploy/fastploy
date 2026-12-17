@@ -1,7 +1,6 @@
 import {
-    IconAdjustments as EditIcon,
-    IconUsersGroup as GroupIcon,
-    IconTrash as TrashIcon,
+    IconAdjustmentsFilled as EditIcon,
+    IconTrashFilled as TrashIcon,
     IconUserFilled as UserIcon,
 } from "@tabler/icons-react";
 import { useState } from "react";
@@ -9,6 +8,7 @@ import { appContracts } from "@/shared/contracts/app";
 import type { TeamGroup, TeamMember, TeamProject } from "@/shared/contracts/app/team";
 import { memberGroupName } from "@/shared/model/role-extended.model";
 import { useShowAll } from "@/web/components/custom/list-limit";
+import { ProductIcon } from "@/web/components/custom/product-icons";
 import { Avatar } from "@/web/components/ui/avatar";
 import { DropdownMenuItem, DropdownMenuSeparator } from "@/web/components/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/web/components/ui/tooltip";
@@ -57,7 +57,7 @@ function GroupRow({ group, projects, members }: { group: TeamGroup; projects: Te
     const openDialog = useConfirmDialog((state) => state.openConfirmDialog);
     const deleteGroup = useApiMutation(appContracts.deleteGroup, { problems: "caller" });
     const builtIn = group.name === memberGroupName;
-    const Icon = builtIn ? UserIcon : GroupIcon;
+    const Icon = builtIn ? UserIcon : ProductIcon.team;
 
     const remove = async () => {
         const confirm = await openDialog({

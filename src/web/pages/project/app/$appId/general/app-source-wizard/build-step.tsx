@@ -1,8 +1,8 @@
 import {
-    IconFileCode as FileCode2,
-    IconFolder as Folder,
-    IconTrain as Train,
-    IconWand as Wand,
+    IconFileCodeFilled as FileCode2,
+    IconFolderFilled as Folder,
+    IconTrainFilled as Train,
+    IconWandFilled as Wand,
 } from "@tabler/icons-react";
 import {
     type AppBuildMethod,

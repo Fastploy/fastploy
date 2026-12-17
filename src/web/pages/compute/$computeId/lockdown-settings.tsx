@@ -1,4 +1,4 @@
-import { IconCircleCheck, IconKey, IconRefresh, IconServer } from "@tabler/icons-react";
+import { IconCircleCheckFilled, IconKeyFilled, IconRefresh, IconServerFilled } from "@tabler/icons-react";
 import { useState } from "react";
 import { securityContracts } from "@/shared/contracts/app/security";
 import type { ComputeLockdownView, Lockdown, ServerLockdownStatus } from "@/shared/model/compute-lockdown.model";
@@ -137,7 +137,7 @@ function LockdownLines({ servers, ssh }: { servers: ServerLockdownStatus[]; ssh:
         <div className="cp-quiet-lines">
             {applied.length > 0 && (
                 <div>
-                    <IconCircleCheck aria-hidden="true" />
+                    <IconCircleCheckFilled aria-hidden="true" />
                     <span>
                         <StatusWord tone="ok">{statusBadges.APPLIED.label}</StatusWord> on{" "}
                         {others.length === 0 ? "every Server" : applied.map((server) => server.name).join(", ")}
@@ -152,7 +152,7 @@ function LockdownLines({ servers, ssh }: { servers: ServerLockdownStatus[]; ssh:
             )}
             {others.map((server) => (
                 <div key={server.nodeId}>
-                    <IconServer aria-hidden="true" />
+                    <IconServerFilled aria-hidden="true" />
                     <span className="mono">{server.name}</span>
                     <StatusWord tone={statusBadges[server.status].tone}>{statusBadges[server.status].label}</StatusWord>
                     {server.error && <span className="text-danger-text">{server.error}</span>}
@@ -162,7 +162,7 @@ function LockdownLines({ servers, ssh }: { servers: ServerLockdownStatus[]; ssh:
                 .filter((server) => server.sshPasswordKept)
                 .map((server) => (
                     <div key={`${server.nodeId}-ssh`}>
-                        <IconKey aria-hidden="true" />
+                        <IconKeyFilled aria-hidden="true" />
                         <span>
                             <span className="mono">{server.name}</span>: SSH still accepts passwords: no account has an
                             SSH key yet.
@@ -171,7 +171,7 @@ function LockdownLines({ servers, ssh }: { servers: ServerLockdownStatus[]; ssh:
                 ))}
             {ssh && (
                 <div>
-                    <IconKey aria-hidden="true" />
+                    <IconKeyFilled aria-hidden="true" />
                     <span>{ssh}</span>
                 </div>
             )}

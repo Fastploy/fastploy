@@ -1,4 +1,10 @@
-import { IconAlertCircleFilled, IconDots, IconPlus, IconWorld, IconX } from "@tabler/icons-react";
+import {
+    IconAlertCircleFilled,
+    IconCirclePlusFilled,
+    IconDotsFilled,
+    IconWorldFilled,
+    IconX,
+} from "@tabler/icons-react";
 import { useState } from "react";
 import { ProductIcon } from "@/web/components/custom/product-icons";
 import { Button } from "@/web/components/ui/button";
@@ -75,7 +81,7 @@ function InternetCard() {
             style={{ left: NODE.columnX[0], top: NODE.top }}
         >
             <p className="flex h-8 items-center gap-2 border-b px-3 text-label-12 text-muted-foreground">
-                <IconWorld className="size-3" aria-hidden /> Internet
+                <IconWorldFilled className="size-3" aria-hidden /> Internet
             </p>
             <ul className="py-1">
                 {DOMAINS.map(({ host, app }) => (
@@ -143,7 +149,7 @@ function Toolbar({ view, className }: { view: "canvas" | "list"; className?: str
                 <SegmentedControlItem value="list">List</SegmentedControlItem>
             </SegmentedControl>
             <Button size="sm">
-                <IconPlus /> New
+                <IconCirclePlusFilled /> New
             </Button>
         </div>
     );
@@ -186,7 +192,7 @@ function AppPanel() {
                     <ProductIcon.deployment /> Deploy
                 </Button>
                 <Button variant="ghost" size="icon-sm" aria-label="More actions">
-                    <IconDots />
+                    <IconDotsFilled />
                 </Button>
                 <Button variant="ghost" size="icon-sm" aria-label="Close">
                     <IconX />

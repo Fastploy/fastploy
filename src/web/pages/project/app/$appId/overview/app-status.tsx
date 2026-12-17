@@ -1,4 +1,4 @@
-import { IconArrowUpRight, IconPlus, IconX } from "@tabler/icons-react";
+import { IconArrowUpRight, IconCirclePlusFilled, IconX } from "@tabler/icons-react";
 import type { ReactNode } from "react";
 import { appContracts } from "@/shared/contracts/app";
 import type { AppPageView } from "@/shared/contracts/app/apps";
@@ -370,7 +370,7 @@ function ConnectDatabase({ app, databases }: { app: AppExtendedModel; databases:
         <DropdownMenu modal={false}>
             <DropdownMenuTrigger asChild>
                 <Button variant="outline" size="sm">
-                    <IconPlus /> Connect a database
+                    <IconCirclePlusFilled /> Connect a database
                 </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-56">

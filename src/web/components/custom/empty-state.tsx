@@ -27,8 +27,8 @@ export default function EmptyState({ icon: Icon, title, description, action, siz
     return (
         <div className={cn(emptyStateVariants({ size }), className)}>
             {Icon && (
-                <span className="mark lg art">
-                    <Icon />
+                <span className="art flex" aria-hidden="true">
+                    <Icon className="size-6" />
                 </span>
             )}
             <p className="empty-title">{title}</p>

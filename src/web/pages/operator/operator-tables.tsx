@@ -1,5 +1,11 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { IconActivity, IconBuildings, IconHistory, IconServer, IconUsers, IconPlus as Plus } from "@tabler/icons-react";
+import {
+    IconChartAreaFilled,
+    IconHistory,
+    IconServerFilled,
+    IconSitemapFilled,
+    IconCirclePlusFilled as Plus,
+} from "@tabler/icons-react";
 import { type ReactNode, useState } from "react";
 import { useForm } from "react-hook-form";
 import type * as z from "zod";
@@ -12,6 +18,7 @@ import { ActionFormDialog } from "@/web/components/custom/action-form-dialog";
 import CopyInputField from "@/web/components/custom/copy-input-field";
 import { DialogFormFooter } from "@/web/components/custom/dialog-form-footer";
 import { InputFormField } from "@/web/components/custom/input-form-field";
+import { ProductIcon } from "@/web/components/custom/product-icons";
 import SelectFormField from "@/web/components/custom/select-form-field";
 import { Button } from "@/web/components/ui/button";
 import { DialogBody, DialogFooter } from "@/web/components/ui/dialog";
@@ -160,7 +167,7 @@ export function OrganizationsTable({ data, canManage }: { data: OperatorOrganiza
             rowKey={(item) => item.id}
             label="Organizations"
             search="Search Organizations…"
-            empty={{ title: "No Organizations yet", icon: IconBuildings }}
+            empty={{ title: "No Organizations yet", icon: IconSitemapFilled }}
             text={(item) => `${item.name} ${item.slug}`}
             filters={filters}
             columns={ORGANIZATION_COLUMNS}
@@ -330,7 +337,7 @@ export function UsersTable({
             rowKey={(item) => item.id}
             label="Users"
             search="Search users…"
-            empty={{ title: "No users yet", icon: IconUsers }}
+            empty={{ title: "No users yet", icon: ProductIcon.team }}
             text={(item) => `${item.name} ${item.email} ${roleWords(item.role)}`}
             filters={filters}
             columns={USER_COLUMNS}
@@ -424,7 +431,7 @@ export function PlatformTeamTable({
             rowKey={(item) => item.id}
             label="Platform team"
             search="Search the platform team…"
-            empty={{ title: "No platform team yet", icon: IconUsers }}
+            empty={{ title: "No platform team yet", icon: ProductIcon.team }}
             text={(item) => `${item.name} ${item.email}`}
             columns={[
                 {
@@ -740,7 +747,7 @@ export function ComputesTable({ data }: { data: ComputeRow[] }) {
             rowKey={(item) => item.id}
             label="Compute"
             search="Search Compute or Organization…"
-            empty={{ title: "No Compute connected", icon: IconServer }}
+            empty={{ title: "No Compute connected", icon: IconServerFilled }}
             text={(item) => `${item.name} ${item.organizationName}`}
             filters={filters}
             columns={[
@@ -753,7 +760,7 @@ export function ComputesTable({ data }: { data: ComputeRow[] }) {
                     cell: (item) => (
                         <div className="op-idcell">
                             <span className="mark sm">
-                                <IconServer aria-hidden />
+                                <IconServerFilled aria-hidden />
                             </span>
                             <span className="op-name" title={item.name}>
                                 {item.name}
@@ -999,7 +1006,7 @@ export function OperationsTable({
             rowKey={(item) => item.id}
             label="Operations"
             search="Search these operations…"
-            empty={{ title: "No operations yet", icon: IconActivity }}
+            empty={{ title: "No operations yet", icon: IconChartAreaFilled }}
             text={(item) =>
                 `${item.kind} ${item.resource} ${item.organization} ${describeStatus("operator", item.status).label} ${triggerWords(item.trigger)} ${item.errorMessage ?? ""}`
             }

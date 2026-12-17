@@ -1,22 +1,20 @@
 import {
-    IconApi,
     IconArrowBackUp,
-    IconBrandGithub,
+    IconBoltFilled,
+    IconBrandGithubFilled,
     IconCheck,
     IconCircleCheckFilled,
     IconCircleXFilled,
-    IconCopy,
-    IconDots,
-    IconFileCode,
-    IconFileText,
-    IconLock,
-    IconPlayerStop,
+    IconCopyFilled,
+    IconDotsFilled,
+    IconFileCodeFilled,
+    IconFileTextFilled,
+    IconLockFilled,
     IconPlayerStopFilled,
     IconRefresh,
-    IconRocket,
-    IconSettings,
-    IconSitemap,
-    IconTerminal2,
+    IconSettingsFilled,
+    IconSitemapFilled,
+    IconTerminal2Filled,
     IconWebhook,
 } from "@tabler/icons-react";
 import { type ComponentType, memo, useRef, useState } from "react";
@@ -114,17 +112,17 @@ function Glyph({ status }: { status: string }) {
 }
 
 const TRIGGER_ICONS: Record<string, ComponentType<{ className?: string; "aria-hidden"?: boolean }>> = {
-    push: IconBrandGithub,
-    deploy: IconRocket,
+    push: IconBrandGithubFilled,
+    deploy: ProductIcon.deployment,
     redeploy: IconRefresh,
     rollback: IconArrowBackUp,
     cancel: IconArrowBackUp,
-    cli: IconTerminal2,
-    api: IconApi,
+    cli: IconTerminal2Filled,
+    api: IconBoltFilled,
     "deploy-hook": IconWebhook,
-    file: IconFileCode,
-    vault: IconLock,
-    settings: IconSettings,
+    file: IconFileCodeFilled,
+    vault: IconLockFilled,
+    settings: IconSettingsFilled,
 };
 
 /** What started it, such as "Push to main"; a requested rebuild says so. */
@@ -137,7 +135,7 @@ const originText = (row: DeploymentListRow) => [row.origin, row.rebuild && "Rebu
 function Trigger({ row, className = "trig" }: { row: DeploymentListRow; className?: string }) {
     const text = originText(row);
     if (!text) return <span className={className} />;
-    const Icon = TRIGGER_ICONS[row.trigger] ?? IconRocket;
+    const Icon = TRIGGER_ICONS[row.trigger] ?? ProductIcon.deployment;
     return (
         <span className={className} title={text}>
             <Icon aria-hidden />
@@ -150,7 +148,7 @@ function Trigger({ row, className = "trig" }: { row: DeploymentListRow; classNam
 function Who({ row }: { row: DeploymentListRow }) {
     const said = [row.triggeredBy, originText(row)].filter(Boolean).join(" · ");
     if (!said) return <span className="who" />;
-    const Icon = TRIGGER_ICONS[row.trigger] ?? IconRocket;
+    const Icon = TRIGGER_ICONS[row.trigger] ?? ProductIcon.deployment;
     return (
         <Tooltip>
             <TooltipTrigger asChild>
@@ -203,7 +201,7 @@ const DEPLOYING_NOW = "This App is deploying now. Redeploy once it finishes.";
 function nextAction({ row, canDeploy, deploying }: Omit<RowState, "commands">) {
     if (!canDeploy) return undefined;
     if (describeStatus("deployment", row.status).busy)
-        return { label: "Cancel", run: "stop" as const, held: false, Icon: IconPlayerStop };
+        return { label: "Cancel", run: "stop" as const, held: false, Icon: IconPlayerStopFilled };
     if (row.status === "APPLIED")
         return { label: "Redeploy", run: "redeploy" as const, held: deploying, Icon: IconRefresh };
     if (row.status === "SUPERSEDED")
@@ -255,7 +253,7 @@ function RowActions(state: RowState) {
             <DropdownMenu onOpenChange={(open) => open && setCompact(inline.current?.offsetParent === null)}>
                 <DropdownMenuTrigger asChild>
                     <Button variant="ghost" size="icon" className="xs" aria-label={`More for ${row.appName}`}>
-                        <IconDots />
+                        <IconDotsFilled />
                     </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
@@ -263,7 +261,7 @@ function RowActions(state: RowState) {
                         <>
                             <DropdownMenuItem asChild>
                                 <Link href={logs}>
-                                    <IconFileText />
+                                    <IconFileTextFilled />
                                     Logs
                                 </Link>
                             </DropdownMenuItem>
@@ -278,19 +276,19 @@ function RowActions(state: RowState) {
                     )}
                     {copy && (
                         <DropdownMenuItem onSelect={() => void copyText(copy, copied)}>
-                            <IconCopy />
+                            <IconCopyFilled />
                             Copy {copied === "Image" ? "image" : "commit SHA"}
                         </DropdownMenuItem>
                     )}
                     <DropdownMenuItem asChild>
                         <Link href={appPath(row)}>
-                            <IconSitemap />
+                            <IconSitemapFilled />
                             Open App on canvas
                         </Link>
                     </DropdownMenuItem>
                     <DropdownMenuSeparator />
                     <DropdownMenuItem onSelect={() => void copyText(cliLogsCommand(row), "CLI command")}>
-                        <IconTerminal2 />
+                        <IconTerminal2Filled />
                         Copy CLI command
                     </DropdownMenuItem>
                 </DropdownMenuContent>

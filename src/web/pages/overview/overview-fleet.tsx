@@ -61,7 +61,7 @@ export function FleetSection({
             {projects.length === 0 ? (
                 <EmptyState
                     size="sm"
-                    icon={ProductIcon.project}
+                    icon={ProductIcon.projects}
                     title="No Projects yet"
                     description={emptyHint}
                     action={emptyAction}
@@ -94,7 +94,7 @@ function FleetRow({ project, facts }: { project: OverviewProject; facts: FleetFa
         <div className="board-row">
             <div className="flex items-center gap-3">
                 <span className="mark">
-                    <ProductIcon.project aria-hidden="true" />
+                    <ProductIcon.projects aria-hidden="true" />
                 </span>
                 <div className="stack-2">
                     <Link href={projectPath(project.id)} className={cn("truncate", LIST_ROW_LINK)} title={project.name}>

@@ -1,4 +1,4 @@
-import { IconHistory, IconPackage } from "@tabler/icons-react";
+import { IconHistory, IconPackageFilled } from "@tabler/icons-react";
 import { useState } from "react";
 import { appContracts } from "@/shared/contracts/app";
 import { environmentLabel } from "@/shared/format/environment";
@@ -87,7 +87,7 @@ function Toolbar({
                     History
                 </TabsTrigger>
                 <TabsTrigger value="builds">
-                    <IconPackage aria-hidden />
+                    <IconPackageFilled aria-hidden />
                     Builds
                 </TabsTrigger>
             </TabsList>

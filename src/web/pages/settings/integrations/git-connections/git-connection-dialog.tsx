@@ -1,6 +1,6 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
-    IconBrandGithub as GithubIcon,
+    IconBrandGithubFilled as GithubIcon,
     IconBrandGit as GitIcon,
     IconBrandGitlab as GitlabIcon,
 } from "@tabler/icons-react";

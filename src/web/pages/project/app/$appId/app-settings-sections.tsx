@@ -1,12 +1,12 @@
 import {
-    IconAlertTriangle,
+    IconAlertTriangleFilled,
     IconArrowsMaximize,
-    IconClock,
-    IconCode,
+    IconBinaryTreeFilled,
+    IconClockFilled,
+    IconFileCodeFilled,
     IconGitPullRequest,
-    IconLock,
-    IconNetwork,
-    IconTag,
+    IconLockFilled,
+    IconTagFilled,
 } from "@tabler/icons-react";
 import { isConfiguredSource, isGitSource } from "@/shared/utils/git-source.utils";
 import { ProductIcon } from "@/web/components/custom/product-icons";
@@ -57,7 +57,13 @@ export function appSettingsSections(props: AppTabProps): SettingsSectionItem[] {
 function appSections(props: AppTabProps): Section[] {
     const { app, readonly } = props;
     return [
-        { id: "source", title: "Source", mergeHeading: true, icon: <IconCode />, content: <Source {...props} /> },
+        {
+            id: "source",
+            title: "Source",
+            mergeHeading: true,
+            icon: <IconFileCodeFilled />,
+            content: <Source {...props} />,
+        },
         app.sourceType !== "CONTAINER" && buildSection(props),
         deploySection(props),
         scaleSection(props),
@@ -70,7 +76,7 @@ function appSections(props: AppTabProps): Section[] {
             title: "Cron jobs",
             mergeHeading: true,
             accessory: <FileMark fields={["cronJobs"]} />,
-            icon: <IconClock />,
+            icon: <IconClockFilled />,
             content: <JobsTab app={app} readonly={readonly} everDeployed={props.everDeployed} />,
         },
         previewsSection(props),
@@ -85,7 +91,7 @@ function databaseSections(props: AppTabProps): Section[] {
             id: "source",
             title: "Version",
             mergeHeading: true,
-            icon: <IconTag />,
+            icon: <IconTagFilled />,
             content: (
                 <>
                     {props.app.appType === "POSTGRES" && <PostgresVersion app={props.app} readonly={props.readonly} />}
@@ -200,7 +206,7 @@ function networkingSection({ app, readonly, stackMembership }: AppTabProps): Set
     return {
         id: "networking",
         title: "Networking",
-        icon: <IconNetwork />,
+        icon: <IconBinaryTreeFilled />,
         content: (
             <>
                 <Subsection title="Public networking">
@@ -227,7 +233,7 @@ function databaseNetworkingSection({ app, readonly, stackMembership }: AppTabPro
     return {
         id: "networking",
         title: "Networking",
-        icon: <IconNetwork />,
+        icon: <IconBinaryTreeFilled />,
         content: (
             <>
                 <Subsection title="Public networking">
@@ -263,7 +269,7 @@ function accessSection({ app, readonly }: AppTabProps): SettingsSectionItem {
         id: "access",
         title: "Access",
         mergeHeading: true,
-        icon: <IconLock />,
+        icon: <IconLockFilled />,
         content: isApp ? (
             <>
                 <ProtectionSettings readonly={readonly} app={app} />
@@ -368,7 +374,7 @@ function dangerSection({ app, canDelete, stackMembership }: AppTabProps): Settin
         id: "danger",
         title: "Danger zone",
         mergeHeading: true,
-        icon: <IconAlertTriangle />,
+        icon: <IconAlertTriangleFilled />,
         content: <AppDangerZone app={app} managedBy={stackMembership?.stackName} />,
     };
 }

@@ -1,4 +1,4 @@
-import { IconAlertCircleFilled, IconFileText, IconPlus } from "@tabler/icons-react";
+import { IconAlertCircleFilled, IconCirclePlusFilled, IconFileTextFilled } from "@tabler/icons-react";
 import { Button } from "@/web/components/ui/button";
 import { ListRow, ListRowGroup } from "@/web/components/ui/list-row";
 import { DEPLOYMENTS, PROJECTS, type ProjectRow, SERVERS } from "./reference-data";
@@ -35,7 +35,7 @@ function Answer() {
                 </p>
             </div>
             <Button className="self-start">
-                <IconPlus /> New Project
+                <IconCirclePlusFilled /> New Project
             </Button>
         </div>
     );
@@ -59,7 +59,7 @@ function NeedsAttention() {
                 </div>
                 <div className="flex shrink-0 gap-2">
                     <Button variant="outline" size="sm">
-                        <IconFileText /> Logs
+                        <IconFileTextFilled /> Logs
                     </Button>
                     <Button variant="secondary" size="sm">
                         Add variable

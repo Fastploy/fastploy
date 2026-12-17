@@ -1,4 +1,4 @@
-import { IconFileImport } from "@tabler/icons-react";
+import { IconFileUploadFilled } from "@tabler/icons-react";
 import { useState } from "react";
 import { appContracts } from "@/shared/contracts/app";
 import { type DotenvEntry, parseDotenv } from "@/shared/utils/dotenv.utils";
@@ -39,7 +39,7 @@ export function EnvFileImport({
     return (
         <>
             <Button type="button" variant="ghost" size="sm" onClick={() => setOpen(true)}>
-                <IconFileImport /> Import .env
+                <IconFileUploadFilled /> Import .env
             </Button>
             <Dialog open={open} onOpenChange={setOpen}>
                 <DialogContent size="md">

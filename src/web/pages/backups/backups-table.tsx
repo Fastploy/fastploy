@@ -1,4 +1,10 @@
-import { IconCircle, IconCircleCheckFilled, IconCircleDot, IconCircleXFilled, IconRotate } from "@tabler/icons-react";
+import {
+    IconCircle,
+    IconCircleCheckFilled,
+    IconCircleDotFilled,
+    IconCircleXFilled,
+    IconRotate,
+} from "@tabler/icons-react";
 import { useMemo, useState } from "react";
 import type { EnvironmentChoice } from "@/shared/contracts/app/backups";
 import type { BackupPolicyRow } from "@/shared/model/backup-policy-row.model";
@@ -251,7 +257,7 @@ function allEvents(rows: BackupPolicyRow[]): ActivityEvent[] {
 }
 
 const GLYPH_TONE: Record<string, string> = { success: "ok", destructive: "fail", info: "busy" };
-const GLYPH_ICON = { ok: IconCircleCheckFilled, fail: IconCircleXFilled, busy: IconCircleDot } as const;
+const GLYPH_ICON = { ok: IconCircleCheckFilled, fail: IconCircleXFilled, busy: IconCircleDotFilled } as const;
 
 /** A restore shows the restore icon in its outcome's colour; a Backup shows its outcome. */
 function Glyph({ tone, restore }: { tone: string; restore: boolean }) {

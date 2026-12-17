@@ -1,6 +1,6 @@
 import { securityContracts } from "@/shared/contracts/app/security";
 import type { CloudflareOnlyImpact, TrafficBlockingView } from "@/shared/model/traffic-blocking.model";
-import { CloudflareLogo } from "@/web/components/custom/cloudflare-logo";
+import { CloudflareLogo } from "@/web/components/custom/provider-logos";
 import { Switch } from "@/web/components/ui/switch";
 import { useConfirmDialog } from "@/web/lib/states/zustand.states";
 import { Actions } from "@/web/lib/utils/actions.utils";

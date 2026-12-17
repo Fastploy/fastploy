@@ -1,5 +1,5 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { IconAlertTriangle, IconInfoCircle, IconKey } from "@tabler/icons-react";
+import { IconAlertTriangleFilled, IconInfoCircleFilled, IconKeyFilled } from "@tabler/icons-react";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
@@ -73,9 +73,9 @@ export function ServerSignIns({ view }: { view: ServerAccessView }) {
                             <span className="cp-acct">{signIn.account}</span>
                             <span className={cn("cp-method", signIn.method === "SSH_PASSWORD" && "text-warn-text")}>
                                 {signIn.method === "SSH_PASSWORD" ? (
-                                    <IconAlertTriangle aria-hidden="true" />
+                                    <IconAlertTriangleFilled aria-hidden="true" />
                                 ) : (
-                                    <IconKey aria-hidden="true" />
+                                    <IconKeyFilled aria-hidden="true" />
                                 )}
                                 {signInMethod(signIn)}
                                 {signIn.keyFingerprint && (
@@ -97,7 +97,7 @@ export function ServerSignIns({ view }: { view: ServerAccessView }) {
             </div>
             {gaps.map((server) => (
                 <p key={server.nodeId} className="cp-warn-line">
-                    <IconInfoCircle aria-hidden="true" />
+                    <IconInfoCircleFilled aria-hidden="true" />
                     <span>
                         <span className="mono">{server.name}</span>: {server.signInGap}
                     </span>
@@ -130,7 +130,7 @@ export function SshKeys({ computeId, view }: { computeId: string; view: ServerAc
             )}
             {notes.map((note) => (
                 <p key={note} className="cp-off-note">
-                    <IconAlertTriangle className="text-warn-text" aria-hidden="true" />
+                    <IconAlertTriangleFilled className="text-warn-text" aria-hidden="true" />
                     {note}
                 </p>
             ))}

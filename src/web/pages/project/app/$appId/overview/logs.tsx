@@ -1,4 +1,4 @@
-import { IconMaximize as Expand, IconTerminal2 as Terminal } from "@tabler/icons-react";
+import { IconMaximize as Expand, IconTerminal2Filled as Terminal } from "@tabler/icons-react";
 import { useMemo, useState } from "react";
 import type { AppExtendedModel } from "@/shared/model/app-extended.model";
 import { type ReplicaInfoModel, replicaLabel } from "@/shared/model/replica-info.model";

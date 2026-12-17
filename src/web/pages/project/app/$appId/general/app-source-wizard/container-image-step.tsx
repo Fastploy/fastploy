@@ -1,5 +1,9 @@
 import type { ContainerRegistryConnection } from "@prisma/client";
-import { IconLock as LockKeyhole, IconPackage as Package, IconUser as User } from "@tabler/icons-react";
+import {
+    IconLockFilled as LockKeyhole,
+    IconPackageFilled as Package,
+    IconUserFilled as User,
+} from "@tabler/icons-react";
 import { type ComponentProps, useId } from "react";
 import type { AppSourceInfoInputModel } from "@/shared/model/app-source-info.model";
 import { findRegistryConnectionForImage } from "@/shared/utils/registry-host.utils";

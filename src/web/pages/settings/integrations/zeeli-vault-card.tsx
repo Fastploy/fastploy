@@ -1,7 +1,8 @@
-import { IconUnlink as UnlinkIcon } from "@tabler/icons-react";
+import { IconCircleXFilled as UnlinkIcon } from "@tabler/icons-react";
 import { appContracts } from "@/shared/contracts/app";
 import type { ZeeliVaultInstallationView } from "@/shared/model/zeeli-vault.model";
 import { LearnMore } from "@/web/components/custom/learn-more";
+import { ZeeliVaultLogo } from "@/web/components/custom/provider-logos";
 import { Button } from "@/web/components/ui/button";
 import { DropdownMenuItem } from "@/web/components/ui/dropdown-menu";
 import { useApiMutation } from "@/web/lib/api/use-api";
@@ -18,8 +19,7 @@ const DESCRIPTION = (
     </>
 );
 
-/** Zeeli Vault's mark: its initials, as the design draws it. */
-const MARK = <span className="st-zv">ZV</span>;
+const MARK = <ZeeliVaultLogo alt="" className="size-5" />;
 
 /** The card while Zeeli Vault answers, so the rest of Integrations never waits for it. */
 export function ZeeliVaultCardLoading() {
@@ -89,7 +89,7 @@ function Installation({ view }: { view: ZeeliVaultInstallationView }) {
         <IntegrationRow
             leading={
                 <RowMark shape="round">
-                    <span className="st-zv">ZV</span>
+                    <ZeeliVaultLogo alt="" className="size-4" />
                 </RowMark>
             }
             title={view.vaultOrganizationName}

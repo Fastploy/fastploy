@@ -1,4 +1,4 @@
-import { IconCheck as Check, IconCopy as Copy } from "@tabler/icons-react";
+import { IconCheck as Check, IconCopyFilled as Copy } from "@tabler/icons-react";
 import { useEffect, useState } from "react";
 import { Button } from "@/web/components/ui/button";
 import { Actions } from "@/web/lib/utils/actions.utils";

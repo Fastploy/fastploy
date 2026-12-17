@@ -1,7 +1,7 @@
 import {
     IconAlertCircleFilled as AlertCircle,
     IconChevronDown as ChevronDown,
-    IconPlayerPlay as Play,
+    IconPlayerPlayFilled as Play,
 } from "@tabler/icons-react";
 import { useState } from "react";
 import { appContracts } from "@/shared/contracts/app";

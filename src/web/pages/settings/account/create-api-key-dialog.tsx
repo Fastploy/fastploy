@@ -1,5 +1,5 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { IconEye as EyeIcon } from "@tabler/icons-react";
+import { IconEyeFilled as EyeIcon } from "@tabler/icons-react";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import type { z } from "zod";

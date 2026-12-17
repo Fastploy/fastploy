@@ -2,10 +2,10 @@ import {
     IconArrowLeft,
     IconArrowRight,
     IconCheck,
-    IconClock,
-    IconEye,
-    IconInfoCircle,
-    IconKey,
+    IconClockFilled,
+    IconEyeFilled,
+    IconInfoCircleFilled,
+    IconKeyFilled,
     IconX,
 } from "@tabler/icons-react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -436,7 +436,7 @@ function HelpDot({ label, title, sub }: { label: string; title: string; sub: str
         <Tooltip>
             <TooltipTrigger asChild>
                 <button type="button" className="help-dot" aria-label={label}>
-                    <IconInfoCircle aria-hidden="true" />
+                    <IconInfoCircleFilled aria-hidden="true" />
                 </button>
             </TooltipTrigger>
             <TooltipContent>
@@ -626,7 +626,7 @@ function CommandBox({
                 <CopyButton value={setup.setupCode} label="setup code" />
             </div>
             <div className="cp-expires">
-                <IconClock aria-hidden="true" />
+                <IconClockFilled aria-hidden="true" />
                 <span>
                     {left?.over ? (
                         "Expired"
@@ -686,14 +686,14 @@ function RunStep({
                     <CommandBox setup={setup} failed={server.failed} issuedAt={issuedAt} onNewCode={onNewCode} />
                     <div className="cp-notes">
                         <div>
-                            <IconKey aria-hidden="true" />
+                            <IconKeyFilled aria-hidden="true" />
                             <span>
                                 Paste the setup code when the installer asks for it. It never goes on the command line,
                                 so <span className="mono">ps</span> can't show it to other users of the Server.
                             </span>
                         </div>
                         <div>
-                            <IconEye aria-hidden="true" />
+                            <IconEyeFilled aria-hidden="true" />
                             <span>
                                 <b>You can close this page.</b> The install continues on the Server, and the new Server
                                 appears under{" "}

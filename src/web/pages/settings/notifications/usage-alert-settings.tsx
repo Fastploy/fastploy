@@ -1,11 +1,5 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import {
-    IconAlertCircleFilled,
-    IconClockFilled,
-    IconCpu,
-    IconDeviceSdCardFilled,
-    IconDiscFilled,
-} from "@tabler/icons-react";
+import { IconAlertCircleFilled, IconClockFilled, IconDeviceSdCardFilled, IconDiscFilled } from "@tabler/icons-react";
 import type { ComponentType } from "react";
 import { type Control, useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
@@ -18,6 +12,7 @@ import {
     type UsageAlertSettingsModel,
     usageAlertSettingsZodModel,
 } from "@/shared/model/usage-alert.model";
+import { ProductIcon } from "@/web/components/custom/product-icons";
 import { FormControl, FormField, FormItem, FormMessage } from "@/web/components/ui/form";
 import { HelpHint } from "@/web/components/ui/help-hint";
 import { Switch } from "@/web/components/ui/switch";
@@ -27,10 +22,10 @@ import { cn } from "@/web/lib/utils/utils";
 import { SetFormSection, SetTableHead } from "../settings-parts";
 
 const METRIC_ICON: Record<UsageAlertKind, ComponentType<{ "aria-hidden"?: boolean }>> = {
-    SERVER_CPU_HIGH: IconCpu,
+    SERVER_CPU_HIGH: ProductIcon.cpu,
     SERVER_MEMORY_HIGH: IconDeviceSdCardFilled,
     SERVER_DISK_HIGH: IconDiscFilled,
-    APP_CPU_HIGH: IconCpu,
+    APP_CPU_HIGH: ProductIcon.cpu,
     APP_MEMORY_HIGH: IconDeviceSdCardFilled,
     APP_SERVER_ERRORS: IconAlertCircleFilled,
     APP_SLOW_RESPONSES: IconClockFilled,

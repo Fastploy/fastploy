@@ -86,6 +86,71 @@ const IconUsersGlyph = createReactComponent("filled", "fp-users", "FpUsers", [
     ],
 ]);
 
+const STROKE = { fill: "none", stroke: "currentColor", strokeWidth: "2", strokeLinecap: "round" } as const;
+
+const IconCpuGlyph = createReactComponent("filled", "fp-cpu", "FpCpu", [
+    [
+        "path",
+        {
+            fillRule: "evenodd",
+            d: "M7 5h10a2 2 0 0 1 2 2v10a2 2 0 0 1 -2 2h-10a2 2 0 0 1 -2 -2v-10a2 2 0 0 1 2 -2zm3 5v4h4v-4z",
+            key: "svg-0",
+        },
+    ],
+    ["path", { d: "M9 2v3m6 -3v3m-6 14v3m6 -3v3m-13 -13h3m-3 6h3m14 -6h3m-3 6h3", ...STROKE, key: "svg-1" }],
+]);
+
+const IconMemoryGlyph = createReactComponent("filled", "fp-memory", "FpMemory", [
+    ["path", { d: "M4 6h16a2 2 0 0 1 2 2v7a1 1 0 0 1 -1 1h-18a1 1 0 0 1 -1 -1v-7a2 2 0 0 1 2 -2z", key: "svg-0" }],
+    ["path", { d: "M5 18v2m4 -2v2m6 -2v2m4 -2v2", ...STROKE, key: "svg-1" }],
+]);
+
+const IconDiskGlyph = createReactComponent("filled", "fp-disk", "FpDisk", [
+    [
+        "path",
+        {
+            fillRule: "evenodd",
+            d: "M6 3h12a3 3 0 0 1 3 3v12a3 3 0 0 1 -3 3h-12a3 3 0 0 1 -3 -3v-12a3 3 0 0 1 3 -3zm6 4a5 5 0 1 0 0 10a5 5 0 0 0 0 -10zm0 3.5a1.5 1.5 0 1 1 0 3a1.5 1.5 0 0 1 0 -3z",
+            key: "svg-0",
+        },
+    ],
+]);
+
+const IconCommitGlyph = createReactComponent("filled", "fp-commit", "FpCommit", [
+    ["circle", { cx: "12", cy: "12", r: "4", key: "svg-0" }],
+    ["path", { d: "M3 12h4m10 0h4", ...STROKE, key: "svg-1" }],
+]);
+
+const IconCronGlyph = createReactComponent("filled", "fp-cron", "FpCron", [
+    [
+        "path",
+        {
+            fillRule: "evenodd",
+            d: "M12 2a10 10 0 1 1 0 20a10 10 0 0 1 0 -20zm0 4a1 1 0 0 0 -1 1v5c0 .27 .1 .52 .3 .7l3 3a1 1 0 0 0 1.4 -1.4l-2.7 -2.7v-4.6a1 1 0 0 0 -1 -1z",
+            key: "svg-0",
+        },
+    ],
+]);
+
+const IconRedisGlyph = createReactComponent("filled", "fp-redis", "FpRedis", [
+    ["path", { d: "M12 3l9 3.6l-9 3.6l-9 -3.6z", key: "svg-0" }],
+    ["path", { d: "M3 10.2l9 3.6l9 -3.6v2.4l-9 3.6l-9 -3.6z", opacity: ".8", key: "svg-1" }],
+    ["path", { d: "M3 15.6l9 3.6l9 -3.6v2.4l-9 3.6l-9 -3.6z", opacity: ".6", key: "svg-2" }],
+]);
+
+/** An open padlock: Tabler's filled lock with its shackle lifted. */
+export const IconLockOpenGlyph = createReactComponent("filled", "fp-lock-open", "FpLockOpen", [
+    [
+        "path",
+        {
+            fillRule: "evenodd",
+            d: "M7 10h10a3 3 0 0 1 3 3v6a3 3 0 0 1 -3 3h-10a3 3 0 0 1 -3 -3v-6a3 3 0 0 1 3 -3zm5 4a2 2 0 1 0 0 4a2 2 0 0 0 0 -4z",
+            key: "svg-0",
+        },
+    ],
+    ["path", { d: "M8 10v-3a4 4 0 0 1 7.75 -1.4", ...STROKE, key: "svg-1" }],
+]);
+
 /** The Fastploy mark as the design draws it in the sidebar's tile and the palette's foot: the caret over its bar. */
 export const FastployGlyph = createReactComponent("filled", "fp-fastploy", "FpFastploy", [
     [
@@ -147,4 +212,10 @@ export const ProductIcon = {
     docs: IconBook2Filled,
     team: IconUsersGlyph,
     platformConsole: IconShieldLockFilled,
+    cpu: IconCpuGlyph,
+    memory: IconMemoryGlyph,
+    disk: IconDiskGlyph,
+    commit: IconCommitGlyph,
+    cron: IconCronGlyph,
+    redis: IconRedisGlyph,
 } as const;

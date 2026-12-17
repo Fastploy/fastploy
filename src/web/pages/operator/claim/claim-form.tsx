@@ -1,4 +1,4 @@
-import { IconKey as KeyRound } from "@tabler/icons-react";
+import { IconKeyFilled as KeyRound } from "@tabler/icons-react";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { appContracts } from "@/shared/contracts/app";

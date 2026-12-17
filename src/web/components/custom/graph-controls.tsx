@@ -1,11 +1,4 @@
-import {
-    IconFocusCentered,
-    IconLockFilled,
-    IconLockOpen2,
-    IconMinus,
-    IconPlus,
-    IconSitemap,
-} from "@tabler/icons-react";
+import { IconLockFilled, IconMinus, IconPlus, IconSitemapFilled, IconZoomScanFilled } from "@tabler/icons-react";
 import {
     type FitViewOptions,
     useOptionsStore,
@@ -14,6 +7,7 @@ import {
     useViewportStore,
 } from "@xyflow/react";
 import { type ReactNode, useEffect, useEffectEvent } from "react";
+import { IconLockOpenGlyph } from "@/web/components/custom/product-icons";
 import { Kbd } from "@/web/components/ui/kbd";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/web/components/ui/tooltip";
 import { isCanvasKey } from "./graph-controls.utils";
@@ -103,7 +97,7 @@ function ZoomBar({ fit }: { fit: () => void }) {
             <span className="vr" aria-hidden="true" />
             <HudTip label="Fit everything" shortcut={CANVAS_SHORTCUTS.fit}>
                 <button type="button" className="icon-btn" aria-label="Fit everything" onClick={fit}>
-                    <IconFocusCentered aria-hidden="true" />
+                    <IconZoomScanFilled aria-hidden="true" />
                 </button>
             </HudTip>
         </div>
@@ -122,7 +116,7 @@ function LayoutControls({ onTidy }: { onTidy?: () => void }) {
             {onTidy && (
                 <HudTip label="Tidy layout">
                     <button type="button" className="icon-btn" aria-label="Tidy layout" onClick={onTidy}>
-                        <IconSitemap aria-hidden="true" />
+                        <IconSitemapFilled aria-hidden="true" />
                     </button>
                 </HudTip>
             )}
@@ -140,7 +134,7 @@ function LayoutControls({ onTidy }: { onTidy?: () => void }) {
                         })
                     }
                 >
-                    {interactive ? <IconLockOpen2 aria-hidden="true" /> : <IconLockFilled aria-hidden="true" />}
+                    {interactive ? <IconLockOpenGlyph aria-hidden="true" /> : <IconLockFilled aria-hidden="true" />}
                 </button>
             </HudTip>
         </>

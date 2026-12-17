@@ -1,4 +1,4 @@
-import { IconSearch as Search } from "@tabler/icons-react";
+import { IconSearchFilled as Search } from "@tabler/icons-react";
 import * as React from "react";
 import { cn } from "@/web/lib/utils/utils";
 

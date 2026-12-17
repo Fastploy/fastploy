@@ -1,7 +1,7 @@
 import {
     IconChevronRight as ChevronIcon,
     IconRefresh as RefreshIcon,
-    IconTrash as TrashIcon,
+    IconTrashFilled as TrashIcon,
 } from "@tabler/icons-react";
 import type { ReactNode } from "react";
 import type { AppDomainRow, BuiltInDomainRow, DomainRow } from "@/shared/contracts/app/domains";

@@ -1,4 +1,4 @@
-import { IconAlertTriangle, IconGitPullRequest, IconInfoCircle } from "@tabler/icons-react";
+import { IconAlertTriangleFilled, IconGitPullRequest, IconInfoCircleFilled } from "@tabler/icons-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Fragment, type ReactNode, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
@@ -216,9 +216,9 @@ function AlertLine({ alert, onOpenTab }: { alert: SummaryAlert; onOpenTab: (tab:
             className={cn("flex min-h-10 items-center gap-3 rounded-lg border px-3 py-2", ALERT_TONES[alert.tone])}
         >
             {alert.tone === "default" ? (
-                <IconInfoCircle aria-hidden="true" className="size-4 shrink-0" />
+                <IconInfoCircleFilled aria-hidden="true" className="size-4 shrink-0" />
             ) : (
-                <IconAlertTriangle aria-hidden="true" className="size-4 shrink-0" />
+                <IconAlertTriangleFilled aria-hidden="true" className="size-4 shrink-0" />
             )}
             <p className="min-w-0 flex-1 text-copy-13">{alert.text}</p>
             {alert.action && (

@@ -1,9 +1,9 @@
 import {
-    IconAlertCircle,
-    IconAlertTriangle,
+    IconAlertCircleFilled,
+    IconAlertTriangleFilled,
     IconChevronDown,
     IconChevronRight,
-    IconInfoCircle,
+    IconInfoCircleFilled,
 } from "@tabler/icons-react";
 import { Fragment, useEffect, useState } from "react";
 import type { ServerInstallState } from "@/shared/agent-protocol/v1/enroll";
@@ -420,7 +420,7 @@ function ServerRoleField({ computeId, server }: { computeId: string; server: Com
                 <Tooltip>
                     <TooltipTrigger asChild>
                         <button type="button" className="help-dot" aria-label="About roles">
-                            <IconInfoCircle aria-hidden="true" />
+                            <IconInfoCircleFilled aria-hidden="true" />
                         </button>
                     </TooltipTrigger>
                     <TooltipContent>
@@ -578,9 +578,9 @@ function ServerDetails({
                 {note && (
                     <div className={cn("cp-notice", note.tone)}>
                         {note.tone === "danger" ? (
-                            <IconAlertCircle aria-hidden="true" />
+                            <IconAlertCircleFilled aria-hidden="true" />
                         ) : (
-                            <IconAlertTriangle aria-hidden="true" />
+                            <IconAlertTriangleFilled aria-hidden="true" />
                         )}
                         <div className="grow">
                             <div className={note.next ? "what" : undefined}>{note.what}</div>

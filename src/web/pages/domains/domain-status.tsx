@@ -1,7 +1,7 @@
-import { IconWorld as WorldIcon } from "@tabler/icons-react";
+import { IconWorldFilled as WorldIcon } from "@tabler/icons-react";
 import type { DomainRow } from "@/shared/contracts/app/domains";
 import { describeStatus, type StatusObject } from "@/shared/status/registry";
-import { CloudflareLogo } from "@/web/components/custom/cloudflare-logo";
+import { CloudflareLogo } from "@/web/components/custom/provider-logos";
 import { Link } from "@/web/components/ui/link";
 import { Loader } from "@/web/components/ui/loader";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/web/components/ui/tooltip";

@@ -1,4 +1,4 @@
-import { IconLockFilled, IconStack2Filled, IconWorld } from "@tabler/icons-react";
+import { IconLockFilled, IconStack2Filled, IconWorldFilled } from "@tabler/icons-react";
 import {
     Background,
     BackgroundVariant,
@@ -119,7 +119,7 @@ const InternetNode = memo(function InternetNode({ data }: { data: InternetData }
     return (
         <div className={cn("node", "internet")} style={{ height: data.height }}>
             <div className="node-label">
-                <IconWorld aria-hidden="true" />
+                <IconWorldFilled aria-hidden="true" />
                 Internet<span className="kind">{internetSummary(data)}</span>
             </div>
             <ul className="node-card" aria-label="Public domains">

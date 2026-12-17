@@ -1,8 +1,8 @@
 import {
-    IconAlertCircle,
-    IconAlertTriangle,
-    IconInfoCircle,
-    IconPlus,
+    IconAlertCircleFilled,
+    IconAlertTriangleFilled,
+    IconCirclePlusFilled,
+    IconInfoCircleFilled,
     IconShieldCheckFilled,
 } from "@tabler/icons-react";
 import type { OutputOf } from "@/shared/api/client";
@@ -26,7 +26,11 @@ function FailoverNotice({ page }: { page: ComputePage }) {
     const { tone, text, detail } = failover(servers);
     return (
         <div className={cn("cp-notice", tone === "danger" && "danger")}>
-            {tone === "danger" ? <IconAlertCircle aria-hidden="true" /> : <IconInfoCircle aria-hidden="true" />}
+            {tone === "danger" ? (
+                <IconAlertCircleFilled aria-hidden="true" />
+            ) : (
+                <IconInfoCircleFilled aria-hidden="true" />
+            )}
             <div className="grow">
                 <div className="what">{down.length > 0 ? text : "No failover"}</div>
                 <div className="next">{detail}</div>
@@ -34,7 +38,7 @@ function FailoverNotice({ page }: { page: ComputePage }) {
             {servers.length === 1 && (
                 <Button size="sm" variant="outline" asChild>
                     <Link href={`/compute/add?compute=${page.compute.id}`}>
-                        <IconPlus aria-hidden="true" />
+                        <IconCirclePlusFilled aria-hidden="true" />
                         Add a Server for failover
                     </Link>
                 </Button>
@@ -45,8 +49,8 @@ function FailoverNotice({ page }: { page: ComputePage }) {
 
 /** The failover line's mark: a shield while it holds, a warning while it is used up, an alert with nothing up. */
 function FailoverMark({ tone }: { tone: ReturnType<typeof failover>["tone"] }) {
-    if (tone === "danger") return <IconAlertCircle aria-hidden="true" className="text-danger-text" />;
-    if (tone === "warn") return <IconAlertTriangle aria-hidden="true" className="text-warn-text" />;
+    if (tone === "danger") return <IconAlertCircleFilled aria-hidden="true" className="text-danger-text" />;
+    if (tone === "warn") return <IconAlertTriangleFilled aria-hidden="true" className="text-warn-text" />;
     return <IconShieldCheckFilled aria-hidden="true" className="text-ok-text" />;
 }
 
@@ -73,7 +77,7 @@ export default function ComputeOverviewTab({ page, levels }: { page: ComputePage
                     <Tooltip>
                         <TooltipTrigger asChild>
                             <button type="button" className="help-dot" aria-label="About the Servers">
-                                <IconInfoCircle aria-hidden="true" />
+                                <IconInfoCircleFilled aria-hidden="true" />
                             </button>
                         </TooltipTrigger>
                         <TooltipContent>

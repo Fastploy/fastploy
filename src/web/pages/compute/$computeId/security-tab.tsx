@@ -1,11 +1,11 @@
 import {
-    IconAlertTriangle,
-    IconFlame,
-    IconGauge,
+    IconAlertTriangleFilled,
+    IconFlameFilled,
+    IconGaugeFilled,
     IconHistory,
-    IconLock,
-    IconMap,
-    IconTerminal2,
+    IconLockFilled,
+    IconMapFilled,
+    IconTerminal2Filled,
 } from "@tabler/icons-react";
 import FirewallRules from "./firewall-rules";
 import LockdownSettings from "./lockdown-settings";
@@ -27,18 +27,18 @@ export function ComputeSecurityTab({ computeId }: { computeId: string }) {
                 const findings = security.servers.reduce((sum, server) => sum + server.findings.length, 0);
                 const rules = lockdown.rules.filter((rule) => !rule.locked).length;
                 const nav: SecurityNavItem[] = [
-                    { id: "summary", title: "Summary", icon: <IconGauge /> },
+                    { id: "summary", title: "Summary", icon: <IconGaugeFilled /> },
                     {
                         id: "findings",
                         title: "Findings",
-                        icon: <IconAlertTriangle />,
+                        icon: <IconAlertTriangleFilled />,
                         meta: findings || undefined,
                         danger: security.counts.critical > 0,
                     },
-                    { id: "lockdown", title: "Lockdown", icon: <IconLock /> },
-                    { id: "firewall", title: "Firewall", icon: <IconFlame />, meta: rules || undefined },
-                    { id: "blocking", title: "Blocking", icon: <IconMap /> },
-                    { id: "access", title: "Server access", icon: <IconTerminal2 /> },
+                    { id: "lockdown", title: "Lockdown", icon: <IconLockFilled /> },
+                    { id: "firewall", title: "Firewall", icon: <IconFlameFilled />, meta: rules || undefined },
+                    { id: "blocking", title: "Blocking", icon: <IconMapFilled /> },
+                    { id: "access", title: "Server access", icon: <IconTerminal2Filled /> },
                     { id: "activity", title: "Activity", icon: <IconHistory /> },
                 ];
                 return (

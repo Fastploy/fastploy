@@ -1,12 +1,11 @@
 import {
     IconAdjustmentsHorizontalFilled,
-    IconDots,
+    IconDotsFilled,
     IconLayoutGridFilled,
     IconLayoutListFilled,
-    IconSearch,
+    IconSearchFilled,
     IconTrashFilled,
-    IconLock as LockIcon,
-    IconLockOpen as UnlockedIcon,
+    IconLockFilled as LockIcon,
 } from "@tabler/icons-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -15,7 +14,7 @@ import type { ProjectSummary as ProjectSummaryModel } from "@/shared/contracts/a
 import { ConfirmByName } from "@/web/components/custom/confirm-by-name";
 import EmptyState from "@/web/components/custom/empty-state";
 import { useLoadMore } from "@/web/components/custom/list-limit";
-import { ProductIcon } from "@/web/components/custom/product-icons";
+import { IconLockOpenGlyph, ProductIcon } from "@/web/components/custom/product-icons";
 import { SearchInput } from "@/web/components/custom/search-input";
 import { Button } from "@/web/components/ui/button";
 import {
@@ -181,7 +180,7 @@ function NoProjects({ isAdmin, computes }: { isAdmin: boolean; computes: { name:
     if (!isAdmin)
         return (
             <EmptyState
-                icon={ProductIcon.project}
+                icon={ProductIcon.projects}
                 title="You can't open any Project yet"
                 description="Ask an owner or admin for access to a Project."
             />
@@ -249,7 +248,7 @@ function ProjectMenu({
                 <TooltipTrigger asChild>
                     <DropdownMenuTrigger asChild>
                         <Button variant="ghost" size="icon-sm" aria-label={`Open ${project.name} menu`}>
-                            <IconDots />
+                            <IconDotsFilled />
                         </Button>
                     </DropdownMenuTrigger>
                 </TooltipTrigger>
@@ -293,7 +292,7 @@ function ProjectCards({
     if (projects.length === 0)
         return (
             <div className="empty">
-                <IconSearch className="art size-6" aria-hidden="true" />
+                <IconSearchFilled className="art size-6" aria-hidden="true" />
                 <p className="empty-title">No Project or App matches “{search.trim()}”</p>
                 <Button variant="outline" size="sm" onClick={onClearSearch}>
                     Clear search
@@ -341,7 +340,7 @@ function ProtectedEnvironmentRow({
                         Deletion protection on
                     </StatusBadge>
                 ) : (
-                    <StatusBadge icon={<UnlockedIcon />}>Deletion protection off</StatusBadge>
+                    <StatusBadge icon={<IconLockOpenGlyph />}>Deletion protection off</StatusBadge>
                 )}
             </span>
             <Button

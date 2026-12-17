@@ -141,7 +141,7 @@
 }
 .settings .st-name-line {
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     gap: 12px;
 }
 .settings .st-name-line > :last-child {
@@ -330,8 +330,11 @@
     text-overflow: ellipsis;
     white-space: nowrap;
 }
+/* The commands sit on the section's rail unboxed, split by hairlines alone */
 .settings .st-cmd-list {
     display: grid;
+    background: transparent;
+    box-shadow: none;
 }
 .settings .st-cmd-row {
     display: grid;
@@ -630,11 +633,6 @@
     display: flex;
     align-items: center;
     gap: 12px;
-}
-.settings .st-zv {
-    font-weight: 700;
-    font-size: var(--t-14);
-    letter-spacing: -0.04em;
 }
 .settings .st-sub-head {
     display: flex;

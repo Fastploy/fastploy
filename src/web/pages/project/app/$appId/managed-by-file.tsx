@@ -1,4 +1,4 @@
-import { IconFileCode } from "@tabler/icons-react";
+import { IconFileCodeFilled } from "@tabler/icons-react";
 import { createContext, type ReactNode, useContext, useMemo, useState } from "react";
 import type { ApiClient } from "@/shared/api/client";
 import { ApiProblem } from "@/shared/api/problem";
@@ -86,7 +86,7 @@ export function FileMark({ fields, className }: { fields: string[]; className?: 
                         aria-label={FILE_MARK_LABEL}
                         className="inline-flex size-4 items-center justify-center text-muted-foreground"
                     >
-                        <IconFileCode aria-hidden="true" className="size-3.5" />
+                        <IconFileCodeFilled aria-hidden="true" className="size-3.5" />
                     </span>
                 </TooltipTrigger>
                 <TooltipContent>In fastploy.yaml of Stack {membership.stackName}</TooltipContent>
@@ -284,7 +284,7 @@ export function FileChip() {
         <Popover>
             <PopoverTrigger asChild>
                 <button type="button" className="rounded-chip outline-none focus-visible:focus-ring">
-                    <StatusBadge tone={overriddenFields.size > 0 ? "warning" : "outline"} icon={<IconFileCode />}>
+                    <StatusBadge tone={overriddenFields.size > 0 ? "warning" : "outline"} icon={<IconFileCodeFilled />}>
                         fastploy.yaml · {membership.stackName}
                     </StatusBadge>
                 </button>

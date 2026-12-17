@@ -13,6 +13,7 @@ const FIELDS = [
     "serving",
     "errorMessage",
     "deployStartedAt",
+    "deploymentId",
 ] as const;
 
 /**

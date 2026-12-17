@@ -33,11 +33,11 @@ export default function OrganizationNameCard({ name }: { name: string }) {
                 control={form.control}
                 name="name"
                 render={({ field }) => (
-                    <FormItem className="st-name-line">
-                        <span className="st-org-tile" aria-hidden="true">
-                            {initialsOf(field.value || name).slice(0, 1)}
-                        </span>
-                        <div className="grid gap-2">
+                    <FormItem className="gap-2">
+                        <div className="st-name-line">
+                            <span className="st-org-tile" aria-hidden="true">
+                                {initialsOf(field.value || name).slice(0, 1)}
+                            </span>
                             <FormControl>
                                 <Input
                                     {...field}
@@ -46,8 +46,8 @@ export default function OrganizationNameCard({ name }: { name: string }) {
                                     maxLength={64}
                                 />
                             </FormControl>
-                            <FormMessage />
                         </div>
+                        <FormMessage />
                     </FormItem>
                 )}
             />

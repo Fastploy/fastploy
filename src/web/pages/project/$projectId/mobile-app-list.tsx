@@ -1,4 +1,11 @@
-import { IconCheck, IconPlayerPlay, IconPlayerStop, IconStack2Filled, IconTrash, IconX } from "@tabler/icons-react";
+import {
+    IconCheck,
+    IconPlayerPlayFilled,
+    IconPlayerStopFilled,
+    IconStack2Filled,
+    IconTrashFilled,
+    IconX,
+} from "@tabler/icons-react";
 import type { PendingAppChange, ProjectStackSummary } from "@/shared/contracts/app/projects";
 import type { AppExtendedModel } from "@/shared/model/app-extended.model";
 import { isDeleting } from "@/shared/status/registry";
@@ -197,10 +204,10 @@ export function SelectionDock({ select }: { select: AppSelectMode }) {
         <div className="hud hud-dock select-dock" role="toolbar" aria-label="Selected Apps">
             <span className="select-count tabular-nums">{selected.length} selected</span>
             <Button size="sm" variant="ghost" disabled={none} onClick={() => void select.start(selected)}>
-                <IconPlayerPlay className="text-ok-text" aria-hidden="true" /> Start
+                <IconPlayerPlayFilled className="text-ok-text" aria-hidden="true" /> Start
             </Button>
             <Button size="sm" variant="ghost" disabled={none} onClick={() => void select.stop(selected)}>
-                <IconPlayerStop className="text-danger-text" aria-hidden="true" /> Stop
+                <IconPlayerStopFilled className="text-danger-text" aria-hidden="true" /> Stop
             </Button>
             <Button
                 size="sm"
@@ -209,7 +216,7 @@ export function SelectionDock({ select }: { select: AppSelectMode }) {
                 disabled={none}
                 onClick={() => void select.remove(selected)}
             >
-                <IconTrash aria-hidden="true" /> Delete
+                <IconTrashFilled aria-hidden="true" /> Delete
             </Button>
             <Button size="sm" variant="outline" disabled={none} onClick={() => void select.deploy(selected)}>
                 <ProductIcon.deployment aria-hidden="true" /> Deploy

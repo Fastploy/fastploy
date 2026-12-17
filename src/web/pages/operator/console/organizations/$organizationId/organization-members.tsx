@@ -1,8 +1,8 @@
-import { IconUsers } from "@tabler/icons-react";
 import type { OutputOf } from "@/shared/api/client";
 import { appContracts } from "@/shared/contracts/app";
 import { enumLabel } from "@/shared/utils/enum-label.utils";
 import EmptyState from "@/web/components/custom/empty-state";
+import { ProductIcon } from "@/web/components/custom/product-icons";
 import { Avatar } from "@/web/components/ui/avatar";
 import { DropdownMenuItem, DropdownMenuSeparator } from "@/web/components/ui/dropdown-menu";
 import { Link } from "@/web/components/ui/link";
@@ -69,7 +69,7 @@ export function OrganizationMembers({ data, canManage }: { data: OrganizationMem
         await removeMember({ params: { memberId: member.id }, body: { reason } }, "Member removed", "Removing…");
     };
 
-    if (!data.length) return <EmptyState size="sm" icon={IconUsers} title="No members" />;
+    if (!data.length) return <EmptyState size="sm" icon={ProductIcon.team} title="No members" />;
     const members = [...data].sort(
         (a, b) =>
             MEMBER_ROLES.indexOf(a.role as (typeof MEMBER_ROLES)[number]) -

@@ -1,4 +1,4 @@
-import { IconDatabase } from "@tabler/icons-react";
+import { IconDatabaseFilled } from "@tabler/icons-react";
 import type { ReactNode } from "react";
 import { appContracts } from "@/shared/contracts/app";
 import type { AppExtendedModel } from "@/shared/model/app-extended.model";
@@ -138,7 +138,7 @@ function VersionRow({ app, status, readonly }: { app: AppExtendedModel; status: 
     return (
         <>
             <ReadonlyInfo
-                icon={IconDatabase}
+                icon={IconDatabaseFilled}
                 value={`PostgreSQL ${status.version}`}
                 detail={detail(status, running, formatDateTime)}
                 action={actions}

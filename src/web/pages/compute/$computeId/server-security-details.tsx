@@ -1,4 +1,4 @@
-import { IconShieldCheck } from "@tabler/icons-react";
+import { IconShieldCheckFilled } from "@tabler/icons-react";
 import type { ReactNode } from "react";
 import type { ServerSecuritySummary, ServerSecurityView } from "@/shared/model/server-security.model";
 import type { SecurityFinding, SecuritySeverity } from "@/shared/utils/server-security-findings.utils";
@@ -26,7 +26,7 @@ export function SecurityFindings({ servers }: { servers: ServerSecurityView[] })
         <>
             {findings.length === 0 && waiting.length === 0 ? (
                 <div className="empty">
-                    <IconShieldCheck className="art text-ok-text" aria-hidden="true" />
+                    <IconShieldCheckFilled className="art text-ok-text" aria-hidden="true" />
                     <h3>Nothing to fix</h3>
                     <p>Each Server checks itself again on its next report, and Fastploy scans it from outside.</p>
                 </div>

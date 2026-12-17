@@ -1,9 +1,9 @@
 import {
     IconArrowUpRight as ExternalIcon,
-    IconBrandGithub as GithubIcon,
-    IconPlus as PlusIcon,
+    IconBrandGithubFilled as GithubIcon,
+    IconCirclePlusFilled as PlusIcon,
     IconRefresh as RefreshIcon,
-    IconUnlink as UnlinkIcon,
+    IconCircleXFilled as UnlinkIcon,
 } from "@tabler/icons-react";
 import { useState } from "react";
 import { appContracts } from "@/shared/contracts/app";

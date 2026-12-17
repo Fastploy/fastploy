@@ -1,6 +1,6 @@
 import type { ContainerRegistryConnection, GitConnection } from "@prisma/client";
 
-import { IconBrandGithub as GithubIcon, IconBrandGit as GitIcon } from "@tabler/icons-react";
+import { IconBrandGithubFilled as GithubIcon, IconBrandGit as GitIcon } from "@tabler/icons-react";
 import type { ReactNode } from "react";
 import type { AppExtendedModel } from "@/shared/model/app-extended.model";
 import type { AppVariablesFormModel } from "@/shared/model/env-edit.model";

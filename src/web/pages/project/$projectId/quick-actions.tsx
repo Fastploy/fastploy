@@ -1,4 +1,4 @@
-import { IconVariablePlus } from "@tabler/icons-react";
+import { ProductIcon } from "@/web/components/custom/product-icons";
 
 /**
  * The second way to add a repository or image, shown on the selected row (and on every row on touch screens):
@@ -19,7 +19,7 @@ export function QuickActions({ onVariablesFirst }: { onVariablesFirst: () => voi
             }}
             className="hidden size-6 items-center justify-center rounded-control text-muted-foreground outline-none transition-colors duration-fast hover:bg-surface-hover hover:text-foreground focus-visible:focus-ring group-data-[selected=true]:inline-flex pointer-coarse:inline-flex"
         >
-            <IconVariablePlus className="size-4" />
+            <ProductIcon.variables className="size-4" />
         </button>
     );
 }

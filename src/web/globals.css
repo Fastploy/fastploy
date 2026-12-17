@@ -810,15 +810,18 @@
 }
 
 /* Unlayered, so these beat the utilities on the elements they restyle (ScrollArea is `relative`, Card has a border). */
-/* Settings keep their tab bar in reach while the panel scrolls; the settings filter sticks below it. */
+/*
+ * Settings keep their tab bar in reach while the panel scrolls; the settings filter sticks below it. The tab bar is
+ * exactly this tall, so the filter docks against its border and nothing scrolls into view between the two.
+ */
 .canvas-panel-scroll {
     --settings-sticky-top: 2.5rem;
 }
 
 /* The sticky filter spans the panel's padding so scrolled content never shows beside or above it. */
 .canvas-panel-scroll [data-settings-filter] {
-    margin-inline: -1.25rem;
-    padding-inline: 1.25rem;
+    margin-inline: calc(-1 * var(--sp-gutter));
+    padding-inline: var(--sp-gutter);
     background: var(--sheet);
 }
 
@@ -826,8 +829,10 @@
     position: sticky;
     top: 0;
     z-index: 10;
-    margin-inline: -1.25rem;
-    padding-inline: 1.25rem;
+    box-sizing: border-box;
+    height: var(--settings-sticky-top);
+    margin-inline: calc(-1 * var(--sp-gutter));
+    padding-inline: var(--sp-gutter);
     padding-top: 0.25rem;
     border-bottom: 1px solid var(--line);
     background: var(--sheet);

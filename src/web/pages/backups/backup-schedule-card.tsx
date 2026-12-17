@@ -1,11 +1,11 @@
 import {
     IconChevronDown as ChevronDown,
-    IconDownload as Download,
-    IconDots as More,
-    IconPlayerPlay as Play,
+    IconDownloadFilled as Download,
+    IconDotsFilled as More,
+    IconPlayerPlayFilled as Play,
     IconHistory as Restore,
-    IconServer2 as ServerIcon,
-    IconTrash as Trash,
+    IconServer2Filled as ServerIcon,
+    IconTrashFilled as Trash,
 } from "@tabler/icons-react";
 import { useId, useState } from "react";
 import { BACKUP_ENGINE_BY_APP_TYPE } from "@/shared/model/backup-policy-edit.model";

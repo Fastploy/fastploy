@@ -1,5 +1,5 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { IconAlertTriangle, IconTrash } from "@tabler/icons-react";
+import { IconAlertTriangleFilled, IconTrashFilled } from "@tabler/icons-react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { securityContracts } from "@/shared/contracts/app/security";
@@ -33,7 +33,7 @@ export default function BlockedAddresses({ computeId, view }: { computeId: strin
             <BlockAddressForm computeId={computeId} viewerAddress={view.viewer.address} />
             {view.viewer.addressBlocked && (
                 <p className="cp-warn-line">
-                    <IconAlertTriangle className="text-warn-text" aria-hidden="true" />
+                    <IconAlertTriangleFilled className="text-warn-text" aria-hidden="true" />
                     Your own address, {view.viewer.address}, is blocked: you cannot reach this Compute's Apps directly.
                     This dashboard stays reachable.
                 </p>
@@ -75,7 +75,7 @@ function BlockedAddressRow({ computeId, address }: { computeId: string; address:
                     disabled={unblock.pending}
                     onClick={Actions.handler(remove)}
                 >
-                    <IconTrash />
+                    <IconTrashFilled />
                 </Button>
             </span>
         </div>
@@ -138,7 +138,7 @@ function BlockAddressForm({ computeId, viewerAddress }: { computeId: string; vie
             </Button>
             {blocksViewer && (
                 <p className="cp-warn-line">
-                    <IconAlertTriangle className="text-warn-text" aria-hidden="true" />
+                    <IconAlertTriangleFilled className="text-warn-text" aria-hidden="true" />
                     This is your own address. You would lose access to this Compute's Apps.
                 </p>
             )}

@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { environmentLabel } from "@/shared/format/environment";
 import type { DeploymentStatus } from "@/shared/model/deployment-info.model";
 import { describeStatus } from "@/shared/status/registry";
@@ -17,19 +18,24 @@ function cellWords(cell: CellState, status: DeploymentStatus | undefined, enviro
     };
 }
 
-/** One App as the design's cell: its glyph, its live state on the bottom edge, its name and state on hover. */
+/**
+ * One App as the design's cell: its glyph, its live state on the bottom edge, its name and state on hover. `mark`
+ * draws the App's own logo instead of the glyph, as a Project card does.
+ */
 export function AppCell({
     href,
     name,
     environmentName,
     cell,
     status,
+    mark,
 }: {
     href: string;
     name: string;
     environmentName: string;
     cell: CellState;
     status: DeploymentStatus | undefined;
+    mark?: ReactNode;
 }) {
     const { label, sub } = cellWords(cell, status, environmentName);
     return (
@@ -40,7 +46,7 @@ export function AppCell({
                     aria-label={`${name} in ${environmentLabel(environmentName)}: ${label}`}
                     className={cn("cell z-raised focus-visible:focus-ring", cell)}
                 >
-                    {cell === "deploying" ? <Loader /> : <ProductIcon.app aria-hidden="true" />}
+                    {cell === "deploying" ? <Loader /> : (mark ?? <ProductIcon.app aria-hidden="true" />)}
                 </Link>
             </TooltipTrigger>
             <TooltipContent>

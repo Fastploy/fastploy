@@ -1,4 +1,4 @@
-import { IconAlertTriangle } from "@tabler/icons-react";
+import { IconAlertTriangleFilled } from "@tabler/icons-react";
 import type { ReactNode } from "react";
 import { enumLabel } from "@/shared/utils/enum-label.utils";
 
@@ -6,7 +6,7 @@ import { enumLabel } from "@/shared/utils/enum-label.utils";
 export function ConsoleNotice({ children, action }: { children: ReactNode; action?: ReactNode }) {
     return (
         <div className="op-notice" role="status">
-            <IconAlertTriangle aria-hidden />
+            <IconAlertTriangleFilled aria-hidden />
             <span>{children}</span>
             {action}
         </div>

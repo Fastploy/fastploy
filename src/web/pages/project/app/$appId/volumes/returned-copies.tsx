@@ -1,4 +1,4 @@
-import { IconDownload as Download } from "@tabler/icons-react";
+import { IconDownloadFilled as Download } from "@tabler/icons-react";
 import { appContracts } from "@/shared/contracts/app";
 import type { ReturnedVolumeModel } from "@/shared/model/server-loss.model";
 import { SizeConverter } from "@/shared/utils/size-converter.utils";

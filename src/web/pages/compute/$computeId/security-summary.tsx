@@ -1,4 +1,4 @@
-import { IconAlertTriangle, IconRefresh, IconShield, IconShieldCheck } from "@tabler/icons-react";
+import { IconAlertTriangleFilled, IconRefresh, IconShieldCheckFilled, IconShieldFilled } from "@tabler/icons-react";
 import type { ReactNode } from "react";
 import { securityContracts } from "@/shared/contracts/app/security";
 import type { ComputeLockdownView, Lockdown } from "@/shared/model/compute-lockdown.model";
@@ -48,7 +48,13 @@ export default function SecuritySummary({
         <>
             <div className="cp-sum-head">
                 <span className={cn("cp-sum-glyph", tone)} aria-hidden="true">
-                    {tone === "ok" ? <IconShieldCheck /> : tone ? <IconAlertTriangle /> : <IconShield />}
+                    {tone === "ok" ? (
+                        <IconShieldCheckFilled />
+                    ) : tone ? (
+                        <IconAlertTriangleFilled />
+                    ) : (
+                        <IconShieldFilled />
+                    )}
                 </span>
                 <div className="min-w-0 flex-1">
                     <h2 className="cp-sum-line">{summaryLine(view, view.servers)}</h2>

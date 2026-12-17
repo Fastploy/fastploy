@@ -1,11 +1,11 @@
 import {
-    IconDots as MoreHorizontal,
-    IconPlayerPlay as Play,
+    IconDotsFilled as MoreHorizontal,
+    IconPlayerPlayFilled as Play,
     IconRefresh as Refresh,
     IconRotateClockwise as Restart,
-    IconPlayerStop as Square,
-    IconTrash as Trash,
-    IconUnlink as Unlink,
+    IconPlayerStopFilled as Square,
+    IconTrashFilled as Trash,
+    IconCircleXFilled as Unlink,
 } from "@tabler/icons-react";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";

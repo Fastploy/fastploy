@@ -1,24 +1,22 @@
 import {
-    IconAdjustments as Adjustments,
-    IconApi as Api,
+    IconAdjustmentsFilled as Adjustments,
+    IconBoltFilled as Api,
     IconCheck as Check,
     IconArrowsMinimize as Collapse,
-    IconGitCommit as Commit,
-    IconCopy as Copy,
+    IconCopyFilled as Copy,
     IconX as Cross,
-    IconCircleCheck as DoneMark,
+    IconCircleCheckFilled as DoneMark,
     IconArrowsMaximize as Expand,
     IconCircleXFilled as FailedMark,
-    IconFileCode as FileCode,
+    IconFileCodeFilled as FileCode,
     IconHistory as History,
-    IconKey as Key,
+    IconKeyFilled as Key,
     IconCircleCheckFilled as LiveMark,
-    IconDots as More,
+    IconDotsFilled as More,
     IconRefresh as Redeploy,
-    IconRocket as Rocket,
     IconArrowBackUp as RollBack,
-    IconPlayerStop as Stop,
-    IconTerminal2 as Terminal,
+    IconPlayerStopFilled as Stop,
+    IconTerminal2Filled as Terminal,
     IconWebhook as Webhook,
 } from "@tabler/icons-react";
 import { useNavigate } from "@tanstack/react-router";
@@ -81,6 +79,7 @@ import {
     getDeploySteps,
     rollbackPrompt,
     rollbackUnavailable,
+    shortActor,
     withLinkedDeployment,
     withLiveStatus,
 } from "./deployments.utils";
@@ -451,6 +450,7 @@ function DeploymentItem({
     const elapsed = useElapsedSeconds(item.createdAt, active);
     const title = deploymentTitle(item, app);
     const origin = deploymentOrigin(item, app.gitBranch);
+    const shortOrigin = deploymentOrigin({ ...item, triggeredBy: shortActor(item.triggeredBy) }, app.gitBranch);
     return (
         <li className="pdep-item" data-open={expanded || undefined}>
             <div className="pdep">
@@ -468,7 +468,7 @@ function DeploymentItem({
                 <span className="sha">{deploymentSourceId(item)}</span>
                 <span className="trig" title={origin}>
                     {origin && <TriggerIcon trigger={item.trigger} />}
-                    <span>{origin}</span>
+                    <span>{shortOrigin}</span>
                 </span>
                 {/* An open deploy shows its clock and Build time on its steps; the row's would say it again. */}
                 <DeploymentDuration item={item} active={active} elapsed={expanded ? undefined : elapsed} />
@@ -524,11 +524,11 @@ function DeploymentMark({ status, live }: { status: DeploymentStatusName; live: 
 }
 
 const TRIGGER_ICONS: Record<DeploymentTrigger, typeof Check> = {
-    deploy: Rocket,
+    deploy: ProductIcon.deployment,
     redeploy: Redeploy,
     rollback: History,
     cancel: History,
-    push: Commit,
+    push: ProductIcon.commit,
     file: FileCode,
     cli: Terminal,
     api: Api,

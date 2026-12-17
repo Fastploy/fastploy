@@ -3,10 +3,10 @@ import { appContracts } from "@/shared/contracts/app";
 import type { ComputeStorageUsageView, StorageConnectionView } from "@/shared/contracts/app/integrations";
 import { formatBytes } from "@/shared/format/number";
 import { scopingOf } from "@/shared/utils/storage-scoping.utils";
-import { CloudflareLogo } from "@/web/components/custom/cloudflare-logo";
 import FastployLogo from "@/web/components/custom/fastploy-logo";
 import { useShowAll } from "@/web/components/custom/list-limit";
 import { ProductIcon } from "@/web/components/custom/product-icons";
+import { CloudflareLogo } from "@/web/components/custom/provider-logos";
 import { Progress } from "@/web/components/ui/progress";
 import { usageTone } from "@/web/lib/utils/usage-tone.utils";
 

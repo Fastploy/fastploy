@@ -1,4 +1,4 @@
-import { IconAlertTriangle as Warning } from "@tabler/icons-react";
+import { IconAlertTriangleFilled as Warning } from "@tabler/icons-react";
 import type { ImageInspectionModel } from "@/shared/model/container-registry-connection-edit.model";
 import { Link } from "@/web/components/ui/link";
 import { Loader } from "@/web/components/ui/loader";

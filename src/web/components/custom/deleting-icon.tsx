@@ -1,4 +1,4 @@
-import { IconTrash } from "@tabler/icons-react";
+import { IconTrashFilled } from "@tabler/icons-react";
 import { useSyncExternalStore } from "react";
 import { cn } from "@/web/lib/utils/utils";
 
@@ -22,7 +22,7 @@ export function DeletingIcon({ moving, className }: { moving: boolean; className
         () => true,
     );
     return (
-        <IconTrash
+        <IconTrashFilled
             aria-hidden="true"
             className={cn("shrink-0", moving && !reducedMotion && "fastploy-trash-lid", className)}
         />

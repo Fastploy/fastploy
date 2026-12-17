@@ -1,4 +1,4 @@
-import { IconKey as KeyRound, IconLink as LinkIcon, IconRefresh as RefreshCw } from "@tabler/icons-react";
+import { IconKeyFilled as KeyRound, IconLinkFilled as LinkIcon, IconRefresh as RefreshCw } from "@tabler/icons-react";
 import type { AppSourceInfoInputModel } from "@/shared/model/app-source-info.model";
 import { CopyButton } from "@/web/components/custom/copy-button";
 import { Alert, AlertDescription, AlertTitle } from "@/web/components/ui/alert";

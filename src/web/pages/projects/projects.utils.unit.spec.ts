@@ -13,7 +13,24 @@ import {
 
 const project = {
     id: "shop",
-    apps: [{ id: "web" }, { id: "api" }],
+    apps: [
+        {
+            id: "web",
+            environmentId: "prod",
+            appType: "APP",
+            iconSource: "node.svg",
+            public: true,
+            lastDeployment: null,
+        },
+        {
+            id: "api",
+            environmentId: "prod",
+            appType: "POSTGRES",
+            iconSource: null,
+            public: false,
+            lastDeployment: { id: "d2", triggeredBy: "Priya Natarajan" },
+        },
+    ],
     environments: [
         { id: "prod", name: "Production" },
         { id: "stg", name: "staging" },
@@ -41,6 +58,9 @@ const app = (name: string, more: Partial<ProjectApp> = {}): ProjectApp => ({
     environmentName: "Production",
     cell: "running",
     deployFailed: false,
+    appType: "APP",
+    iconSource: null,
+    public: false,
     ...more,
 });
 
@@ -68,6 +88,25 @@ it("takes a Project's Apps from their live statuses, in the Project's order of E
     expect(apps[0]).toMatchObject({ cell: "attn", failure: "Build failed", deployFailed: true });
     // A request that never ran has no deploy to tell of.
     expect(apps[1].deployStartedAt).toBeUndefined();
+});
+
+it("draws each App with what the list read of it, and names who deployed only the Deployment live counts", () => {
+    const checking = projectApps(project, undefined);
+    expect(checking.map(({ appType, environmentId }) => [appType, environmentId])).toEqual([
+        ["APP", "prod"],
+        ["POSTGRES", "prod"],
+    ]);
+    const [api, web, unlisted] = projectAppsOf([
+        live("api", "prod", { deploymentId: "d2" }),
+        live("web", "prod", { deploymentId: "d1" }),
+        live("new", "prod", { deploymentId: "d3" }),
+    ]);
+    expect(api).toMatchObject({ appType: "POSTGRES", public: false, deployedBy: "Priya Natarajan" });
+    // Its newest Deployment is not the one the list read: nobody rather than the wrong person.
+    expect(web).toMatchObject({ iconSource: "node.svg", public: true, deployedBy: undefined });
+    expect(unlisted).toMatchObject({ appType: "APP", iconSource: null, public: false, deployedBy: undefined });
+    const stale = projectAppsOf([live("api", "prod", { deploymentId: "d9" })]);
+    expect(stale[0].deployedBy).toBeUndefined();
 });
 
 it("names what happened last: an App deploying, else the newest deploy", () => {

@@ -1,5 +1,6 @@
-import { IconCheck, IconChevronDown, IconFileText, IconGitCommit, IconSearch } from "@tabler/icons-react";
+import { IconCheck, IconChevronDown, IconFileTextFilled, IconSearchFilled } from "@tabler/icons-react";
 import { useState } from "react";
+import { ProductIcon } from "@/web/components/custom/product-icons";
 import { Button } from "@/web/components/ui/button";
 import { SegmentedControl, SegmentedControlItem } from "@/web/components/ui/segmented-control";
 import { cn } from "@/web/lib/utils/utils";
@@ -37,7 +38,7 @@ function Filters() {
     return (
         <div className="flex flex-col gap-3 md:flex-row md:items-center">
             <label className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-field border bg-surface-input px-3 text-copy-13 text-muted-foreground md:max-w-80">
-                <IconSearch className="size-4 shrink-0" aria-hidden />
+                <IconSearchFilled className="size-4 shrink-0" aria-hidden />
                 <span className="sr-only">Filter</span>
                 <input
                     className="min-w-0 flex-1 bg-transparent text-foreground outline-none placeholder:text-muted-foreground"
@@ -74,7 +75,7 @@ function Failure({ deployment }: { deployment: DeploymentRow }) {
             </p>
             <div className="flex shrink-0 gap-2">
                 <Button size="sm" variant="outline">
-                    <IconFileText /> Logs
+                    <IconFileTextFilled /> Logs
                 </Button>
                 <Button size="sm" variant="secondary">
                     Add variable
@@ -97,7 +98,7 @@ function Row({ deployment }: { deployment: DeploymentRow }) {
                         </span>
                     </p>
                     <p className="flex min-w-0 items-center gap-2 text-copy-13 text-foreground">
-                        <IconGitCommit className="size-4 shrink-0 text-tertiary" aria-hidden />
+                        <ProductIcon.commit className="size-4 shrink-0 text-tertiary" aria-hidden />
                         <span className="truncate">{deployment.title}</span>
                         <Mono className="shrink-0">{deployment.source}</Mono>
                     </p>

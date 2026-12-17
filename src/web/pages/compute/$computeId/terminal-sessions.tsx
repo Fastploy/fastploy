@@ -1,5 +1,5 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { IconPlayerPlay, IconTerminal2 } from "@tabler/icons-react";
+import { IconPlayerPlayFilled, IconTerminal2Filled } from "@tabler/icons-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { lazy, Suspense, useState } from "react";
 import { useForm } from "react-hook-form";
@@ -123,7 +123,7 @@ export function OpenTerminalButton({
     return (
         <>
             <Button variant="outline" size="sm" onClick={() => setOpen(true)}>
-                <IconTerminal2 />
+                <IconTerminal2Filled />
                 Open terminal
             </Button>
             <Dialog open={open} onOpenChange={close}>
@@ -258,7 +258,7 @@ function RecordingButton({ computeId, session }: { computeId: string; session: S
     return (
         <>
             <Button variant="ghost" size="sm" disabled={fetchRecording.isPending} onClick={Actions.handler(load)}>
-                <IconPlayerPlay />
+                <IconPlayerPlayFilled />
                 Recording
             </Button>
             <Dialog open={recording !== undefined} onOpenChange={(open) => !open && setRecording(undefined)}>

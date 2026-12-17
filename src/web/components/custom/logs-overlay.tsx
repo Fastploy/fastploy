@@ -1,4 +1,4 @@
-import { IconFileText as FileText } from "@tabler/icons-react";
+import { IconFileTextFilled as FileText } from "@tabler/icons-react";
 import React from "react";
 import EmptyState from "@/web/components/custom/empty-state";
 import LogsStreamed from "@/web/components/custom/logs-streamed";

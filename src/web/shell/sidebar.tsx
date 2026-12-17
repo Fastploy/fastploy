@@ -1,14 +1,14 @@
 import {
-    IconActivity as Activity,
     IconArrowLeft as ArrowLeft,
-    IconBuilding as Buildings,
+    IconBoltFilled as Bolt,
+    IconSitemapFilled as Buildings,
     IconLayoutSidebarLeftCollapseFilled as Collapse,
     IconLayoutSidebarLeftExpandFilled as Expand,
-    IconFileTime as FileClock,
-    IconPackages as Packages,
+    IconHistory as History,
+    IconIdBadgeFilled as IdBadge,
+    IconPackageFilled as Packages,
     IconSearchFilled as Search,
-    IconTools as Tools,
-    IconUsersGroup as UsersGroup,
+    IconAdjustmentsHorizontalFilled as Tools,
 } from "@tabler/icons-react";
 import { useLocation } from "@tanstack/react-router";
 import type { ReactNode } from "react";
@@ -19,7 +19,7 @@ import { Kbd } from "@/web/components/ui/kbd";
 import { Link } from "@/web/components/ui/link";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/web/components/ui/tooltip";
 import { useUnreadAlertCount } from "@/web/lib/hooks/use-alerts";
-import { useProjectRoute } from "@/web/lib/hooks/use-project-route";
+import { useInProject } from "@/web/lib/hooks/use-project-route";
 import { type Me, usePermissions } from "@/web/lib/permissions/use-permissions";
 import { useCommandPalette } from "@/web/lib/states/zustand.states";
 import { useAppFrame } from "./app-frame";
@@ -97,8 +97,8 @@ function operatorSections(path: string): NavSection[] {
                 item("/operator/organizations", "Organizations", <Buildings />),
                 item("/operator/users", "Users", <ProductIcon.team />),
                 item("/operator/computes", "Compute", <ProductIcon.compute />),
-                item("/operator/operations", "Operations", <Activity />),
-                item("/operator/audit", "Audit log", <FileClock />),
+                item("/operator/operations", "Operations", <Bolt />),
+                item("/operator/audit", "Audit log", <History />),
             ],
         },
         {
@@ -107,7 +107,7 @@ function operatorSections(path: string): NavSection[] {
                 item("/operator/health", "Platform health", <ProductIcon.healthCheck />),
                 item("/operator/maintenance", "Maintenance", <Tools />),
                 item("/operator/dependencies", "Dependencies", <Packages />),
-                item("/operator/team", "Platform team", <UsersGroup />),
+                item("/operator/team", "Platform team", <IdBadge />),
                 item("/operator/settings", "Platform settings", <ProductIcon.settings />),
             ],
         },
@@ -191,7 +191,7 @@ function SidebarHead({ me, operatorMode }: { me: Me; operatorMode: boolean }) {
 export function Sidebar() {
     const { me } = usePermissions();
     const path = useLocation({ select: (location) => location.pathname });
-    const inProject = useProjectRoute().projectId !== undefined;
+    const inProject = useInProject();
     const unreadAlerts = useUnreadAlertCount(!!me?.organization);
     const openPalette = useCommandPalette((state) => state.setOpen);
     if (!me) return null;

@@ -1,15 +1,14 @@
 import {
-    IconActivity as Activity,
+    IconChartAreaFilled as Activity,
     IconChevronDown as ChevronDown,
-    IconCopy as Copy,
+    IconCopyFilled as Copy,
     IconArrowUpRight as ExternalLink,
-    IconHammer as Hammer,
-    IconDots as MoreHorizontal,
-    IconPencil as Pencil,
-    IconPlayerPlay as Play,
+    IconDotsFilled as MoreHorizontal,
+    IconPencilFilled as Pencil,
+    IconPlayerPlayFilled as Play,
     IconRotateClockwise as Restart,
-    IconPlayerStop as Square,
-    IconTrash as Trash,
+    IconPlayerStopFilled as Square,
+    IconTrashFilled as Trash,
 } from "@tabler/icons-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
@@ -401,7 +400,7 @@ function DeployButton({ app, actions, secondary }: { app: AppExtendedModel; acti
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end" className="w-56">
                         <DropdownMenuItem onClick={() => void actions.deploy(true)}>
-                            <Hammer />
+                            <ProductIcon.build />
                             <span>
                                 <span className="block">Rebuild and deploy</span>
                                 <span className="block text-copy-13 text-muted-foreground">

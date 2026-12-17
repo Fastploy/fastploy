@@ -710,16 +710,21 @@ help or advanced sections. Do not remove them just to shorten a page.
 
 ## Icons
 
-Use named imports from `@tabler/icons-react`. Product concepts and navigation use the redesign's
-filled set, the mockup's `icons.svg`; controls inside a row or a field (chevrons, close, copy, a
-pencil) stay outline, as the mockup draws them.
+Use named imports from `@tabler/icons-react`, and the filled variant (`…Filled`) wherever Tabler has
+one: the redesign's set, the mockup's `icons.svg`, is filled throughout, buttons and row actions
+included (copy, pencil, trash, the "…" menu). Only its linear glyphs stay outline: chevrons, the
+selector, arrows, close (`IconX`), the tick (`IconCheck`), minus, refresh, history, logout, upload,
+the zoom controls' plus, git branch and pull request marks, and brand marks without a filled
+version. Every New, Add, Create and Invite button leads with `IconCirclePlusFilled`. Where Tabler
+has no filled icon for a concept, use the nearest filled one (a Network is `IconBinaryTreeFilled`,
+Dependencies `IconPackageFilled`) or a glyph in `product-icons.tsx`.
 
 Every product concept has one icon, in `ProductIcon` (`src/web/components/custom/product-icons.tsx`):
 Deployments are always the design's rocket, Compute a pair of Servers, a Server one, Backups an
-archive, and a Volume, Logs and Variables the design's own glyphs. Draw a concept with
-`<ProductIcon.deployment />` rather than importing an icon for it again. A glyph Tabler lacks is the
-mockup's path, drawn with `createReactComponent("filled", …)`. Never simulate a filled icon by
-applying `fill` to outline paths.
+archive, and a Volume, Logs, Variables, CPU, memory, disk and a commit the design's own glyphs.
+Draw a concept with `<ProductIcon.deployment />` rather than importing an icon for it again. A
+glyph Tabler lacks is the mockup's path, drawn with `createReactComponent("filled", …)`. Never
+simulate a filled icon by applying `fill` to outline paths.
 
 Icons inherit `currentColor` and use existing size classes and semantic color
 tokens. Icon-only buttons need accessible names. Provider marks in controls (Git hosts,

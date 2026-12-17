@@ -1,4 +1,8 @@
-import { IconSearch as Search, IconSelector as Selector, IconSettingsFilled as Settings } from "@tabler/icons-react";
+import {
+    IconSearchFilled as Search,
+    IconSelector as Selector,
+    IconSettingsFilled as Settings,
+} from "@tabler/icons-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { type KeyboardEvent, useRef, useState } from "react";

@@ -21,6 +21,7 @@ const mocks = vi.hoisted(() => ({
     variables: vi.fn(),
     vaultLink: vi.fn(),
     projects: vi.fn(),
+    cardFacts: vi.fn(),
     deleteProject: vi.fn(),
 }));
 vi.mock("@/api/resolvers", () => ({ resolve: mocks.resolve }));
@@ -42,7 +43,7 @@ vi.mock("@/server/deployments/deployment-origin.utils", () => ({
 }));
 vi.mock("@/server/deployments/image-pull.service", () => ({ default: { inspect: mocks.inspect } }));
 vi.mock("@/server/projects/project.service", () => ({
-    default: { getAll: mocks.projects, deleteById: mocks.deleteProject },
+    default: { getAll: mocks.projects, getCardFacts: mocks.cardFacts, deleteById: mocks.deleteProject },
 }));
 vi.mock("@/server/apps/app-deletion.service", () => ({ default: {} }));
 vi.mock("@/server/apps/app-template.service", () => ({ default: { createAppFromTemplate: mocks.fromTemplate } }));
@@ -333,7 +334,7 @@ describe("staged changes", () => {
 describe("the Projects list", () => {
     it("lists readable Projects with only the Apps the person may read, and how far a deletion has come", async () => {
         vi.spyOn(UserGroupUtils, "sessionHasReadAccessToProject").mockImplementation((_s, id) => id === PROJECT);
-        vi.spyOn(UserGroupUtils, "sessionHasReadAccessForApp").mockImplementation((_s, id) => id === "api");
+        vi.spyOn(UserGroupUtils, "sessionHasReadAccessForApp").mockImplementation((_s, id) => id !== "worker");
         const base = { organizationId: "org-1", createdAt: new Date(0), updatedAt: new Date(0), environments: [] };
         mocks.projects.mockResolvedValue([
             {
@@ -342,21 +343,67 @@ describe("the Projects list", () => {
                 name: "Shop",
                 deletionRequestedAt: null,
                 apps: [
-                    { id: "api", deletionStatus: null },
-                    { id: "worker", deletionStatus: null },
+                    { id: "api", name: "api", environmentId: "production", deletionStatus: null },
+                    { id: "db", name: "db", environmentId: "production", deletionStatus: null },
+                    { id: "worker", name: "worker", environmentId: "production", deletionStatus: null },
+                    { id: "api-stg", name: "api", environmentId: "staging", deletionStatus: null },
                 ],
-                environments: [{ ...environment("production", "PRODUCTION"), deployedAt: new Date(0) }],
+                environments: [
+                    environment("staging", "STAGING"),
+                    { ...environment("production", "PRODUCTION"), deployedAt: new Date(0) },
+                ],
             },
             { ...base, id: "other", name: "Other", deletionRequestedAt: null, apps: [] },
         ]);
+        const facts = (appType = "APP") => ({
+            appType,
+            iconSource: null,
+            public: appType === "APP",
+            lastDeployment: { id: "d1", triggeredBy: "Ada" },
+        });
+        mocks.cardFacts.mockResolvedValue({
+            facts: new Map([
+                ["api", facts()],
+                ["db", facts("POSTGRES")],
+                ["api-stg", facts()],
+            ]),
+            variables: new Map([
+                ["api", { DATABASE_URL: "${{db.DATABASE_URL}}" }],
+                ["db", {}],
+            ]),
+        });
         mocks.computes.mockResolvedValue([{ id: "compute-1", name: "EU" }]);
         const { body } = await call("GET", "/projects");
+        // Only the Apps of the Environment the canvas opens on have their variables read.
+        expect(mocks.cardFacts).toHaveBeenCalledWith("org-1", ["api", "db", "api-stg"], new Set(["api", "db"]));
         expect(body).toMatchObject({
             // Whether it holds data counts every App, not only the ones this person reads.
-            projects: [{ id: PROJECT, apps: [{ id: "api" }], deletion: null, holdsData: true }],
+            projects: [
+                {
+                    id: PROJECT,
+                    apps: [
+                        {
+                            id: "api",
+                            environmentId: "production",
+                            appType: "APP",
+                            public: true,
+                            lastDeployment: { id: "d1", triggeredBy: "Ada" },
+                        },
+                        { id: "db", appType: "POSTGRES", public: false },
+                        { id: "api-stg", environmentId: "staging" },
+                    ],
+                    // The canvas opens on Production, and connects only the Apps there.
+                    canvasPreview: { environmentId: "production", connections: [{ source: "api", target: "db" }] },
+                    deletion: null,
+                    holdsData: true,
+                },
+            ],
             computes: [{ id: "compute-1", name: "EU" }],
         });
-        expect((body as { projects: unknown[] }).projects).toHaveLength(1);
+        const { projects } = body as { projects: { apps: object[] }[] };
+        expect(projects).toHaveLength(1);
+        // Their values stay on the server.
+        expect(projects.flatMap(({ apps }) => apps).some((app) => "variables" in app)).toBe(false);
     });
 
     it("deletes a Project by its name, without the last Backups when asked", async () => {

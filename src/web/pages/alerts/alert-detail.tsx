@@ -7,7 +7,7 @@ import {
     IconChevronRight,
     IconCircleCheckFilled,
     IconCircleXFilled,
-    IconMail,
+    IconMailFilled,
 } from "@tabler/icons-react";
 import type { AlertRow } from "@/shared/contracts/app/alerts";
 import { alertKindLabels, splitDetail } from "@/shared/model/alert.model";
@@ -140,7 +140,7 @@ function AlertHead({ row, onRead }: { row: AlertRow[]; onRead?: () => void }) {
             <div className="actions">
                 {open && onRead && (
                     <Button variant="outline" size="sm" onClick={onRead}>
-                        {read ? <IconMail aria-hidden /> : <IconCircleCheckFilled aria-hidden />}
+                        {read ? <IconMailFilled aria-hidden /> : <IconCircleCheckFilled aria-hidden />}
                         {read ? "Mark as unread" : "Mark as read"}
                     </Button>
                 )}

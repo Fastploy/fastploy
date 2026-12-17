@@ -1,16 +1,16 @@
 import {
-    IconAdjustments as Adjust,
-    IconEye as Eye,
-    IconEyeOff as EyeOff,
-    IconLink as Linked,
-    IconLock as Lock,
-    IconFlag as Shared,
+    IconAdjustmentsFilled as Adjust,
+    IconEyeFilled as Eye,
+    IconLinkFilled as Linked,
+    IconLockFilled as Lock,
+    IconFlagFilled as Shared,
 } from "@tabler/icons-react";
 import { type ReactNode, useState } from "react";
 import type { AppVariablesViewModel } from "@/shared/model/env-edit.model";
 import { parseDotenv } from "@/shared/utils/dotenv.utils";
 import { CopyButton } from "@/web/components/custom/copy-button";
 import type { VariableLock } from "@/web/components/custom/environment-variable-editor";
+import { IconEyeOffGlyph } from "@/web/components/custom/eye-off-glyph";
 import { SearchInput } from "@/web/components/custom/search-input";
 import { Button } from "@/web/components/ui/button";
 import { variableReference } from "./variable-rows.utils";
@@ -61,7 +61,7 @@ export function VariablesBrowse({
                 <span className="ml-auto flex items-center gap-2">
                     {variables.form && entries.length > 0 && (
                         <Button type="button" variant="outline" size="sm" onClick={() => setRevealed(!revealed)}>
-                            {revealed ? <EyeOff /> : <Eye />}
+                            {revealed ? <IconEyeOffGlyph /> : <Eye />}
                             {revealed ? "Hide values" : "Reveal values"}
                         </Button>
                     )}
@@ -146,7 +146,7 @@ function VariableRow({
                         aria-pressed={open}
                         onClick={() => setOpen(!open)}
                     >
-                        {open ? <EyeOff /> : <Eye />}
+                        {open ? <IconEyeOffGlyph /> : <Eye />}
                     </Button>
                 )}
                 <CopyButton value={name} label={`${name} name`} />

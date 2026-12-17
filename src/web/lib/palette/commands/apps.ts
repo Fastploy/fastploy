@@ -1,4 +1,4 @@
-import { IconGitCommit, IconWorldWww } from "@tabler/icons-react";
+import { IconWorldFilled } from "@tabler/icons-react";
 import { environmentLabel } from "@/shared/format/environment";
 import { appPath, type EnvironmentRef } from "@/shared/utils/dashboard-paths.utils";
 import { ProductIcon } from "@/web/components/custom/product-icons";
@@ -58,7 +58,7 @@ function appObjects({ apps, appDomains, commits }: PaletteMatches): ListedComman
                 id: `domain:${hostname}:${appId}`,
                 label: hostname,
                 group: "App domains",
-                icon: IconWorldWww,
+                icon: IconWorldFilled,
                 detail: appName,
                 href: appHref(environment, appId, "settings", "networking"),
                 allowed: readable(appId),
@@ -70,7 +70,7 @@ function appObjects({ apps, appDomains, commits }: PaletteMatches): ListedComman
                 id: `commit:${appId}:${sha}`,
                 label: message?.split("\n")[0] || `Commit ${sha.slice(0, SHORT_SHA)}`,
                 group: "Commits",
-                icon: IconGitCommit,
+                icon: ProductIcon.commit,
                 detail: `${sha.slice(0, SHORT_SHA)} · ${appName}`,
                 keywords: [sha],
                 href: appHref(environment, appId, "deployments"),

@@ -1,5 +1,12 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { IconAlertTriangle, IconChevronDown, IconInfoCircle, IconLock, IconPlus, IconTrash } from "@tabler/icons-react";
+import {
+    IconAlertTriangleFilled,
+    IconChevronDown,
+    IconCirclePlusFilled,
+    IconInfoCircleFilled,
+    IconLockFilled,
+    IconTrashFilled,
+} from "@tabler/icons-react";
 import { type ReactNode, useState } from "react";
 import { type UseFormReturn, useForm } from "react-hook-form";
 import { toast } from "sonner";
@@ -62,7 +69,7 @@ export default function FirewallRules({
         >
             {view.lockdown === "OFF" && (
                 <p className="cp-off-note">
-                    <IconAlertTriangle className="text-warn-text" aria-hidden="true" />
+                    <IconAlertTriangleFilled className="text-warn-text" aria-hidden="true" />
                     Lockdown is off, so these rules do nothing.
                 </p>
             )}
@@ -93,7 +100,8 @@ export default function FirewallRules({
                 {paged.more}
             </div>
             <p className="cp-fw-note">
-                <IconInfoCircle aria-hidden="true" />A firewall at your hosting provider must allow these ports too.
+                <IconInfoCircleFilled aria-hidden="true" />A firewall at your hosting provider must allow these ports
+                too.
             </p>
         </SecuritySection>
     );
@@ -107,7 +115,7 @@ function OpenedByFastploy({ rules, row }: { rules: FirewallRuleView[]; row: (rul
             <tr className={cn("cp-fw-group", open && "open")}>
                 <td colSpan={6}>
                     <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
-                        <IconLock aria-hidden="true" />
+                        <IconLockFilled aria-hidden="true" />
                         <b>Opened by Fastploy</b>
                         <span className="chip chip-plain">{rules.length}</span>
                         <span className="cp-ports-sum mono">{rules.map((rule) => rule.ports).join(" · ")}</span>
@@ -163,7 +171,7 @@ function FirewallRuleRow({
             </td>
             <td className="cp-act">
                 {rule.locked ? (
-                    <IconLock aria-label="Locked" className="cp-lock-mark" />
+                    <IconLockFilled aria-label="Locked" className="cp-lock-mark" />
                 ) : (
                     <Button
                         variant="ghost"
@@ -172,7 +180,7 @@ function FirewallRuleRow({
                         disabled={removeRule.pending}
                         onClick={Actions.handler(remove)}
                     >
-                        <IconTrash />
+                        <IconTrashFilled />
                     </Button>
                 )}
             </td>
@@ -244,7 +252,7 @@ function AddFirewallRuleDialog({
             className="contents"
             trigger={
                 <Button size="sm" variant="outline">
-                    <IconPlus />
+                    <IconCirclePlusFilled />
                     Add rule
                 </Button>
             }

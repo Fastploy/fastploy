@@ -1,4 +1,4 @@
-import { IconLock, IconPlus, IconTrash } from "@tabler/icons-react";
+import { IconCirclePlusFilled, IconLockFilled, IconTrashFilled } from "@tabler/icons-react";
 import { useRef, useState } from "react";
 import { type DotenvEntry, parseDotenv, serializeDotenv } from "@/shared/utils/dotenv.utils";
 import { Button } from "@/web/components/ui/button";
@@ -102,7 +102,7 @@ export function EnvironmentVariableTable({
             {editable && (
                 <div className="flex items-center gap-3 p-3">
                     <Button type="button" variant="outline" size="sm" onClick={add}>
-                        <IconPlus /> Add variable
+                        <IconCirclePlusFilled /> Add variable
                     </Button>
                     {table.rows.length === 0 && <p className="text-copy-13 text-muted-foreground">{emptyMessage}</p>}
                 </div>
@@ -176,7 +176,7 @@ function VariableRow({
             {editable && (
                 <TableCell className="align-top">
                     <Button type="button" variant="ghost" size="icon" aria-label={`Remove ${label}`} onClick={onRemove}>
-                        <IconTrash />
+                        <IconTrashFilled />
                     </Button>
                 </TableCell>
             )}
@@ -236,7 +236,7 @@ function LockMark({ label }: { label: string }) {
             title={label}
             className="flex h-control shrink-0 items-center text-muted-foreground"
         >
-            <IconLock className="size-3.5" />
+            <IconLockFilled className="size-3.5" />
         </span>
     );
 }

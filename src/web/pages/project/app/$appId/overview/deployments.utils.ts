@@ -225,6 +225,11 @@ export function deploymentOrigin(
     return item.triggeredBy ? `${what} by ${item.triggeredBy}` : what;
 }
 
+/** Who started a Deployment, short enough for a row: an email's name part, a name as it is. */
+export function shortActor(triggeredBy: string | undefined) {
+    return triggeredBy?.match(/^([^\s@]+)@[^\s@]+$/)?.[1] ?? triggeredBy;
+}
+
 /**
  * The live status is pushed the moment a Replica changes; the history is polled. The deploy the
  * live status names takes its status from there, so the list never says Deploying after the App

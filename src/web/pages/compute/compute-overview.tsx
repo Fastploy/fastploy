@@ -1,4 +1,9 @@
-import { IconChevronRight, IconCpu, IconDeviceDesktop, IconPlus, IconSettingsFilled } from "@tabler/icons-react";
+import {
+    IconChevronRight,
+    IconCirclePlusFilled,
+    IconDeviceDesktopFilled,
+    IconSettingsFilled,
+} from "@tabler/icons-react";
 import { Fragment, type ReactNode } from "react";
 import type { OutputOf } from "@/shared/api/client";
 import type { computeContracts } from "@/shared/contracts/app/compute";
@@ -590,17 +595,17 @@ function FirstRun() {
             </ol>
             <Button asChild>
                 <Link href="/compute/add">
-                    <IconPlus aria-hidden="true" />
+                    <IconCirclePlusFilled aria-hidden="true" />
                     Add your first Server
                 </Link>
             </Button>
             <div className="cp-first-reqs">
                 <span>
-                    <IconDeviceDesktop aria-hidden="true" />
+                    <IconDeviceDesktopFilled aria-hidden="true" />
                     Ubuntu 24.04 or 26.04 on amd64 or arm64, root access
                 </span>
                 <span>
-                    <IconCpu aria-hidden="true" />2 CPUs, 4 GB memory, 40 GiB free disk
+                    <ProductIcon.cpu aria-hidden="true" />2 CPUs, 4 GB memory, 40 GiB free disk
                 </span>
                 <Link className="link" href="/compute/add">
                     All requirements

@@ -1,6 +1,6 @@
 import {
     IconBrandDocker as DockerIcon,
-    IconBrandGithub as GithubIcon,
+    IconBrandGithubFilled as GithubIcon,
     IconBrandGitlab as GitlabIcon,
 } from "@tabler/icons-react";
 import { useState } from "react";

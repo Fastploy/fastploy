@@ -1,4 +1,4 @@
-import type { ProjectSummary } from "@/shared/contracts/app/projects";
+import type { ProjectCardApp, ProjectSummary } from "@/shared/contracts/app/projects";
 import type { AppLiveStatusModel } from "@/shared/model/app-live-status.model";
 import type { DeploymentStatus } from "@/shared/model/deployment-info.model";
 import { type CellState, cellLayout, isServing, liveCellState } from "@/web/lib/utils/app-state.utils";
@@ -16,6 +16,8 @@ export type LiveApp = {
     errorMessage?: string;
     /** When its newest deploy started, for an App that has one. */
     deployStartedAt?: string;
+    /** The Deployment that deploy is of. */
+    deploymentId?: string;
 };
 
 export function liveAppOf(status: AppLiveStatusModel): LiveApp {
@@ -28,6 +30,7 @@ export function liveAppOf(status: AppLiveStatusModel): LiveApp {
         serving: isServing(status),
         errorMessage: status.errorMessage ?? undefined,
         deployStartedAt: status.hasDeployment ? status.deploymentStartedAt : undefined,
+        deploymentId: status.hasDeployment ? status.deploymentId : undefined,
     };
 }
 
@@ -49,7 +52,27 @@ export type ProjectApp = {
     deployFailed: boolean;
     /** When its newest deploy started (the Deployment, or a Start or restart of one). */
     deployStartedAt?: string;
+    /** For its logo, as the canvas draws it. */
+    appType: string;
+    iconSource: string | null;
+    /** The Internet reaches it. */
+    public: boolean;
+    /**
+     * Who started the Deployment its newest deploy is of, while that is the newest one the list read: a list read
+     * before someone else deployed names nobody rather than the wrong person.
+     */
+    deployedBy?: string;
 };
+
+/** What the list read of an App, for one it did not read yet: the App glyph, private. */
+const drawnOf = (app: ProjectCardApp | undefined) => ({
+    appType: app?.appType ?? "APP",
+    iconSource: app?.iconSource ?? null,
+    public: app?.public ?? false,
+});
+
+const deployerOf = (app: ProjectCardApp | undefined, deploymentId: string | undefined) =>
+    (app?.lastDeployment && app.lastDeployment.id === deploymentId && app.lastDeployment.triggeredBy) || undefined;
 
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
 
@@ -63,11 +86,13 @@ export function projectApps(
 ): ProjectApp[] {
     const environments = new Map(project.environments.map(({ id, name }, index) => [id, { name, index }]));
     const environmentOf = (id: string) => environments.get(id) ?? { name: "", index: environments.size };
+    const listed = new Map(project.apps.map((app) => [app.id, app]));
     if (!statuses) {
-        return project.apps.map(({ id }) => ({
-            id,
+        return project.apps.map((app) => ({
+            ...drawnOf(app),
+            id: app.id,
             name: "",
-            environmentId: "",
+            environmentId: app.environmentId,
             environmentName: "",
             cell: "checking",
             deployFailed: false,
@@ -80,7 +105,10 @@ export function projectApps(
         .map(({ status, environment }) => {
             const cell = liveCellState(status.deploymentStatus, status.serving);
             const failure = status.errorMessage?.trim().split("\n")[0] || undefined;
+            const app = listed.get(status.appId);
             return {
+                ...drawnOf(app),
+                deployedBy: deployerOf(app, status.deploymentId),
                 id: status.appId,
                 name: status.appName,
                 environmentId: status.environmentId,

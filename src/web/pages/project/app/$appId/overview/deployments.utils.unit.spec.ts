@@ -10,6 +10,7 @@ import {
     isStoppableBuild,
     rollbackPrompt,
     rollbackUnavailable,
+    shortActor,
     withLinkedDeployment,
     withLiveStatus,
 } from "./deployments.utils";
@@ -275,6 +276,15 @@ describe("cancelled Deployments", () => {
         expect(cancelPrompt("BUILDING").description).toBe(
             "It stops before it deploys. The previous version keeps running.",
         );
+    });
+});
+
+describe("shortActor", () => {
+    it("keeps an email's name part and a name as it is", () => {
+        expect(shortActor("owner@acme.example.com")).toBe("owner");
+        expect(shortActor("Alex")).toBe("Alex");
+        expect(shortActor("Sam @ Ops")).toBe("Sam @ Ops");
+        expect(shortActor(undefined)).toBeUndefined();
     });
 });
 

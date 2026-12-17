@@ -1,4 +1,4 @@
-import { IconBoxMultiple as Box } from "@tabler/icons-react";
+import { IconBoxMultipleFilled as Box } from "@tabler/icons-react";
 import { useState } from "react";
 import { resolveAppIconSource } from "@/web/lib/utils/app-icon.utils";
 import { cn } from "@/web/lib/utils/utils";

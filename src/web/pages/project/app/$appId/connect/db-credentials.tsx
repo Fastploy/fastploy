@@ -1,10 +1,11 @@
-import { IconEye, IconEyeOff } from "@tabler/icons-react";
+import { IconEyeFilled } from "@tabler/icons-react";
 import { type ReactNode, useState } from "react";
 import type { OutputOf } from "@/shared/api/client";
 import { appContracts } from "@/shared/contracts/app";
 import type { AppExtendedModel } from "@/shared/model/app-extended.model";
 import { referenceName, referenceVariable } from "@/shared/utils/reference-variable.utils";
 import { CopyButton } from "@/web/components/custom/copy-button";
+import { IconEyeOffGlyph } from "@/web/components/custom/eye-off-glyph";
 import RetryNotice from "@/web/components/custom/retry-notice";
 import { Button } from "@/web/components/ui/button";
 import { HelpHint } from "@/web/components/ui/help-hint";
@@ -162,7 +163,7 @@ function ConnectionRow({
                         aria-label={`${revealed ? "Hide" : "Reveal"} ${label}`}
                         onClick={() => setRevealed((shown) => !shown)}
                     >
-                        {revealed ? <IconEyeOff /> : <IconEye />}
+                        {revealed ? <IconEyeOffGlyph /> : <IconEyeFilled />}
                     </Button>
                 )}
                 <CopyButton value={value} label={label} />

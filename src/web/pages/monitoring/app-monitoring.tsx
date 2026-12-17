@@ -1,4 +1,4 @@
-import { IconBox } from "@tabler/icons-react";
+import { IconBoxFilled } from "@tabler/icons-react";
 import { memo } from "react";
 import { environmentLabel } from "@/shared/format/environment";
 import { formatMetricCores } from "@/shared/format/number";
@@ -86,7 +86,7 @@ export const AppsTable = memo(function AppsTable({ apps, severalComputes, open, 
                                     className="flex min-w-0 items-center gap-3 focus-visible:focus-ring"
                                 >
                                     <span className="mark sm" aria-hidden="true">
-                                        <IconBox />
+                                        <IconBoxFilled />
                                     </span>
                                     <span className="stack-2">
                                         <span>{item.appName}</span>

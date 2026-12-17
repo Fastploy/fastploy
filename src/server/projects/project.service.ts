@@ -1,13 +1,53 @@
 import { Prisma, type Project } from "@prisma/client";
+import type { ProjectCardApp } from "@/shared/contracts/app/projects";
 import { type ProjectExtendedModel, projectAppSummarySelect } from "@/shared/model/project-extended.model";
+import { sharesPublicPort } from "@/shared/model/public-database.model";
 import { ServiceException } from "@/shared/model/service.exception.model";
 import type { UserSession } from "@/shared/model/sim-session.model";
 import { UserGroupUtils } from "@/shared/utils/role.utils";
 import dataAccess from "../adapters/db.client";
 import { appDeletionSignal } from "../signals/app-deletion.signal";
+import { type EnvVariables, EnvVarUtils } from "../utils/env-var.utils";
 import { liveChanges } from "../utils/live-changes.utils";
 import { eachApart } from "../utils/pass.utils";
 import environmentService from "./environment.service";
+
+type CardFactsRow = {
+    id: string;
+    appType: string;
+    iconSource: string | null;
+    publicDomain: string | null;
+    encryptedVariables: string | null;
+    hasDomain: boolean;
+    hasPublicPort: boolean;
+    deploymentId: string | null;
+    triggeredBy: string | null;
+};
+
+type ProjectCardFacts = Omit<ProjectCardApp, "id" | "environmentId">;
+
+/** A database is public while it has a public domain and a port the Internet reaches it on, as the canvas shows it. */
+function cardFactsOf(row: CardFactsRow): ProjectCardFacts {
+    const hasPort = sharesPublicPort(row.appType) || row.hasPublicPort;
+    return {
+        appType: row.appType,
+        iconSource: row.iconSource,
+        public: row.hasDomain || (row.publicDomain !== null && hasPort),
+        lastDeployment: row.deploymentId ? { id: row.deploymentId, triggeredBy: row.triggeredBy } : null,
+    };
+}
+
+/**
+ * The variables a card's preview finds connections in. A preview is a picture: an App whose variables can't be read
+ * draws no connections rather than failing the whole Projects list, which only its own canvas should.
+ */
+function previewVariablesOf(row: CardFactsRow): EnvVariables {
+    try {
+        return EnvVarUtils.decrypt(row.encryptedVariables);
+    } catch {
+        return {};
+    }
+}
 
 class ProjectService {
     /**
@@ -111,6 +151,38 @@ class ProjectService {
             include: { apps: { select: projectAppSummarySelect }, environments: true },
             orderBy: { name: "asc" },
         });
+    }
+
+    /**
+     * What the Projects' cards draw of these Apps of the Organization, in one read however many there are: the logo,
+     * whether the Internet reaches the App, and its newest Deployment and who started it. Apart from those, the
+     * variables of the `previewAppIds` among them, from which a card's canvas preview finds the connections between
+     * Apps; they are for the server only.
+     */
+    async getCardFacts(
+        organizationId: string,
+        appIds: string[],
+        previewAppIds: ReadonlySet<string>,
+    ): Promise<{ facts: Map<string, ProjectCardFacts>; variables: Map<string, EnvVariables> }> {
+        if (appIds.length === 0) return { facts: new Map(), variables: new Map() };
+        const rows = await dataAccess.client.$queryRaw<CardFactsRow[]>`
+            SELECT app."id", app."appType", app."iconSource", app."publicDomain", app."encryptedVariables",
+                EXISTS (SELECT 1 FROM "AppDomain" AS domain WHERE domain."appId" = app."id") AS "hasDomain",
+                EXISTS (SELECT 1 FROM "AppPublicPort" AS port WHERE port."appId" = app."id") AS "hasPublicPort",
+                latest."id" AS "deploymentId", latest."triggeredBy"
+            FROM "App" AS app
+            JOIN "Project" AS project ON project."id" = app."projectId" AND project."organizationId" = ${organizationId}
+            LEFT JOIN LATERAL (
+                SELECT deployment."id", deployment."triggeredBy" FROM "AppDeployment" AS deployment
+                WHERE deployment."appId" = app."id" ORDER BY deployment."sequence" DESC LIMIT 1
+            ) AS latest ON true
+            WHERE app."id" IN (${Prisma.join(appIds)})`;
+        return {
+            facts: new Map(rows.map((row) => [row.id, cardFactsOf(row)])),
+            variables: new Map(
+                rows.filter(({ id }) => previewAppIds.has(id)).map((row) => [row.id, previewVariablesOf(row)]),
+            ),
+        };
     }
 
     /** What an API key of theirs can be limited to. */

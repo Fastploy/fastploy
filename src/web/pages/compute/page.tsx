@@ -1,4 +1,4 @@
-import { IconPlus } from "@tabler/icons-react";
+import { IconCirclePlusFilled } from "@tabler/icons-react";
 import { keepPreviousData, useQueries } from "@tanstack/react-query";
 import { computeContracts } from "@/shared/contracts/app/compute";
 import { describeStatus } from "@/shared/status/registry";
@@ -83,7 +83,7 @@ function Computes() {
                     <div className="actions">
                         <Button asChild>
                             <Link href="/compute/add">
-                                <IconPlus aria-hidden="true" />
+                                <IconCirclePlusFilled aria-hidden="true" />
                                 Add Server
                             </Link>
                         </Button>
