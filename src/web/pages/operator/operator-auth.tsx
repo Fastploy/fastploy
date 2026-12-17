@@ -11,7 +11,8 @@ import { Skeleton } from "@/web/components/ui/skeleton";
 
 /**
  * A console page that stands alone (claiming the platform, joining its team): the same card on the dot grid as
- * sign-in and the other public pages, with a mark, the title and what follows.
+ * sign-in and the other public pages, with a mark, the title and what follows. Only a signed-in account reaches
+ * these pages, so the footer has no sign-in link.
  */
 export function OperatorAuthCard({
     icon,
@@ -30,14 +31,7 @@ export function OperatorAuthCard({
     loading?: boolean;
 }) {
     return (
-        <PublicPage
-            title={title}
-            footer={
-                <PublicFooter>
-                    <a href="/auth">Sign in</a>
-                </PublicFooter>
-            }
-        >
+        <PublicPage title={title} footer={<PublicFooter />}>
             <PublicCard>
                 <PublicBrand />
                 {loading ? (
