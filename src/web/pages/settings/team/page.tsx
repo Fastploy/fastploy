@@ -66,11 +66,12 @@ function TeamSettings() {
                         access={access}
                         onAccess={setAccess}
                     />
-                    {!me || !data ? (
-                        <ListLoading rows={4} />
-                    ) : (
-                        <>
-                            <TabsContent value="members">
+                    {/* Both panels stand from the first frame, so each tab names a panel that is there. */}
+                    <TabsContent value="members">
+                        {!me || !data ? (
+                            <ListLoading rows={4} />
+                        ) : (
+                            <>
                                 <UsersTable
                                     session={me.user}
                                     users={data.members}
@@ -79,16 +80,16 @@ function TeamSettings() {
                                     access={access}
                                 />
                                 <InvitationsCard invitations={data.invitations} />
-                            </TabsContent>
-                            <TabsContent value="groups">
-                                <UserGroupsTable
-                                    projects={data.projects}
-                                    userGroups={data.groups}
-                                    members={data.members}
-                                />
-                            </TabsContent>
-                        </>
-                    )}
+                            </>
+                        )}
+                    </TabsContent>
+                    <TabsContent value="groups">
+                        {!data ? (
+                            <ListLoading rows={4} />
+                        ) : (
+                            <UserGroupsTable projects={data.projects} userGroups={data.groups} members={data.members} />
+                        )}
+                    </TabsContent>
                 </QueryTabs>
             )}
         </>
