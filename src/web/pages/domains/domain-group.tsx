@@ -28,7 +28,7 @@ import { cn } from "@/web/lib/utils/utils";
 import { AppDomainLine } from "./app-domain-row";
 import { useCheckDns, useDeleteDomain } from "./domain-actions";
 import { CLOUDFLARE_REFUSED_MESSAGE, DomainStateBadge, ProviderMark, ReconnectCloudflareLink } from "./domain-status";
-import { appDomainsSummary, domainState, recordsToAdd } from "./domain-status.utils";
+import { appDomainsSummary, canCheckDns, domainState, recordsToAdd } from "./domain-status.utils";
 import type { CertificateAlert, Place } from "./domains-view.utils";
 
 type Shared = {
@@ -46,10 +46,11 @@ type Shared = {
  */
 export function DomainGroup({ domain, places, computeName, alerts, fold, onOpen }: Shared & { domain: DomainRow }) {
     const state = domainState(domain);
-    // Checking DNS helps until the domain connects; a refused Cloudflare connection is fixed in Integrations instead.
-    const checkable = state !== "CONNECTED" && state !== "CLOUDFLARE_REFUSED";
+    const checkable = canCheckDns(state);
     const summary = appDomainsSummary(domain.appDomains);
     const compute = computeName(domain.computeId);
+    // A Compute being removed is gone from the list, so its name is unknown; the Domain still serves every subdomain.
+    const serves = domain.computeId === null ? "Each App's Compute" : (compute ?? "A Compute being removed");
     return (
         <li className="list-group dom-group">
             <div className={cn("row dom-head", checkable && "checkable")}>
@@ -68,15 +69,12 @@ export function DomainGroup({ domain, places, computeName, alerts, fold, onOpen 
                 <span className="dom-meta">
                     <Hint
                         tip={
-                            compute
-                                ? `Every name under ${domain.name} reaches ${compute}`
-                                : "Only the hostnames your Apps use are served, each on its App's Compute"
+                            domain.computeId === null
+                                ? "Only the hostnames your Apps use are served, each on its App's Compute"
+                                : `Every name under ${domain.name} reaches ${compute ?? "a Compute being removed"}`
                         }
                     >
-                        <span className="dom-comp">
-                            <IconServer2Filled aria-hidden />
-                            {compute ?? "Each App's Compute"}
-                        </span>
+                        {serves}
                     </Hint>
                     <span className={cn("dom-sum", summary.attention && "attn")}>{summary.text}</span>
                 </span>
@@ -105,6 +103,7 @@ export function BuiltInGroup({
     onOpen,
 }: Shared & { domain: BuiltInDomainRow }) {
     const count = domain.appDomains.length;
+    const summary = appDomainsSummary(domain.appDomains);
     return (
         <li className="list-group dom-group">
             <div className="row dom-head">
@@ -124,7 +123,9 @@ export function BuiltInGroup({
                         <IconServer2Filled aria-hidden />
                         {computeName(domain.computeId)}
                     </span>
-                    <span className="dom-sum">{count} generated</span>
+                    <span className={cn("dom-sum", summary.attention && "attn")}>
+                        {summary.attention ? summary.text : `${count} generated`}
+                    </span>
                 </span>
                 <span className="dom-acts" />
             </div>
@@ -175,10 +176,20 @@ function AppDomainRows({
     );
 }
 
+/**
+ * Which Compute serves the Domain, with what that means on hover. The name is not a control keyboard focus reaches,
+ * so the help is also in its text for screen readers.
+ */
 function Hint({ tip, children }: { tip: string; children: ReactNode }) {
     return (
         <Tooltip>
-            <TooltipTrigger asChild>{children}</TooltipTrigger>
+            <TooltipTrigger asChild>
+                <span className="dom-comp">
+                    <IconServer2Filled aria-hidden />
+                    {children}
+                    <span className="sr-only">: {tip}</span>
+                </span>
+            </TooltipTrigger>
             <TooltipContent>{tip}</TooltipContent>
         </Tooltip>
     );

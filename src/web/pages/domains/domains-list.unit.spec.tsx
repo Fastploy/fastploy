@@ -134,7 +134,7 @@ describe("DomainsList", () => {
 
     it("says there are no domains yet, leaving the one Add button to the page header", () => {
         render(<DomainsList domains={[]} computes={computes} />);
-        expect(screen.getByText("No domains yet")).toBeTruthy();
+        expect(screen.getByText("No Domains yet")).toBeTruthy();
         // The page header already says what domains are for.
         expect(screen.queryByText("Add a domain you own.")).toBeNull();
         expect(screen.queryByRole("button", { name: "Add domain" })).toBeNull();
@@ -172,7 +172,7 @@ describe("DomainsList", () => {
         fireEvent.change(search, { target: { value: "site-3" } });
         expect(screen.getAllByText(/^site-\d\.test$/).map((node) => node.textContent)).toEqual(["site-3.test"]);
         fireEvent.change(search, { target: { value: "nothing-here" } });
-        expect(screen.getByText("No domain matches.")).toBeTruthy();
+        expect(screen.getByText("No Domain or App domain matches.")).toBeTruthy();
         expect(screen.getByRole("combobox", { name: "Compute: All" })).toBeTruthy();
     });
 
@@ -220,7 +220,19 @@ describe("DomainsList", () => {
         expect(row.getByRole("link", { name: "Visit www.example.com" }).getAttribute("href")).toBe(
             "https://www.example.com",
         );
-        expect(row.getByRole("button", { name: "Copy URL" })).toBeTruthy();
+        expect(row.getByRole("button", { name: "Copy URL of www.example.com" })).toBeTruthy();
+        expect(row.getByRole("link", { name: "Networking settings of Web" })).toBeTruthy();
+    });
+
+    it("names the Compute a Domain serves every subdomain from, even one being removed", () => {
+        render(
+            <DomainsList
+                domains={[domain({}), domain({ id: "domain-2", name: "gone.test", computeId: "compute-gone" })]}
+                computes={computes}
+            />,
+        );
+        expect(group("gone.test").getByText("A Compute being removed")).toBeTruthy();
+        expect(group("gone.test").queryByText("Each App's Compute")).toBeNull();
     });
 
     it("says how many records a waiting domain still needs at its provider, and opens them", () => {
@@ -618,6 +630,8 @@ describe("DomainsList", () => {
         render(<DomainsList domains={[domain({ records: [], checking: true })]} computes={computes} />);
         expect(screen.getByText("Checking DNS")).toBeTruthy();
         expect(screen.queryByText("Waiting for DNS")).toBeNull();
+        // Its DNS is being read already, so there is nothing for Check DNS to do yet.
+        expect(screen.queryByRole("button", { name: /Check DNS/ })).toBeNull();
     });
 
     it("keeps the page up and says why when a domain's DNS cannot be read", () => {
@@ -664,12 +678,33 @@ describe("DomainsList", () => {
                 computes={computes}
             />,
         );
-        expect(screen.getByText("No domains yet")).toBeTruthy();
+        expect(screen.getByText("No Domains yet")).toBeTruthy();
         expect(screen.getByText("Built in")).toBeTruthy();
         const sheet = openSheet("acme.fastploy.app");
         expect(sheet.getByText("web.acme.fastploy.app")).toBeTruthy();
         expect(sheet.getByText("Production")).toBeTruthy();
         expect(sheet.queryByRole("button", { name: "Delete domain" })).toBeNull();
         expect(sheet.queryByText("DNS records")).toBeNull();
+    });
+
+    it("says on a built-in domain's head when its generated domains need attention", () => {
+        render(
+            <DomainsList
+                domains={[]}
+                builtIn={[
+                    {
+                        computeId: "compute-1",
+                        name: "acme.fastploy.app",
+                        appDomains: [
+                            appDomainRow({ address: "web.acme.fastploy.app" }),
+                            appDomainRow({ id: "r2", address: "api.acme.fastploy.app", status: "ERROR" }),
+                        ],
+                    },
+                ]}
+                computes={computes}
+            />,
+        );
+        expect(group("acme.fastploy.app").getByText("1 needs attention")).toBeTruthy();
+        expect(group("acme.fastploy.app").queryByText("2 generated")).toBeNull();
     });
 });

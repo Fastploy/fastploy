@@ -26,7 +26,7 @@ import {
     ProviderMark,
     ReconnectCloudflareLink,
 } from "./domain-status";
-import { type CloudflareOffer, domainState } from "./domain-status.utils";
+import { type CloudflareOffer, canCheckDns, domainState } from "./domain-status.utils";
 import type { Place } from "./domains-view.utils";
 
 /** One domain in full: whether it serves every subdomain, its App domains and DNS records, and what to do about them. */
@@ -48,7 +48,7 @@ export function DomainSheet({
         <SheetContent size="md" className="domains" aria-describedby={undefined}>
             <SheetHeader
                 leading={<ProviderMark domain={domain} />}
-                actions={!connected && state !== "CLOUDFLARE_REFUSED" && <CheckDnsButton domain={domain} />}
+                actions={canCheckDns(state) && <CheckDnsButton domain={domain} />}
             >
                 <SheetTitle className="dom-title">{domain.name}</SheetTitle>
                 <div className="dom-title-status">

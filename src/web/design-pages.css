@@ -3071,16 +3071,21 @@ button.stat[aria-selected="true"] .stat-label {
         gap: 4px 12px;
         padding-left: 26px;
     }
+    /* The actions leave their raised box for the grid, so each is raised above the name's stretched button again. */
     .domains .dom-head .dom-acts {
         display: contents;
     }
     .domains .dom-head .row-actions {
         grid-area: a;
         justify-self: end;
+        position: relative;
+        z-index: var(--z-raised);
     }
     .domains .dom-head .dom-check {
         grid-area: c;
         justify-self: end;
+        position: relative;
+        z-index: var(--z-raised);
     }
     .domains .dom-ad {
         grid-template-columns: minmax(0, 1fr) auto;

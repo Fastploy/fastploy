@@ -64,7 +64,7 @@ export function DomainsList({
             {filters && <DomainsTools filter={filter} onChange={setFilter} computes={computes} />}
             {domains.length === 0 && <NoDomains />}
             {domains.length > 0 && shownDomains.length + shownBuiltIn.length === 0 && (
-                <p className="list-group dom-none">No domain matches.</p>
+                <p className="list-group dom-none">No Domain or App domain matches.</p>
             )}
             {shownDomains.length > 0 && (
                 <ul className="dom-list" aria-label="Domains">
@@ -212,7 +212,7 @@ function NoDomains() {
                 <rect x="130" y="24" width="56" height="40" rx="9" />
                 <path d="M142 38h20M142 48h32" />
             </svg>
-            <p className="empty-title">No domains yet</p>
+            <p className="empty-title">No Domains yet</p>
             <p>Add a domain you own once; then any App can use a name below it.</p>
         </div>
     );

@@ -1,7 +1,8 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { createTestApi } from "@/__tests__/api-test-client";
 import { createTestRouter } from "@/__tests__/router-test.utils";
+import { ApiProblem } from "@/shared/api/problem";
 import { appContracts } from "@/shared/contracts/app";
 import { domainContracts } from "@/shared/contracts/app/domains";
 
@@ -130,4 +131,24 @@ it("says what every App has anyway while there are no Domains", async () => {
     render(<DomainsPage />, { wrapper: withRouting(api) });
     expect(await screen.findByText("Every web App also has a generated domain")).toBeTruthy();
     expect(screen.queryByText("Cloudflare connected")).toBeNull();
+});
+
+it("still lists the Domains when the Projects fail to load, and says what is missing", async () => {
+    const api = createTestApi();
+    api.answer(appContracts.getMe, me(true));
+    api.answer(domainContracts.listDomains, {
+        domains: [row("example.com", false)],
+        builtIn: [],
+        computes: [{ id: "compute-1", name: "Production" }],
+        offerCloudflare: null,
+    });
+    api.answer(domainContracts.checkDomains, [row("example.com", false)]);
+    api.answer(appContracts.listProjects, new ApiProblem(500, { detail: "Database unavailable" }));
+    api.answer(appContracts.listAlerts, []);
+    render(<DomainsPage />, { wrapper: withRouting(api) });
+    expect(await screen.findByText(/couldn't load your Projects/)).toBeTruthy();
+    expect(screen.getByText("example.com: checked")).toBeTruthy();
+    api.answer(appContracts.listProjects, { projects: [], computes: [] });
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(screen.queryByText(/couldn't load your Projects/)).toBeNull());
 });
