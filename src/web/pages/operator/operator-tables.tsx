@@ -1,63 +1,47 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { IconDots as MoreHorizontal, IconPlus as Plus } from "@tabler/icons-react";
-import type { ReactNode } from "react";
-import { useState } from "react";
+import { IconActivity, IconBuildings, IconHistory, IconServer, IconUsers, IconPlus as Plus } from "@tabler/icons-react";
+import { type ReactNode, useState } from "react";
 import { useForm } from "react-hook-form";
 import type * as z from "zod";
 import { appContracts } from "@/shared/contracts/app";
 import { type PlatformInvitationInput, platformInvitationSchema } from "@/shared/model/platform-invitation.model";
-import type { InvitationStatus } from "@/shared/status/registry";
+import { describeStatus, type InvitationStatus } from "@/shared/status/registry";
 import { enumLabel } from "@/shared/utils/enum-label.utils";
 import { PLATFORM_ROLES, type PlatformRole } from "@/shared/utils/platform-role.utils";
 import { ActionFormDialog } from "@/web/components/custom/action-form-dialog";
 import CopyInputField from "@/web/components/custom/copy-input-field";
 import { DialogFormFooter } from "@/web/components/custom/dialog-form-footer";
 import { InputFormField } from "@/web/components/custom/input-form-field";
-import { RelativeTime } from "@/web/components/custom/relative-time";
 import SelectFormField from "@/web/components/custom/select-form-field";
-import { SimpleDataTable } from "@/web/components/custom/simple-data-table";
 import { Button } from "@/web/components/ui/button";
 import { DialogBody, DialogFooter } from "@/web/components/ui/dialog";
-import {
-    DropdownMenu,
-    DropdownMenuContent,
-    DropdownMenuItem,
-    DropdownMenuTrigger,
-} from "@/web/components/ui/dropdown-menu";
-import { StatusBadge } from "@/web/components/ui/status-badge";
+import { DropdownMenuItem, DropdownMenuSeparator } from "@/web/components/ui/dropdown-menu";
 import { useDateFormat } from "@/web/lib/hooks/use-date-format";
 import { Actions } from "@/web/lib/utils/actions.utils";
-import { accountAccessDialog, deviceLabel } from "./operator-tables.utils";
-import { AuditAction, ComputeStatusBadge, StateBadge } from "./operator-ui";
+import { fmt, plural } from "./console-format";
+import { type ConsoleColumn, type ConsoleFilter, ConsoleList } from "./console-list";
+import {
+    AccountState,
+    ComputeState,
+    IdCell,
+    OnOff,
+    OrganizationState,
+    RowMenu,
+    RunState,
+    Tip,
+    When,
+} from "./console-ui";
+import { accountAccessDialog, COMPUTE_STATES, computeStateOf, deviceLabel } from "./operator-tables.utils";
+import { AuditAction } from "./operator-ui";
 import { useAuditReason } from "./use-audit-reason";
 import { useOperatorChange } from "./use-operator-change";
 import { useOperatorStepUp } from "./use-operator-step-up";
 
-const NAME = "block min-w-0 max-w-64 truncate text-label-14";
-const MUTED = "text-muted-foreground";
+const ALL_OPTION = { value: "", label: "All" };
 
-function Muted({ children }: { children: ReactNode }) {
-    return <span className={`whitespace-nowrap ${MUTED}`}>{children}</span>;
-}
-
-/**
- * A person: their name when they set one, else their email, and the email under a real name. Plain elements rather than
- * a component, so the table's search reads both.
- */
-function personCell({ name, email }: { name: string; email: string }) {
-    const named = Boolean(name) && name !== email;
-    return (
-        <div className="min-w-0 max-w-64">
-            <span className={NAME} title={named ? name : email}>
-                {named ? name : email}
-            </span>
-            {named && (
-                <p className="truncate text-copy-13 text-muted-foreground" title={email}>
-                    {email}
-                </p>
-            )}
-        </div>
-    );
+/** A person by name when they set one, else by email; the email under a real name. */
+function personName({ name, email }: { name: string; email: string }) {
+    return name && name !== email ? name : email;
 }
 
 /** Suspending blocks every member at once; resuming lets them back in. Both are audited. */
@@ -102,37 +86,88 @@ interface OperatorOrganizationRow {
     projects: number;
 }
 
+const ORGANIZATION_COLUMNS: ConsoleColumn<OperatorOrganizationRow>[] = [
+    {
+        key: "org",
+        head: "Organization",
+        sort: (item) => item.name.toLowerCase(),
+        grow: true,
+        phone: "title",
+        cell: (item) => (
+            <IdCell name={item.name} sub={item.slug} mono org href={`/operator/organizations/${item.id}`} />
+        ),
+    },
+    {
+        key: "status",
+        head: "Status",
+        sort: (item) => item.platformStatus,
+        optional: true,
+        phone: "end",
+        cell: (item) => <OrganizationState status={item.platformStatus} reason={item.suspendedReason} />,
+    },
+    {
+        key: "members",
+        head: "Members",
+        optional: true,
+        num: true,
+        sort: (item) => item.members,
+        cell: (item) => fmt(item.members),
+    },
+    {
+        key: "compute",
+        head: "Compute",
+        optional: true,
+        num: true,
+        sort: (item) => item.computes,
+        cell: (item) => fmt(item.computes),
+    },
+    {
+        key: "projects",
+        head: "Projects",
+        optional: true,
+        num: true,
+        sort: (item) => item.projects,
+        cell: (item) => fmt(item.projects),
+    },
+    {
+        key: "created",
+        head: "Created",
+        sort: (item) => time(item.createdAt),
+        optional: true,
+        cell: (item) => <When at={item.createdAt} className="op-off" />,
+    },
+];
+
 export function OrganizationsTable({ data, canManage }: { data: OperatorOrganizationRow[]; canManage: boolean }) {
     const changeStatus = useOrganizationStatusChange();
+    const suspended = data.filter((item) => item.platformStatus === "SUSPENDED").length;
+    const filters: ConsoleFilter<OperatorOrganizationRow>[] = [
+        {
+            id: "status",
+            label: "Status",
+            options: [
+                ALL_OPTION,
+                { value: "active", label: "Active", count: data.length - suspended },
+                { value: "suspended", label: "Suspended", count: suspended },
+            ],
+            test: (item, value) => (value === "suspended") === (item.platformStatus === "SUSPENDED"),
+        },
+    ];
     return (
-        <SimpleDataTable
-            tableIdentifier="operator-organizations"
-            data={data}
-            columns={[
-                [
-                    "name",
-                    "Organization",
-                    true,
-                    (item) => (
-                        <span className={NAME} title={item.name}>
-                            {item.name}
-                        </span>
-                    ),
-                ],
-                ["slug", "Slug", false, (item) => <span className="font-mono text-copy-13">{item.slug}</span>],
-                ["platformStatus", "Status", true, (item) => <StateBadge status={item.platformStatus} />],
-                ["members", "Members", true],
-                ["computes", "Compute", true],
-                ["projects", "Projects", true],
-                [
-                    "createdAt",
-                    "Created",
-                    true,
-                    (item) => <RelativeTime at={item.createdAt} className="text-muted-foreground" />,
-                ],
-            ]}
-            onItemClickLink={(item) => `/operator/organizations/${item.id}`}
-            actionCol={
+        <ConsoleList
+            id="organizations"
+            rows={data}
+            rowKey={(item) => item.id}
+            label="Organizations"
+            search="Search Organizations…"
+            empty={{ title: "No Organizations yet", icon: IconBuildings }}
+            text={(item) => `${item.name} ${item.slug}`}
+            filters={filters}
+            columns={ORGANIZATION_COLUMNS}
+            line={(item) =>
+                `${plural(item.members, "member")} · ${fmt(item.computes)} Compute · ${plural(item.projects, "Project")}`
+            }
+            menu={
                 canManage
                     ? (item) => (
                           <RowMenu label={`Manage ${item.name}`}>
@@ -146,7 +181,6 @@ export function OrganizationsTable({ data, canManage }: { data: OperatorOrganiza
                       )
                     : undefined
             }
-            emptyTitle="No Organizations yet"
         />
     );
 }
@@ -165,14 +199,81 @@ interface OperatorUserRow {
     sessions: number;
 }
 
-export function AccountStatusBadge({ banned, deleted }: { banned: boolean; deleted: boolean }) {
-    if (deleted) return <StatusBadge tone="neutral">Deleted</StatusBadge>;
-    return banned ? (
-        <StatusBadge tone="destructive">Suspended</StatusBadge>
-    ) : (
-        <StatusBadge tone="success">Active</StatusBadge>
-    );
-}
+/** A time to sort by: newest last, and never before anything. */
+const time = (at: Date | string | null) => (at ? new Date(at).getTime() : 0);
+
+/** Active, then suspended, then deleted. */
+const accountRank = (banned: boolean, deleted: boolean) => (deleted ? 2 : banned ? 1 : 0);
+
+const roleWords = (role: string) => (role === "user" ? "" : enumLabel(role));
+
+const USER_COLUMNS: ConsoleColumn<OperatorUserRow>[] = [
+    {
+        key: "user",
+        head: "User",
+        sort: (item) => personName(item).toLowerCase(),
+        grow: true,
+        phone: "title",
+        cell: (item) => (
+            <IdCell
+                name={personName(item)}
+                sub={personName(item) !== item.email ? item.email : undefined}
+                href={`/operator/users/${item.id}`}
+            />
+        ),
+    },
+    {
+        key: "role",
+        head: "Platform role",
+        sort: (item) => roleWords(item.role),
+        optional: true,
+        cell: (item) =>
+            item.role === "user" ? (
+                <span className="op-off">—</span>
+            ) : (
+                <span className="chip">{roleWords(item.role)}</span>
+            ),
+    },
+    {
+        key: "status",
+        head: "Status",
+        sort: (item) => accountRank(item.banned, Boolean(item.deletedAt)),
+        optional: true,
+        phone: "end",
+        cell: (item) => <AccountState banned={item.banned} deleted={Boolean(item.deletedAt)} />,
+    },
+    {
+        key: "orgs",
+        head: "Organizations",
+        optional: true,
+        num: true,
+        sort: (item) => item.memberships,
+        cell: (item) => fmt(item.memberships),
+    },
+    {
+        key: "sessions",
+        head: "Active sessions",
+        optional: true,
+        hidden: true,
+        num: true,
+        sort: (item) => item.sessions,
+        cell: (item) => fmt(item.sessions),
+    },
+    {
+        key: "twofa",
+        head: "2FA",
+        sort: (item) => (item.twoFactorEnabled ? 1 : 0),
+        optional: true,
+        cell: (item) => <OnOff on={Boolean(item.twoFactorEnabled)} />,
+    },
+    {
+        key: "joined",
+        head: "Joined",
+        sort: (item) => time(item.createdAt),
+        optional: true,
+        cell: (item) => <When at={item.createdAt} className="op-off" />,
+    },
+];
 
 export function UsersTable({
     data,
@@ -198,47 +299,51 @@ export function UsersTable({
             item.banned ? "Restoring…" : "Suspending…",
         );
     };
+    const suspended = data.filter((item) => item.banned).length;
+    const team = data.filter((item) => item.role !== "user").length;
+    const filters: ConsoleFilter<OperatorUserRow>[] = [
+        {
+            id: "status",
+            label: "Status",
+            options: [
+                ALL_OPTION,
+                { value: "active", label: "Active", count: data.length - suspended },
+                { value: "suspended", label: "Suspended", count: suspended },
+            ],
+            test: (item, value) => (value === "suspended") === item.banned,
+        },
+        {
+            id: "team",
+            label: "Platform role",
+            options: [
+                { value: "", label: "Any" },
+                { value: "yes", label: "Platform team", count: team },
+                { value: "no", label: "None" },
+            ],
+            test: (item, value) => (value === "yes") === (item.role !== "user"),
+        },
+    ];
     return (
-        <SimpleDataTable
-            tableIdentifier="operator-users"
-            data={data}
-            columns={[
-                ["email", "User", true, (item) => personCell(item)],
+        <ConsoleList
+            id="users"
+            rows={data}
+            rowKey={(item) => item.id}
+            label="Users"
+            search="Search users…"
+            empty={{ title: "No users yet", icon: IconUsers }}
+            text={(item) => `${item.name} ${item.email} ${roleWords(item.role)}`}
+            filters={filters}
+            columns={USER_COLUMNS}
+            line={(item) =>
                 [
-                    "role",
-                    "Platform role",
-                    true,
-                    (item) =>
-                        item.role === "user" ? (
-                            <Muted>—</Muted>
-                        ) : (
-                            <StatusBadge tone="info">{enumLabel(item.role)}</StatusBadge>
-                        ),
-                ],
-                [
-                    "banned",
-                    "Status",
-                    true,
-                    (item) => <AccountStatusBadge banned={item.banned} deleted={Boolean(item.deletedAt)} />,
-                ],
-                ["memberships", "Organizations", true],
-                ["sessions", "Active sessions", false],
-                [
-                    "twoFactorEnabled",
-                    "2FA",
-                    true,
-                    (item) =>
-                        item.twoFactorEnabled ? <StatusBadge tone="success">On</StatusBadge> : <Muted>Off</Muted>,
-                ],
-                [
-                    "createdAt",
-                    "Joined",
-                    true,
-                    (item) => <RelativeTime at={item.createdAt} className="text-muted-foreground" />,
-                ],
-            ]}
-            onItemClickLink={(item) => `/operator/users/${item.id}`}
-            actionCol={
+                    roleWords(item.role),
+                    plural(item.memberships, "Organization"),
+                    `2FA ${item.twoFactorEnabled ? "on" : "off"}`,
+                ]
+                    .filter(Boolean)
+                    .join(" · ")
+            }
+            menu={
                 canManage
                     ? (item) =>
                           !item.deletedAt &&
@@ -254,7 +359,6 @@ export function UsersTable({
                           )
                     : undefined
             }
-            emptyTitle="No users yet"
         />
     );
 }
@@ -306,34 +410,84 @@ export function PlatformTeamTable({
             removing ? "Removing access…" : "Changing role…",
         );
     };
+    // Owners first, then operators, support and auditors; by email within a role.
+    const rows = [...data].sort(
+        (a, b) =>
+            PLATFORM_ROLES.indexOf(a.role as PlatformRole) - PLATFORM_ROLES.indexOf(b.role as PlatformRole) ||
+            a.email.localeCompare(b.email),
+    );
     return (
-        <SimpleDataTable
-            tableIdentifier="operator-team"
-            data={data}
-            onItemClickLink={(item) => `/operator/users/${item.id}`}
+        <ConsoleList
+            id="platform-team"
+            bare
+            rows={rows}
+            rowKey={(item) => item.id}
+            label="Platform team"
+            search="Search the platform team…"
+            empty={{ title: "No platform team yet", icon: IconUsers }}
+            text={(item) => `${item.name} ${item.email}`}
             columns={[
-                ["email", "Name", true, (item) => personCell(item)],
-                ["role", "Role", true, (item) => <StatusBadge tone="neutral">{enumLabel(item.role)}</StatusBadge>],
-                ["banned", "Status", true, (item) => <AccountStatusBadge banned={item.banned} deleted={false} />],
-                [
-                    "twoFactorEnabled",
-                    "2FA",
-                    true,
-                    (item) => (
-                        <StatusBadge tone={item.twoFactorEnabled ? "success" : "warning"}>
-                            {item.twoFactorEnabled ? "On" : "Required"}
-                        </StatusBadge>
+                {
+                    key: "name",
+                    head: "Name",
+                    sort: (item) => personName(item).toLowerCase(),
+                    grow: true,
+                    phone: "title",
+                    cell: (item) => (
+                        <IdCell
+                            name={item.id === currentUserId ? `${personName(item)} · you` : personName(item)}
+                            sub={personName(item) !== item.email ? item.email : undefined}
+                            href={`/operator/users/${item.id}`}
+                        />
                     ),
-                ],
-                ["sessions", "Active sessions", false],
-                [
-                    "createdAt",
-                    "Joined",
-                    true,
-                    (item) => <RelativeTime at={item.createdAt} className="text-muted-foreground" />,
-                ],
+                },
+                {
+                    key: "role",
+                    head: "Role",
+                    sort: (item) => PLATFORM_ROLES.indexOf(item.role as PlatformRole),
+                    cell: (item) => <span className="chip">{enumLabel(item.role)}</span>,
+                },
+                {
+                    key: "status",
+                    head: "Status",
+                    sort: (item) => accountRank(item.banned, false),
+                    phone: "end",
+                    cell: (item) => <AccountState banned={item.banned} deleted={false} />,
+                },
+                {
+                    key: "twofa",
+                    head: "2FA",
+                    sort: (item) => (item.twoFactorEnabled ? 1 : 0),
+                    cell: (item) =>
+                        item.twoFactorEnabled ? (
+                            <OnOff on />
+                        ) : (
+                            <Tip
+                                tip="This role needs two-factor authentication"
+                                sub="Until it is on, they can only read the console"
+                            >
+                                <span className="chip chip-warn">Required</span>
+                            </Tip>
+                        ),
+                },
+                {
+                    key: "sessions",
+                    head: "Active sessions",
+                    optional: true,
+                    hidden: true,
+                    num: true,
+                    sort: (item) => item.sessions,
+                    cell: (item) => fmt(item.sessions),
+                },
+                {
+                    key: "joined",
+                    head: "Joined",
+                    sort: (item) => time(item.createdAt),
+                    cell: (item) => <When at={item.createdAt} className="op-off" />,
+                },
             ]}
-            actionCol={
+            line={(item) => `${enumLabel(item.role)} · 2FA ${item.twoFactorEnabled ? "on" : "required"}`}
+            menu={
                 isOwner
                     ? (item) =>
                           item.id !== currentUserId && (
@@ -346,6 +500,7 @@ export function PlatformTeamTable({
                                           Make {enumLabel(role).toLowerCase()}
                                       </DropdownMenuItem>
                                   ))}
+                                  <DropdownMenuSeparator />
                                   <DropdownMenuItem
                                       tone="destructive"
                                       onClick={Actions.handler(() => changeRole(item, "user"))}
@@ -356,7 +511,6 @@ export function PlatformTeamTable({
                           )
                     : undefined
             }
-            emptyTitle="No platform team yet"
         />
     );
 }
@@ -377,14 +531,31 @@ function invitationStatus(item: PlatformInvitationRow): InvitationStatus {
     return item.expiresAt <= new Date() ? "EXPIRED" : "PENDING";
 }
 
-/** When an open invitation stops working, or when a lapsed one did; a new invitation replaces it. */
-function invitationExpiry(item: PlatformInvitationRow, formatDate: (date: Date) => string) {
-    if (item.acceptedAt || item.revokedAt) return null;
-    return `${item.expiresAt <= new Date() ? "Expired on" : "Expires"} ${formatDate(item.expiresAt)}`;
+/** An invitation's state: Pending with when it expires, Accepted, or quiet once it no longer works. */
+function InvitationState({ item }: { item: PlatformInvitationRow }) {
+    const { formatDate } = useDateFormat();
+    const status = invitationStatus(item);
+    const { label } = describeStatus("invitation", status);
+    if (status === "PENDING")
+        return (
+            <span className="inline-flex items-center gap-2">
+                <span className="chip chip-accent">{label}</span>
+                <span className="op-off">Expires {formatDate(item.expiresAt)}</span>
+            </span>
+        );
+    if (status === "ACCEPTED") return <OnOff on onLabel={label} />;
+    return (
+        <span className="inline-flex items-center gap-2">
+            <span className="status">
+                <span className="dot off" aria-hidden />
+                {label}
+            </span>
+            {status === "EXPIRED" && <span className="op-off">Expired on {formatDate(item.expiresAt)}</span>}
+        </span>
+    );
 }
 
 export function PlatformInvitationsTable({ data, canRevoke }: { data: PlatformInvitationRow[]; canRevoke: boolean }) {
-    const { formatDate } = useDateFormat();
     const auditReason = useAuditReason();
     const revokeInvitation = useOperatorChange(appContracts.revokePlatformInvitation);
     const revoke = async (item: PlatformInvitationRow) => {
@@ -405,43 +576,46 @@ export function PlatformInvitationsTable({ data, canRevoke }: { data: PlatformIn
         );
     };
     return (
-        <SimpleDataTable
-            tableIdentifier="operator-platform-invitations"
-            data={data}
+        <ConsoleList
+            id="platform-invitations"
+            bare
+            dense
+            rows={data}
+            rowKey={(item) => item.id}
+            label="Invitations"
+            search="Search invitations…"
+            empty={{ title: "No invitations yet" }}
+            text={(item) => item.email}
             columns={[
-                [
-                    "email",
-                    "Email",
-                    true,
-                    (item) => (
-                        <span className="block max-w-64 truncate" title={item.email}>
+                {
+                    key: "email",
+                    head: "Email",
+                    sort: (item) => item.email.toLowerCase(),
+                    grow: true,
+                    phone: "title",
+                    cell: (item) => (
+                        <span className="op-name block truncate" title={item.email}>
                             {item.email}
                         </span>
                     ),
-                ],
-                ["role", "Role", true, (item) => enumLabel(item.role)],
-                [
-                    "expiresAt",
-                    "Status",
-                    true,
-                    (item) => {
-                        const expiry = invitationExpiry(item, formatDate);
-                        return (
-                            <span className="inline-flex items-center gap-2">
-                                <StatusBadge object="invitation" status={invitationStatus(item)} />
-                                {expiry && <Muted>{expiry}</Muted>}
-                            </span>
-                        );
-                    },
-                ],
-                [
-                    "createdAt",
-                    "Sent",
-                    true,
-                    (item) => <RelativeTime at={item.createdAt} className="text-muted-foreground" />,
-                ],
+                },
+                { key: "role", head: "Role", sort: (item) => item.role, cell: (item) => enumLabel(item.role) },
+                {
+                    key: "status",
+                    head: "Status",
+                    sort: (item) => invitationStatus(item),
+                    phone: "end",
+                    cell: (item) => <InvitationState item={item} />,
+                },
+                {
+                    key: "sent",
+                    head: "Sent",
+                    sort: (item) => time(item.createdAt),
+                    cell: (item) => <When at={item.createdAt} className="op-off" />,
+                },
             ]}
-            actionCol={
+            line={(item) => enumLabel(item.role)}
+            menu={
                 canRevoke
                     ? (item) =>
                           invitationStatus(item) === "PENDING" ? (
@@ -453,7 +627,6 @@ export function PlatformInvitationsTable({ data, canRevoke }: { data: PlatformIn
                           ) : null
                     : undefined
             }
-            emptyTitle="No invitations"
         />
     );
 }
@@ -509,7 +682,12 @@ export function InviteOperatorDialog() {
                             control={form.control}
                             name="email"
                             label="Email"
-                            inputProps={{ type: "email", autoComplete: "off", spellCheck: false }}
+                            inputProps={{
+                                type: "email",
+                                autoComplete: "off",
+                                spellCheck: false,
+                                placeholder: "name@example.com",
+                            }}
                         />
                         <SelectFormField form={form} name="role" label="Role" values={ROLE_CHOICES} />
                     </>
@@ -540,46 +718,104 @@ interface ComputeRow {
 }
 
 export function ComputesTable({ data }: { data: ComputeRow[] }) {
+    const filters: ConsoleFilter<ComputeRow>[] = [
+        {
+            id: "status",
+            label: "Status",
+            options: [
+                ALL_OPTION,
+                ...COMPUTE_STATES.map((state) => ({
+                    value: state.value,
+                    label: describeStatus("compute", state.status).label,
+                    count: data.filter((item) => computeStateOf(item.status) === state.value).length,
+                })),
+            ],
+            test: (item, value) => computeStateOf(item.status) === value,
+        },
+    ];
     return (
-        <SimpleDataTable
-            tableIdentifier="operator-computes"
-            data={data}
+        <ConsoleList
+            id="computes"
+            rows={data}
+            rowKey={(item) => item.id}
+            label="Compute"
+            search="Search Compute or Organization…"
+            empty={{ title: "No Compute connected", icon: IconServer }}
+            text={(item) => `${item.name} ${item.organizationName}`}
+            filters={filters}
             columns={[
-                [
-                    "name",
-                    "Compute",
-                    true,
-                    (item) => (
-                        <span className="block max-w-56 truncate text-label-14" title={item.name}>
-                            {item.name}
-                        </span>
+                {
+                    key: "compute",
+                    head: "Compute",
+                    sort: (item) => item.name.toLowerCase(),
+                    grow: true,
+                    phone: "title",
+                    cell: (item) => (
+                        <div className="op-idcell">
+                            <span className="mark sm">
+                                <IconServer aria-hidden />
+                            </span>
+                            <span className="op-name" title={item.name}>
+                                {item.name}
+                            </span>
+                        </div>
                     ),
-                ],
-                [
-                    "organizationName",
-                    "Organization",
-                    true,
-                    (item) => (
-                        <span className="block max-w-56 truncate" title={item.organizationName}>
+                },
+                {
+                    key: "org",
+                    head: "Organization",
+                    sort: (item) => item.organizationName.toLowerCase(),
+                    optional: true,
+                    cell: (item) => (
+                        <span className="block max-w-72 truncate" title={item.organizationName}>
                             {item.organizationName}
                         </span>
                     ),
-                ],
-                ["status", "Status", true, (item) => <ComputeStatusBadge status={item.status} />],
-                ["nodes", "Servers", true],
-                ["environments", "Environments", true],
-                [
-                    "agentLastSeenAt",
-                    "Last seen",
-                    true,
-                    (item) => (
-                        <span className="whitespace-nowrap text-muted-foreground">
-                            {item.agentLastSeenAt ? <RelativeTime at={item.agentLastSeenAt} /> : "Never"}
-                        </span>
-                    ),
-                ],
+                },
+                {
+                    key: "status",
+                    head: "Status",
+                    sort: (item) => computeStateOf(item.status),
+                    optional: true,
+                    phone: "end",
+                    cell: (item) => <ComputeState status={item.status} />,
+                },
+                {
+                    key: "servers",
+                    head: "Servers",
+                    optional: true,
+                    num: true,
+                    sort: (item) => item.nodes,
+                    cell: (item) => fmt(item.nodes),
+                },
+                {
+                    key: "envs",
+                    head: "Environments",
+                    optional: true,
+                    num: true,
+                    sort: (item) => item.environments,
+                    cell: (item) => fmt(item.environments),
+                },
+                {
+                    key: "seen",
+                    head: "Last seen",
+                    sort: (item) => time(item.agentLastSeenAt),
+                    optional: true,
+                    cell: (item) => <When at={item.agentLastSeenAt} className="op-off" />,
+                },
             ]}
-            emptyTitle="No Compute connected"
+            line={(item) => (
+                <>
+                    {item.organizationName} · {plural(item.nodes, "Server")} ·{" "}
+                    {item.agentLastSeenAt ? (
+                        <>
+                            last seen <When at={item.agentLastSeenAt} />
+                        </>
+                    ) : (
+                        "never seen"
+                    )}
+                </>
+            )}
         />
     );
 }
@@ -597,77 +833,133 @@ interface AuditRow {
     createdAt: Date;
 }
 
+/** How each stored outcome reads in the Audit log's filter. */
+const OUTCOMES = [
+    { value: "done", label: "Done", test: (outcome: string) => outcome === "SUCCESS" },
+    { value: "denied", label: "Denied", test: (outcome: string) => outcome === "DENIED" },
+    { value: "failed", label: "Failed", test: (outcome: string) => outcome !== "SUCCESS" && outcome !== "DENIED" },
+];
+
 export function AuditTable({ data }: { data: AuditRow[] }) {
     const { formatDateTime } = useDateFormat();
     return (
-        <SimpleDataTable
-            tableIdentifier="operator-audit"
-            data={data}
+        <ConsoleList
+            id="audit"
+            rows={data}
+            rowKey={(item) => item.id}
+            label="Audit log"
+            search="Search the Audit log…"
+            empty={{ title: "No audit events yet", icon: IconHistory }}
+            text={(item) =>
+                `${item.action} ${item.actorEmail ?? "System"} ${item.targetType} ${item.targetId ?? ""} ${item.reason ?? ""} ${item.outcome}`
+            }
+            filters={[
+                {
+                    id: "outcome",
+                    label: "Outcome",
+                    options: [
+                        ALL_OPTION,
+                        ...OUTCOMES.map((o) => ({
+                            value: o.value,
+                            label: o.label,
+                            count: data.filter((item) => o.test(item.outcome)).length,
+                        })),
+                    ],
+                    test: (item, value) => OUTCOMES.find((o) => o.value === value)?.test(item.outcome) ?? true,
+                },
+            ]}
             columns={[
-                [
-                    "createdAt",
-                    "Time",
-                    true,
-                    (item) => (
-                        <span
-                            className="whitespace-nowrap font-mono text-copy-13 tabular-nums text-muted-foreground"
-                            title={formatDateTime(item.createdAt, true)}
-                        >
+                {
+                    key: "time",
+                    head: "Time",
+                    sort: (item) => time(item.createdAt),
+                    cell: (item) => (
+                        <span className="mono op-off" title={formatDateTime(item.createdAt, true)}>
                             {formatDateTime(item.createdAt)}
                         </span>
                     ),
-                ],
-                [
-                    "action",
-                    "Action",
-                    true,
-                    (item) => (
-                        <div className="min-w-0 max-w-72">
+                },
+                {
+                    key: "action",
+                    head: "Action",
+                    sort: (item) => item.action,
+                    grow: true,
+                    phone: "title",
+                    cell: (item) => (
+                        <div className="stack-2 max-w-[520px]">
                             <AuditAction action={item.action} />
                             {item.reason && (
-                                <p className="truncate text-copy-13 text-muted-foreground" title={item.reason}>
+                                <span className="op-subline" title={item.reason}>
                                     {item.reason}
-                                </p>
+                                </span>
                             )}
                         </div>
                     ),
-                ],
-                [
-                    "actorEmail",
-                    "Actor",
-                    true,
-                    (item) => (
-                        <div className="min-w-0 max-w-48">
-                            <p className="truncate" title={item.actorEmail ?? undefined}>
+                },
+                {
+                    key: "actor",
+                    head: "Actor",
+                    sort: (item) => item.actorEmail ?? "",
+                    optional: true,
+                    cell: (item) => (
+                        <div className="stack-2 max-w-60">
+                            <span className="truncate" title={item.actorEmail ?? undefined}>
                                 {item.actorEmail ?? "System"}
-                            </p>
-                            <p className="truncate text-copy-13 text-muted-foreground">
-                                {enumLabel(item.actorRole ?? "system")}
-                            </p>
+                            </span>
+                            <span>{enumLabel(item.actorRole ?? "system")}</span>
                         </div>
                     ),
-                ],
-                ["outcome", "Outcome", true, (item) => <StateBadge status={item.outcome} />],
-                [
-                    "targetType",
-                    "Target",
-                    true,
-                    (item) => (
-                        <div className="min-w-0 max-w-40">
-                            <p className="truncate">{enumLabel(item.targetType)}</p>
-                            <p
-                                className="truncate font-mono text-copy-13 text-muted-foreground"
-                                title={item.targetId ?? undefined}
-                            >
-                                {item.targetId ?? "—"}
-                            </p>
+                },
+                {
+                    key: "outcome",
+                    head: "Outcome",
+                    sort: (item) => item.outcome,
+                    optional: true,
+                    phone: "end",
+                    cell: (item) => <RunState status={item.outcome} />,
+                },
+                {
+                    key: "target",
+                    head: "Target",
+                    sort: (item) => item.targetType,
+                    optional: true,
+                    cell: (item) => (
+                        <div className="stack-2">
+                            <span>{enumLabel(item.targetType)}</span>
+                            <span className="mono">
+                                {item.targetId ? (
+                                    <span className="op-id-long" title={item.targetId}>
+                                        {item.targetId}
+                                    </span>
+                                ) : (
+                                    "—"
+                                )}
+                            </span>
                         </div>
                     ),
-                ],
-                ["reason", "Reason", false],
-                ["ipAddress", "IP", false],
+                },
+                {
+                    key: "reason",
+                    head: "Reason",
+                    optional: true,
+                    hidden: true,
+                    sort: (item) => item.reason ?? "",
+                    cell: (item) => <span className="op-subline block">{item.reason || "—"}</span>,
+                },
+                {
+                    key: "ip",
+                    head: "IP",
+                    optional: true,
+                    hidden: true,
+                    sort: (item) => item.ipAddress ?? "",
+                    cell: (item) => <span className="mono op-off">{item.ipAddress || "—"}</span>,
+                },
             ]}
-            emptyTitle="No audit events yet"
+            line={(item) => (
+                <>
+                    {item.actorEmail ?? "System"} · <When at={item.createdAt} />
+                </>
+            )}
         />
     );
 }
@@ -689,51 +981,109 @@ interface OperationRow {
 
 /** Trigger codes in product words; the rest read fine through enumLabel. */
 const TRIGGER_WORDS: Record<string, string> = { VERIFICATION: "Test restore", GITHUB: "GitHub", CLI: "CLI" };
+const triggerWords = (trigger: string) => TRIGGER_WORDS[trigger] ?? enumLabel(trigger);
 
-export function OperationsTable({ data }: { data: OperationRow[] }) {
+export function OperationsTable({
+    data,
+    pager,
+}: {
+    data: OperationRow[];
+    pager?: { text: string; actions?: ReactNode };
+}) {
+    const kinds = [...new Set(data.map((item) => item.kind))];
+    const states = [...new Set(data.map((item) => describeStatus("operator", item.status).label))];
     return (
-        <SimpleDataTable
-            tableIdentifier="operator-operations"
-            data={data}
+        <ConsoleList
+            id="operations"
+            rows={data}
+            rowKey={(item) => item.id}
+            label="Operations"
+            search="Search these operations…"
+            empty={{ title: "No operations yet", icon: IconActivity }}
+            text={(item) =>
+                `${item.kind} ${item.resource} ${item.organization} ${describeStatus("operator", item.status).label} ${triggerWords(item.trigger)} ${item.errorMessage ?? ""}`
+            }
+            filters={[
+                {
+                    id: "type",
+                    label: "Type",
+                    options: [ALL_OPTION, ...kinds.map((kind) => ({ value: kind, label: kind }))],
+                    test: (item, value) => item.kind === value,
+                },
+                {
+                    id: "status",
+                    label: "Status",
+                    options: [
+                        ALL_OPTION,
+                        ...states.map((state) => ({
+                            value: state.toLowerCase(),
+                            label: state,
+                            count: data.filter((item) => describeStatus("operator", item.status).label === state)
+                                .length,
+                        })),
+                    ],
+                    test: (item, value) => describeStatus("operator", item.status).label.toLowerCase() === value,
+                },
+            ]}
+            pager={pager}
             columns={[
-                ["kind", "Type", true, (item) => <span className="whitespace-nowrap">{item.kind}</span>],
-                [
-                    "resource",
-                    "Resource",
-                    true,
-                    (item) => (
-                        <div className="min-w-0 max-w-64">
-                            <p className="truncate" title={item.resourceId}>
-                                {item.resource}
-                            </p>
+                { key: "type", head: "Type", sort: (item) => item.kind, optional: true, cell: (item) => item.kind },
+                {
+                    key: "resource",
+                    head: "Resource",
+                    sort: (item) => item.resource.toLowerCase(),
+                    grow: true,
+                    phone: "title",
+                    cell: (item) => (
+                        <div className="stack-2">
+                            <span title={item.resourceId}>{item.resource}</span>
                             {item.errorMessage && (
-                                <p className="truncate text-copy-13 text-danger" title={item.errorMessage}>
+                                <span className="op-err" title={item.errorMessage}>
                                     {item.errorMessage}
-                                </p>
+                                </span>
                             )}
                         </div>
                     ),
-                ],
-                [
-                    "organization",
-                    "Organization",
-                    true,
-                    (item) => (
-                        <span className="block max-w-48 truncate" title={item.organization}>
+                },
+                {
+                    key: "org",
+                    head: "Organization",
+                    sort: (item) => item.organization.toLowerCase(),
+                    optional: true,
+                    cell: (item) => (
+                        <span className="block max-w-60 truncate" title={item.organization}>
                             {item.organization}
                         </span>
                     ),
-                ],
-                ["status", "Status", true, (item) => <StateBadge status={item.status} />],
-                ["trigger", "Trigger", true, (item) => TRIGGER_WORDS[item.trigger] ?? enumLabel(item.trigger)],
-                [
-                    "createdAt",
-                    "Started",
-                    true,
-                    (item) => <RelativeTime at={item.createdAt} className="whitespace-nowrap text-muted-foreground" />,
-                ],
+                },
+                {
+                    key: "status",
+                    head: "Status",
+                    sort: (item) => item.status,
+                    optional: true,
+                    phone: "end",
+                    cell: (item) => <RunState status={item.status} />,
+                },
+                {
+                    key: "trigger",
+                    head: "Trigger",
+                    sort: (item) => item.trigger,
+                    optional: true,
+                    cell: (item) => <span className="op-off">{triggerWords(item.trigger)}</span>,
+                },
+                {
+                    key: "started",
+                    head: "Started",
+                    sort: (item) => time(item.createdAt),
+                    optional: true,
+                    cell: (item) => <When at={item.createdAt} className="op-off" />,
+                },
             ]}
-            emptyTitle="No operations yet"
+            line={(item) => (
+                <>
+                    {item.kind} · {item.organization} · {triggerWords(item.trigger)} · <When at={item.createdAt} />
+                </>
+            )}
         />
     );
 }
@@ -748,70 +1098,66 @@ interface SessionRow {
 
 export function UserSessionsTable({ data }: { data: SessionRow[] }) {
     return (
-        <SimpleDataTable
-            tableIdentifier="operator-user-sessions"
-            data={data}
+        <ConsoleList
+            id="user-sessions"
+            bare
+            dense
+            rows={data}
+            rowKey={(item) => item.id}
+            label="Active sessions"
+            search="Search sessions…"
+            empty={{ title: "No active sessions" }}
+            text={(item) => `${item.userAgent ?? ""} ${item.ipAddress ?? ""}`}
             columns={[
-                [
-                    "userAgent",
-                    "Device",
-                    true,
-                    (item) => (
+                {
+                    key: "device",
+                    head: "Device",
+                    sort: (item) => deviceLabel(item.userAgent).toLowerCase(),
+                    grow: true,
+                    phone: "title",
+                    cell: (item) => (
                         <span className="block max-w-80 truncate" title={item.userAgent ?? undefined}>
                             {deviceLabel(item.userAgent)}
                         </span>
                     ),
-                ],
-                [
-                    "ipAddress",
-                    "IP",
-                    true,
-                    (item) => (
-                        <span
-                            className="block max-w-44 truncate font-mono text-copy-13"
-                            title={item.ipAddress ?? undefined}
-                        >
+                },
+                {
+                    key: "ip",
+                    head: "IP",
+                    sort: (item) => item.ipAddress ?? "",
+                    cell: (item) => (
+                        <span className="mono block max-w-44 truncate" title={item.ipAddress ?? undefined}>
                             {item.ipAddress || "—"}
                         </span>
                     ),
-                ],
-                [
-                    "updatedAt",
-                    "Last active",
-                    true,
-                    (item) => <RelativeTime at={item.updatedAt} className="text-muted-foreground" />,
-                ],
-                [
-                    "expiresAt",
-                    "Status",
-                    true,
-                    (item) =>
+                },
+                {
+                    key: "active",
+                    head: "Last active",
+                    sort: (item) => time(item.updatedAt),
+                    cell: (item) => <When at={item.updatedAt} className="op-off" />,
+                },
+                {
+                    key: "status",
+                    head: "Status",
+                    sort: (item) => time(item.expiresAt),
+                    phone: "end",
+                    cell: (item) =>
                         item.expiresAt > new Date() ? (
-                            <StatusBadge tone="success">Active</StatusBadge>
+                            <span className="status">
+                                <span className="dot ok" aria-hidden />
+                                Active
+                            </span>
                         ) : (
-                            <Muted>Expired</Muted>
+                            <span className="op-off">Expired</span>
                         ),
-                ],
+                },
             ]}
-            emptyTitle="No sessions"
+            line={(item) => (
+                <>
+                    {item.ipAddress || "—"} · <When at={item.updatedAt} />
+                </>
+            )}
         />
-    );
-}
-
-/** The ⋯ menu at the end of an operator table row, like every row menu in the workspace. */
-function RowMenu({ label, children }: { label: string; children: ReactNode }) {
-    return (
-        <div className="flex justify-end">
-            <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                    <Button variant="ghost" size="icon" aria-label={label}>
-                        <MoreHorizontal />
-                    </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-52">
-                    {children}
-                </DropdownMenuContent>
-            </DropdownMenu>
-        </div>
     );
 }

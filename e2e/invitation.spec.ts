@@ -1,4 +1,4 @@
-import { expect, openDialog, storageStateOf, test, untilVisible } from "./support/fixtures";
+import { expect, openDialog, storageStateOf, test } from "./support/fixtures";
 import { PASSWORD } from "./support/seed/accounts";
 
 test.use({ storageState: storageStateOf("admin") });
@@ -26,12 +26,10 @@ test("an admin invites a Member, who signs up from the link and joins with Membe
     // The invitee opens the emailed link in their own browser, creates an account, and verifies the address.
     await visitor.goto(await mailbox.linkIn(email, `Join ${seed.acme.name} on Fastploy`));
     await expect(visitor.getByRole("heading", { name: `Join ${seed.acme.name}` })).toBeVisible();
-    await visitor.getByRole("link", { name: "Sign in or create an account" }).click();
-    await visitor.waitForURL(/\/auth\?callbackURL=/);
-    await untilVisible(
-        () => visitor.getByRole("tab", { name: "Create account" }).click(),
-        visitor.getByText("You join the Organization that invited you."),
-    );
+    await visitor.getByRole("link", { name: "Create account" }).click();
+    await visitor.waitForURL(/\/auth\?tab=signup&callbackURL=/);
+    await expect(visitor.getByRole("tab", { name: "Create account", selected: true })).toBeVisible();
+    await expect(visitor.getByText("You join the Organization that invited you.")).toBeVisible();
     await visitor.getByLabel("Name", { exact: true }).fill("Grace Hopper");
     await visitor.getByLabel("Email").fill(email);
     await visitor.getByLabel("Password", { exact: true }).fill(PASSWORD);

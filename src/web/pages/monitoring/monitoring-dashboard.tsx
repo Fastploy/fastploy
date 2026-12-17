@@ -1,10 +1,8 @@
 import * as TabsPrimitive from "@radix-ui/react-tabs";
 import { Fragment, type ReactNode, useMemo, useState } from "react";
 import { monitoringContracts } from "@/shared/contracts/app/monitoring";
-import { notificationContracts } from "@/shared/contracts/app/notifications";
 import type { AppMonitoringUsageModel } from "@/shared/model/app-monitoring-usage.model";
 import { METRIC_RANGE_KEYS, METRIC_RANGES, type MetricRange } from "@/shared/model/metrics.model";
-import { type UsageAlertKind, usageAlertRules } from "@/shared/model/usage-alert.model";
 import { ErrorBlock } from "@/web/components/custom/error-block";
 import { FilterPicker } from "@/web/components/custom/filter-picker";
 import { Link } from "@/web/components/ui/link";
@@ -12,6 +10,7 @@ import { SegmentedControl, SegmentedControlItem } from "@/web/components/ui/segm
 import { presentFailure } from "@/web/lib/api/problem-ui";
 import { useApiQuery } from "@/web/lib/api/use-api";
 import { useServerMetricSeries } from "@/web/lib/hooks/use-metric-series";
+import { useUsageThresholds } from "@/web/lib/hooks/use-usage-thresholds";
 import { usePermissions } from "@/web/lib/permissions/use-permissions";
 import { cn } from "@/web/lib/utils/utils";
 import { AppsTable } from "./app-monitoring";
@@ -32,7 +31,7 @@ import {
     unreachableTitle,
     usagePast,
 } from "./monitoring.utils";
-import { DiskRanking, LINES_SHOWN, LinesPicker, StatTiles, UsageChart, type UsageThresholds } from "./monitoring-board";
+import { DiskRanking, LINES_SHOWN, LinesPicker, StatTiles, UsageChart } from "./monitoring-board";
 import { drawnServers } from "./monitoring-lines.utils";
 import { ServersTable } from "./monitoring-servers";
 import { MonitoringEmpty } from "./monitoring-states";
@@ -56,17 +55,6 @@ function MonitoringHead({ sub, actions }: { sub?: ReactNode; actions?: ReactNode
             {actions && <div className="actions">{actions}</div>}
         </div>
     );
-}
-
-/** The usage Alert levels the Organization set, which only an admin may read; others see no level lines. */
-function useUsageThresholds(): UsageThresholds {
-    const { permissions } = usePermissions();
-    const admin = permissions?.can.manageOrganization === true;
-    const { data } = useApiQuery(notificationContracts.getNotifications, {}, { enabled: admin });
-    if (!admin || !data) return {};
-    const rules = usageAlertRules(data.usageAlerts);
-    const level = (kind: UsageAlertKind) => rules.find((rule) => rule.kind === kind && rule.enabled)?.threshold;
-    return { cpu: level("SERVER_CPU_HIGH"), memory: level("SERVER_MEMORY_HIGH"), disk: level("SERVER_DISK_HIGH") };
 }
 
 function RangePicker({ value, onChange }: { value: MetricRange; onChange: (range: MetricRange) => void }) {

@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { appContracts } from "@/shared/contracts/app";
 import { PLATFORM_TARGET } from "@/shared/model/operator-change.model";
-import { Card, CardDescription, CardHeader, CardTitle } from "@/web/components/ui/card";
 import { Link } from "@/web/components/ui/link";
 import { Switch } from "@/web/components/ui/switch";
 import { Actions } from "@/web/lib/utils/actions.utils";
@@ -41,30 +40,35 @@ export default function RestApiSettings({ openApiEnabled }: { openApiEnabled: bo
     };
 
     return (
-        <Card>
-            <CardHeader
-                actions={
+        <div className="op-set-section">
+            <header>
+                <h2>OpenAPI description</h2>
+                <p>What anyone can read about the REST API without signing in.</p>
+            </header>
+            <div className="list-group">
+                <div className="op-set-row">
+                    <div className="stack-2">
+                        <span>Publish the OpenAPI description</span>
+                        <span>
+                            Publishes{" "}
+                            <Link href="/api/v1/openapi" target="_blank" className="mono">
+                                /api/v1/openapi
+                            </Link>{" "}
+                            and{" "}
+                            <Link href="/api/v1/openapi.json" target="_blank" className="mono">
+                                openapi.json
+                            </Link>{" "}
+                            without sign-in.
+                        </span>
+                    </div>
                     <Switch
                         aria-label="Publish the OpenAPI description"
                         disabled={loading}
                         checked={isOpenApiEnabled}
                         onCheckedChange={Actions.handler(handleOpenApiToggle)}
                     />
-                }
-            >
-                <CardTitle>OpenAPI description</CardTitle>
-                <CardDescription>
-                    Publishes{" "}
-                    <Link href="/api/v1/openapi" target="_blank" className="font-mono hover:underline">
-                        /api/v1/openapi
-                    </Link>{" "}
-                    and{" "}
-                    <Link href="/api/v1/openapi.json" target="_blank" className="font-mono hover:underline">
-                        openapi.json
-                    </Link>{" "}
-                    without sign-in.
-                </CardDescription>
-            </CardHeader>
-        </Card>
+                </div>
+            </div>
+        </div>
     );
 }

@@ -2,13 +2,12 @@ import { useState } from "react";
 import { appContracts } from "@/shared/contracts/app";
 import { PLATFORM_TARGET } from "@/shared/model/operator-change.model";
 import type { PlatformTask } from "@/shared/model/platform-task.model";
-import { PageSection } from "@/web/components/custom/page-header";
-import { Button } from "@/web/components/ui/button";
-import { ListRow, ListRowGroup } from "@/web/components/ui/list-row";
 import { useApiMutation } from "@/web/lib/api/use-api";
 import { useInputDialog } from "@/web/lib/states/zustand.states";
 import { Actions } from "@/web/lib/utils/actions.utils";
 import { Toast } from "@/web/lib/utils/toast.utils";
+import { cn } from "@/web/lib/utils/utils";
+import { ConsoleSection } from "../../console-ui";
 import { useAuditReason } from "../../use-audit-reason";
 
 type Organization = { id: string; name: string };
@@ -60,7 +59,7 @@ export default function FastployMaintenanceSettings({
     organizationPicker?: React.ReactNode;
 }) {
     return (
-        <div className="flex flex-col gap-6">
+        <>
             <MaintenanceOperations title="Control plane" operations={platformOperations} />
             <MaintenanceOperations
                 title="Organization Compute"
@@ -68,7 +67,7 @@ export default function FastployMaintenanceSettings({
                 organization={organization}
                 picker={organizationPicker}
             />
-        </div>
+        </>
     );
 }
 
@@ -134,27 +133,26 @@ function MaintenanceOperations({
         }
     };
     return (
-        <PageSection title={title}>
-            {picker}
-            <ListRowGroup>
+        <ConsoleSection title={title}>
+            <div className="list-group">
+                {picker && <div className="op-task-pick">{picker}</div>}
                 {operations.map((operation) => (
-                    <ListRow key={operation.label} density="comfortable" className="justify-between gap-6">
-                        <span className="min-w-0 space-y-1">
-                            <span className="block text-label-14">{operation.label}</span>
-                            <span className="block text-copy-13 text-muted-foreground">{operation.description}</span>
-                        </span>
-                        <Button
-                            variant={operation.destructive ? "destructive" : "outline"}
-                            size="sm"
-                            className="shrink-0"
+                    <div key={operation.label} className="op-task">
+                        <div className="stack-2">
+                            <span>{operation.label}</span>
+                            <span>{operation.description}</span>
+                        </div>
+                        <button
+                            type="button"
+                            className={cn("btn btn-sm", operation.destructive && "btn-danger")}
                             disabled={pending || (operation.scope === "organization" && !organization)}
                             onClick={Actions.handler(() => run(operation))}
                         >
                             Run
-                        </Button>
-                    </ListRow>
+                        </button>
+                    </div>
                 ))}
-            </ListRowGroup>
-        </PageSection>
+            </div>
+        </ConsoleSection>
     );
 }

@@ -1,84 +1,72 @@
-import { IconAt, IconClock, IconKey, IconKeyboard, IconShieldLock, IconUser } from "@tabler/icons-react";
+import { useEffect } from "react";
 import { appContracts } from "@/shared/contracts/app";
 import BreadcrumbSetter from "@/web/components/breadcrumbs-setter";
 import { ErrorBlock } from "@/web/components/custom/error-block";
-import PageHeader, { PageShell } from "@/web/components/custom/page-header";
-import { SettingsSections } from "@/web/components/custom/settings-sections";
-import { Skeleton } from "@/web/components/ui/skeleton";
 import { presentFailure } from "@/web/lib/api/problem-ui";
 import { useApiQuery } from "@/web/lib/api/use-api";
 import { usePermissions } from "@/web/lib/permissions/use-permissions";
-import EmailChangeCard from "./email-change-card";
-import KeyboardShortcutsCard from "./keyboard-shortcuts-card";
-import ProfileNameCard from "./profile-name-card";
+import { SectionsLoading } from "../settings-loading";
+import { SetHead, SetSection } from "../settings-parts";
+import ApiKeysSection from "./api-keys-section";
+import KeyboardShortcutsRow from "./keyboard-shortcuts-card";
+import ProfileSection from "./profile-name-card";
 import ProfilePasswordChange from "./profile-password-change";
-import TimeZoneCard from "./time-zone-card";
+import TimeZoneRow from "./time-zone-card";
 import ToTpSettings from "./totp-settings";
 
 export default function AccountPage() {
     return (
-        <PageShell>
-            <PageHeader title="Account and security" />
+        <>
             <BreadcrumbSetter items={[{ name: "Settings", url: "/settings" }, { name: "Account and security" }]} />
+            <SetHead title="Account and security" />
             <AccountSections />
-        </PageShell>
+        </>
     );
 }
 
-/** The person from `/me`, and whether email changes are available from `/account`. */
+/**
+ * The person from `/me`, whether email changes are available from `/account`, and their API keys in the active
+ * Organization.
+ */
 function AccountSections() {
     const { me } = usePermissions();
     const { data: account, error } = useApiQuery(appContracts.getAccount);
+    const { data: keys, error: keysError } = useApiQuery(appContracts.listApiKeys);
+    const ready = Boolean(me && account && keys);
+    useOpenFromLink(ready);
     if (error && !account) return <ErrorBlock presentation={presentFailure(error)} />;
-    if (!me || !account) return <Skeleton className="h-40 w-full max-w-2xl" />;
+    if (!me || !account) return <SectionsLoading sections={4} />;
     const { user } = me;
     return (
-        <SettingsSections
-            filterable={false}
-            sections={[
-                {
-                    id: "name",
-                    mergeHeading: true,
-                    title: "Name",
-                    icon: <IconUser />,
-                    content: <ProfileNameCard name={user.name} />,
-                },
-                {
-                    id: "email",
-                    mergeHeading: true,
-                    title: "Email",
-                    icon: <IconAt />,
-                    content: <EmailChangeCard email={user.email} emailAvailable={account.emailAvailable} />,
-                },
-                {
-                    id: "time-zone",
-                    mergeHeading: true,
-                    title: "Time zone",
-                    icon: <IconClock />,
-                    content: <TimeZoneCard />,
-                },
-                {
-                    id: "keyboard-shortcuts",
-                    mergeHeading: true,
-                    title: "Keyboard shortcuts",
-                    icon: <IconKeyboard />,
-                    content: <KeyboardShortcutsCard />,
-                },
-                {
-                    id: "password",
-                    mergeHeading: true,
-                    title: "Password",
-                    icon: <IconKey />,
-                    content: <ProfilePasswordChange />,
-                },
-                {
-                    id: "two-factor",
-                    mergeHeading: true,
-                    title: "Two-factor authentication",
-                    icon: <IconShieldLock />,
-                    content: <ToTpSettings totpEnabled={user.twoFactorEnabled} />,
-                },
-            ]}
-        />
+        <>
+            {/* Keyed by the person, so a new sign-in starts from their own name. */}
+            <ProfileSection key={user.id} name={user.name} email={user.email} emailAvailable={account.emailAvailable} />
+            <SetSection id="preferences" title="Preferences" description="Only for you.">
+                <TimeZoneRow />
+                <KeyboardShortcutsRow />
+            </SetSection>
+            <SetSection id="sign-in" title="Sign-in" description="Password and two-factor authentication.">
+                <ProfilePasswordChange />
+                <ToTpSettings totpEnabled={user.twoFactorEnabled} />
+            </SetSection>
+            {keys ? (
+                <ApiKeysSection apiKeys={keys.apiKeys} projects={keys.projects} />
+            ) : keysError ? (
+                <SetSection id="api-keys" title="API keys" wide>
+                    <ErrorBlock presentation={presentFailure(keysError)} />
+                </SetSection>
+            ) : (
+                <SectionsLoading sections={1} rows={2} />
+            )}
+        </>
     );
+}
+
+/** A link to a section, such as the CLI page's to `#api-keys`, scrolls to it once the sections are on the page. */
+function useOpenFromLink(ready: boolean) {
+    useEffect(() => {
+        const id = window.location.hash.slice(1);
+        if (!ready || !id) return;
+        document.getElementById(id)?.scrollIntoView({ block: "start" });
+    }, [ready]);
 }

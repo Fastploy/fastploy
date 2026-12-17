@@ -14,32 +14,35 @@ vi.mock("@/web/lib/states/zustand.states", () => ({
     useConfirmDialog: (select: (state: object) => unknown) => select({ openConfirmDialog: mocks.confirm }),
 }));
 // Radix Select needs layout APIs jsdom lacks; a native select exercises the same choices.
-vi.mock("@/web/components/custom/choice-select", () => ({
-    ChoiceSelect: ({
+vi.mock("@/web/components/custom/filter-picker", () => {
+    const Picker = ({
+        label,
+        hideLabel,
         value,
-        onValueChange,
-        options,
-        triggerProps,
+        onChange,
+        choices,
     }: {
+        label: string;
+        hideLabel?: boolean;
         value: string;
-        onValueChange: (value: string) => void;
-        options: { value: string; label: string }[];
-        triggerProps?: { "aria-label"?: string };
+        onChange: (value: string) => void;
+        choices: { value: string; label: string }[];
     }) => (
-        <select
-            aria-label={triggerProps?.["aria-label"]}
-            value={value}
-            onChange={(event) => onValueChange(event.target.value)}
-        >
-            {options.map((option) => (
-                <option key={option.value} value={option.value}>
-                    {option.label}
-                </option>
-            ))}
-        </select>
-    ),
-}));
+        <span>
+            {!hideLabel && <span>{label}</span>}
+            <select aria-label={label} value={value} onChange={(event) => onChange(event.target.value)}>
+                {choices.map((choice) => (
+                    <option key={choice.value} value={choice.value}>
+                        {choice.label}
+                    </option>
+                ))}
+            </select>
+        </span>
+    );
+    return { FilterPicker: Picker, SearchPicker: Picker };
+});
 
+import { TooltipProvider } from "@/web/components/ui/tooltip";
 import SystemUpdates from "./system-updates";
 
 const settings = {
@@ -125,12 +128,21 @@ const view = (overrides: Partial<SystemUpdatesView> = {}): SystemUpdatesView => 
 async function renderUpdates(updates: SystemUpdatesView = view()) {
     const api = createTestApi();
     api.answer(computeContracts.getSystemUpdates, updates);
+    api.answer(computeContracts.saveSystemUpdateSettings, ({ body }) => {
+        mocks.saveSettings(body);
+        return body;
+    });
     api.answer(computeContracts.startSystemUpdate, ({ params, body }) => {
         const { action, serverId } = body as { action: string; serverId: string | null };
         mocks.startSystemUpdate(params.computeId, action, serverId);
         return undefined;
     });
-    render(<SystemUpdates computeId="compute-1" />, { wrapper: api.wrapper });
+    render(
+        <TooltipProvider>
+            <SystemUpdates computeId="compute-1" />
+        </TooltipProvider>,
+        { wrapper: api.wrapper },
+    );
     await screen.findByText("Update now");
     return api;
 }
@@ -346,13 +358,29 @@ it("reads the runs again while one is going, and stops starting new ones", async
     expect(reads()).toBe(2);
 });
 
-it("pages more than ten runs", async () => {
+it("folds runs past the first five", async () => {
     const runs = Array.from({ length: 11 }, (_, index) => ({
         ...view().runs[1],
         id: `run-${index}`,
         requestedByEmail: `user-${index}@example.com`,
     }));
     await renderUpdates(view({ runs }));
-    expect(screen.getAllByText(/user-\d+@example\.com/)).toHaveLength(10);
-    expect(screen.getByText("Page 1 of 2")).toBeTruthy();
+    expect(screen.getAllByText(/user-\d+@example\.com/)).toHaveLength(5);
+    fireEvent.click(screen.getByRole("button", { name: "Show all 11 runs" }));
+    expect(screen.getAllByText(/user-\d+@example\.com/)).toHaveLength(11);
+});
+
+it("saves a changed setting, and puts the saved ones back on Discard", async () => {
+    await renderUpdates();
+    expect(screen.queryByText("Unsaved changes")).toBeNull();
+    fireEvent.click(screen.getByRole("switch", { name: "Monthly updates" }));
+    expect(screen.getByText("Unsaved changes")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Discard" }));
+    expect(screen.queryByText("Unsaved changes")).toBeNull();
+
+    fireEvent.click(screen.getByRole("switch", { name: "Automatic security updates" }));
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Save changes" })));
+    expect(mocks.saveSettings).toHaveBeenCalledWith(
+        expect.objectContaining({ automaticSecurityUpdates: !view().settings.automaticSecurityUpdates }),
+    );
 });

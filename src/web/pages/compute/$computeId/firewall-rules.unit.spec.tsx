@@ -84,9 +84,12 @@ afterEach(() => {
     vi.clearAllMocks();
 });
 
-it("lists Fastploy's locked rules and the Organization's own, with who may connect and where", () => {
+it("lists the Organization's own rules, with Fastploy's locked ones folded, and who may connect and where", () => {
     render(<FirewallRules computeId="compute-1" reported={[]} view={view()} />);
 
+    expect(screen.getByText("Opened by Fastploy")).toBeTruthy();
+    expect(screen.queryByText("Web traffic")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Opened by Fastploy/ }));
     expect(screen.getByLabelText("Locked")).toBeTruthy();
     expect(screen.getByText("Web traffic")).toBeTruthy();
     expect(screen.getByText("203.0.113.0/24")).toBeTruthy();
@@ -95,7 +98,8 @@ it("lists Fastploy's locked rules and the Organization's own, with who may conne
     expect(screen.queryByRole("button", { name: "Remove Web traffic" })).toBeNull();
     // The columns say what each value is.
     expect(screen.getByText("Allowed from")).toBeTruthy();
-    expect(screen.getByText("Applies to")).toBeTruthy();
+    expect(screen.getByText("Servers")).toBeTruthy();
+    expect(screen.getByText("Open for")).toBeTruthy();
     expect(screen.queryByText("Lockdown is off, so these rules do nothing.")).toBeNull();
     cleanup();
 

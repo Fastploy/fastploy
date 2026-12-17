@@ -65,8 +65,8 @@ describe("ZeeliVaultCard", () => {
             .mockReturnValueOnce(new ApiProblem(503, { detail: "Zeeli Vault isn't set up." }))
             .mockResolvedValueOnce("https://vault.test/install");
         show(null);
-        expect(screen.getByText("Not connected")).toBeTruthy();
-        const connect = screen.getByRole("button", { name: "Connect Zeeli Vault" });
+        expect(screen.getByText(/Keep Environment secrets in Zeeli Vault/)).toBeTruthy();
+        const connect = screen.getByRole("button", { name: "Connect" });
         fireEvent.click(connect);
         await waitFor(() => expect(connect.hasAttribute("disabled")).toBe(false));
         expect(mocks.assign).not.toHaveBeenCalled();
@@ -79,6 +79,7 @@ describe("ZeeliVaultCard", () => {
         mocks.confirm.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
         show(installed);
         expect(screen.getByText("Connected")).toBeTruthy();
+        fireEvent.click(screen.getByRole("button", { name: "Configure Zeeli Vault" }));
         expect(screen.getByText(/^shop, blog · Connected on /)).toBeTruthy();
         expect(screen.getByRole("button", { name: "Choose Vault projects" })).toBeTruthy();
         const disconnect = () => {
@@ -95,17 +96,19 @@ describe("ZeeliVaultCard", () => {
 
     it("says when the installation reaches every project, or cannot be read", () => {
         show({ ...installed, reach: { selection: "all", projectNames: [] } });
+        fireEvent.click(screen.getByRole("button", { name: "Configure Zeeli Vault" }));
         expect(screen.getByText(/^All Vault projects · Connected on /)).toBeTruthy();
         cleanup();
         show({ ...installed, reach: undefined, problem: "Zeeli Vault no longer has this installation." });
         expect(screen.getByText("Needs attention")).toBeTruthy();
+        fireEvent.click(screen.getByRole("button", { name: "Configure Zeeli Vault" }));
         expect(screen.getByText("Zeeli Vault no longer has this installation.")).toBeTruthy();
     });
 
     it("says it is checking while Zeeli Vault answers, with no action yet", () => {
         render(<ZeeliVaultCardLoading />, { wrapper: Routing });
         expect(screen.getByText("Zeeli Vault")).toBeTruthy();
-        expect(screen.getByText("Checking")).toBeTruthy();
+        expect(screen.getByText("Checking…")).toBeTruthy();
         expect(screen.queryByRole("button")).toBeNull();
     });
 });

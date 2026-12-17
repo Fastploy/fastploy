@@ -1,5 +1,5 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { IconPlus as Plus } from "@tabler/icons-react";
+import { IconCirclePlusFilled as Plus } from "@tabler/icons-react";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
@@ -47,14 +47,19 @@ export function AddDomainDialog() {
                 </Button>
             }
             title="Add domain"
+            description="Then add the DNS record it shows, which proves the domain is yours. App domains below it are added from an App's Networking settings."
         >
             <DialogBody className="space-y-4">
                 <InputFormField
                     control={form.control}
                     name="name"
                     label="Domain"
-                    inputProps={{ placeholder: "example.com", autoComplete: "off" }}
-                    description="Add it before any App uses it. Apps choose their hostnames below it."
+                    inputProps={{
+                        placeholder: "example.com",
+                        autoComplete: "off",
+                        spellCheck: false,
+                        className: "font-mono",
+                    }}
                 />
             </DialogBody>
             <DialogFormFooter onCancel={() => setIsOpen(false)} submitLabel="Add domain" />

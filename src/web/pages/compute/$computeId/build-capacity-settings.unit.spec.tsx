@@ -45,8 +45,7 @@ afterEach(() => {
 
 it("shows memory in GB and CPU in cores, and saves them as MB and millicores", async () => {
     const { saved } = await renderSettings(null);
-    expect(screen.getByText(/How much CPU and memory each build gets/)).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Learn more" }).getAttribute("href")).toBe("/docs/builds");
+    expect(screen.queryByText(/How much CPU and memory each build gets/)).toBeNull();
     expect(screen.getAllByText("Automatic").length).toBeGreaterThan(0);
     expect(screen.queryByText("Automatic scheduling")).toBeNull();
     const memoryLimit = screen.getByLabelText("Max memory") as HTMLInputElement;

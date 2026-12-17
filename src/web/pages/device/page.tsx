@@ -1,11 +1,11 @@
-import { IconTerminal2 } from "@tabler/icons-react";
+import { IconTerminal2Filled } from "@tabler/icons-react";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { ApiProblem } from "@/shared/api/problem";
 import { appContracts } from "@/shared/contracts/app";
 import { CatchUtils } from "@/shared/utils/catch.utils";
-import CenteredPage from "@/web/components/custom/centered-page";
-import { Card, CardContent } from "@/web/components/ui/card";
+import { PublicCard, PublicFooter, PublicMark, PublicPage, PublicTitle } from "@/web/components/custom/public-page";
+import { Button } from "@/web/components/ui/button";
 import { useApiQuery } from "@/web/lib/api/use-api";
 import { useSearchParams } from "@/web/lib/hooks/use-search-params";
 import { DeviceApproval, DeviceCodeForm } from "./device-approval";
@@ -23,18 +23,20 @@ export default function DevicePage() {
     useEffect(() => {
         if (signIn) CatchUtils.detach(navigate({ href: signIn, replace: true }), "open sign-in");
     }, [signIn, navigate]);
-    if (!login.data) return null;
-    const { pending } = login.data;
+    const pending = login.data?.pending;
     return (
-        <CenteredPage
-            icon={IconTerminal2}
-            title="Sign in to the Fastploy CLI"
-            description={
-                pending ? `${pending.deviceName} wants access to your account.` : "Enter the code your terminal shows."
-            }
-        >
-            <Card className="w-full">
-                <CardContent className="pt-6">
+        <PublicPage title={login.data && "Sign in to the Fastploy CLI"} width="narrow" footer={<PublicFooter />}>
+            {login.data && (
+                <PublicCard>
+                    <PublicMark icon={IconTerminal2Filled} />
+                    <PublicTitle
+                        title="Sign in to the Fastploy CLI"
+                        lede={
+                            pending
+                                ? `${pending.deviceName} wants access to your account.`
+                                : "Enter the code your terminal shows."
+                        }
+                    />
                     {pending ? (
                         <DeviceApproval
                             userCode={pending.userCode}
@@ -44,8 +46,17 @@ export default function DevicePage() {
                     ) : (
                         <DeviceCodeForm invalid={!!code} />
                     )}
-                </CardContent>
-            </Card>
-        </CenteredPage>
+                </PublicCard>
+            )}
+            {login.isError && !signIn && (
+                <PublicCard>
+                    <PublicMark icon={IconTerminal2Filled} tone="danger" />
+                    <PublicTitle title="Couldn't open this CLI login" lede="Something failed on our side." />
+                    <Button size="lg" variant="outline" onClick={() => void login.refetch()}>
+                        Try again
+                    </Button>
+                </PublicCard>
+            )}
+        </PublicPage>
     );
 }

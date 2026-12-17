@@ -13,27 +13,35 @@ test("the operator console's Overview, Organizations, Users and Operations rende
     await expect(page.getByRole("heading", { name: "Recent activity" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Platform", exact: true })).toBeVisible();
 
-    await page.getByRole("main").getByRole("link", { name: "Organizations" }).click();
-    await expect(page.getByRole("heading", { name: "Organizations", level: 1 })).toBeVisible();
-    await expect(page.getByRole("row", { name: new RegExp(`^${seed.acme.name} Active `) })).toBeVisible();
-    await expect(page.getByRole("row", { name: new RegExp(`^${seed.globex.name} Active `) })).toBeVisible();
+    // The signed-in platform role, at the end of the top bar.
+    await expect(page.getByRole("button", { name: "Platform operator" })).toBeVisible();
+
+    await page
+        .getByRole("main")
+        .getByRole("link", { name: /^Organizations/ })
+        .click();
+    await expect(page.getByRole("heading", { name: /^Organizations/, level: 1 })).toBeVisible();
+    await expect(page.getByRole("row", { name: new RegExp(`${seed.acme.name} .*Active`) })).toBeVisible();
+    await expect(page.getByRole("row", { name: new RegExp(`${seed.globex.name} .*Active`) })).toBeVisible();
 
     await page.goto("/operator/users");
-    await expect(page.getByRole("heading", { name: "Users", level: 1 })).toBeVisible();
+    await expect(page.getByRole("heading", { name: /^Users/, level: 1 })).toBeVisible();
     // Tests sign people up beside the seeded ones, so the list can run past one page; search finds each.
-    const search = page.getByPlaceholder("Search…");
+    const search = page.getByPlaceholder("Search users…");
     await search.fill(USERS.operator);
     await expect(
-        page.getByRole("row", { name: new RegExp(`${USERS.operator} Platform operator Active`) }),
+        page.getByRole("row", { name: new RegExp(`${USERS.operator}.* Platform operator .*Active`) }),
     ).toBeVisible();
     await search.fill(USERS.owner);
     await expect(page.getByRole("row", { name: new RegExp(USERS.owner) })).toBeVisible();
 
     await page.goto("/operator/operations");
-    await expect(page.getByRole("heading", { name: "Operations", level: 1 })).toBeVisible();
+    await expect(page.getByRole("heading", { name: /^Operations/, level: 1 })).toBeVisible();
     await expect(
         page.getByRole("row", {
-            name: `Deployment ${seed.acme.appName} The image couldn't be pulled. ${seed.acme.name} Failed`,
+            name: new RegExp(
+                `Deployment ${seed.acme.appName} The image couldn't be pulled\\. ${seed.acme.name} .*Failed`,
+            ),
         }),
     ).toBeVisible();
 });

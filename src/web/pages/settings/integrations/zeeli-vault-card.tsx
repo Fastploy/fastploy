@@ -2,17 +2,15 @@ import { IconUnlink as UnlinkIcon } from "@tabler/icons-react";
 import { appContracts } from "@/shared/contracts/app";
 import type { ZeeliVaultInstallationView } from "@/shared/model/zeeli-vault.model";
 import { LearnMore } from "@/web/components/custom/learn-more";
-import { ProductIcon } from "@/web/components/custom/product-icons";
 import { Button } from "@/web/components/ui/button";
 import { DropdownMenuItem } from "@/web/components/ui/dropdown-menu";
-import { StatusBadge } from "@/web/components/ui/status-badge";
 import { useApiMutation } from "@/web/lib/api/use-api";
 import { useDateFormat } from "@/web/lib/hooks/use-date-format";
 import { useConfirmDialog } from "@/web/lib/states/zustand.states";
 import { Actions } from "@/web/lib/utils/actions.utils";
 import { Toast } from "@/web/lib/utils/toast.utils";
 import { useZeeliVaultInstall } from "./integration-actions";
-import IntegrationCard, { IntegrationMenu, IntegrationRow, IntegrationRows, RowMark } from "./integration-card";
+import IntegrationCard, { IntegrationMenu, IntegrationRow, RowMark, ServiceState } from "./integration-card";
 
 const DESCRIPTION = (
     <>
@@ -20,17 +18,16 @@ const DESCRIPTION = (
     </>
 );
 
+/** Zeeli Vault's mark: its initials, as the design draws it. */
+const MARK = <span className="st-zv">ZV</span>;
+
 /** The card while Zeeli Vault answers, so the rest of Integrations never waits for it. */
 export function ZeeliVaultCardLoading() {
     return (
         <IntegrationCard
-            icon={<ProductIcon.variables />}
+            icon={MARK}
             title="Zeeli Vault"
-            status={
-                <StatusBadge size="sm" busy>
-                    Checking
-                </StatusBadge>
-            }
+            status={<ServiceState tone="off">Checking…</ServiceState>}
             description={DESCRIPTION}
         />
     );
@@ -44,18 +41,13 @@ export default function ZeeliVaultCard({ view }: { view: ZeeliVaultInstallationV
     const { connecting, connect } = useZeeliVaultInstall();
     return (
         <IntegrationCard
-            icon={<ProductIcon.variables />}
+            icon={MARK}
             title="Zeeli Vault"
-            status={<InstallationBadge view={view} />}
+            status={view ? <InstallationState view={view} /> : undefined}
             description={DESCRIPTION}
             actions={
-                <Button
-                    size="sm"
-                    variant={view ? "outline" : "default"}
-                    onClick={Actions.handler(connect)}
-                    disabled={connecting}
-                >
-                    {view ? "Choose Vault projects" : "Connect Zeeli Vault"}
+                <Button size="sm" variant="outline" onClick={Actions.handler(connect)} disabled={connecting}>
+                    {view ? "Choose Vault projects" : "Connect"}
                 </Button>
             }
         >
@@ -64,10 +56,13 @@ export default function ZeeliVaultCard({ view }: { view: ZeeliVaultInstallationV
     );
 }
 
-function InstallationBadge({ view }: { view: ZeeliVaultInstallationView | null }) {
-    if (!view) return <StatusBadge tone="neutral">Not connected</StatusBadge>;
-    if (view.problem) return <StatusBadge tone="warning">Needs attention</StatusBadge>;
-    return <StatusBadge tone="success">Connected</StatusBadge>;
+function InstallationState({ view }: { view: ZeeliVaultInstallationView }) {
+    if (view.problem) return <ServiceState tone="warn">Needs attention</ServiceState>;
+    return (
+        <ServiceState tone="ok" facts={[view.vaultOrganizationName]}>
+            Connected
+        </ServiceState>
+    );
 }
 
 function Installation({ view }: { view: ZeeliVaultInstallationView }) {
@@ -91,25 +86,23 @@ function Installation({ view }: { view: ZeeliVaultInstallationView }) {
     const projects = view.reach?.selection === "all" ? "All Vault projects" : view.reach?.projectNames.join(", ");
     const connected = `Connected on ${formatDate(view.createdAt)}`;
     return (
-        <IntegrationRows>
-            <IntegrationRow
-                leading={
-                    <RowMark shape="round">
-                        <ProductIcon.variables />
-                    </RowMark>
-                }
-                title={view.vaultOrganizationName}
-                meta={view.problem ? connected : `${projects || "No Vault projects yet"} · ${connected}`}
-                menu={
-                    <IntegrationMenu label="Zeeli Vault">
-                        <DropdownMenuItem tone="destructive" onSelect={() => void disconnect()}>
-                            <UnlinkIcon /> Disconnect
-                        </DropdownMenuItem>
-                    </IntegrationMenu>
-                }
-            >
-                {view.problem && <p className="text-copy-13 text-warning">{view.problem}</p>}
-            </IntegrationRow>
-        </IntegrationRows>
+        <IntegrationRow
+            leading={
+                <RowMark shape="round">
+                    <span className="st-zv">ZV</span>
+                </RowMark>
+            }
+            title={view.vaultOrganizationName}
+            meta={view.problem ? connected : `${projects || "No Vault projects yet"} · ${connected}`}
+            menu={
+                <IntegrationMenu label="Zeeli Vault">
+                    <DropdownMenuItem tone="destructive" onSelect={() => void disconnect()}>
+                        <UnlinkIcon /> Disconnect
+                    </DropdownMenuItem>
+                </IntegrationMenu>
+            }
+        >
+            {view.problem && <p className="text-copy-13 text-warning">{view.problem}</p>}
+        </IntegrationRow>
     );
 }

@@ -42,7 +42,10 @@ describe("Platform invitation page", () => {
         render(<PlatformInvitationPage />);
         expect(
             await screen.findByText(
-                "Signed in as ada@example.com. Only the invited email can accept, and accepting signs out your other sessions.",
+                (_, node) =>
+                    node?.className === "pb-lede" &&
+                    node.textContent ===
+                        "Signed in as ada@example.com. Only the invited email can accept, and accepting signs out your other sessions.",
             ),
         ).toBeTruthy();
     });

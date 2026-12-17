@@ -1,35 +1,38 @@
-import { IconChevronDown as ChevronDown, IconServer2 as Server2 } from "@tabler/icons-react";
+import {
+    IconAlertCircle,
+    IconAlertTriangle,
+    IconChevronDown,
+    IconChevronRight,
+    IconInfoCircle,
+} from "@tabler/icons-react";
+import { Fragment, useEffect, useState } from "react";
 import type { ServerInstallState } from "@/shared/agent-protocol/v1/enroll";
 import { computeContracts } from "@/shared/contracts/app/compute";
+import { formatMetricBytes } from "@/shared/format/number";
 import type { ComputeNodeLifecycleModel, ComputeServerModel } from "@/shared/model/compute-management.model";
 import { type ServerRole, serverRolesDescription, serverRolesLabel } from "@/shared/model/server-info.model";
-import type { ServerResourceModel } from "@/shared/model/server-resource.model";
-import { DISK_USAGE_THRESHOLDS, diskUsage } from "@/shared/utils/disk-usage.utils";
-import { SizeConverter } from "@/shared/utils/size-converter.utils";
-import EmptyState from "@/web/components/custom/empty-state";
-import { PageSection } from "@/web/components/custom/page-header";
-import { UsageMeterItem } from "@/web/components/custom/resource-usage-charts";
-import { ServerUsageMeters } from "@/web/components/custom/usage-meter";
+import { ProductIcon } from "@/web/components/custom/product-icons";
 import { Button } from "@/web/components/ui/button";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/web/components/ui/collapsible";
-import {
-    Sheet,
-    SheetBody,
-    SheetContent,
-    SheetDescription,
-    SheetFooter,
-    SheetHeader,
-    SheetTitle,
-    SheetTrigger,
-} from "@/web/components/ui/sheet";
-import { StatusBadge } from "@/web/components/ui/status-badge";
+import { Link } from "@/web/components/ui/link";
+import { Progress } from "@/web/components/ui/progress";
+import { Sheet, SheetBody, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/web/components/ui/sheet";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/web/components/ui/tooltip";
 import { useApiMutation } from "@/web/lib/api/use-api";
-import { usePagedItems } from "@/web/lib/hooks/use-paged-items";
 import { useConfirmDialog, useInputDialog } from "@/web/lib/states/zustand.states";
 import { Toast } from "@/web/lib/utils/toast.utils";
 import { cn } from "@/web/lib/utils/utils";
 import { RemoveServerDialog } from "../compute-dialogs";
 import { CleanupCommand } from "../compute-removal-content";
+import {
+    amountOf,
+    downLine,
+    MEASURE_NAMES,
+    type Measure,
+    type ServerView,
+    serverStatus,
+    serverView,
+    type UsageLevels,
+} from "../compute-view.utils";
 import { installBadges } from "../server-install-steps";
 import { ServerRolesSelect } from "../server-roles-select";
 import { UnfinishedInstall } from "../unfinished-install";
@@ -38,99 +41,250 @@ import { OpenTerminalButton } from "./terminal-sessions";
 
 type TerminalServer = { id: string; name: string };
 
+const MEASURES: Measure[] = ["cpu", "memory", "disk"];
+
+const PHONE_COLUMNS = 3;
+
+/**
+ * The Compute's Servers as columns, each its state, size and roles over its CPU, memory and disk, and those still
+ * installing or being removed before them: those carry what to do, so a phone's fold never hides them. A column opens
+ * the Server's details, which `?server=` names.
+ */
 export default function ComputeServers({
     computeId,
     servers,
     lifecycleNodes,
+    levels,
+    openServer,
+    onOpenServer,
 }: {
     computeId: string;
     servers: ComputeServerModel[];
     lifecycleNodes: ComputeNodeLifecycleModel[];
+    levels: UsageLevels;
+    openServer?: string;
+    onOpenServer: (name: string | undefined) => void;
 }) {
     // The Servers a terminal can open on; none while the Server terminal is off.
     const terminalServers = useTerminalServers(computeId);
-    const pendingLifecycleNodes = lifecycleNodes.filter(
+    const pending = lifecycleNodes.filter(
         (node) => !servers.some((server) => server.name === node.name) && node.status !== "ACTIVE",
     );
     const lifecycleByName = new Map(lifecycleNodes.map((node) => [node.name, node]));
-    const terminalByName = new Map(terminalServers.map((server) => [server.name, server]));
-    const online = servers.filter((server) => server.connected).length;
-    const paged = usePagedItems(servers);
+    const open = servers.find(({ name }) => name === openServer);
+    const count = servers.length + pending.length;
+    // A phone shows the first three columns, then "Show all", as a list does; side by side they fit everywhere else.
+    const [shown, setShown] = useState(false);
+    const folds = servers.length > Math.max(PHONE_COLUMNS - pending.length, 0) + 1;
+    const othersUp = (name: string) => servers.some((other) => other.connected && other.name !== name);
+    // A link to a Server that is gone, or one just forgotten, leaves nothing to open: the address stops naming it.
+    const stale = openServer !== undefined && !open;
+    useEffect(() => {
+        if (stale) onOpenServer(undefined);
+    }, [stale, onOpenServer]);
 
     return (
-        <PageSection title="Servers" fact={servers.length > 0 ? onlineFact(online, servers.length) : undefined}>
-            {servers.length === 0 && pendingLifecycleNodes.length === 0 ? (
-                <EmptyState size="sm" icon={Server2} title="No Servers yet" />
-            ) : (
-                <div>
-                    <ul className="divide-y overflow-hidden rounded-lg border">
-                        {paged.items.map((server) => (
-                            <ServerLine
-                                key={server.name}
-                                computeId={computeId}
-                                server={server}
-                                lifecycle={lifecycleByName.get(server.name)}
-                                terminal={terminalByName.get(server.name)}
-                            />
-                        ))}
-                        {pendingLifecycleNodes.map((node) =>
-                            node.install ? (
-                                <ServerInstallCard
-                                    key={node.name}
-                                    computeId={computeId}
-                                    name={node.name}
-                                    install={node.install}
-                                />
-                            ) : (
-                                <ServerCleanupCard key={node.name} computeId={computeId} node={node} />
-                            ),
-                        )}
-                    </ul>
-                    {paged.pager}
+        <>
+            <div className={cn("cp-res", count === 1 && "one", count > 6 && "many", folds && !shown && "folded")}>
+                {pending.map((node) =>
+                    node.install ? (
+                        <InstallColumn key={node.name} computeId={computeId} name={node.name} install={node.install} />
+                    ) : (
+                        <CleanupColumn key={node.name} computeId={computeId} node={node} />
+                    ),
+                )}
+                {servers.map((server) => (
+                    <ServerColumn
+                        key={server.name}
+                        computeId={computeId}
+                        server={server}
+                        othersUp={othersUp(server.name)}
+                        levels={levels}
+                        removal={lifecycleByName.get(server.name)}
+                        onOpen={() => onOpenServer(server.name)}
+                    />
+                ))}
+            </div>
+            {folds && (
+                <div className={cn("more-row cp-res-more", shown && "open")}>
+                    <button
+                        type="button"
+                        className="focus-visible:focus-ring-inset"
+                        aria-expanded={shown}
+                        onClick={() => setShown(!shown)}
+                    >
+                        <IconChevronDown aria-hidden="true" />
+                        <span>{shown ? "Show fewer" : `Show all ${count} Servers`}</span>
+                    </button>
                 </div>
             )}
-        </PageSection>
+            <ServerDrawer
+                computeId={computeId}
+                server={open}
+                othersUp={open ? othersUp(open.name) : false}
+                levels={levels}
+                lifecycle={open && lifecycleByName.get(open.name)}
+                terminal={open && terminalServers.find(({ name }) => name === open.name)}
+                onClose={() => onOpenServer(undefined)}
+            />
+        </>
     );
 }
 
-/** "4 online", or "3 of 4 online" with one down. */
-function onlineFact(online: number, total: number) {
-    return online === total ? `${total} online` : `${online} of ${total} online`;
+/** The name, its state word, its size and roles: the head of a column and of the drawer. */
+function ServerHead({ view, levels }: { view: ServerView; levels: UsageLevels }) {
+    const status = serverStatus(view, levels);
+    return (
+        <>
+            <span className="cp-srv-id">
+                <span className={cn("dot", status.tone)} aria-hidden="true" />
+                <span className="mono" title={view.name}>
+                    {view.name}
+                </span>
+                <span className={cn("cp-srv-state", status.tone === "danger" && "text-danger-text")}>
+                    {status.text}
+                </span>
+            </span>
+            <IconChevronRight aria-hidden="true" />
+            <span className="cp-srv-meta">
+                <span className="specs">{view.size ?? "Size not reported yet"}</span>
+                <RoleChips roles={view.roles} />
+            </span>
+        </>
+    );
+}
+
+export function RoleChips({ roles }: { roles: ServerRole[] }) {
+    if (roles.length === 0) return <span className="chip">No role</span>;
+    return (
+        <span className="cp-roles">
+            {serverRolesLabel(roles)
+                .split(" · ")
+                .map((role) => (
+                    <span key={role} className="chip">
+                        {role}
+                    </span>
+                ))}
+        </span>
+    );
+}
+
+/** "CPU ▬▬▬ 31%": a measure's bar, in the warn colour at or past its Usage Alert level. */
+function MeterRow({ measure, view, levels }: { measure: Measure; view: ServerView; levels: UsageLevels }) {
+    const value = view[measure];
+    const past = value !== undefined && value >= levels[measure];
+    return (
+        <div className="cp-meter-row">
+            <span>{MEASURE_NAMES[measure]}</span>
+            <Progress
+                aria-label={MEASURE_NAMES[measure]}
+                value={value === undefined ? 0 : Math.min(100, value)}
+                tone={past ? "warning" : "neutral"}
+            />
+            <span className={cn("tnum", past && "text-warn-text")}>{value === undefined ? "—" : `${value}%`}</span>
+        </div>
+    );
+}
+
+/**
+ * Why the last removal of a Server that is still here stopped: a drain that could not finish leaves the Server
+ * serving and taking Apps, with the reason kept until it is dismissed.
+ */
+function RemovalNote({ computeId, name, error }: { computeId: string; name: string; error: string }) {
+    const keepServer = useApiMutation(computeContracts.keepServer);
+    return (
+        <div className="cp-srv-note">
+            <span>Removal stopped: {error}</span>
+            <Button
+                variant="ghost"
+                size="xs"
+                onClick={() => keepServer.mutate({ params: { computeId }, body: { server: name } })}
+            >
+                Dismiss
+            </Button>
+        </div>
+    );
+}
+
+function ServerColumn({
+    computeId,
+    server,
+    othersUp,
+    levels,
+    removal,
+    onOpen,
+}: {
+    computeId: string;
+    server: ComputeServerModel;
+    othersUp: boolean;
+    levels: UsageLevels;
+    removal?: ComputeNodeLifecycleModel;
+    onOpen: () => void;
+}) {
+    const view = serverView(server);
+    const reporting = view.state === "online" && server.resources;
+    return (
+        <div className="cp-srv-col">
+            <button
+                type="button"
+                className="cp-srv-col-head focus-visible:focus-ring-inset"
+                onClick={onOpen}
+                aria-label={`${server.name}, ${serverStatus(view, levels).text}: open its details`}
+            >
+                <ServerHead view={view} levels={levels} />
+            </button>
+            {removal?.lastError && <RemovalNote computeId={computeId} name={server.name} error={removal.lastError} />}
+            <div className="cp-srv-body">
+                {view.state !== "online" && (
+                    <div className="cp-srv-gone">
+                        <b>{view.state === "lost" ? "Lost" : "Offline"}</b>
+                        {downLine(view.state, othersUp)}
+                    </div>
+                )}
+            </div>
+            {reporting ? (
+                <div className="cp-srv-meters">
+                    {MEASURES.map((measure) => (
+                        <MeterRow key={measure} measure={measure} view={view} levels={levels} />
+                    ))}
+                </div>
+            ) : (
+                <div className="cp-srv-meters none">No data</div>
+            )}
+        </div>
+    );
 }
 
 /** A Server whose install has not finished: it is in the Compute, but runs nothing yet. */
-function ServerInstallCard({
-    computeId,
-    name,
-    install,
-}: {
-    computeId: string;
-    name: string;
-    install: ServerInstallState;
-}) {
-    const { label, tone } = installBadges[install.state];
+function InstallColumn({ computeId, name, install }: { computeId: string; name: string; install: ServerInstallState }) {
+    const { label } = installBadges[install.state];
     return (
-        <li className="space-y-3 px-4 py-3">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-2">
-                    <span className="font-mono text-copy-14">{name}</span>
-                    <StatusBadge tone={tone} busy={install.state === "INSTALLING"}>
-                        {label}
-                    </StatusBadge>
-                </div>
-                <RemoveServerDialog computeId={computeId} serverName={name}>
-                    <Button variant="outline" size="sm">
-                        Remove Server
-                    </Button>
-                </RemoveServerDialog>
+        <div className="cp-srv-col cp-keep">
+            <div className="cp-srv-col-head">
+                <span className="cp-srv-id">
+                    <span className={cn("dot", install.state === "FAILED" ? "danger" : "warn")} aria-hidden="true" />
+                    <span className="mono" title={name}>
+                        {name}
+                    </span>
+                    <span className="cp-srv-state">{label}</span>
+                </span>
             </div>
-            <UnfinishedInstall install={install} />
-        </li>
+            <div className="cp-srv-gone">
+                <UnfinishedInstall install={install} />
+                <div className="cp-srv-acts">
+                    <RemoveServerDialog computeId={computeId} serverName={name}>
+                        <Button variant="outline" size="xs">
+                            Remove Server
+                        </Button>
+                    </RemoveServerDialog>
+                </div>
+            </div>
+        </div>
     );
 }
 
 /** Asks for the Server's name, then removes it from the Compute without waiting for it to answer. */
-function useForgetServer(computeId: string, name: string, description: string) {
+export function useForgetServer(computeId: string, name: string, description: string) {
     const openInputDialog = useInputDialog((state) => state.openInputDialog);
     const forgetServer = useApiMutation(computeContracts.forgetServer, { problems: "caller" });
     return async () => {
@@ -150,7 +304,14 @@ function useForgetServer(computeId: string, name: string, description: string) {
     };
 }
 
-function ServerCleanupCard({ computeId, node }: { computeId: string; node: ComputeNodeLifecycleModel }) {
+/** Where a removal is: moving the Server's Apps off, removing its software, finalizing, or failed. */
+function cleanupLabel(node: ComputeNodeLifecycleModel) {
+    if (node.status === "ERROR") return "Cleanup failed";
+    if (node.phase === "DRAIN") return "Moving Apps";
+    return node.phase === "FINALIZE" ? "Finalizing" : "Removing";
+}
+
+function CleanupColumn({ computeId, node }: { computeId: string; node: ComputeNodeLifecycleModel }) {
     const retryCleanup = useApiMutation(computeContracts.retryServerCleanup, { problems: "caller" });
     const keepServer = useApiMutation(computeContracts.keepServer, { problems: "caller" });
     const failed = node.status === "ERROR";
@@ -162,27 +323,26 @@ function ServerCleanupCard({ computeId, node }: { computeId: string; node: Compu
         node.name,
         `Disconnects ${node.name} from Fastploy. Run the cleanup command to remove the software.`,
     );
-
     return (
-        <li className="space-y-3 bg-warning/5 px-4 py-3">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                    <div className="flex items-center gap-2">
-                        <span className="font-mono text-copy-14">{node.name}</span>
-                        <StatusBadge tone={failed ? "destructive" : "warning"} busy={!failed}>
-                            {cleanupLabel(node)}
-                        </StatusBadge>
-                    </div>
-                    {draining && node.waitingFor && (
-                        <p className="mt-1 text-xs text-muted-foreground">{node.waitingFor}</p>
-                    )}
-                    {node.lastError && <p className="mt-1 text-xs text-destructive">{node.lastError}</p>}
-                </div>
-                <div className="flex gap-2">
+        <div className="cp-srv-col cp-keep is-removing">
+            <div className="cp-srv-col-head">
+                <span className="cp-srv-id">
+                    <span className={cn("dot", failed ? "danger" : "warn")} aria-hidden="true" />
+                    <span className="mono" title={node.name}>
+                        {node.name}
+                    </span>
+                    <span className={cn("cp-srv-state", failed && "text-danger-text")}>{cleanupLabel(node)}</span>
+                </span>
+            </div>
+            <div className="cp-srv-gone">
+                {draining && node.waitingFor && <span>{node.waitingFor}</span>}
+                {node.lastError && <span className="text-danger-text">{node.lastError}</span>}
+                {failed && <CleanupCommand />}
+                <div className="cp-srv-acts">
                     {draining && (
                         <Button
                             variant="outline"
-                            size="sm"
+                            size="xs"
                             onClick={() =>
                                 void Toast.fromMutation(() => keepServer.mutateAsync(onServer), "Server kept")
                             }
@@ -193,7 +353,7 @@ function ServerCleanupCard({ computeId, node }: { computeId: string; node: Compu
                     {failed && node.phase && (
                         <Button
                             variant="outline"
-                            size="sm"
+                            size="xs"
                             onClick={() =>
                                 void Toast.fromMutation(() => retryCleanup.mutateAsync(onServer), "Cleanup restarted")
                             }
@@ -203,167 +363,18 @@ function ServerCleanupCard({ computeId, node }: { computeId: string; node: Compu
                     )}
                     {failed && !node.phase && (
                         <RemoveServerDialog computeId={computeId} serverName={node.name}>
-                            <Button variant="outline" size="sm">
+                            <Button variant="outline" size="xs">
                                 Remove again
                             </Button>
                         </RemoveServerDialog>
                     )}
                     {!draining && (
-                        <Button variant="destructive" size="sm" onClick={() => void forget()}>
+                        <Button variant="destructive" size="xs" onClick={() => void forget()}>
                             Forget
                         </Button>
                     )}
                 </div>
             </div>
-            {failed && <CleanupCommand />}
-        </li>
-    );
-}
-
-/** Where a removal is: moving the Server's Apps off, removing its software, finalizing, or failed. */
-function cleanupLabel(node: ComputeNodeLifecycleModel) {
-    if (node.status === "ERROR") return "Cleanup failed";
-    if (node.phase === "DRAIN") return "Moving Apps";
-    return node.phase === "FINALIZE" ? "Finalizing" : "Removing";
-}
-
-/** A Server's use as percentages, or nothing while it cannot be read. */
-function usagePercents(resources?: ServerResourceModel) {
-    if (!resources) return {};
-    const share = (used: number, capacity: number) => (capacity > 0 ? (used / capacity) * 100 : undefined);
-    const disk = diskUsage(resources);
-    return {
-        cpuPercent: share(resources.cpuUsage, resources.cpuCapacity),
-        ramPercent: share(resources.ramUsage, resources.ramCapacity),
-        diskPercent: disk.capacity > 0 ? disk.usedPercent : undefined,
-    };
-}
-
-/**
- * One Server: whether it is up, its size and address, its role, and its CPU, memory and disk; then its terminal,
- * details and usage charts, and why a removal stopped.
- */
-function ServerLine({
-    computeId,
-    server,
-    lifecycle,
-    terminal,
-}: {
-    computeId: string;
-    server: ComputeServerModel;
-    lifecycle?: ComputeNodeLifecycleModel;
-    terminal?: TerminalServer;
-}) {
-    return (
-        <li>
-            <Collapsible>
-                <div className="grid gap-3 px-4 py-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_14rem] md:items-center md:gap-6">
-                    <ServerIdentity server={server} />
-                    <div className="flex min-w-0 flex-wrap items-center gap-2">
-                        <ServerRoleSelect computeId={computeId} server={server} />
-                        {terminal && <OpenTerminalButton computeId={computeId} server={terminal} />}
-                        <ServerDetails computeId={computeId} server={server} />
-                        <CollapsibleTrigger asChild>
-                            <Button variant="ghost" size="sm" className="group">
-                                Usage
-                                <ChevronDown className="size-4 transition-transform duration-fast group-data-[state=open]:rotate-180" />
-                            </Button>
-                        </CollapsibleTrigger>
-                    </div>
-                    <ServerUsageMeters usage={usagePercents(server.resources)} diskThresholds={DISK_USAGE_THRESHOLDS} />
-                </div>
-                <RemovalNotice computeId={computeId} nodeName={server.name} lifecycle={lifecycle} />
-                {server.forgettable && !server.connected && <GoneNotice computeId={computeId} server={server} />}
-                <CollapsibleContent className="border-t">
-                    <ServerMetricCharts resources={server.resources} />
-                </CollapsibleContent>
-            </Collapsible>
-        </li>
-    );
-}
-
-/** "4 CPU · 8 GB", from what the Server reports, or nothing before its first report. */
-function serverSize({ cpuMillis, memoryBytes }: Pick<ComputeServerModel, "cpuMillis" | "memoryBytes">) {
-    if (cpuMillis === null || memoryBytes === null) return undefined;
-    return `${cpuMillis / 1000} CPU · ${SizeConverter.convertBytesToReadableSize(memoryBytes)}`;
-}
-
-/** "Lost" once the failure detector moved its Apps away, else "Offline" while it is not connected. */
-const downLabel = ({ lost }: Pick<ComputeServerModel, "lost">) => (lost ? "Lost" : "Offline");
-
-function ServerIdentity({ server }: { server: ComputeServerModel }) {
-    const up = server.connected;
-    const health = healthLabel(server);
-    const facts = [serverSize(server)].filter(Boolean);
-    return (
-        <div className="min-w-0 space-y-1">
-            <p className="flex min-w-0 items-center gap-2">
-                <span
-                    className={cn("size-2 shrink-0 rounded-full", up ? "bg-success" : "bg-danger")}
-                    aria-hidden="true"
-                />
-                <span className="truncate font-mono text-label-14 text-foreground" title={server.name}>
-                    {server.name}
-                </span>
-                <span className={up ? "sr-only" : "text-copy-13 text-danger"}>{up ? "Online" : downLabel(server)}</span>
-            </p>
-            <p className="truncate text-copy-13 text-muted-foreground">
-                {facts.join(" · ")}
-                {facts.length > 0 && server.ip && " · "}
-                {server.ip && <span className="font-mono text-label-12">{server.ip}</span>}
-            </p>
-            {health !== "OK" && <p className="text-copy-13 text-warning">{health}</p>}
-        </div>
-    );
-}
-
-/**
- * Why the last removal of a Server that is still here stopped: a drain that could not finish leaves the
- * Server serving and taking Apps, with the reason kept until it is dismissed.
- */
-function RemovalNotice({
-    computeId,
-    nodeName,
-    lifecycle,
-}: {
-    computeId: string;
-    nodeName: string;
-    lifecycle?: ComputeNodeLifecycleModel;
-}) {
-    const keepServer = useApiMutation(computeContracts.keepServer);
-    if (!lifecycle?.lastError) return null;
-    return (
-        <div className="flex flex-col gap-2 px-4 pb-3 md:flex-row md:items-center md:justify-between">
-            <p className="text-xs text-muted-foreground">Removal stopped: {lifecycle.lastError}</p>
-            <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => keepServer.mutate({ params: { computeId }, body: { server: nodeName } })}
-            >
-                Dismiss
-            </Button>
-        </div>
-    );
-}
-
-/**
- * A Server Fastploy lost or has not heard from for 5 minutes. Removing it would wait for it to answer, so one gone for
- * good is forgotten instead, even the Compute's last.
- */
-function GoneNotice({ computeId, server }: { computeId: string; server: ComputeServerModel }) {
-    const forget = useForgetServer(
-        computeId,
-        server.name,
-        `Removes ${server.name} from this Compute without waiting for it to answer. If the Server comes back, run the cleanup command on it.`,
-    );
-    return (
-        <div className="flex flex-col gap-2 px-4 pb-3 md:flex-row md:items-center md:justify-between">
-            <p className="text-xs text-muted-foreground">
-                Fastploy can't reach {server.name}. If it is gone for good, forget it.
-            </p>
-            <Button variant="destructive" size="sm" onClick={() => void forget()}>
-                Forget Server
-            </Button>
         </div>
     );
 }
@@ -384,7 +395,7 @@ function roleChangeDescription(from: readonly ServerRole[], to: readonly ServerR
         .join(" ");
 }
 
-function ServerRoleSelect({ computeId, server }: { computeId: string; server: ComputeServerModel }) {
+function ServerRoleField({ computeId, server }: { computeId: string; server: ComputeServerModel }) {
     const confirm = useConfirmDialog((state) => state.openConfirmDialog);
     const setServerRoles = useApiMutation(computeContracts.setServerRoles, { problems: "caller" });
     const id = `server-roles-${server.name}`;
@@ -403,131 +414,235 @@ function ServerRoleSelect({ computeId, server }: { computeId: string; server: Co
         );
     };
     return (
-        <div className="flex items-center gap-2">
-            <label htmlFor={id} className="text-copy-13 text-muted-foreground">
+        <div className="field">
+            <label htmlFor={id} className="label">
                 Roles
+                <Tooltip>
+                    <TooltipTrigger asChild>
+                        <button type="button" className="help-dot" aria-label="About roles">
+                            <IconInfoCircle aria-hidden="true" />
+                        </button>
+                    </TooltipTrigger>
+                    <TooltipContent>
+                        A Server runs Apps or Builds, not both
+                        <span className="tip-sub">Web traffic goes with either, or alone.</span>
+                    </TooltipContent>
+                </Tooltip>
             </label>
-            <ServerRolesSelect id={id} value={server.roles} onChange={(roles) => void change(roles)} className="w-45" />
+            <ServerRolesSelect id={id} value={server.roles} onChange={(roles) => void change(roles)} />
+            <span className="hint">{serverRolesDescription(server.roles)}</span>
         </div>
     );
 }
 
-function ServerMetricCharts({ resources }: { resources?: ServerResourceModel }) {
-    if (!resources) return <p className="p-4 text-copy-13 text-muted-foreground">Can't load usage right now</p>;
+const unknown = "Not reported yet";
 
-    const disk = diskUsage(resources);
-
-    return (
-        <div className="space-y-3 p-4">
-            <div className="grid gap-6 md:grid-cols-3">
-                <UsageMeterItem
-                    meter={{
-                        label: "CPU",
-                        used: resources.cpuUsage,
-                        capacity: resources.cpuCapacity,
-                        format: (value) => `${Number(value.toFixed(2))} cores`,
-                    }}
-                />
-                <UsageMeterItem
-                    meter={{
-                        label: "Memory",
-                        used: resources.ramUsage,
-                        capacity: resources.ramCapacity,
-                        format: (value) => SizeConverter.convertBytesToReadableSize(value, 1),
-                    }}
-                />
-                <UsageMeterItem
-                    meter={{
-                        label: "Storage",
-                        used: disk.used,
-                        capacity: disk.capacity,
-                        thresholds: DISK_USAGE_THRESHOLDS,
-                        format: (value) => SizeConverter.convertBytesToReadableSize(value, 1),
-                    }}
-                />
-            </div>
-        </div>
-    );
-}
-
-/**
- * OK, or what is wrong. Containers start only while the firewall works, so when neither does, the firewall is named as
- * the cause. Until install step 8 sets up containerd, its containers cannot answer yet.
- */
-function healthLabel(
-    server: Pick<
-        ComputeServerModel,
-        "memoryOk" | "diskOk" | "pidOk" | "runtimeHealthy" | "firewallOk" | "containerdVersion"
-    >,
-) {
-    const runtimeDown = Boolean(server.containerdVersion) && server.runtimeHealthy === false;
-    const problems = [
-        !server.firewallOk && (runtimeDown ? "Firewall not working (its Apps are down)" : "Firewall not working"),
-        !server.memoryOk && "Low memory",
-        !server.diskOk && "Low disk",
-        !server.pidOk && "Too many processes",
-        server.firewallOk && runtimeDown && "Containers not answering",
-    ].filter(Boolean);
-    return problems.length ? problems.join(", ") : "OK";
-}
-
-/** Where its containers stand: the version of containerd that runs them, or that they are not set up yet. */
-function containersLabel({ containerdVersion }: Pick<ComputeServerModel, "containerdVersion">) {
-    return containerdVersion ? `containerd ${containerdVersion}` : "Not set up yet";
-}
-
-function statusLabel(server: Pick<ComputeServerModel, "connected" | "lost">) {
-    if (server.lost) return "Lost: its Apps run on other Servers until it is back";
-    return server.connected ? "Connected" : "Offline";
-}
-
-function getServerDetails(server: ComputeServerModel) {
-    const unknown = "Not reported yet";
+/** The Server's facts, as its Agent reported them at its last hello and heartbeat. */
+function serverFacts(server: ComputeServerModel, view: ServerView) {
+    const health = view.state === "online" ? view.problems.join(", ") || "OK" : "Not reported right now";
     return [
-        { label: "Status", value: statusLabel(server) },
-        { label: "Health", value: healthLabel(server) },
-        { label: "IP", value: server.ip ?? unknown },
-        { label: "Operating system", value: server.os ?? unknown },
-        { label: "Architecture", value: server.architecture ?? unknown },
-        { label: "CPU", value: server.cpuMillis === null ? unknown : `${server.cpuMillis / 1000} cores` },
-        {
-            label: "Memory",
-            value: server.memoryBytes === null ? unknown : SizeConverter.convertBytesToReadableSize(server.memoryBytes),
-        },
-        { label: "Kernel", value: server.kernelVersion ?? unknown },
-        { label: "Containers", value: containersLabel(server) },
-    ];
+        ["Health", health],
+        ["Address", server.ip ?? unknown],
+        ["System", view.system ?? unknown],
+        ["CPU", server.cpuMillis === null ? unknown : `${server.cpuMillis / 1000} cores`],
+        ["Memory", server.memoryBytes === null ? unknown : formatMetricBytes(server.memoryBytes)],
+        ["Kernel", server.kernelVersion ?? unknown],
+        ["Containers", server.containerdVersion ? `containerd ${server.containerdVersion}` : "Not set up yet"],
+    ] as const;
 }
 
-function ServerDetails({ computeId, server }: { computeId: string; server: ComputeServerModel }) {
+/** What needs doing, in one line: a lost Server, a stopped removal, a health problem, or a measure past its level. */
+const MEASURE_ADVICE: Record<Measure, (name: string) => string> = {
+    cpu: (name) => `Its Apps may slow down: move some to another Server or give ${name} more CPU.`,
+    memory: (name) => `Lower the Apps' memory, or give ${name} more.`,
+    disk: (name) => `Free space or give ${name} a larger disk.`,
+};
+
+type Advice = { tone: "warn" | "danger"; what: string; next?: string };
+
+function advice(
+    server: ComputeServerModel,
+    view: ServerView,
+    levels: UsageLevels,
+    othersUp: boolean,
+    lifecycle?: ComputeNodeLifecycleModel,
+): Advice | undefined {
+    if (view.state === "lost")
+        return {
+            tone: "danger",
+            what: `${server.name} is lost`,
+            next: `${downLine("lost", othersUp)} If it is gone for good, forget it.`,
+        };
+    if (view.state === "offline")
+        return {
+            tone: "warn",
+            what: `Fastploy can't reach ${server.name}`,
+            next: othersUp
+                ? "If it stays quiet, it counts as lost, and its Replicas start on the other Servers."
+                : "If it stays quiet, it counts as lost. No other Server is up to take its Replicas.",
+        };
+    if (lifecycle?.lastError) return { tone: "danger", what: "Removal stopped", next: lifecycle.lastError };
+    if (view.problems.length)
+        return { tone: "warn", what: view.problems.join(", "), next: "Fastploy reports this from the Server's Agent." };
+    const { measure } = serverStatus(view, levels);
+    if (!measure) return undefined;
+    const amount = measure === "cpu" ? undefined : amountOf(server, measure);
+    const used = measure === "disk" ? "full" : "used";
+    return {
+        tone: "warn",
+        what: `${MEASURE_NAMES[measure]} ${view[measure]}% ${used}${amount ? `, ${amount}` : ""}. ${MEASURE_ADVICE[measure](server.name)}`,
+    };
+}
+
+function ServerDrawer({
+    computeId,
+    server,
+    othersUp,
+    levels,
+    lifecycle,
+    terminal,
+    onClose,
+}: {
+    computeId: string;
+    server?: ComputeServerModel;
+    othersUp: boolean;
+    levels: UsageLevels;
+    lifecycle?: ComputeNodeLifecycleModel;
+    terminal?: TerminalServer;
+    onClose: () => void;
+}) {
+    // The drawer slides out with the Server it showed, rather than going blank as it closes.
+    const [shown, setShown] = useState(server);
+    if (server && server !== shown) setShown(server);
     return (
-        <Sheet>
-            <SheetTrigger asChild>
-                <Button variant="outline" size="sm">
-                    Details
-                </Button>
-            </SheetTrigger>
-            <SheetContent size="lg">
-                <SheetHeader>
-                    <SheetTitle>{server.name}</SheetTitle>
-                    <SheetDescription>{serverRolesLabel(server.roles)}</SheetDescription>
-                </SheetHeader>
-                <SheetBody>
-                    <dl className="grid gap-x-6 gap-y-4 md:grid-cols-2">
-                        {getServerDetails(server).map(({ label, value }) => (
-                            <div key={label} className="min-w-0 space-y-1">
-                                <dt className="text-label-12 text-muted-foreground">{label}</dt>
-                                <dd className="break-words font-mono text-copy-13">{value}</dd>
-                            </div>
-                        ))}
-                    </dl>
-                </SheetBody>
-                <SheetFooter className="md:justify-start">
-                    <RemoveServerDialog computeId={computeId} serverName={server.name}>
-                        <Button variant="destructive">Remove Server</Button>
-                    </RemoveServerDialog>
-                </SheetFooter>
+        <Sheet open={server !== undefined} onOpenChange={(open) => !open && onClose()}>
+            <SheetContent className="compute">
+                {shown && (
+                    <ServerDetails
+                        computeId={computeId}
+                        server={shown}
+                        othersUp={othersUp}
+                        levels={levels}
+                        lifecycle={lifecycle}
+                        terminal={terminal}
+                    />
+                )}
             </SheetContent>
         </Sheet>
+    );
+}
+
+function ServerDetails({
+    computeId,
+    server,
+    othersUp,
+    levels,
+    lifecycle,
+    terminal,
+}: {
+    computeId: string;
+    server: ComputeServerModel;
+    othersUp: boolean;
+    levels: UsageLevels;
+    lifecycle?: ComputeNodeLifecycleModel;
+    terminal?: TerminalServer;
+}) {
+    const view = serverView(server);
+    const status = serverStatus(view, levels);
+    const note = advice(server, view, levels, othersUp, lifecycle);
+    const forget = useForgetServer(
+        computeId,
+        server.name,
+        `Removes ${server.name} from this Compute without waiting for it to answer. If the Server comes back, run the cleanup command on it.`,
+    );
+    return (
+        <>
+            <SheetHeader
+                className="items-center"
+                leading={
+                    <span className="mark">
+                        <ProductIcon.server aria-hidden="true" />
+                    </span>
+                }
+                actions={
+                    <span className={cn("status", status.tone === "danger" && "danger-text")}>
+                        <span className={cn("dot", status.tone)} aria-hidden="true" />
+                        {status.text}
+                    </span>
+                }
+            >
+                <SheetTitle className="mono cp-drawer-name">{server.name}</SheetTitle>
+                <SheetDescription>{serverRolesLabel(server.roles)}</SheetDescription>
+            </SheetHeader>
+            <SheetBody className="cp-drawer">
+                {note && (
+                    <div className={cn("cp-notice", note.tone)}>
+                        {note.tone === "danger" ? (
+                            <IconAlertCircle aria-hidden="true" />
+                        ) : (
+                            <IconAlertTriangle aria-hidden="true" />
+                        )}
+                        <div className="grow">
+                            <div className={note.next ? "what" : undefined}>{note.what}</div>
+                            {note.next && <div className="next">{note.next}</div>}
+                        </div>
+                    </div>
+                )}
+                <div className="cp-s-actions">
+                    {terminal && <OpenTerminalButton computeId={computeId} servers={[terminal]} />}
+                    <Button variant="outline" size="sm" asChild>
+                        <Link href="/monitoring">
+                            <ProductIcon.monitoring aria-hidden="true" />
+                            Open in Monitoring
+                        </Link>
+                    </Button>
+                </div>
+                <div className="cp-drawer-sec">
+                    <h3>
+                        Usage <span className="muted">now</span>
+                    </h3>
+                    {server.resources ? (
+                        <div className="cp-usage">
+                            {MEASURES.map((measure) => (
+                                <div key={measure} className="cp-usage-row">
+                                    <MeterRow measure={measure} view={view} levels={levels} />
+                                    <span className="cp-amount">{amountOf(server, measure) ?? ""}</span>
+                                </div>
+                            ))}
+                        </div>
+                    ) : (
+                        <div className="cp-s-none">No usage reported right now</div>
+                    )}
+                </div>
+                <ServerRoleField computeId={computeId} server={server} />
+                <dl className="facts">
+                    {serverFacts(server, view).map(([label, value]) => (
+                        <Fragment key={label}>
+                            <dt>{label}</dt>
+                            <dd>{value}</dd>
+                        </Fragment>
+                    ))}
+                </dl>
+                <div className="cp-danger-row">
+                    {server.forgettable && !server.connected ? (
+                        <>
+                            <span className="grow">Gone for good? Forget it without waiting for it to answer.</span>
+                            <Button variant="destructive" size="sm" onClick={() => void forget()}>
+                                Forget Server
+                            </Button>
+                        </>
+                    ) : (
+                        <>
+                            <span className="grow">Moves its Apps to other Servers, then uninstalls Fastploy.</span>
+                            <RemoveServerDialog computeId={computeId} serverName={server.name}>
+                                <Button variant="destructive" size="sm">
+                                    Remove Server
+                                </Button>
+                            </RemoveServerDialog>
+                        </>
+                    )}
+                </div>
+            </SheetBody>
+        </>
     );
 }

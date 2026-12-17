@@ -25,7 +25,7 @@ vi.mock("../projects/new-project-button", () => ({
     NewProjectButton: () => <button type="button">New Project</button>,
     NewProjectLink: () => <button type="button">Open New Project</button>,
 }));
-vi.mock("../compute/compute-dialogs", () => ({ ConnectComputeDialog: () => <button type="button">Connect</button> }));
+vi.mock("../compute/add-server-link", () => ({ AddServerLink: () => <button type="button">Connect</button> }));
 
 const apps = ["web", "api", "worker"].map((name) => ({
     id: name,

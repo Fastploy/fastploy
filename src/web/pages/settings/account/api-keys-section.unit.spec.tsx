@@ -14,7 +14,7 @@ import { keys } from "@/shared/api/keys";
 import { appContracts } from "@/shared/contracts/app";
 import type { RestApiKeyMetadata } from "@/shared/model/rest-api-key.model";
 import { TooltipProvider } from "@/web/components/ui/tooltip";
-import RestApiKeysCard from "./rest-api-keys-card";
+import ApiKeysSection from "./api-keys-section";
 
 const key = {
     id: "key-1",
@@ -38,7 +38,9 @@ function renderCard(children: ReactNode, api = createTestApi()) {
         api,
         ...render(
             <Routing>
-                <api.wrapper>{children}</api.wrapper>
+                <api.wrapper>
+                    <TooltipProvider>{children}</TooltipProvider>
+                </api.wrapper>
             </Routing>,
         ),
     };
@@ -46,7 +48,7 @@ function renderCard(children: ReactNode, api = createTestApi()) {
 
 it("deletes a key only after its name is entered, then reads the keys again", async () => {
     mocks.ask.mockResolvedValueOnce(undefined);
-    const { api } = renderCard(<RestApiKeysCard apiKeys={[key]} projects={[]} />);
+    const { api } = renderCard(<ApiKeysSection apiKeys={[key]} projects={[]} />);
     api.answer(appContracts.deleteApiKey, undefined);
     const stale = vi.spyOn(api.queryClient, "invalidateQueries");
     const remove = screen.getByRole("button", { name: "Delete API key CI deploy" });
@@ -80,38 +82,34 @@ it("deletes a key only after its name is entered, then reads the keys again", as
 
 it("names the role like the create dialog, and puts the last client in a tooltip", () => {
     renderCard(
-        <TooltipProvider>
-            <RestApiKeysCard
-                apiKeys={[
-                    key,
-                    {
-                        ...key,
-                        id: "key-2",
-                        name: "Agent",
-                        lastUsedAt: new Date(0),
-                        lastUserAgent: "fastploy-cli/0.18.0",
-                    },
-                ]}
-                projects={[]}
-            />
-        </TooltipProvider>,
+        <ApiKeysSection
+            apiKeys={[
+                key,
+                {
+                    ...key,
+                    id: "key-2",
+                    name: "Agent",
+                    lastUsedAt: new Date(0),
+                    lastUserAgent: "fastploy-cli/0.18.0",
+                    expiresAt: new Date("2030-01-02T00:00:00Z"),
+                },
+            ]}
+            projects={[]}
+        />,
     );
-    expect(screen.getAllByText("Deploy only, all Projects")).toHaveLength(2);
-    const lines = screen.getAllByText(
-        (_, element) => element?.tagName === "P" && /used/.test(element.textContent ?? ""),
-    );
-    expect(lines.map(({ textContent }) => textContent)).toEqual([
-        expect.stringMatching(/^Never used · Created \d+ years ago$/),
-        expect.stringMatching(/^Last used \d+ years ago · Created /),
-    ]);
-    // When it was last used shows on hover, in full.
-    expect(lines[1].querySelector("time")?.getAttribute("title")).toBe("1 Jan 1970, 00:00 UTC");
+    // Each key says what it reaches and when it was made.
+    expect(screen.getAllByText("Deploy only, all Projects · Created 1 Jan 1970")).toHaveLength(2);
+    const [, first, second] = screen.getAllByRole("row");
+    expect(first.textContent).toContain("Never");
+    // The client shows on hover of when the key was last used, never in the row itself.
+    const used = screen.getByRole("button", { name: "Last used by fastploy-cli/0.18.0" });
+    expect(second.contains(used)).toBe(true);
+    expect(used.querySelector("time")?.getAttribute("title")).toBe("1 Jan 1970, 00:00 UTC");
     expect(screen.queryByText(/fastploy-cli/)).toBeNull();
-    // Only the words open the client's tooltip, so the time's own title never shows beside it.
-    expect(screen.getByText("Last used").contains(lines[1].querySelector("time"))).toBe(false);
+    expect(second.textContent).toContain("2 Jan 2030");
 });
 
 it("shows an empty state without keys", () => {
-    renderCard(<RestApiKeysCard apiKeys={[]} projects={[]} />);
+    renderCard(<ApiKeysSection apiKeys={[]} projects={[]} />);
     expect(screen.getByText("No API keys yet")).toBeTruthy();
 });

@@ -1,7 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { BuildJobStatus } from "@/shared/model/build-job";
 import BuildStatusBadge from "./build-status-badge";
-import CenteredPage from "./centered-page";
 import { GitCommitCell } from "./git-commit-cell";
 
 function badgeFor(status: BuildJobStatus, deploymentFailed?: boolean) {
@@ -64,30 +63,5 @@ describe("GitCommitCell", () => {
         rerender(<GitCommitCell message="Manual deploy" />);
         expect(screen.getByText("Manual deploy")).toBeTruthy();
         expect(screen.queryByText("0123456")).toBeNull();
-    });
-});
-
-function PageIcon({ className }: { className?: string }) {
-    return <svg className={className} aria-label="Page icon" />;
-}
-
-describe("CenteredPage", () => {
-    it("shows a title and content without a mark or description", () => {
-        const { container } = render(<CenteredPage title="Nothing here">Go back</CenteredPage>);
-        expect(screen.getByRole("heading", { name: "Nothing here" })).toBeTruthy();
-        expect(screen.getByText("Go back")).toBeTruthy();
-        expect(container.querySelector(".size-12")).toBeNull();
-        expect(container.querySelector("p")).toBeNull();
-    });
-
-    it("draws the icon in the mark, and prefers a custom mark over it", () => {
-        const { rerender } = render(
-            <CenteredPage title="Invite" description="Join the team" icon={PageIcon} className="custom" />,
-        );
-        expect(screen.getByLabelText("Page icon").getAttribute("class")).toBe("size-5");
-        expect(screen.getByText("Join the team")).toBeTruthy();
-        rerender(<CenteredPage title="Invite" icon={PageIcon} mark={<span>Logo</span>} />);
-        expect(screen.getByText("Logo")).toBeTruthy();
-        expect(screen.queryByLabelText("Page icon")).toBeNull();
     });
 });

@@ -13,13 +13,23 @@ export default function AcceptButton() {
     const [pending, setPending] = useState(false);
     const token = useFragmentToken();
 
-    if (token === undefined) return <Button disabled>Loading invitation…</Button>;
+    if (token === undefined)
+        return (
+            <Button disabled className="w-full">
+                Loading invitation…
+            </Button>
+        );
     if (!token)
-        return <p className="text-copy-13 text-danger">This invitation link is incomplete. Ask for a new one.</p>;
+        return (
+            <p className="danger-text text-copy-13" role="alert">
+                This invitation link is incomplete. Ask for a new one.
+            </p>
+        );
 
     return (
-        <div className="flex w-full flex-col gap-2">
+        <div className="pb-stack">
             <Button
+                className="w-full"
                 disabled={pending}
                 onClick={Actions.handler(async () => {
                     setPending(true);

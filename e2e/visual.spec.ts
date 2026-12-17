@@ -20,7 +20,8 @@ type Viewport = (typeof VIEWPORTS)[number]["name"];
 
 type Screen = {
     name: string;
-    role: Role;
+    /** Whose session opens the screen; a visitor has none. */
+    role: Role | "visitor";
     path: (seed: SeedData) => string;
     /** What shows once the screen has its data, so the screenshot never catches a skeleton. */
     ready: (page: Page, seed: SeedData, viewport: Viewport) => Locator[];
@@ -73,7 +74,7 @@ const screens: Screen[] = [
         name: "compute",
         role: "owner",
         path: () => "/compute",
-        ready: (page) => [page.getByText("2 Environments · 2 Apps")],
+        ready: (page) => [page.getByRole("link", { name: "Add a Server" })],
     },
     {
         name: "backups",
@@ -105,7 +106,7 @@ const screens: Screen[] = [
         name: "settings-integrations",
         role: "owner",
         path: () => "/settings/integrations",
-        ready: (page) => [page.getByText("Where Backups and each Compute's images are stored.")],
+        ready: (page) => [page.getByText("No Storage Connections", { exact: true })],
     },
     {
         name: "settings-cli",
@@ -118,6 +119,25 @@ const screens: Screen[] = [
         role: "operator",
         path: () => "/operator",
         ready: (page) => [page.getByRole("heading", { name: "Platform", exact: true })],
+    },
+    { name: "docs-home", role: "owner", path: () => "/docs", ready: (page) => [heading(page, "Docs")] },
+    {
+        name: "docs-page",
+        role: "owner",
+        path: () => "/docs/domains",
+        // The pager comes with the page's Markdown, so the whole page has arrived.
+        ready: (page) => [page.getByRole("link", { name: "Next The CLI" })],
+    },
+    // The docs as a visitor reads them: the slim header with sign in, outside the product's frame.
+    { name: "docs-visitor-home", role: "visitor", path: () => "/docs", ready: (page) => [heading(page, "Docs")] },
+    {
+        name: "docs-visitor-page",
+        role: "visitor",
+        path: () => "/docs/domains",
+        ready: (page) => [
+            page.getByRole("link", { name: "Next The CLI" }),
+            page.getByRole("link", { name: "Sign in" }),
+        ],
     },
     {
         name: "component-gallery",
@@ -155,7 +175,10 @@ for (const viewport of VIEWPORTS) {
 
         for (const screen of screens) {
             test.describe(() => {
-                test.use({ storageState: storageStateOf(screen.role) });
+                test.use({
+                    storageState:
+                        screen.role === "visitor" ? { cookies: [], origins: [] } : storageStateOf(screen.role),
+                });
 
                 test(screen.name, async ({ page, seed }, testInfo) => {
                     await page.clock.install({ time: SEEDED_AT });
@@ -171,7 +194,7 @@ for (const viewport of VIEWPORTS) {
                         fullPage: true,
                         mask: [
                             page.getByText(/^svc-[0-9a-f-]{36}$/),
-                            page.locator("pre", { hasText: /127\.0\.0\.1:\d+/ }),
+                            page.locator("pre, code", { hasText: /127\.0\.0\.1:\d+/ }),
                         ],
                     });
                 });

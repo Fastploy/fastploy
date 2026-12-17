@@ -1,5 +1,6 @@
 import { startTransition, useActionState } from "react";
 import { Button } from "@/web/components/ui/button";
+import { Loader } from "@/web/components/ui/loader";
 import { authClient } from "@/web/lib/auth-client";
 
 const FAILED = "Couldn't accept the invitation. Try again.";
@@ -24,11 +25,16 @@ export default function AcceptInvitationClient({ invitationId }: { invitationId:
     // After joining, the button stays disabled while the browser leaves the page.
     const busy = pending || state.joined;
     return (
-        <div className="space-y-3">
-            <Button className="w-full" disabled={busy} onClick={() => startTransition(accept)}>
+        <div className="pb-stack">
+            {state.error && (
+                <p className="pb-error" role="alert">
+                    {state.error}
+                </p>
+            )}
+            <Button size="lg" disabled={busy} onClick={() => startTransition(accept)}>
+                {busy && <Loader tone="ink" />}
                 {busy ? "Joining…" : "Accept invitation"}
             </Button>
-            {state.error && <p className="text-sm text-destructive">{state.error}</p>}
         </div>
     );
 }

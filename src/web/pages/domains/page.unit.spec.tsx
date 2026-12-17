@@ -1,7 +1,8 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { createTestApi } from "@/__tests__/api-test-client";
 import { createTestRouter } from "@/__tests__/router-test.utils";
+import { ApiProblem } from "@/shared/api/problem";
 import { appContracts } from "@/shared/contracts/app";
 import { domainContracts } from "@/shared/contracts/app/domains";
 
@@ -92,4 +93,62 @@ it("shows No access to someone who does not manage Domains", async () => {
     render(<DomainsPage />, { wrapper: withRouting(api) });
     await waitFor(() => expect(screen.getByText("No access")).toBeTruthy());
     expect(api.calls.some(({ contract }) => contract === domainContracts.listDomains)).toBe(false);
+});
+
+it("sums the Domains up under the title: how many, how many are not connected yet, and whether Cloudflare is connected", async () => {
+    const api = createTestApi();
+    api.answer(appContracts.getMe, me(true));
+    const waiting = { ...row("waiting.test", false), status: "PENDING" };
+    api.answer(domainContracts.listDomains, {
+        domains: [row("example.com", false), waiting],
+        builtIn: [],
+        computes: [{ id: "compute-1", name: "Production" }],
+        offerCloudflare: "add",
+    });
+    api.answer(domainContracts.checkDomains, [row("example.com", false), waiting]);
+    api.answer(appContracts.listProjects, { projects: [], computes: [] });
+    api.answer(appContracts.listAlerts, []);
+    render(<DomainsPage />, { wrapper: withRouting(api) });
+    expect(await screen.findByText("2 Domains")).toBeTruthy();
+    expect(screen.getByText("0 App domains")).toBeTruthy();
+    expect(screen.getByText("1 not connected yet")).toBeTruthy();
+    expect(screen.getByText("Cloudflare connected")).toBeTruthy();
+});
+
+it("says what every App has anyway while there are no Domains", async () => {
+    const api = createTestApi();
+    api.answer(appContracts.getMe, me(true));
+    const listing = {
+        domains: [],
+        builtIn: [{ computeId: "compute-1", name: "acme.fastploy.test", appDomains: [] }],
+        computes: [{ id: "compute-1", name: "Production" }],
+        offerCloudflare: null,
+    };
+    api.answer(domainContracts.listDomains, listing);
+    api.answer(domainContracts.checkDomains, []);
+    api.answer(appContracts.listProjects, { projects: [], computes: [] });
+    api.answer(appContracts.listAlerts, []);
+    render(<DomainsPage />, { wrapper: withRouting(api) });
+    expect(await screen.findByText("Every web App also has a generated domain")).toBeTruthy();
+    expect(screen.queryByText("Cloudflare connected")).toBeNull();
+});
+
+it("still lists the Domains when the Projects fail to load, and says what is missing", async () => {
+    const api = createTestApi();
+    api.answer(appContracts.getMe, me(true));
+    api.answer(domainContracts.listDomains, {
+        domains: [row("example.com", false)],
+        builtIn: [],
+        computes: [{ id: "compute-1", name: "Production" }],
+        offerCloudflare: null,
+    });
+    api.answer(domainContracts.checkDomains, [row("example.com", false)]);
+    api.answer(appContracts.listProjects, new ApiProblem(500, { detail: "Database unavailable" }));
+    api.answer(appContracts.listAlerts, []);
+    render(<DomainsPage />, { wrapper: withRouting(api) });
+    expect(await screen.findByText(/couldn't load your Projects/)).toBeTruthy();
+    expect(screen.getByText("example.com: checked")).toBeTruthy();
+    api.answer(appContracts.listProjects, { projects: [], computes: [] });
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(screen.queryByText(/couldn't load your Projects/)).toBeNull());
 });

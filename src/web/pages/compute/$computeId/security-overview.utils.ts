@@ -84,3 +84,78 @@ export function sshRuleNote(
     const silent = covered.every((server) => server.openTcpPorts !== null && !server.openTcpPorts.includes(SSH_PORT));
     return `SSH is off on ${where}${silent ? ", so nothing answers on port 22" : ""}.`;
 }
+
+const severityOrder = ["critical", "high", "medium", "low"] as const;
+
+/** "1 high finding and 4 more on 3 Servers": the worst severity first, then how far the rest reach. */
+export function summaryLine(
+    view: { state: string | null; counts: Record<(typeof severityOrder)[number], number> },
+    servers: Server[],
+) {
+    if (servers.length === 0) return "No Servers yet";
+    const reported = servers.filter((server) => server.status === "REPORTED").length;
+    if (view.state === null || reported === 0) return "Waiting for the first reports";
+    const total = severityOrder.reduce((sum, severity) => sum + view.counts[severity], 0);
+    const reach = plural(servers.filter((server) => server.findings.length > 0).length || reported, "Server");
+    // Only the Servers that reported can be said to have nothing to fix.
+    if (total === 0)
+        return reported === servers.length
+            ? `Nothing to fix on ${plural(reported, "Server")}`
+            : `Nothing to fix on ${reported} of ${plural(servers.length, "Server")}`;
+    const worst = severityOrder.find((severity) => view.counts[severity] > 0) ?? "low";
+    const count = view.counts[worst];
+    const rest = total - count;
+    return `${count} ${worst} ${count === 1 ? "finding" : "findings"}${rest > 0 ? ` and ${rest} more` : ""} on ${reach}`;
+}
+
+/** Every port the outside scans reached on any Server, lowest first; null before any scan. */
+export function openPorts(servers: Server[]): number[] | null {
+    const scanned = servers.filter((server) => server.openTcpPorts !== null);
+    if (scanned.length === 0) return null;
+    return [...new Set(scanned.flatMap((server) => server.openTcpPorts ?? []))].sort((a, b) => a - b);
+}
+
+/** What the open ports were counted on: every Server, or "on 1 of 3 Servers" while some aren't scanned yet. */
+export function scanReach(servers: Server[]) {
+    const scanned = servers.filter((server) => server.openTcpPorts !== null).length;
+    return scanned === servers.length ? undefined : `on ${scanned} of ${plural(servers.length, "Server")}`;
+}
+
+const sshWords: Record<ServerSshState, string> = {
+    OFF: "Off",
+    KEYS_ONLY: "Keys only",
+    PASSWORDS: "Passwords",
+    PASSWORDS_KEPT: "Passwords kept",
+};
+
+/** What SSH does on most Servers that reported, and on how many: "Keys only", "on 3 Servers". */
+export function sshStat(servers: Server[]): { value: string; context: string } {
+    const reported = servers.filter((server) => server.ssh !== null);
+    if (reported.length === 0) return { value: "Not reported", context: "Waiting for the reports" };
+    const counts = new Map<ServerSshState, number>();
+    for (const { ssh } of reported) if (ssh) counts.set(ssh, (counts.get(ssh) ?? 0) + 1);
+    const [state, count] = [...counts].sort((a, b) => b[1] - a[1])[0];
+    const context =
+        count === servers.length
+            ? `on ${plural(count, "Server")}`
+            : `on ${count} of ${plural(servers.length, "Server")}`;
+    return { value: sshWords[state], context };
+}
+
+function plural(count: number, noun: string) {
+    return `${count} ${noun}${count === 1 ? "" : "s"}`;
+}
+
+/**
+ * A remedy that ends in one command, as "Run `timedatectl set-ntp true`." or "Check them with `systemctl status`.":
+ * the sentence before it ("Run this", "Check them") and the command, so the command shows in a field to copy. Any
+ * other remedy stays a sentence.
+ */
+export function remedyCommand(remedy: string): { lead: string; command: string } | null {
+    const parts = remedy.split("`");
+    if (parts.length !== 3 || !/^\.?$/.test(parts[2].trim()) || parts[1].trim() === "") return null;
+    const before = parts[0].trim();
+    if (before === "Run") return { lead: "Run this", command: parts[1] };
+    if (before.endsWith(" with")) return { lead: before.slice(0, -" with".length), command: parts[1] };
+    return null;
+}

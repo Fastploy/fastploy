@@ -1,47 +1,34 @@
+import { IconCircleCheck, IconKey, IconRefresh, IconServer } from "@tabler/icons-react";
 import { useState } from "react";
 import { securityContracts } from "@/shared/contracts/app/security";
 import type { ComputeLockdownView, Lockdown, ServerLockdownStatus } from "@/shared/model/compute-lockdown.model";
 import type { ComputeSecurityView } from "@/shared/model/server-security.model";
 import { RelativeTime } from "@/web/components/custom/relative-time";
+import { StatusWord } from "@/web/components/custom/status-word";
+import type { WordTone } from "@/web/components/custom/status-word.utils";
 import { UnsavedChangesFooter } from "@/web/components/custom/unsaved-changes-footer";
 import { Button } from "@/web/components/ui/button";
-import { Card, CardContent } from "@/web/components/ui/card";
-import { ListRow, ListRowGroup } from "@/web/components/ui/list-row";
-import { StatusBadge } from "@/web/components/ui/status-badge";
+import { HelpHint } from "@/web/components/ui/help-hint";
+import { SegmentedControl, SegmentedControlItem } from "@/web/components/ui/segmented-control";
 import { useConfirmDialog } from "@/web/lib/states/zustand.states";
 import { Actions } from "@/web/lib/utils/actions.utils";
-import { cn } from "@/web/lib/utils/utils";
+import { SecuritySection } from "./security-layout";
 import { sshSummary } from "./security-overview.utils";
 import { useComputeSecurity, useSecurityChange } from "./security-queries";
 
 const WATCH_MS = 2 * 60_000;
 
 const lockdownOptions: { value: Lockdown; title: string; description: string }[] = [
-    {
-        value: "STANDARD",
-        title: "Standard",
-        description: "Firewall on, SSH keys only, safe network defaults.",
-    },
-    {
-        value: "STRICT",
-        title: "Strict",
-        description: "Standard, plus SSH off.",
-    },
-    {
-        value: "OFF",
-        title: "Off",
-        description: "Servers keep their own settings.",
-    },
+    { value: "OFF", title: "Off", description: "Servers keep their own settings." },
+    { value: "STANDARD", title: "Standard", description: "Firewall on, SSH keys only, safe network defaults." },
+    { value: "STRICT", title: "Strict", description: "Standard, plus SSH off." },
 ];
 
-const statusBadges: Record<
-    ServerLockdownStatus["status"],
-    { label: string; tone: "success" | "neutral" | "destructive" }
-> = {
-    APPLIED: { label: "Applied", tone: "success" },
-    APPLYING: { label: "Applying", tone: "neutral" },
-    FAILED: { label: "Failed", tone: "destructive" },
-    UPDATE_AGENT: { label: "Waiting for Fastploy OS update", tone: "neutral" },
+const statusBadges: Record<ServerLockdownStatus["status"], { label: string; tone: WordTone }> = {
+    APPLIED: { label: "Applied", tone: "ok" },
+    APPLYING: { label: "Applying", tone: "warn" },
+    FAILED: { label: "Failed", tone: "danger" },
+    UPDATE_AGENT: { label: "Waiting for Fastploy OS update", tone: "off" },
 };
 
 export default function LockdownSettings({
@@ -83,88 +70,111 @@ export default function LockdownSettings({
     };
 
     return (
-        <Card>
-            <CardContent className="space-y-6">
-                <fieldset className="grid gap-3 lg:grid-cols-3">
-                    <legend className="sr-only">Lockdown</legend>
+        <SecuritySection
+            id="lockdown"
+            title="Lockdown"
+            actions={
+                view.servers.length > 0 && (
+                    <Button
+                        variant="ghost"
+                        size="sm"
+                        disabled={pending}
+                        onClick={Actions.handler(async () => {
+                            await reapply.run({ params: { computeId } }, "Lockdown re-applied");
+                            watch();
+                        })}
+                    >
+                        <IconRefresh />
+                        Re-apply
+                    </Button>
+                )
+            }
+        >
+            <div className="cp-lock-pick">
+                <SegmentedControl
+                    aria-label="Lockdown"
+                    value={selected}
+                    onValueChange={(value) =>
+                        setSelected(lockdownOptions.find((option) => option.value === value)?.value ?? view.lockdown)
+                    }
+                >
                     {lockdownOptions.map((option) => (
-                        <label
-                            key={option.value}
-                            className={cn(
-                                "cursor-pointer rounded-lg border p-4 transition-colors duration-fast hover:bg-surface-hover has-[:focus-visible]:shadow-ring-hover",
-                                selected === option.value &&
-                                    "border-foreground/40 bg-surface-hover shadow-ring-selected",
-                            )}
-                        >
-                            <input
-                                type="radio"
-                                name="lockdown"
-                                value={option.value}
-                                checked={selected === option.value}
-                                onChange={() => setSelected(option.value)}
-                                className="sr-only"
-                            />
-                            <span className="flex items-center gap-2 text-label-14 text-foreground">
-                                {option.title}
-                                {option.value === "STANDARD" && <StatusBadge size="sm">Recommended</StatusBadge>}
-                            </span>
-                            <span className="mt-2 block text-copy-13 text-muted-foreground">{option.description}</span>
-                        </label>
+                        <SegmentedControlItem key={option.value} value={option.value}>
+                            {option.title}
+                        </SegmentedControlItem>
                     ))}
-                </fieldset>
-                {view.servers.length > 0 && (
-                    <div className="space-y-3">
-                        <div className="flex items-center justify-between gap-3">
-                            <p className="text-label-13 text-foreground">Servers</p>
-                            <Button
-                                variant="outline"
-                                size="sm"
-                                disabled={pending}
-                                onClick={Actions.handler(async () => {
-                                    await reapply.run({ params: { computeId } }, "Lockdown re-applied");
-                                    watch();
-                                })}
-                            >
-                                Re-apply
-                            </Button>
-                        </div>
-                        {ssh && <p className="text-copy-13 text-muted-foreground">{ssh}</p>}
-                        <ListRowGroup>
-                            {view.servers.map((server) => (
-                                <ServerStatusRow key={server.nodeId} server={server} />
-                            ))}
-                        </ListRowGroup>
-                    </div>
-                )}
-            </CardContent>
+                </SegmentedControl>
+                <span className="cp-lock-say">
+                    {lockdownOptions.find((option) => option.value === selected)?.description}
+                    {selected === "STANDARD" && <span className="chip chip-plain">Recommended</span>}
+                    <HelpHint label="About lockdown">
+                        Hardening for every Server's operating system. Strict also turns SSH off, so reach the Servers
+                        another way, like Tailscale.
+                    </HelpHint>
+                </span>
+            </div>
+            <LockdownLines servers={view.servers} ssh={ssh} />
             <UnsavedChangesFooter dirty={selected !== view.lockdown} onDiscard={() => setSelected(view.lockdown)}>
                 <Button disabled={pending} onClick={Actions.handler(save)}>
                     Save
                 </Button>
             </UnsavedChangesFooter>
-        </Card>
+        </SecuritySection>
     );
 }
 
-function ServerStatusRow({ server }: { server: ServerLockdownStatus }) {
-    const badge = statusBadges[server.status];
+/** How the Servers applied the lockdown: one line for those that did, one for each that did not. */
+function LockdownLines({ servers, ssh }: { servers: ServerLockdownStatus[]; ssh: string | undefined }) {
+    const applied = servers.filter((server) => server.status === "APPLIED");
+    const others = servers.filter((server) => server.status !== "APPLIED");
+    const latest = applied
+        .map((server) => server.at)
+        .filter((at): at is string => at !== null)
+        .sort()
+        .at(-1);
+    if (servers.length === 0 && !ssh) return null;
     return (
-        <ListRow density="comfortable" className="items-start">
-            <div className="min-w-0 flex-1 space-y-1">
-                <p className="truncate font-mono text-copy-13 text-foreground">{server.name}</p>
-                {server.error && <p className="text-copy-13 text-danger">{server.error}</p>}
-                {server.sshPasswordKept && (
-                    <p className="text-copy-13 text-muted-foreground">
-                        SSH still accepts passwords: no account has an SSH key yet.
-                    </p>
-                )}
-            </div>
-            {server.at && server.status !== "APPLYING" && (
-                <RelativeTime at={server.at} className="text-copy-13 text-muted-foreground" />
+        <div className="cp-quiet-lines">
+            {applied.length > 0 && (
+                <div>
+                    <IconCircleCheck aria-hidden="true" />
+                    <span>
+                        <StatusWord tone="ok">{statusBadges.APPLIED.label}</StatusWord> on{" "}
+                        {others.length === 0 ? "every Server" : applied.map((server) => server.name).join(", ")}
+                        {latest && (
+                            <>
+                                {" · "}
+                                <RelativeTime at={latest} />
+                            </>
+                        )}
+                    </span>
+                </div>
             )}
-            <StatusBadge tone={badge.tone} busy={server.status === "APPLYING"}>
-                {badge.label}
-            </StatusBadge>
-        </ListRow>
+            {others.map((server) => (
+                <div key={server.nodeId}>
+                    <IconServer aria-hidden="true" />
+                    <span className="mono">{server.name}</span>
+                    <StatusWord tone={statusBadges[server.status].tone}>{statusBadges[server.status].label}</StatusWord>
+                    {server.error && <span className="text-danger-text">{server.error}</span>}
+                </div>
+            ))}
+            {servers
+                .filter((server) => server.sshPasswordKept)
+                .map((server) => (
+                    <div key={`${server.nodeId}-ssh`}>
+                        <IconKey aria-hidden="true" />
+                        <span>
+                            <span className="mono">{server.name}</span>: SSH still accepts passwords: no account has an
+                            SSH key yet.
+                        </span>
+                    </div>
+                ))}
+            {ssh && (
+                <div>
+                    <IconKey aria-hidden="true" />
+                    <span>{ssh}</span>
+                </div>
+            )}
+        </div>
     );
 }

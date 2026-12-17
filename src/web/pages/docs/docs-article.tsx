@@ -1,30 +1,12 @@
-import { IconMarkdown } from "@tabler/icons-react";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
 import BreadcrumbSetter from "@/web/components/breadcrumbs-setter";
+import RetryNotice from "@/web/components/custom/retry-notice";
 import { Link } from "@/web/components/ui/link";
-import { type DocsHeading, renderMarkdown } from "./docs-markdown";
+import { docsPageIcon } from "./docs-icons";
+import { renderMarkdown } from "./docs-markdown";
+import { DocsMenu, DocsToc, useReadingHeading } from "./docs-nav";
 import { DOCS_PAGES, type DocsPage, docsPath } from "./docs-pages";
-
-function OnThisPage({ headings }: { headings: DocsHeading[] }) {
-    if (headings.length < 2) return null;
-    return (
-        <aside className="hidden desktop:block">
-            <div className="sticky top-20 space-y-2">
-                <p className="text-label-12 text-tertiary">On this page</p>
-                {headings.map((heading) => (
-                    <a
-                        key={heading.id}
-                        href={`#${heading.id}`}
-                        className="block text-label-13 text-muted-foreground transition-colors duration-fast hover:text-foreground"
-                    >
-                        {heading.text}
-                    </a>
-                ))}
-            </div>
-        </aside>
-    );
-}
 
 function Pager({ page }: { page: DocsPage }) {
     const index = DOCS_PAGES.indexOf(page);
@@ -33,17 +15,11 @@ function Pager({ page }: { page: DocsPage }) {
         { page: DOCS_PAGES[index + 1], label: "Next" },
     ];
     return (
-        <nav aria-label="Pages" className="mt-16 grid gap-3 border-t pt-6 md:grid-cols-2">
+        <nav aria-label="Previous and next" className="dc-foot">
             {neighbours.map(({ page: neighbour, label }) =>
                 neighbour ? (
-                    <Link
-                        key={label}
-                        href={docsPath(neighbour.slug)}
-                        aria-label={`${label}: ${neighbour.title}`}
-                        className="rounded-lg border px-4 py-3 transition-colors duration-fast last:text-right hover:bg-surface-hover"
-                    >
-                        <span className="block text-label-12 text-tertiary">{label}</span>
-                        <span className="text-heading-14">{neighbour.title}</span>
+                    <Link key={label} href={docsPath(neighbour.slug)} className={label === "Next" ? "next" : undefined}>
+                        <small>{label}</small> <b>{neighbour.title}</b>
                     </Link>
                 ) : (
                     <span key={label} />
@@ -60,38 +36,57 @@ async function fetchDocsMarkdown(slug: string) {
     return response.text();
 }
 
-/** One page of the docs, for people, with a link to the same page as Markdown for agents. */
+/**
+ * One page of the docs: the nav of every page beside it, with this page's sections under its name, and the page's
+ * group above its title.
+ */
 export function DocsArticle({ page }: { page: DocsPage }) {
-    const { data: markdown } = useQuery({
+    const {
+        data: markdown,
+        isError,
+        refetch,
+    } = useQuery({
         queryKey: ["docs", page.slug],
         queryFn: () => fetchDocsMarkdown(page.slug),
         staleTime: Number.POSITIVE_INFINITY,
     });
     useEffect(() => {
-        document.title = page.slug === "index" ? "Fastploy docs" : `${page.title} · Fastploy docs`;
+        document.title = `${page.title} · Fastploy docs`;
     }, [page]);
-    if (markdown === undefined) return null;
-    const { title, body, headings } = renderMarkdown(markdown);
-    const crumbs = page.slug === "index" ? [{ name: "Docs" }] : [{ name: "Docs", url: "/docs" }, { name: page.title }];
+    const rendered = useMemo(() => (markdown === undefined ? undefined : renderMarkdown(markdown)), [markdown]);
+    // A link to a section arrives before the section does: once the page is in, its section is brought into view.
+    useEffect(() => {
+        const id = rendered && decodeURIComponent(window.location.hash.slice(1));
+        if (id) document.getElementById(id)?.scrollIntoView();
+    }, [rendered]);
+    const headings = useMemo(() => rendered?.headings ?? [], [rendered]);
+    const reading = useReadingHeading(headings);
+    const crumbs = useMemo(() => [{ name: "Docs", url: "/docs" }, { name: page.title }], [page]);
+    const Icon = docsPageIcon(page);
     return (
-        <div className="desktop:grid desktop:grid-cols-[minmax(0,1fr)_11rem] desktop:gap-12">
+        <div className="docs dc-article">
             <BreadcrumbSetter items={crumbs} />
-            <article className="min-w-0 max-w-[44rem]">
-                <header className="mb-8 border-b pb-6">
-                    <h1 className="text-heading-32">{title}</h1>
-                    <p className="mt-2 text-copy-16 text-muted-foreground">{page.description}</p>
-                    <a
-                        href={`/docs/${page.slug}.md`}
-                        className="mt-4 inline-flex items-center gap-2 text-label-13 text-muted-foreground transition-colors duration-fast hover:text-foreground"
-                    >
-                        <IconMarkdown className="size-4" aria-hidden />
-                        This page as Markdown, for agents
-                    </a>
-                </header>
-                {body}
-                <Pager page={page} />
+            {/* The nav comes with the page's sections, so they never push the pages below them down. */}
+            {rendered && <DocsToc current={page} headings={headings} reading={reading} />}
+            <article className="dc-prose">
+                <DocsMenu current={page} />
+                <div className="dc-kicker">
+                    <Icon aria-hidden />
+                    {page.group}
+                </div>
+                {/* The nav's name for the page, so the title stands before the page's Markdown arrives. */}
+                <h1>{page.title}</h1>
+                {isError && !rendered && <RetryNotice message="This page didn't load." onRetry={refetch} />}
+                {rendered && (
+                    <>
+                        <div className="dc-copy">
+                            {rendered.lead && <p className="dc-lead">{rendered.lead}</p>}
+                            {rendered.body}
+                        </div>
+                        <Pager page={page} />
+                    </>
+                )}
             </article>
-            <OnThisPage headings={headings} />
         </div>
     );
 }

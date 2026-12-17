@@ -1,4 +1,4 @@
-import { Outlet, useLocation, useRouteContext } from "@tanstack/react-router";
+import { Outlet, useLocation, useMatches, useRouteContext } from "@tanstack/react-router";
 import { Suspense } from "react";
 import AppLiveStatusProvider from "@/web/components/custom/app-live-status-provider";
 import { ConfirmDialog } from "@/web/components/custom/confirm-dialog";
@@ -7,11 +7,13 @@ import { GenericDialog } from "@/web/components/custom/generic-dialog";
 import { InputDialog } from "@/web/components/custom/input-dialog";
 import { PageSkeleton } from "@/web/components/custom/page-header";
 import PageViewport from "@/web/components/custom/page-viewport";
+import { PublicPage } from "@/web/components/custom/public-page";
 import TimeZoneProvider from "@/web/components/custom/time-zone-provider";
 import { Toaster } from "@/web/components/ui/sonner";
 import { TooltipProvider } from "@/web/components/ui/tooltip";
 import type { DashboardClients } from "@/web/lib/api/dashboard-clients";
 import { AppProviders, useSignedIn } from "@/web/lib/app-providers";
+import { useSignedInGuess } from "@/web/lib/hooks/use-signed-in-guess";
 import { documentCookies, readSidebarPrefs, readTimeZonePrefs } from "@/web/lib/utils/browser-prefs.utils";
 import { AppFrame } from "./shell/app-frame";
 import { BreadcrumbsGenerator } from "./shell/breadcrumbs-generator";
@@ -31,14 +33,27 @@ function Page() {
  * Pages reached before a session exists, as the server lists them (src/api/host/sign-in-redirect.ts). The server sends
  * anyone without a session cookie from any other page to sign-in, so another page almost always opens signed in.
  */
-const PUBLIC_PAGES = /^\/(auth|accept-invitation|route-auth|docs)(\/|$)/;
+const PUBLIC_PAGES = /^\/(auth|accept-invitation|route-auth|docs)(?:\/|$)/;
 
-/** The frame for someone signed in; a visitor sees the page alone, such as sign-in or the docs. */
+/**
+ * The frame for someone signed in; a visitor sees the page alone, such as sign-in or the docs. A standalone page (sign-in,
+ * a CLI login, an invitation) is alone for everyone, and shows at once: its ground and footer stand while its code and
+ * `/me` load, so its card arriving moves nothing.
+ */
 function Frame() {
     const signedIn = useSignedIn();
+    const guess = useSignedInGuess(signedIn);
     const pathname = useLocation({ select: (location) => location.pathname });
+    const standalone = useMatches({ select: (matches) => matches.some((match) => match.staticData?.standalone) });
+    if (standalone)
+        return (
+            <Suspense fallback={<PublicPage />}>
+                <Outlet />
+            </Suspense>
+        );
+    const publicPage = PUBLIC_PAGES.exec(pathname)?.[1];
     // While /me answers, a dashboard page already stands in its frame, so nothing moves when it arrives.
-    if (signedIn === undefined && !PUBLIC_PAGES.test(pathname))
+    if (signedIn === undefined && !publicPage)
         return (
             <AppFrame prefs={readSidebarPrefs(documentCookies())} sidebar={null}>
                 <header className="topbar" />
@@ -47,7 +62,15 @@ function Frame() {
                 </PageViewport>
             </AppFrame>
         );
-    if (signedIn === undefined) return <PageSkeleton />;
+    // The docs read the same signed in or not, so they paint at once, in the frame they will most likely end in.
+    if (signedIn === undefined && publicPage === "docs" && guess)
+        return (
+            <AppFrame prefs={readSidebarPrefs(documentCookies())} sidebar={null}>
+                <header className="topbar" />
+                <Page />
+            </AppFrame>
+        );
+    // Every other public page stands alone (`standalone`); what is left reads as a visitor until `/me` says otherwise.
     if (!signedIn)
         return (
             <main className="flex min-h-svh min-w-0 flex-col">

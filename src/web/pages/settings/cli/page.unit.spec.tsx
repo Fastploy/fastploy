@@ -20,7 +20,12 @@ it("installs the CLI from this Fastploy and logs in to it, with the key under AP
 
     const login = screen.getByRole("region", { name: "Log in" });
     expect(within(login).getByText(`fastploy login --url ${window.location.origin}`)).toBeTruthy();
-    expect(within(login).getByRole("link", { name: "API keys" }).getAttribute("href")).toBe("/settings/api-keys");
+    expect(within(login).getByRole("link", { name: "API keys" }).getAttribute("href")).toBe(
+        "/settings/account#api-keys",
+    );
+    expect(within(login).getByRole("link", { name: "Manage API keys" }).getAttribute("href")).toBe(
+        "/settings/account#api-keys",
+    );
 });
 
 it("lists the main commands and links to every one", () => {
@@ -31,4 +36,12 @@ it("lists the main commands and links to every one", () => {
     expect(within(commands).getByRole("link", { name: "All commands" }).getAttribute("href")).toBe(
         "/docs/cli-reference",
     );
+});
+
+it("copies each main command, and points coding agents at the secret handoff", () => {
+    render(<CliPage />, { wrapper: createTestRouter("/settings/cli").wrapper });
+    const commands = screen.getByRole("region", { name: "Commands" });
+    expect(within(commands).getByRole("button", { name: "Copy rollback command" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "CLI reference" }).getAttribute("href")).toBe("/docs/cli-reference");
+    expect(screen.getByText("fastploy env request")).toBeTruthy();
 });

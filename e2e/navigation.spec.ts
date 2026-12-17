@@ -70,7 +70,7 @@ test.describe("the command palette", () => {
 
     test("letter shortcuts turn off under Account, and ⌘K still opens the palette", async ({ page }) => {
         await page.goto("/settings/account");
-        const toggle = page.getByRole("switch", { name: /Letter shortcuts/ });
+        const toggle = page.getByRole("switch", { name: "Keyboard shortcuts" });
         await expect(toggle).toBeChecked();
         await toggle.click();
         await expect(toggle).not.toBeChecked();

@@ -6,25 +6,18 @@ vi.mock("sonner", () => ({ toast: { success: mocks.success, error: mocks.error }
 import { createTestApi } from "@/__tests__/api-test-client";
 import { ApiProblem } from "@/shared/api/problem";
 import { appContracts } from "@/shared/contracts/app";
-import type { TeamMember as UserExtended, TeamGroup as UserGroupExtended } from "@/shared/contracts/app/team";
+import type { TeamGroup as UserGroupExtended } from "@/shared/contracts/app/team";
 import UserEditOverlay from "./user-edit-overlay";
 
 const groups = [
     { id: "group-1", name: "Developers" },
     { id: "group-member", name: "Member" },
 ] as UserGroupExtended[];
-const member = {
-    id: "user-1",
-    email: "member@example.com",
-    organizationRole: "member",
-    userGroupId: "group-1",
-} as UserExtended;
-
 let api = createTestApi();
 
-const open = (user?: UserExtended) => {
+const open = () => {
     render(
-        <UserEditOverlay user={user} userGroups={groups}>
+        <UserEditOverlay userGroups={groups}>
             <button type="button">Open</button>
         </UserEditOverlay>,
         { wrapper: api.wrapper },
@@ -79,20 +72,6 @@ describe("UserEditOverlay", () => {
         fireEvent.click(screen.getByRole("combobox", { name: "Access" }));
         const options = (await screen.findAllByRole("option")).map((option) => option.textContent);
         expect(options).toEqual(["Admin", "Member", "Developers"]);
-    });
-
-    it("edits an existing member's access with a locked email", async () => {
-        open(member);
-        expect(screen.getByRole("dialog", { name: "Edit member" })).toBeTruthy();
-        const email = screen.getByRole("textbox", { name: "Email" }) as HTMLInputElement;
-        expect(email.value).toBe("member@example.com");
-        expect(email.disabled).toBe(true);
-        expect(screen.getByText("Has the permissions of the Developers group.")).toBeTruthy();
-        fireEvent.click(screen.getByRole("button", { name: "Save" }));
-        await waitFor(() =>
-            expect(mocks.saveUser).toHaveBeenCalledWith(expect.objectContaining({ id: "user-1", access: "group-1" })),
-        );
-        await waitFor(() => expect(mocks.success).toHaveBeenCalledWith("Member saved"));
     });
 
     it("keeps the dialog open and shows the server message on failure", async () => {

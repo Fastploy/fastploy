@@ -44,12 +44,16 @@ test("Domains lists the Organization's Domains, and one whose Cloudflare connect
 }) => {
     await page.goto("/domains");
     await expect(page.getByRole("heading", { name: "Domains", level: 1 })).toBeVisible();
-    await expect(page.getByRole("row", { name: new RegExp(`^${seed.acme.domainName} .* Primary`) })).toBeVisible();
-    await expect(
-        page.getByRole("row", {
-            name: new RegExp(`${seed.acme.refusedDomainName} Needs attention Connect Cloudflare again`),
-        }),
-    ).toBeVisible();
+    // Each Domain is one group in the list, opened by its name; its head names the Compute serving every subdomain.
+    const domainGroup = (name: string) =>
+        page
+            .getByRole("list", { name: "Domains" })
+            .getByRole("listitem")
+            .filter({ has: page.getByRole("button", { name, exact: true }) });
+    await expect(domainGroup(seed.acme.domainName)).toContainText("Primary");
+    const refused = domainGroup(seed.acme.refusedDomainName);
+    await expect(refused).toContainText("Needs attention");
+    await expect(refused.getByRole("link", { name: "Connect Cloudflare again" })).toBeVisible();
 });
 
 test("a Domain is added by its name alone and asks only for its certificate record", async ({

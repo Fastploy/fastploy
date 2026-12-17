@@ -1,6 +1,7 @@
 import { render, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { createTestApi } from "@/__tests__/api-test-client";
+import { createTestRouter } from "@/__tests__/router-test.utils";
 import type { Contract } from "@/shared/api/contract";
 import { appContracts } from "@/shared/contracts/app";
 
@@ -45,7 +46,7 @@ export function operatorMe({
 type TestApi = ReturnType<typeof createTestApi>;
 
 /**
- * A console page or component on the fake API, as the given operator, with the routes `answer` sets up; `sent`
+ * A console page or component on the fake API and a test router, as the given operator, with the routes `answer` sets up; `sent`
  * lists what it sent to a change.
  */
 export function renderConsole(
@@ -55,7 +56,14 @@ export function renderConsole(
     const api = createTestApi();
     api.answer(appContracts.getMe, me);
     answer?.(api);
-    const view = render(ui, { wrapper: api.wrapper });
+    const Routing = createTestRouter("/operator").wrapper;
+    const view = render(ui, {
+        wrapper: ({ children }) => (
+            <Routing>
+                <api.wrapper>{children}</api.wrapper>
+            </Routing>
+        ),
+    });
     const sent = (contract: Contract) =>
         api.calls.filter((call) => call.contract === contract).map(({ params, body }) => ({ params, body }));
     return { api, view, sent };

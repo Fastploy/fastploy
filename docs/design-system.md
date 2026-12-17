@@ -263,7 +263,8 @@ description sizes and action alignment stay the same everywhere.
 change the spacing of the product. `PageSection` groups sub-sections on a tighter one.
 
 Standalone, sidebar-less pages — sign in, accept invitation, no access, something went
-wrong — use `CenteredPage`.
+wrong — use `PublicPage` with a `PublicCard` (`src/web/components/custom/public-page.tsx`), or
+`PublicTakeover` for a single message.
 
 ## Project workspace
 
@@ -604,7 +605,7 @@ the Account, General and Notifications settings pages, so no card sits inside th
 
 `src/web/components/ui/` holds shadcn/Radix primitives. `src/web/components/custom/` holds composed
 product components. Reach for an existing composed component before building one:
-`StatusBadge`, `Surface`, `EmptyState`, `Kpi`, `PageShell`, `PageHeader`, `CenteredPage`,
+`StatusBadge`, `Surface`, `EmptyState`, `Kpi`, `PageShell`, `PageHeader`, `PublicPage`,
 `SimpleDataTable`, `SubmitButton`, `Loader`. A key to press is a `Kbd` keycap.
 
 The primitives draw the redesign's own component classes. `src/web/design-components.css` is the

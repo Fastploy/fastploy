@@ -114,11 +114,11 @@ describe("OrganizationMembers", () => {
         expect(screen.queryByRole("button", { name: "Manage owner@example.com" })).toBeNull();
     });
 
-    it("fits when each member joined on one line, naming it on hover", () => {
-        render(<OrganizationMembers data={[member("owner", 1)]} canManage={false} />);
-        const joined = screen.getByTitle("Joined");
-        expect(joined.textContent).toMatch(/^\d+ years ago$/);
-        expect(joined.className).toContain("whitespace-nowrap");
+    it("dates when each member joined in its own column, the full time on hover", () => {
+        const { container } = render(<OrganizationMembers data={[member("owner", 1)]} canManage={false} />);
+        const joined = container.querySelector(".op-when time");
+        expect(joined?.textContent).toMatch(/^\d{1,2} \w{3} \d{4}$/);
+        expect(joined?.getAttribute("title")).toBeTruthy();
     });
 
     it("shows an empty state", () => {

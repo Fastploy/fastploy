@@ -18,7 +18,7 @@ import { openAlerts, useAlertReads, useAlerts } from "@/web/lib/hooks/use-alerts
 import { useAppStatus } from "@/web/lib/states/zustand.states";
 import { type AppState, isServing, liveAppState } from "@/web/lib/utils/app-state.utils";
 import { cn } from "@/web/lib/utils/utils";
-import { ConnectComputeDialog } from "../compute/compute-dialogs";
+import { AddServerLink } from "../compute/add-server-link";
 import { NewProjectButton, NewProjectLink } from "../projects/new-project-button";
 import {
     type AttentionItem,
@@ -120,7 +120,7 @@ export default function OverviewDashboard({ data }: { data: OverviewData }) {
                 projects={data.projects}
                 facts={facts}
                 // A Project runs on a Compute, so without one the first step is adding it.
-                emptyAction={data.isAdmin && (hasCompute ? <NewProjectLink /> : <ConnectComputeDialog />)}
+                emptyAction={data.isAdmin && (hasCompute ? <NewProjectLink /> : <AddServerLink />)}
                 emptyHint={projectsEmptyHint(data.isAdmin, hasCompute)}
             />
             <ActivitySections data={data} hasApps={apps.length > 0} stateOf={stateOf} statusOf={statusOf} />

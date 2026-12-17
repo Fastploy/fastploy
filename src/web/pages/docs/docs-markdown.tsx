@@ -1,5 +1,6 @@
 import { classHighlighter, highlightCode } from "@lezer/highlight";
 import { parser as yamlParser } from "@lezer/yaml";
+import { IconInfoCircleFilled } from "@tabler/icons-react";
 import { Lexer, type Token, type Tokens } from "marked";
 import { Fragment, type ReactNode } from "react";
 import { CopyButton } from "@/web/components/custom/copy-button";
@@ -33,21 +34,16 @@ function plainText(tokens: Token[] = []): string {
 export function docsHref(href: string) {
     const match = href.match(/^([\w-]+)\.md(#.*)?$/);
     if (!match) return href;
-    return `${match[1] === "index" ? "/docs" : `/docs/${match[1]}`}${match[2] ?? ""}`;
+    return `/docs/${match[1]}${match[2] ?? ""}`;
 }
 
 function DocsLink({ href, children }: { href: string; children: ReactNode }) {
     const target = docsHref(href);
-    const className = "text-info underline decoration-info/40 underline-offset-4 hover:decoration-info";
-    const page = target.startsWith("#") || /^\/docs(\/[\w-]+)?(#.*)?$/.test(target);
-    if (page)
-        return (
-            <Link href={target} className={className}>
-                {children}
-            </Link>
-        );
+    // A section of this page is a plain anchor: the router would resolve a bare `#…` against the site's root.
+    if (target.startsWith("#")) return <a href={target}>{children}</a>;
+    if (/^\/docs(\/[\w-]+)?(#.*)?$/.test(target)) return <Link href={target}>{children}</Link>;
     return (
-        <a href={target} className={className} rel="noreferrer">
+        <a href={target} rel="noreferrer">
             {children}
         </a>
     );
@@ -82,16 +78,18 @@ const highlighters: Record<string, (code: string) => ReactNode[]> = {
     shell: highlightShell,
 };
 
+/** A code block under a head with its language and a copy button, as the design's code blocks are. */
 function CodeBlock({ code, language = "" }: { code: string; language?: string }) {
     const highlighted = highlighters[language]?.(code) ?? [code];
     return (
-        <div className="docs-code group relative my-6 rounded-lg border bg-surface-input">
-            <pre className="overflow-x-auto p-4 pr-12 font-mono text-copy-13">
+        <div className="dc-code">
+            <div className="dc-code-head">
+                <span>{language}</span>
+                <CopyButton value={code} label={language ? `${language} code` : "code"} className="dc-code-copy" />
+            </div>
+            <pre>
                 <code>{each(highlighted, (part) => part)}</code>
             </pre>
-            <div className="absolute top-2 right-2 rounded-sm bg-surface-input">
-                <CopyButton value={code} label="code" />
-            </div>
         </div>
     );
 }
@@ -104,17 +102,11 @@ const inlineRenderers: Record<string, Renderer> = {
     text: (token, context) =>
         "tokens" in token && token.tokens ? inline(token.tokens, context) : decodeEntities(token.raw),
     escape: (token) => (token as Tokens.Escape).text,
-    strong: (token, context) => (
-        <strong className="font-semibold">{inline((token as Tokens.Strong).tokens, context)}</strong>
-    ),
+    strong: (token, context) => <strong>{inline((token as Tokens.Strong).tokens, context)}</strong>,
     em: (token, context) => <em>{inline((token as Tokens.Em).tokens, context)}</em>,
     del: (token, context) => <del>{inline((token as Tokens.Del).tokens, context)}</del>,
     br: () => <br />,
-    codespan: (token) => (
-        <code className="rounded-xs bg-muted px-1 py-1 font-mono text-copy-14">
-            {decodeEntities((token as Tokens.Codespan).text)}
-        </code>
-    ),
+    codespan: (token) => <code>{decodeEntities((token as Tokens.Codespan).text)}</code>,
     link: (token, context) =>
         context.inLink ? (
             inline((token as Tokens.Link).tokens, context)
@@ -142,47 +134,56 @@ function heading(token: Tokens.Heading, context: RenderContext) {
     const id = headingId(text);
     if (token.depth === 2) context.headings.push({ id, text });
     const Tag = token.depth === 2 ? "h2" : "h3";
-    const size = token.depth === 2 ? "mt-12 mb-4 text-heading-20" : "mt-8 mb-3 text-heading-16";
     return (
-        <Tag id={id} className={`group scroll-mt-24 ${size}`}>
-            <a href={`#${id}`} className="hover:text-info">
-                {inline(token.tokens, { ...context, inLink: true })}
-            </a>
+        <Tag id={id}>
+            <a href={`#${id}`}>{inline(token.tokens, { ...context, inLink: true })}</a>
         </Tag>
     );
 }
 
 function list(token: Tokens.List, context: RenderContext) {
-    const items = each(token.items, (item) => <li className="pl-1">{blocks(item.tokens, context)}</li>);
-    const className = "my-4 space-y-2 pl-6 text-copy-16 marker:text-tertiary";
+    const items = each(token.items, (item) => <li>{blocks(item.tokens, context)}</li>);
+    // Numbered lists are steps, each with its number in a circle (the list's own counter, so `start` still counts).
     return token.ordered ? (
-        <ol className={`list-decimal ${className}`} start={token.start || undefined}>
+        <ol className="dc-steps" start={token.start || undefined}>
             {items}
         </ol>
     ) : (
-        <ul className={`list-disc ${className}`}>{items}</ul>
+        <ul>{items}</ul>
     );
 }
 
+/** A first column of short names (statuses, options, records) reads in the code font; one of sentences doesn't. */
+const KEY_LENGTH = 40;
+
+function namesThings(token: Tokens.Table) {
+    return token.rows.every((row) => plainText(row[0]?.tokens).length <= KEY_LENGTH);
+}
+
+/** A table in its frame. */
 function table(token: Tokens.Table, context: RenderContext) {
+    const keyed0 = namesThings(token);
     return (
-        <div className="my-6 overflow-x-auto rounded-lg border">
-            <table className="w-full border-collapse text-left text-copy-14">
-                <thead className="bg-surface-input">
+        <div className="dc-table">
+            <table>
+                <thead>
                     <tr>
                         {each(token.header, (cell) => (
-                            <th className="border-b px-3 py-2 text-label-13 text-muted-foreground">
-                                {inline(cell.tokens, context)}
-                            </th>
+                            <th>{inline(cell.tokens, context)}</th>
                         ))}
                     </tr>
                 </thead>
                 <tbody>
                     {each(token.rows, (row) => (
-                        <tr className="border-b last:border-b-0">
-                            {each(row, (cell) => (
-                                <td className="px-3 py-2 align-top">{inline(cell.tokens, context)}</td>
-                            ))}
+                        <tr>
+                            {row.map((cell, column) =>
+                                keyed(
+                                    <td className={column === 0 && keyed0 ? "dc-key" : undefined}>
+                                        {inline(cell.tokens, context)}
+                                    </td>,
+                                    column,
+                                ),
+                            )}
                         </tr>
                     ))}
                 </tbody>
@@ -193,16 +194,15 @@ function table(token: Tokens.Table, context: RenderContext) {
 
 const blockRenderers: Record<string, Renderer> = {
     space: () => null,
-    hr: () => <hr className="my-12 border-border" />,
+    hr: () => <hr />,
     heading: (token, context) => heading(token as Tokens.Heading, context),
-    paragraph: (token, context) => (
-        <p className="my-4 text-copy-16">{inline((token as Tokens.Paragraph).tokens, context)}</p>
-    ),
+    paragraph: (token, context) => <p>{inline((token as Tokens.Paragraph).tokens, context)}</p>,
     text: (token, context) => inlineRenderers.text(token, context),
     code: (token) => <CodeBlock code={(token as Tokens.Code).text} language={(token as Tokens.Code).lang} />,
     blockquote: (token, context) => (
-        <blockquote className="my-6 border-l-2 border-info pl-4 text-muted-foreground">
-            {blocks((token as Tokens.Blockquote).tokens, context)}
+        <blockquote className="dc-callout">
+            <IconInfoCircleFilled aria-hidden />
+            <div>{blocks((token as Tokens.Blockquote).tokens, context)}</div>
         </blockquote>
     ),
     list: (token, context) => list(token as Tokens.List, context),
@@ -213,18 +213,26 @@ function blocks(tokens: Token[], context: RenderContext): ReactNode[] {
     return each(tokens, (token) => (blockRenderers[token.type] ?? blockRenderers.text)(token, context));
 }
 
+/** The paragraph right after the title, which the page shows larger, as its lead. */
+function leadIndex(tokens: Token[], title: number) {
+    const next = tokens.findIndex((token, index) => index > title && token.type !== "space");
+    return title !== -1 && tokens[next]?.type === "paragraph" ? next : -1;
+}
+
 /**
- * A page of Markdown as React: its first heading as the title, the rest as the body, and the second-level
- * headings for "On this page".
+ * A page of Markdown as React, without its title (the page shows the nav's name for it, which the Markdown's first
+ * heading matches): the paragraph after the title as the lead, the rest as the body, and the second-level headings
+ * for "On this page".
  */
 export function renderMarkdown(markdown: string) {
     const tokens = Lexer.lex(markdown);
     const first = tokens.findIndex((token) => token.type === "heading" && (token as Tokens.Heading).depth === 1);
-    const title = first === -1 ? "" : plainText((tokens[first] as Tokens.Heading).tokens);
     const context: RenderContext = { headings: [] };
+    const leadAt = leadIndex(tokens, first);
+    const lead = leadAt === -1 ? undefined : inline((tokens[leadAt] as Tokens.Paragraph).tokens, context);
     const body = blocks(
-        tokens.filter((_, index) => index !== first),
+        tokens.filter((_, index) => index !== first && index !== leadAt),
         context,
     );
-    return { title, body, headings: context.headings };
+    return { lead, body, headings: context.headings };
 }

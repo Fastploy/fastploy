@@ -35,7 +35,9 @@ vi.mock("./storage-connections/r2-bucket-dialog", () => ({
         open ? <p>R2 dialog for {suggestedBucket}</p> : null,
 }));
 
+import type { ReactNode } from "react";
 import { createTestRouter } from "@/__tests__/router-test.utils";
+import { TooltipProvider } from "@/web/components/ui/tooltip";
 import IntegrationsContent from "./integrations-content";
 
 const connection = {
@@ -49,6 +51,15 @@ const connection = {
     missingScopes: [],
     scopesUnknown: false,
 };
+
+/** The router's wrapper with tooltips, as the app's root gives them. */
+const withTooltips =
+    (Routing: (props: { children: ReactNode }) => ReactNode) =>
+    ({ children }: { children: ReactNode }) => (
+        <Routing>
+            <TooltipProvider>{children}</TooltipProvider>
+        </Routing>
+    );
 
 /** Renders with every service answered, unless `overrides` says otherwise. */
 async function show(overrides: Partial<Parameters<typeof IntegrationsContent>[0]> = {}, search = "") {
@@ -67,7 +78,7 @@ async function show(overrides: Partial<Parameters<typeof IntegrationsContent>[0]
                 zeeliVault={null}
                 {...overrides}
             />,
-            { wrapper: createTestRouter(`/settings/integrations${search}`).wrapper },
+            { wrapper: withTooltips(createTestRouter(`/settings/integrations${search}`).wrapper) },
         );
     });
 }

@@ -1,7 +1,23 @@
-import { IconPencil as EditIcon, IconDots as MoreIcon, IconTrash as TrashIcon } from "@tabler/icons-react";
+import {
+    IconPencil as EditIcon,
+    IconDots as MoreIcon,
+    IconCirclePlusFilled as PlusIcon,
+    IconTrash as TrashIcon,
+} from "@tabler/icons-react";
 import type React from "react";
+import { useState } from "react";
+import EmptyState from "@/web/components/custom/empty-state";
 import { Button } from "@/web/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/web/components/ui/card";
+import {
+    Dialog,
+    DialogBody,
+    DialogContent,
+    DialogDescription,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle,
+    DialogTrigger,
+} from "@/web/components/ui/dialog";
 import {
     DropdownMenu,
     DropdownMenuContent,
@@ -9,12 +25,12 @@ import {
     DropdownMenuSeparator,
     DropdownMenuTrigger,
 } from "@/web/components/ui/dropdown-menu";
-import { StatusBadge } from "@/web/components/ui/status-badge";
+import { HelpHint } from "@/web/components/ui/help-hint";
 import { cn } from "@/web/lib/utils/utils";
 
 /**
- * One integration: its mark, name, state and main action, then one row per thing connected through it.
- * Every integration on the page has this shape, however many rows it grows.
+ * A service Fastploy acts in for the Organization (the design's `.svc` row): its mark, name and state on one line,
+ * then Configure, which opens its accounts in a dialog, or the one action that connects it while nothing is.
  */
 export default function IntegrationCard({
     icon,
@@ -24,51 +40,148 @@ export default function IntegrationCard({
     actions,
     children,
 }: {
-    /** The integration's mark, drawn in a 40px tile. */
+    /** The service's mark, drawn in the 36px tile. */
     icon: React.ReactNode;
     title: string;
+    /** Its state and what it reaches, such as "● Connected · parcelwise"; the description shows until it has one. */
     status?: React.ReactNode;
+    /** What the service does for Fastploy, in one line. */
     description: React.ReactNode;
+    /** Connect, or add another account: in the row while nothing is connected, in the dialog after. */
     actions?: React.ReactNode;
-    /** `IntegrationRows`, or nothing: the header alone says what the integration is and how to add it. */
+    /** `IntegrationRow`s, one per account; with any, the row offers Configure. */
     children?: React.ReactNode;
 }) {
+    const [open, setOpen] = useState(false);
     return (
-        <Card>
-            <CardHeader
-                // The main action stays top right beside the title, as on every other integration, however long its
-                // label; only a phone moves it under the description.
-                className={cn("md:flex-nowrap", !children && "pb-6")}
-                leading={
-                    <div className="flex size-10 items-center justify-center rounded-lg border bg-background [&_svg]:size-5">
-                        {icon}
-                    </div>
-                }
-                actions={actions && <div className="flex items-center gap-2">{actions}</div>}
-            >
-                <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-                    <CardTitle className="truncate">{title}</CardTitle>
-                    {status}
+        <div className="st-svc" data-service={title}>
+            <span className="mark lg" aria-hidden="true">
+                {icon}
+            </span>
+            <div className="stack-2">
+                <span>{title}</span>
+                <span>{status ?? <span>{description}</span>}</span>
+            </div>
+            <div className="st-end-actions">
+                {children ? (
+                    <Dialog open={open} onOpenChange={setOpen}>
+                        <DialogTrigger asChild>
+                            <Button size="sm" variant="outline" aria-label={`Configure ${title}`}>
+                                Configure
+                            </Button>
+                        </DialogTrigger>
+                        <DialogContent size="lg">
+                            <DialogHeader leading={<span className="mark">{icon}</span>}>
+                                <DialogTitle>{title}</DialogTitle>
+                                <DialogDescription>{description}</DialogDescription>
+                            </DialogHeader>
+                            <DialogBody className="space-y-3">
+                                <IntegrationRows>{children}</IntegrationRows>
+                            </DialogBody>
+                            <DialogFooter>
+                                {actions && <div className="mr-auto flex items-center gap-2">{actions}</div>}
+                                <Button onClick={() => setOpen(false)}>Done</Button>
+                            </DialogFooter>
+                        </DialogContent>
+                    </Dialog>
+                ) : (
+                    actions
+                )}
+            </div>
+        </div>
+    );
+}
+
+/** A service's state as the design writes it: a dot and a word, then what it reaches. */
+export function ServiceState({
+    tone,
+    children,
+    facts = [],
+}: {
+    tone: "ok" | "warn" | "off";
+    children: React.ReactNode;
+    /** What it reaches, each after a dot: an account, "DNS", "R2". */
+    facts?: string[];
+}) {
+    return (
+        <>
+            <span className="status">
+                <span className={cn("dot", tone !== "off" && tone)} aria-hidden="true" />
+                {children}
+            </span>
+            {facts.map((fact) => (
+                <span key={fact} className="inline-flex min-w-0 items-center">
+                    <span className="sep-dot" aria-hidden="true" />
+                    {fact}
+                </span>
+            ))}
+        </>
+    );
+}
+
+/**
+ * A kind of credential Fastploy keeps for the Organization (the design's `.cred-block`): its name and count, Add,
+ * then one row each, or what an empty one is for.
+ */
+export function CredentialBlock({
+    title,
+    hint,
+    count,
+    addLabel,
+    add,
+    empty,
+    emptyIcon,
+    children,
+}: {
+    title: string;
+    /** What the credentials are for, behind a help dot beside the name. */
+    hint: string;
+    count: number;
+    /** The Add button's name for a screen reader, such as "Add Git Connection". */
+    addLabel: string;
+    /** The Add control: a dialog's trigger, or a menu of kinds. */
+    add: (button: React.ReactElement) => React.ReactNode;
+    /** Why one would add the first, shown while there is none. */
+    empty?: { title: string; description: React.ReactNode };
+    emptyIcon?: React.ComponentType<{ className?: string }>;
+    children?: React.ReactNode;
+}) {
+    const button = (
+        <Button variant="ghost" size="xs" aria-label={addLabel}>
+            <PlusIcon aria-hidden /> Add
+        </Button>
+    );
+    return (
+        <div className="st-cred-block" data-credentials={title}>
+            <div className="st-sub-head">
+                <span className="inline-flex items-center gap-1">
+                    {title}
+                    <HelpHint label={`About ${title}`}>{hint}</HelpHint>
+                </span>
+                {count > 0 && <span className="count">{count}</span>}
+                <span>{add(button)}</span>
+            </div>
+            {count > 0 ? (
+                children
+            ) : empty ? (
+                <EmptyState
+                    className="st-cred-empty"
+                    icon={emptyIcon}
+                    title={empty.title}
+                    description={empty.description}
+                />
+            ) : (
+                <div className="list-group">
+                    <p className="row text-copy-13 text-ink-3">None yet.</p>
                 </div>
-                <CardDescription>{description}</CardDescription>
-            </CardHeader>
-            {children && <CardContent className="border-t p-0">{children}</CardContent>}
-        </Card>
+            )}
+        </div>
     );
 }
 
-/** "2 connected" once something is connected, the given label before (nothing without one). */
-export function ConnectedCount({ count, emptyLabel }: { count: number; emptyLabel?: string }) {
-    if (count === 0 && !emptyLabel) return null;
-    return (
-        <StatusBadge size="sm" tone={count > 0 ? "success" : "neutral"}>
-            {count > 0 ? `${count} connected` : emptyLabel}
-        </StatusBadge>
-    );
-}
-
+/** The rows of a service's accounts or a kind of credential, in one bordered list. */
 export function IntegrationRows({ children }: { children: React.ReactNode }) {
-    return <ul className="divide-y divide-border">{children}</ul>;
+    return <div className="list-group st-acct-list">{children}</div>;
 }
 
 /** A connected account, credential or bucket: what it is, a line of detail, its state and a menu. */
@@ -89,32 +202,25 @@ export function IntegrationRow({
     children?: React.ReactNode;
 }) {
     return (
-        <li className="flex min-h-16 items-center gap-3 px-6 py-3">
+        <div className="row" data-integration-row>
             {leading}
-            {/* On a phone the state goes under the name, which then keeps the row's width. */}
-            <div className="flex min-w-0 flex-1 flex-col items-start gap-2 md:flex-row md:items-center md:gap-3">
-                <div className="w-full min-w-0 md:flex-1">
-                    <p className="truncate text-heading-14">{title}</p>
-                    {meta && <p className="truncate text-copy-13 text-muted-foreground">{meta}</p>}
-                    {children}
+            <div className="grow min-w-0">
+                <div className="stack-2">
+                    <span className="truncate">{title}</span>
+                    {meta && <span className="truncate">{meta}</span>}
                 </div>
-                {status}
+                {children}
             </div>
-            {menu}
-        </li>
+            {status && <div className="flex shrink-0 items-center gap-2">{status}</div>}
+            {menu && <div className="row-actions">{menu}</div>}
+        </div>
     );
 }
 
-/** The 32px mark at the start of a row: round for accounts, square for things. */
+/** The mark at the start of a row: round for accounts, square for things. */
 export function RowMark({ shape = "square", children }: { shape?: "round" | "square"; children: React.ReactNode }) {
     return (
-        <span
-            aria-hidden="true"
-            className={cn(
-                "flex size-8 shrink-0 items-center justify-center overflow-hidden border bg-surface-active text-muted-foreground [&_svg]:size-4",
-                shape === "round" ? "rounded-full" : "rounded-md",
-            )}
-        >
+        <span aria-hidden="true" className={shape === "round" ? "st-gh-av" : "mark"}>
             {children}
         </span>
     );
@@ -125,7 +231,7 @@ export function IntegrationMenu({ label, children }: { label: string; children: 
     return (
         <DropdownMenu modal={false}>
             <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="icon" aria-label={`${label} options`}>
+                <Button variant="ghost" size="icon-sm" aria-label={`${label} options`}>
                     <MoreIcon />
                 </Button>
             </DropdownMenuTrigger>

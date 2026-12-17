@@ -145,29 +145,22 @@ describe("TerminalSessions", () => {
 
     it("lists each session with who opened it, why, how long it ran and how it ended", () => {
         render(<TerminalSessions computeId="compute-1" view={view()} />);
+        expect(screen.getAllByText("Check why the disk is filling up")).toHaveLength(3);
+        fireEvent.click(screen.getByRole("button", { name: "Show all 5 sessions" }));
         expect(screen.getAllByText("Check why the disk is filling up")).toHaveLength(5);
-        expect(screen.getByText(/12 minutes · The browser closed the terminal\./)).toBeTruthy();
-        expect(screen.getByText(/under a minute/)).toBeTruthy();
-        expect(screen.getByText(/· 1 minute ·/)).toBeTruthy();
-        expect(screen.getByText("Open")).toBeTruthy();
-        expect(screen.getByText("Connecting")).toBeTruthy();
+        expect(screen.getByText("12 min")).toBeTruthy();
+        expect(screen.getByText("Under 1 min")).toBeTruthy();
+        expect(screen.getByText("1 min")).toBeTruthy();
+        expect(screen.getAllByText("owner@example.com · The browser closed the terminal.")).toHaveLength(3);
+        expect(screen.getByText("owner@example.com · Open")).toBeTruthy();
+        expect(screen.getByText("owner@example.com · Connecting")).toBeTruthy();
+        expect(screen.getAllByText("Live")).toHaveLength(1);
         expect(screen.getAllByRole("button", { name: "Recording" })).toHaveLength(1);
     });
 
-    it("pages more than ten sessions", () => {
-        const sessions = Array.from({ length: 11 }, (_, index) => ({
-            ...ended,
-            id: `session-${index}`,
-            reason: `Reason ${index}`,
-        }));
-        render(<TerminalSessions computeId="compute-1" view={view({ sessions })} />);
-        expect(screen.getAllByText(/^Reason \d+$/)).toHaveLength(10);
-        expect(screen.getByText("Page 1 of 2")).toBeTruthy();
-    });
-
-    it("turns the terminal off; terminals open from each Server, not here", async () => {
+    it("turns the terminal off, and opens one here only while it is on", async () => {
         render(<TerminalSessions computeId="compute-1" view={view()} />);
-        expect(screen.queryByRole("button", { name: "Open terminal" })).toBeNull();
+        expect(screen.getByRole("button", { name: "Open terminal" })).toBeTruthy();
         await act(async () => fireEvent.click(screen.getByRole("switch", { name: "Allow the Server terminal" })));
         await waitFor(() =>
             expect(sent(securityContracts.setServerTerminalEnabled)).toEqual([
@@ -178,11 +171,30 @@ describe("TerminalSessions", () => {
         cleanup();
         render(<TerminalSessions computeId="compute-1" view={view({ enabled: false, sessions: [] })} />);
         expect(screen.getByText("No terminal sessions yet")).toBeTruthy();
+        expect(screen.queryByRole("button", { name: "Open terminal" })).toBeNull();
+    });
+
+    it("asks which Server when the terminal can open on more than one", async () => {
+        mocks.open.mockReturnValue({ sessionId: "session-9" });
+        render(<OpenTerminalButton computeId="compute-1" servers={view().servers} />);
+        fireEvent.click(screen.getByRole("button", { name: "Open terminal" }));
+        expect(screen.getByRole("heading", { name: "Open a terminal" })).toBeTruthy();
+        expect(screen.getByLabelText("Server").textContent).toBe("test-bed-1");
+        fireEvent.change(screen.getByLabelText("Reason"), { target: { value: "Restart the stuck shim" } });
+        fireEvent.change(screen.getByLabelText("Authenticator code"), { target: { value: "123456" } });
+        await act(async () =>
+            fireEvent.click(screen.getAllByRole("button", { name: "Open terminal" }).at(-1) as HTMLElement),
+        );
+        await waitFor(() =>
+            expect(sent(securityContracts.openServerTerminal)[0]?.body).toEqual(
+                expect.objectContaining({ serverId: "node-1" }),
+            ),
+        );
     });
 
     it("asks for a reason and a code, then shows the live terminal on its Server", async () => {
         mocks.open.mockReturnValue({ sessionId: "session-9" });
-        render(<OpenTerminalButton computeId="compute-1" server={{ id: "node-2", name: "test-bed-2" }} />);
+        render(<OpenTerminalButton computeId="compute-1" servers={[{ id: "node-2", name: "test-bed-2" }]} />);
         fireEvent.click(screen.getByRole("button", { name: "Open terminal" }));
         expect(screen.getByRole("heading", { name: "Terminal on test-bed-2" })).toBeTruthy();
         expect(screen.getByText("Give a reason and your authenticator code.")).toBeTruthy();
@@ -211,7 +223,7 @@ describe("TerminalSessions", () => {
 
     it("shows why a terminal did not open next to the code", async () => {
         mocks.open.mockReturnValue(new ApiProblem(400, { detail: "That authenticator code is not valid." }));
-        render(<OpenTerminalButton computeId="compute-1" server={{ id: "node-1", name: "test-bed-1" }} />);
+        render(<OpenTerminalButton computeId="compute-1" servers={[{ id: "node-1", name: "test-bed-1" }]} />);
         fireEvent.click(screen.getByRole("button", { name: "Open terminal" }));
         fireEvent.change(screen.getByLabelText("Reason"), { target: { value: "Restart the stuck shim" } });
         fireEvent.change(screen.getByLabelText("Authenticator code"), { target: { value: "000000" } });

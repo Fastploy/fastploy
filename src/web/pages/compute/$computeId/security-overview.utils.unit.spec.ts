@@ -1,5 +1,15 @@
 import type { ServerSecurityView } from "@/shared/model/server-security.model";
-import { openFromInternet, securityGaps, sshRuleNote, sshSummary } from "./security-overview.utils";
+import {
+    openFromInternet,
+    openPorts,
+    remedyCommand,
+    scanReach,
+    securityGaps,
+    sshRuleNote,
+    sshStat,
+    sshSummary,
+    summaryLine,
+} from "./security-overview.utils";
 
 const server = (name: string, overrides: Partial<ServerSecurityView> = {}): ServerSecurityView => ({
     nodeId: name,
@@ -137,4 +147,78 @@ describe("sshRuleNote", () => {
             expect(sshRuleNote(rule, [server("a")]), JSON.stringify(rule)).toBeUndefined();
         }
     });
+});
+
+describe("summaryLine", () => {
+    const counts = (critical: number, high: number, medium: number, low: number) => ({ critical, high, medium, low });
+    const finding = { id: "f", severity: "high" as const, title: "", detail: "", remedy: "" };
+
+    it("names the worst severity, how many more there are and how many Servers they are on", () => {
+        const servers = [server("a", { findings: [finding] }), server("b", { findings: [finding] }), server("c")];
+        expect(summaryLine({ state: "NEEDS_ATTENTION", counts: counts(0, 1, 2, 2) }, servers)).toBe(
+            "1 high finding and 4 more on 2 Servers",
+        );
+        expect(summaryLine({ state: "AT_RISK", counts: counts(2, 0, 0, 0) }, servers)).toBe(
+            "2 critical findings on 2 Servers",
+        );
+    });
+
+    it("says when there is nothing to fix, nothing reported yet, or no Server", () => {
+        expect(summaryLine({ state: "PROTECTED", counts: counts(0, 0, 0, 0) }, [server("a")])).toBe(
+            "Nothing to fix on 1 Server",
+        );
+        expect(summaryLine({ state: null, counts: counts(0, 0, 0, 0) }, [server("a")])).toBe(
+            "Waiting for the first reports",
+        );
+        expect(summaryLine({ state: null, counts: counts(0, 0, 0, 0) }, [])).toBe("No Servers yet");
+    });
+
+    it("says nothing to fix only of the Servers that reported, and how open ports were counted", () => {
+        const servers = [server("a"), server("b", { status: "WAITING" }), server("c", { status: "WAITING" })];
+        expect(summaryLine({ state: "PROTECTED", counts: counts(0, 0, 0, 0) }, servers)).toBe(
+            "Nothing to fix on 1 of 3 Servers",
+        );
+        expect(summaryLine({ state: "PROTECTED", counts: counts(0, 0, 0, 0) }, servers.slice(1))).toBe(
+            "Waiting for the first reports",
+        );
+        expect(scanReach([server("a", { openTcpPorts: [] }), server("b", { openTcpPorts: null })])).toBe(
+            "on 1 of 2 Servers",
+        );
+        expect(scanReach([server("a", { openTcpPorts: [] })])).toBeUndefined();
+    });
+});
+
+it("joins the ports every scan reached, lowest first, and waits before any scan", () => {
+    expect(openPorts([server("a", { openTcpPorts: [443, 80] }), server("b", { openTcpPorts: [22, 80] })])).toEqual([
+        22, 80, 443,
+    ]);
+    expect(openPorts([server("a", { openTcpPorts: null })])).toBeNull();
+});
+
+it("says what SSH does on most Servers, and on how many", () => {
+    expect(sshStat([server("a", { ssh: "KEYS_ONLY" }), server("b", { ssh: "KEYS_ONLY" })])).toEqual({
+        value: "Keys only",
+        context: "on 2 Servers",
+    });
+    expect(
+        sshStat([server("a", { ssh: "OFF" }), server("b", { ssh: "PASSWORDS" }), server("c", { ssh: "OFF" })]),
+    ).toEqual({ value: "Off", context: "on 2 of 3 Servers" });
+    expect(sshStat([server("a", { ssh: null })])).toEqual({
+        value: "Not reported",
+        context: "Waiting for the reports",
+    });
+});
+
+it("finds the one command a remedy ends in, and leaves any other remedy a sentence", () => {
+    expect(remedyCommand("Run `timedatectl set-ntp true`.")).toEqual({
+        lead: "Run this",
+        command: "timedatectl set-ntp true",
+    });
+    expect(remedyCommand("Check them with `systemctl status`.")).toEqual({
+        lead: "Check them",
+        command: "systemctl status",
+    });
+    expect(remedyCommand("Lock the account with `passwd -l`, or set a password.")).toBeNull();
+    expect(remedyCommand("Set `PermitEmptyPasswords no` in the SSH configuration.")).toBeNull();
+    expect(remedyCommand("Free up space or grow the disk.")).toBeNull();
 });

@@ -1,20 +1,41 @@
+import { IconAlertTriangle, IconRefresh, IconShield, IconShieldCheck } from "@tabler/icons-react";
+import type { ReactNode } from "react";
 import { securityContracts } from "@/shared/contracts/app/security";
+import type { ComputeLockdownView, Lockdown } from "@/shared/model/compute-lockdown.model";
 import type { ComputeSecurityView } from "@/shared/model/server-security.model";
-import type { SecuritySeverity } from "@/shared/utils/server-security-findings.utils";
 import EmptyState from "@/web/components/custom/empty-state";
-import { Kpi, KpiUnit } from "@/web/components/custom/kpi";
 import { RelativeTime } from "@/web/components/custom/relative-time";
+import { scrollToSection } from "@/web/components/custom/settings-sections.utils";
+import { StatusWord } from "@/web/components/custom/status-word";
 import { Button } from "@/web/components/ui/button";
-import { Card, CardContent } from "@/web/components/ui/card";
-import { StatusBadge } from "@/web/components/ui/status-badge";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/web/components/ui/tooltip";
+import { useApiQuery } from "@/web/lib/api/use-api";
 import { Actions } from "@/web/lib/utils/actions.utils";
-import { severityBadges, stateBadges } from "./security-labels";
-import { openFromInternet, securityGaps } from "./security-overview.utils";
+import { cn } from "@/web/lib/utils/utils";
+import { stateBadges } from "./security-labels";
+import { openFromInternet, openPorts, scanReach, securityGaps, sshStat, summaryLine } from "./security-overview.utils";
 import { useComputeSecurity, useSecurityChange } from "./security-queries";
 
-const severities: SecuritySeverity[] = ["critical", "high", "medium", "low"];
+const numbers = new Intl.NumberFormat("en-US");
+const PORTS_SHOWN = 4;
 
-export default function SecuritySummary({ computeId, view }: { computeId: string; view: ComputeSecurityView }) {
+const tones = { AT_RISK: "danger", NEEDS_ATTENTION: "warn", PROTECTED: "ok" } as const;
+
+const lockdownStats: Record<Lockdown, { value: string; context: string }> = {
+    STANDARD: { value: "Standard", context: "Recommended" },
+    STRICT: { value: "Strict", context: "SSH off" },
+    OFF: { value: "Off", context: "Servers keep their own settings" },
+};
+
+export default function SecuritySummary({
+    computeId,
+    view,
+    lockdown,
+}: {
+    computeId: string;
+    view: ComputeSecurityView;
+    lockdown: ComputeLockdownView;
+}) {
     const checking = view.servers.some((server) => server.checking);
     // While a check is out, the Security reads come again every few seconds, so results appear as they arrive.
     useComputeSecurity(computeId, (data) => data.security.servers.some((server) => server.checking));
@@ -22,62 +43,50 @@ export default function SecuritySummary({ computeId, view }: { computeId: string
     if (view.servers.length === 0) {
         return <EmptyState size="sm" title="No Servers yet" description="Security shows once a Server joins." />;
     }
+    const tone = view.state ? tones[view.state] : undefined;
     return (
-        <Card>
-            <CardContent className="space-y-6">
-                <div className="flex flex-col gap-6 md:flex-row md:items-end md:justify-between">
-                    <SecurityKpis view={view} />
-                    <CheckNow computeId={computeId} view={view} checking={checking} />
+        <>
+            <div className="cp-sum-head">
+                <span className={cn("cp-sum-glyph", tone)} aria-hidden="true">
+                    {tone === "ok" ? <IconShieldCheck /> : tone ? <IconAlertTriangle /> : <IconShield />}
+                </span>
+                <div className="min-w-0 flex-1">
+                    <h2 className="cp-sum-line">{summaryLine(view, view.servers)}</h2>
+                    <SummaryMeta view={view} checking={checking} />
                 </div>
-                <SecurityFacts view={view} />
-            </CardContent>
-        </Card>
+                <CheckNow computeId={computeId} checking={checking} />
+            </div>
+            <SummaryStats computeId={computeId} view={view} lockdown={lockdown} />
+            <SecurityFacts view={view} />
+        </>
     );
 }
 
-function SecurityKpis({ view }: { view: ComputeSecurityView }) {
+function SummaryMeta({ view, checking }: { view: ComputeSecurityView; checking: boolean }) {
     const state = view.state ? stateBadges[view.state] : undefined;
-    const found = severities.filter((severity) => view.counts[severity] > 0);
-    return (
-        <div className="flex flex-wrap items-end gap-x-12 gap-y-4">
-            <Kpi label="Servers">{view.servers.length}</Kpi>
-            <Kpi label="Score">
-                {view.score ?? "—"}
-                <KpiUnit>of 100</KpiUnit>
-            </Kpi>
-            <div className="space-y-2">
-                <div className="text-copy-13 text-muted-foreground">State</div>
-                {state ? (
-                    <StatusBadge tone={state.tone}>{state.label}</StatusBadge>
-                ) : (
-                    <StatusBadge>Waiting for reports</StatusBadge>
-                )}
-            </div>
-            <div className="space-y-2">
-                <div className="text-copy-13 text-muted-foreground">Findings</div>
-                <div className="flex flex-wrap gap-2">
-                    {found.length === 0 && <StatusBadge>None</StatusBadge>}
-                    {found.map((severity) => (
-                        <StatusBadge key={severity} tone={severityBadges[severity].tone}>
-                            {view.counts[severity]} {severityBadges[severity].label.toLowerCase()}
-                        </StatusBadge>
-                    ))}
-                </div>
-            </div>
-        </div>
-    );
-}
-
-function CheckNow({ computeId, view, checking }: { computeId: string; view: ComputeSecurityView; checking: boolean }) {
-    const check = useSecurityChange(securityContracts.requestSecurityCheck);
     const lastReport = view.servers
         .map((server) => server.receivedAt)
         .filter((value): value is string => value !== null)
         .sort()
         .at(-1);
     return (
-        <div className="flex items-center gap-3">
-            <span className="text-copy-13 text-muted-foreground">
+        <div className="cp-sum-meta">
+            <StatusWord tone={view.state ? tones[view.state] : "off"}>
+                {state?.label ?? "Waiting for reports"}
+            </StatusWord>
+            <span className="sep-dot" />
+            <Tooltip>
+                <TooltipTrigger asChild>
+                    <button type="button" className="cp-term">
+                        Score {view.score ?? "—"}
+                    </button>
+                </TooltipTrigger>
+                <TooltipContent className="block max-w-64 font-normal">
+                    Out of 100. The Compute shows its weakest Server.
+                </TooltipContent>
+            </Tooltip>
+            {(checking || lastReport) && <span className="sep-dot" />}
+            <span>
                 {checking ? (
                     "Checking…"
                 ) : lastReport ? (
@@ -86,42 +95,116 @@ function CheckNow({ computeId, view, checking }: { computeId: string; view: Comp
                     </>
                 ) : null}
             </span>
-            <Button
-                variant="outline"
-                size="sm"
-                disabled={check.pending || checking}
-                onClick={Actions.handler(() => check.run({ params: { computeId } }, "Security check started"))}
-            >
-                Check now
-            </Button>
         </div>
     );
 }
 
-/** What the outside scans reached, and what the summary cannot vouch for yet. */
+function CheckNow({ computeId, checking }: { computeId: string; checking: boolean }) {
+    const check = useSecurityChange(securityContracts.requestSecurityCheck);
+    return (
+        <Button
+            variant="ghost"
+            size="sm"
+            aria-label="Check now"
+            disabled={check.pending || checking}
+            onClick={Actions.handler(() => check.run({ params: { computeId } }, "Security check started"))}
+        >
+            <IconRefresh />
+            <span className="cp-hide-sm">Check now</span>
+        </Button>
+    );
+}
+
+function SummaryStats({
+    computeId,
+    view,
+    lockdown,
+}: {
+    computeId: string;
+    view: ComputeSecurityView;
+    lockdown: ComputeLockdownView;
+}) {
+    const blocking = useApiQuery(securityContracts.getTrafficBlocking, { params: { computeId } }).data;
+    const ports = openPorts(view.servers);
+    const reach = scanReach(view.servers);
+    const ssh = sshStat(view.servers);
+    const blocked = blocking
+        ? blocking.activity.countries.reduce((sum, { packets }) => sum + packets, blocking.activity.addressPackets)
+        : undefined;
+    return (
+        <div className="stats cp-sec-stats">
+            <Stat section="lockdown" label="Lockdown" {...lockdownStats[lockdown.lockdown]} />
+            <Stat
+                section="firewall"
+                label="Firewall"
+                value={ports === null ? "Not scanned" : `${ports.length} open ${ports.length === 1 ? "port" : "ports"}`}
+                context={
+                    ports === null
+                        ? "Waiting for the outside scan"
+                        : (reach ??
+                          (ports.length === 0
+                              ? "Nothing answers from outside"
+                              : `${ports.slice(0, PORTS_SHOWN).join(", ")}${ports.length > PORTS_SHOWN ? ` +${ports.length - PORTS_SHOWN}` : ""}`))
+                }
+            />
+            <Stat
+                section="blocking"
+                label="Blocked"
+                value={blocked === undefined ? "—" : numbers.format(blocked)}
+                context={blocking ? `in ${blocking.activity.days} days` : " "}
+            />
+            <Stat section="access" label="SSH" value={ssh.value} context={ssh.context} />
+        </div>
+    );
+}
+
+function Stat({
+    section,
+    label,
+    value,
+    context,
+}: {
+    section: string;
+    label: string;
+    value: ReactNode;
+    context: ReactNode;
+}) {
+    return (
+        <a
+            href={`#security-${section}`}
+            className="stat"
+            onClick={(event) => {
+                event.preventDefault();
+                scrollToSection(document.getElementById(`security-${section}`));
+            }}
+        >
+            <span className="stat-label">{label}</span>
+            <span className="stat-value">{value}</span>
+            <span className="stat-ctx">{context}</span>
+        </a>
+    );
+}
+
+/** Where the Servers disagree on what is open, and what the summary cannot vouch for yet. */
 function SecurityFacts({ view }: { view: ComputeSecurityView }) {
     const open = openFromInternet(view.servers);
+    const differ = open.length > 1 ? open : [];
     const gaps = securityGaps(view.servers);
-    if (open.length === 0 && gaps.length === 0) return null;
+    if (differ.length === 0 && gaps.length === 0) return null;
     return (
-        <dl className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-6 gap-y-2 text-copy-13">
-            {open.length > 0 && (
-                <>
-                    <dt className="text-muted-foreground">Open from the internet</dt>
-                    <dd className="space-y-1">
-                        {open.map(({ ports, servers }) => (
-                            <p key={ports}>
-                                <span className="font-mono tabular-nums text-foreground">{ports}</span>
-                                {servers && <span className="text-muted-foreground"> on {servers}</span>}
-                            </p>
-                        ))}
+        <dl className="cp-quiet-lines">
+            {differ.map(({ ports, servers }) => (
+                <div key={ports}>
+                    <dt>Open from the internet</dt>
+                    <dd>
+                        <span className="mono">{ports}</span> on {servers}
                     </dd>
-                </>
-            )}
+                </div>
+            ))}
             {gaps.map(({ label, servers }) => (
-                <div key={label} className="contents">
-                    <dt className="text-muted-foreground">{label}</dt>
-                    <dd className="text-foreground">{servers}</dd>
+                <div key={label}>
+                    <dt>{label}</dt>
+                    <dd>{servers}</dd>
                 </div>
             ))}
         </dl>

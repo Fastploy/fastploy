@@ -1,5 +1,5 @@
 import { cleanup, render } from "@testing-library/react";
-import { AuditAction, ComputeStatusBadge, StateBadge } from "./operator-ui";
+import { AuditAction } from "./operator-ui";
 
 afterEach(cleanup);
 
@@ -18,34 +18,4 @@ it.each([
     const label = container.firstElementChild;
     expect(label?.textContent).toBe(words);
     expect(label?.getAttribute("title")).toBe(action);
-});
-
-it.each([
-    ["PENDING", "Queued"],
-    ["APPLIED", "Deployed"],
-    ["SUPERSEDED", "Replaced"],
-    ["ERROR", "Failed"],
-    ["COMPLETED", "Done"],
-    ["SUCCESS", "Done"],
-    ["RUNNING", "Running"],
-    ["SKIPPED", "Skipped"],
-])("says %s as %s, the workspace's word for it", (status, word) => {
-    const { container } = render(<StateBadge status={status} />);
-    expect(container.textContent).toBe(word);
-});
-
-it("marks a running run as in progress, not as a healthy App", () => {
-    const { container } = render(<StateBadge status="RUNNING" />);
-    expect(container.innerHTML).toContain("chip-warn");
-});
-
-it.each([
-    ["READY", "Connected"],
-    ["UNREACHABLE", "Needs attention"],
-    ["DECOMMISSIONING", "Removing"],
-    ["CONNECTING", "Setup pending"],
-    ["SOMETHING_NEW", "Setup pending"],
-])("names Compute %s as %s, like the Compute page", (status, word) => {
-    const { container } = render(<ComputeStatusBadge status={status} />);
-    expect(container.textContent).toBe(word);
 });

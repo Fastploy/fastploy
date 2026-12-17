@@ -299,6 +299,7 @@ export function backupsHeadline(
     if (uncovered > 0) return plural(uncovered, "database has no Backup schedule", "databases have no Backup schedule");
     const waiting = live.filter((policy) => !policy.runs.some(({ status }) => status === "COMPLETED")).length;
     if (waiting > 0) return plural(waiting, "schedule has no Backup yet", "schedules have no Backup yet");
+    if (live.length === 0) return "No Backup schedules";
     const all = live.length === 1 ? "The schedule" : `All ${live.length} schedules`;
     return `${all}${seesEveryApp ? "" : " you can see"} backed up`;
 }

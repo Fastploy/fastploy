@@ -34,7 +34,11 @@ it("offers the one-time claim while the platform is unclaimed", async () => {
     );
     expect(await screen.findByText("Claim platform owner")).toBeTruthy();
     expect(
-        screen.getByText("Signed in as ada@example.com. This account becomes the first platform owner."),
+        screen.getByText(
+            (_, node) =>
+                node?.className === "pb-lede" &&
+                node.textContent === "Signed in as ada@example.com. This account becomes the first platform owner.",
+        ),
     ).toBeTruthy();
     expect(screen.getByRole("form", { name: "Claim form" })).toBeTruthy();
 });

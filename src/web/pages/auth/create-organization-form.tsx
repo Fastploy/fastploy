@@ -5,7 +5,7 @@ import { type CreateOrganizationInputSchema, createOrganizationInputSchemaZod } 
 import { InputFormField } from "@/web/components/custom/input-form-field";
 import { Button } from "@/web/components/ui/button";
 import { Form } from "@/web/components/ui/form";
-import { Spinner } from "@/web/components/ui/spinner";
+import { Loader } from "@/web/components/ui/loader";
 import { useApiForm } from "@/web/lib/api/use-api-form";
 import { Actions } from "@/web/lib/utils/actions.utils";
 
@@ -22,16 +22,26 @@ export default function CreateOrganizationForm() {
 
     return (
         <Form {...form}>
-            <form method="post" onSubmit={Actions.handler(create.submit)} className="w-full space-y-3">
+            <form
+                method="post"
+                aria-label="Create an Organization"
+                onSubmit={Actions.handler(create.submit)}
+                className="pb-form"
+            >
                 <InputFormField
                     control={form.control}
                     name="organizationName"
                     label="Organization name (optional)"
                     inputProps={{ autoComplete: "organization" }}
                 />
-                {create.problem && <p className="text-sm text-danger">{create.problem.summary}</p>}
-                <Button type="submit" className="w-full" disabled={create.isPending}>
-                    {create.isPending ? <Spinner className="size-6" /> : "Create an Organization"}
+                {create.problem && (
+                    <p className="pb-error" role="alert">
+                        {create.problem.summary}
+                    </p>
+                )}
+                <Button type="submit" size="lg" disabled={create.isPending}>
+                    {create.isPending && <Loader tone="ink" />}
+                    Create an Organization
                 </Button>
             </form>
         </Form>

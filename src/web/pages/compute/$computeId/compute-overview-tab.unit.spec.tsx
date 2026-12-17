@@ -1,9 +1,10 @@
-import { cleanup, screen, within } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
+import { createTestRouter } from "@/__tests__/router-test.utils";
 import type { OutputOf } from "@/shared/api/client";
-import { computeContracts } from "@/shared/contracts/app/compute";
-import { securityContracts } from "@/shared/contracts/app/security";
-import { computeSecurity, renderWithApi } from "./security-test.utils";
+import type { computeContracts } from "@/shared/contracts/app/compute";
+import { TooltipProvider } from "@/web/components/ui/tooltip";
 
+vi.mock("../use-server-param", () => ({ useServerParam: () => [undefined, () => {}] }));
 vi.mock("./compute-servers", () => ({
     default: ({ servers }: { servers: { name: string }[] }) => (
         <p>Servers: {servers.map(({ name }) => name).join(",")}</p>
@@ -59,75 +60,43 @@ const page = (overrides: Partial<ComputePage> = {}): ComputePage => ({
     volumes: { count: 3, requestedMb: 15_360 },
     ...overrides,
 });
+const LEVELS = { cpu: 70, memory: 70, disk: 80 };
 
-const updates = {
-    settings: {
-        automaticSecurityUpdates: true,
-        automaticRestarts: true,
-        monthlyUpdates: true,
-        restartDay: 0,
-        restartHour: 2,
-        timeZone: "UTC",
-    },
-    nextWindow: "2026-11-29T02:00:00.000Z",
-    serverOptions: [],
-    kernelNotes: [],
-    runs: [],
-};
-
-function renderTab(answer: ComputePage = page()) {
-    return renderWithApi(<ComputeOverviewTab page={answer} />, (api) => {
-        api.answer(computeContracts.getSystemUpdates, updates);
-        api.answer(
-            securityContracts.getComputeSecurity,
-            computeSecurity({
-                security: {
-                    state: "NEEDS_ATTENTION",
-                    score: 70,
-                    counts: { critical: 0, high: 1, medium: 0, low: 0 },
-                },
-            }),
-        );
-    });
+function renderTab(answer: ComputePage) {
+    const routing = createTestRouter("/compute/compute-1");
+    render(
+        <routing.wrapper>
+            <TooltipProvider>
+                <ComputeOverviewTab page={answer} levels={LEVELS} />
+            </TooltipProvider>
+        </routing.wrapper>,
+    );
 }
 
 afterEach(cleanup);
 
-it("says how many Servers it survives losing, lists them, and sums up storage, Updates and Security", async () => {
-    renderTab();
-    const availability = screen.getByRole("region", { name: "High availability" });
-    expect(within(availability).getByText("Survives losing 1 Server")).toBeTruthy();
-    expect(screen.getByText("Servers: fra-1,fra-2")).toBeTruthy();
-    expect(screen.getByText("15 GB requested")).toBeTruthy();
-    expect(screen.getByText("3 Volumes of the Apps here")).toBeTruthy();
-    expect(screen.getByText("41–63% used")).toBeTruthy();
-    expect(screen.getByText("203.0.113.10")).toBeTruthy();
+it("lists the Servers and says how many it survives losing under them", async () => {
+    renderTab(page());
+    expect(await screen.findByText("Servers: fra-1,fra-2")).toBeTruthy();
+    expect(screen.getByText(/^Survives losing 1 Server: Replicas spread across the 2 Servers/)).toBeTruthy();
+    expect(screen.queryByText("No failover")).toBeNull();
+});
 
-    expect(await screen.findByText("Installed automatically")).toBeTruthy();
-    expect(screen.getByText("None yet")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Open Updates" }).getAttribute("href")).toBe(
-        "/compute/compute-1?tabName=updates",
-    );
-    expect(await screen.findByText("1 finding")).toBeTruthy();
-    expect(screen.getByText("Needs attention")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Open Security" }).getAttribute("href")).toBe(
-        "/compute/compute-1?tabName=security",
+it("says a single Server has no failover, with the way to add one", async () => {
+    renderTab(page({ servers: [server("fra-1")] }));
+    expect(await screen.findByText("No failover")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Add a Server for failover" }).getAttribute("href")).toBe(
+        "/compute/add?compute=compute-1",
     );
 });
 
-it("says which Servers are offline, and that one Server survives no loss", () => {
+it("says failover is used up while a Server is down", async () => {
     renderTab(page({ servers: [server("fra-1"), server("fra-2", false)] }));
-    expect(screen.getByText("1 of 2 Servers offline")).toBeTruthy();
-    cleanup();
-    renderTab(page({ servers: [server("fra-1", true, 41)], volumes: { count: 0, requestedMb: 0 } }));
-    expect(screen.getByText("Runs on one Server")).toBeTruthy();
-    expect(screen.getByText("41% used")).toBeTruthy();
-    expect(screen.getAllByText("None yet").length).toBeGreaterThan(0);
+    expect(await screen.findByText("Failover used up until fra-2 is back")).toBeTruthy();
+    expect(screen.getByText(/^Failover used up until fra-2 is back: Their Replicas are replaced/)).toBeTruthy();
 });
 
-it("explains Servers it cannot read", () => {
-    renderTab(page({ servers: null, publicAddresses: [] }));
-    expect(screen.getByText("Can't load Servers")).toBeTruthy();
-    expect(screen.queryByRole("region", { name: "High availability" })).toBeNull();
-    expect(screen.getByText("Shows once the Servers answer")).toBeTruthy();
+it("says a Compute being removed, which answers without its Servers, is being removed", async () => {
+    renderTab(page({ servers: null }));
+    expect(await screen.findByText("Removing this Compute")).toBeTruthy();
 });

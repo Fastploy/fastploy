@@ -63,11 +63,13 @@ it("shows the chosen lockdown and how each Server applied it", () => {
     expect((screen.getByRole("radio", { name: /^Standard/ }) as HTMLInputElement).checked).toBe(true);
     expect((screen.getByRole("radio", { name: /^Strict/ }) as HTMLInputElement).checked).toBe(false);
     expect(screen.getByText("Recommended")).toBeTruthy();
-    expect(screen.getByText("Applied")).toBeTruthy();
-    expect(screen.getByText("2 minutes ago")).toBeTruthy();
-    expect(screen.getByText("Failed")).toBeTruthy();
-    expect(screen.getByText("SSH: OpenSSH refused the lockdown settings")).toBeTruthy();
-    expect(screen.getByText("SSH still accepts passwords: no account has an SSH key yet.")).toBeTruthy();
+    expect(screen.getByText("Applied").parentElement?.textContent).toBe("Applied on test-bed-1 · 2 minutes ago");
+    expect(screen.getByText("Failed").parentElement?.textContent).toBe(
+        "test-bed-2FailedSSH: OpenSSH refused the lockdown settings",
+    );
+    expect(screen.getByText(/SSH still accepts passwords: no account has an SSH key yet\./).textContent).toBe(
+        "test-bed-2: SSH still accepts passwords: no account has an SSH key yet.",
+    );
     expect(screen.getByText("Waiting for Fastploy OS update")).toBeTruthy();
     expect(screen.getByText("Firewall on, SSH keys only, safe network defaults.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
@@ -113,6 +115,18 @@ it("says what SSH does on the Servers, from their reports", () => {
 
     render(<LockdownSettings computeId="compute-1" view={view()} reported={[reported(null)]} />);
     expect(screen.queryByText(/^SSH: (off|keys only|not reported)/)).toBeNull();
+});
+
+it("says once that every Server applied the lockdown", () => {
+    const applied = view().servers[0];
+    render(
+        <LockdownSettings
+            computeId="compute-1"
+            reported={[]}
+            view={view({ servers: [applied, { ...applied, nodeId: "node-2" }] })}
+        />,
+    );
+    expect(screen.getByText("Applied").parentElement?.textContent).toBe("Applied on every Server · 2 minutes ago");
 });
 
 it("has nothing to re-apply before a Server joins", () => {

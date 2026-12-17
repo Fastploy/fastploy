@@ -13,11 +13,9 @@ vi.mock("@/web/components/ui/tabs", () => ({
         <section aria-label={value}>{children}</section>
     ),
 }));
-vi.mock("../compute-dialogs", () => ({
-    AddServerDialog: ({ computeName }: { computeName: string }) => (
-        <button type="button">Add server to {computeName}</button>
-    ),
-    ResumeComputeConnectionDialog: ({ children }: { children: ReactNode }) => children,
+vi.mock("../use-usage-levels", () => ({ useUsageLevels: () => ({ cpu: 70, memory: 70, disk: 80 }) }));
+vi.mock("./security-queries", () => ({
+    useComputeSecurity: () => ({ data: { security: { counts: { critical: 1, high: 2, medium: 0, low: 0 } } } }),
 }));
 vi.mock("../disconnect-compute-dialog", () => ({
     DisconnectComputeDialog: ({ children, environmentCount }: { children: ReactNode; environmentCount: number }) => (
@@ -41,6 +39,7 @@ vi.mock("./security-tab", () => ({
     ComputeSecurityTab: ({ computeId }: { computeId: string }) => <p>Security of {computeId}</p>,
 }));
 
+import { TooltipProvider } from "@/web/components/ui/tooltip";
 import ComputeDetailPage from "./page";
 
 const page = (overrides: Record<string, unknown> = {}) => ({
@@ -93,7 +92,9 @@ async function renderPage(answer: unknown = page(), admin = true) {
         render(
             <routing.wrapper>
                 <api.wrapper>
-                    <ComputeDetailPage computeId="compute-1" />
+                    <TooltipProvider>
+                        <ComputeDetailPage computeId="compute-1" />
+                    </TooltipProvider>
                 </api.wrapper>
             </routing.wrapper>,
         );
@@ -115,17 +116,24 @@ describe("Compute detail page", () => {
         await renderPage();
         await screen.findByRole("heading", { name: "Production" });
         expect(screen.getAllByText(/^(Overview|Security|Updates|Settings)$/)).toHaveLength(4);
-        expect(screen.queryByText("Servers")).toBeNull();
         expect(
             within(screen.getByRole("region", { name: "overview" })).getByText("Overview of compute-1"),
         ).toBeTruthy();
     });
 
-    it("says a connected Compute's state once, beside its name, and what it holds under it", async () => {
+    it("says what a connected Compute holds, its Servers' state and its failover, and links to Add Server", async () => {
         await renderPage();
-        expect(await screen.findByRole("button", { name: "Add server to Production" })).toBeTruthy();
-        expect(screen.getAllByText("Connected")).toHaveLength(1);
+        const add = await screen.findByRole("link", { name: "Add Server" });
+        expect(add.getAttribute("href")).toBe("/compute/add?compute=compute-1");
         expect(screen.getByText("1 Server · 1 Project · 2 Apps")).toBeTruthy();
+        expect(screen.getByText("Online")).toBeTruthy();
+        expect(screen.getByRole("button", { name: "No failover: 1 Server" })).toBeTruthy();
+    });
+
+    it("counts the Servers' security findings beside the Security tab", async () => {
+        await renderPage();
+        await screen.findByRole("heading", { name: "Production" });
+        expect(screen.getByText("Security").parentElement?.textContent).toContain("3");
     });
 
     it("puts the Security tab on Security, and system updates on Updates", async () => {
@@ -138,6 +146,8 @@ describe("Compute detail page", () => {
     it("keeps build capacity, image storage and removal in Settings", async () => {
         await renderPage();
         expect(await screen.findByText("Image storage of compute-1")).toBeTruthy();
+        expect(screen.getByText(/How much CPU and memory each build gets/)).toBeTruthy();
+        expect(screen.getByRole("link", { name: "Learn more" }).getAttribute("href")).toBe("/docs/builds");
         expect(screen.getByText("Move its Environments to another Compute first.")).toBeTruthy();
         const remove = screen
             .getAllByRole("button", { name: "Remove Compute" })
@@ -148,9 +158,7 @@ describe("Compute detail page", () => {
     it("offers setup and says why for an unreachable Compute", async () => {
         const unreachable = page({ servers: null, publicAddresses: [] });
         await renderPage({ ...unreachable, compute: { ...unreachable.compute, status: "UNREACHABLE" } });
-        expect(await screen.findByRole("button", { name: "Continue setup" })).toBeTruthy();
-        // The badge names the state once; the line says what it means.
-        expect(screen.getAllByText("Needs attention")).toHaveLength(1);
+        expect(await screen.findByRole("link", { name: "Continue setup" })).toBeTruthy();
         expect(screen.getByText("Fastploy can't reach this Compute")).toBeTruthy();
     });
 

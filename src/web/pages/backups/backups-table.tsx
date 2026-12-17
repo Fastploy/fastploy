@@ -86,13 +86,13 @@ export default function BackupsTable({
                                     <p className="bk-group-label">
                                         {projectId ? <Link href={`/${projectId}`}>{name}</Link> : name}
                                         {rows.length >= TOOLS_FROM && (
-                                            <span className="bk-count">
-                                                {
+                                            <LiveCount
+                                                count={
                                                     shown.filter(
                                                         (policy) => !policy.keptUntil && projectKey(policy) === key,
                                                     ).length
                                                 }
-                                            </span>
+                                            />
                                         )}
                                     </p>
                                     <ul className="bk-list" aria-label={`Backup schedules of ${name}`}>
@@ -342,4 +342,9 @@ function BackupActivity({
             </p>
         </section>
     );
+}
+
+/** A group of only deleted schedules shows no count rather than a 0 beside the schedules it lists. */
+function LiveCount({ count }: { count: number }) {
+    return count > 0 ? <span className="bk-count">{count}</span> : null;
 }

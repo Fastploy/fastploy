@@ -1,9 +1,9 @@
 const mocks = vi.hoisted(() => ({ table: vi.fn() }));
 vi.mock("@/web/components/breadcrumbs-setter", () => ({ default: () => null }));
 vi.mock("../../operator-tables", () => ({
-    OperationsTable: ({ data }: { data: unknown[] }) => {
-        mocks.table(data);
-        return null;
+    OperationsTable: ({ data, pager }: { data: unknown[]; pager: { text: string; actions?: unknown } }) => {
+        mocks.table(data, pager.text);
+        return pager.actions ?? null;
     },
 }));
 
@@ -49,8 +49,13 @@ beforeEach(() => vi.clearAllMocks());
 
 it("lists the page's operations in one table", async () => {
     const { html } = await render(undefined, { rows: [row], nextCursor: null });
-    expect(html).toContain(">Operations</h1>");
-    await vi.waitFor(() => expect(mocks.table).toHaveBeenLastCalledWith([expect.objectContaining({ id: "ad-1" })]));
+    expect(html).toContain('<span class="op-title">Operations</span>');
+    await vi.waitFor(() =>
+        expect(mocks.table).toHaveBeenLastCalledWith(
+            [expect.objectContaining({ id: "ad-1" })],
+            "The newest 1 operation",
+        ),
+    );
     expect(html).not.toContain('aria-label="Operations pages"');
 });
 

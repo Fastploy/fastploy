@@ -1,5 +1,3 @@
-vi.mock("@/web/components/custom/settings-sections", () => ({ SettingsSections: () => <p>Account sections</p> }));
-
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import type { ComponentType } from "react";
 import { createTestApi } from "@/__tests__/api-test-client";
@@ -7,6 +5,7 @@ import { createTestRouter } from "@/__tests__/router-test.utils";
 import { keys } from "@/shared/api/keys";
 import { ApiProblem } from "@/shared/api/problem";
 import { appContracts } from "@/shared/contracts/app";
+import { TooltipProvider } from "@/web/components/ui/tooltip";
 import AccountPage from "./account/page";
 import IntegrationsPage from "./integrations/page";
 import NotificationsPage from "./notifications/page";
@@ -53,7 +52,9 @@ it.each(pages)("shows why %s could not load instead of loading forever", async (
     fail(api, new ApiProblem(500, { detail: "boom" }));
     render(
         <api.wrapper>
-            <Page />
+            <TooltipProvider>
+                <Page />
+            </TooltipProvider>
         </api.wrapper>,
         { wrapper: createTestRouter().wrapper },
     );
@@ -64,19 +65,23 @@ it.each(pages)("shows why %s could not load instead of loading forever", async (
 it("keeps loaded content when a later read fails", async () => {
     const api = createTestApi();
     api.answer(appContracts.getMe, me);
-    api.answer(appContracts.getAccount, { emailAvailable: false, apiKeys: [], projects: [] });
+    api.answer(appContracts.getAccount, { emailAvailable: false });
+    api.answer(appContracts.listApiKeys, { apiKeys: [], projects: [] });
     render(
         <api.wrapper>
-            <AccountPage />
+            <TooltipProvider>
+                <AccountPage />
+            </TooltipProvider>
         </api.wrapper>,
         { wrapper: createTestRouter().wrapper },
     );
-    expect(await screen.findByText("Account sections")).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Profile" })).toBeTruthy();
 
     api.answer(appContracts.getAccount, new ApiProblem(500, { detail: "boom" }));
     await act(() => api.queryClient.refetchQueries());
     await waitFor(() => expect(api.queryClient.getQueryState(keys.of(appContracts.getAccount))?.status).toBe("error"));
 
-    expect(screen.getByText("Account sections")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Profile" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "API keys" })).toBeTruthy();
     expect(screen.queryByText("Something failed on our side. Try again.")).toBeNull();
 });

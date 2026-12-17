@@ -103,6 +103,10 @@ function render(ui: ReactElement) {
 const paramsOf = (contract: unknown) =>
     api.calls.filter((call) => call.contract === contract).map(({ params }) => params);
 
+/** A domain's group in the list: its head row, what it asks for and its App domains. */
+const group = (name: string) => within(screen.getByRole("button", { name }).closest("li") as HTMLElement);
+const head = (name: string) => screen.getByRole("button", { name }).closest(".dom-head") as HTMLElement;
+
 /** Opens a domain's sheet from its row, the way people do. */
 function openSheet(name = "example.com") {
     fireEvent.click(screen.getAllByRole("button", { name: new RegExp(name.replaceAll(".", "\\.")) })[0]);
@@ -130,23 +134,49 @@ describe("DomainsList", () => {
 
     it("says there are no domains yet, leaving the one Add button to the page header", () => {
         render(<DomainsList domains={[]} computes={computes} />);
-        expect(screen.getByText("No domains yet")).toBeTruthy();
+        expect(screen.getByText("No Domains yet")).toBeTruthy();
         // The page header already says what domains are for.
         expect(screen.queryByText("Add a domain you own.")).toBeNull();
         expect(screen.queryByRole("button", { name: "Add domain" })).toBeNull();
     });
 
-    it("lists many domains as one row each, with search and pages", () => {
-        const domains = Array.from({ length: 11 }, (_, index) =>
-            domain({ id: `domain-${index}`, name: `site-${index}.test`, records: [] }),
+    it("brings a search and a Compute filter for many domains, and folds each one's App domains after five", () => {
+        const twoComputes = [...computes, { id: "compute-2", name: "Spare" }];
+        const places = new Map([
+            ["e-1", { project: "Shop", environment: "Production", computeId: "compute-1" }],
+            ["e-2", { project: "Shop", environment: "Staging", computeId: "compute-2" }],
+        ]);
+        const domains = Array.from({ length: 6 }, (_, index) =>
+            domain({ id: `domain-${index}`, name: `site-${index}.test`, records: [], computeId: null }),
         );
-        render(<DomainsList domains={domains} computes={computes} />);
-        expect(screen.getAllByText(/^site-\d+\.test$/)).toHaveLength(10);
-        expect(screen.getByText("Page 1 of 2")).toBeTruthy();
-        expect(screen.getByPlaceholderText("Search…")).toBeTruthy();
+        domains[0].appDomains = Array.from({ length: 8 }, (_, index) =>
+            appDomainRow({ id: `a-${index}`, address: `app-${index}.site-0.test` }),
+        );
+        domains[1].appDomains = [
+            appDomainRow({
+                id: "staging",
+                address: "staging.site-1.test",
+                app: { id: "app-2", name: "Checkout", projectId: "p-1", environmentId: "e-2" },
+            }),
+        ];
+        render(<DomainsList domains={domains} computes={twoComputes} places={places} />);
+        expect(screen.getAllByText(/^site-\d\.test$/)).toHaveLength(6);
+        expect(screen.getByText("app-4.site-0.test")).toBeTruthy();
+        expect(screen.queryByText("app-5.site-0.test")).toBeNull();
+        fireEvent.click(screen.getByRole("button", { name: "Show all 8 App domains" }));
+        expect(screen.getByText("app-7.site-0.test")).toBeTruthy();
+
+        const search = screen.getByRole("searchbox", { name: "Search domains" });
+        fireEvent.change(search, { target: { value: "checkout" } });
+        expect(screen.getAllByText(/^site-\d\.test$/).map((node) => node.textContent)).toEqual(["site-1.test"]);
+        fireEvent.change(search, { target: { value: "site-3" } });
+        expect(screen.getAllByText(/^site-\d\.test$/).map((node) => node.textContent)).toEqual(["site-3.test"]);
+        fireEvent.change(search, { target: { value: "nothing-here" } });
+        expect(screen.getByText("No Domain or App domain matches.")).toBeTruthy();
+        expect(screen.getByRole("combobox", { name: "Compute: All" })).toBeTruthy();
     });
 
-    it("sums up a domain in its row: status, the Compute serving every subdomain and how many App domains are live", () => {
+    it("sums up a domain in its group: status, the Compute serving every subdomain and how many App domains are live", () => {
         render(
             <DomainsList
                 domains={[
@@ -158,21 +188,96 @@ describe("DomainsList", () => {
                         id: "domain-3",
                         name: "broken.test",
                         records: [],
-                        appDomains: [appDomainRow({ status: "ERROR" })],
+                        appDomains: [
+                            appDomainRow({ status: "ERROR", statusMessage: "Web no longer serves port 8080." }),
+                        ],
                     }),
                 ]}
                 computes={computes}
             />,
         );
-        const row = (name: string) => within(screen.getByText(name).closest("tr") as HTMLElement);
-        expect(row("example.com").getByText("Connected")).toBeTruthy();
-        expect(row("example.com").getByText("Production")).toBeTruthy();
-        expect(row("example.com").getByText("1 of 2 live")).toBeTruthy();
-        expect(row("other.test").getByText("Off")).toBeTruthy();
-        expect(row("other.test").getByText("None")).toBeTruthy();
-        expect(row("broken.test").getByText("1 need attention")).toBeTruthy();
-        // Nothing repeats under every domain.
-        expect(screen.queryByText(/Fastploy keeps its records/)).toBeNull();
+        expect(group("example.com").getByText("Connected")).toBeTruthy();
+        expect(group("example.com").getByText("Production")).toBeTruthy();
+        expect(group("example.com").getByText("1 of 2 live")).toBeTruthy();
+        expect(group("example.com").getByText("Securing")).toBeTruthy();
+        expect(group("other.test").getByText("Each App's Compute")).toBeTruthy();
+        expect(group("other.test").getByText("No App domains")).toBeTruthy();
+        expect(group("other.test").getByText(/No App domains yet/)).toBeTruthy();
+        expect(group("broken.test").getByText("1 needs attention")).toBeTruthy();
+        expect(group("broken.test").getByText("Web no longer serves port 8080.")).toBeTruthy();
+        // A connected domain asks for nothing, so it has no Check DNS.
+        expect(group("example.com").queryByRole("button", { name: /Check DNS/ })).toBeNull();
+    });
+
+    it("names each App domain's App with its Project and Environment, linking to its Networking settings", () => {
+        const places = new Map([["e-1", { project: "Shop", environment: "Production", computeId: "compute-1" }]]);
+        render(
+            <DomainsList domains={[domain({ appDomains: [appDomainRow({})] })]} computes={computes} places={places} />,
+        );
+        const row = group("example.com");
+        expect(row.getByText("· Shop · Production")).toBeTruthy();
+        expect(row.getByRole("link", { name: /^Web/ }).getAttribute("href")).toBe("/p-1/e-1/app-1/settings#networking");
+        expect(row.getByRole("link", { name: "Visit www.example.com" }).getAttribute("href")).toBe(
+            "https://www.example.com",
+        );
+        expect(row.getByRole("button", { name: "Copy URL of www.example.com" })).toBeTruthy();
+        expect(row.getByRole("link", { name: "Networking settings of Web" })).toBeTruthy();
+    });
+
+    it("names the Compute a Domain serves every subdomain from, even one being removed", () => {
+        render(
+            <DomainsList
+                domains={[domain({}), domain({ id: "domain-2", name: "gone.test", computeId: "compute-gone" })]}
+                computes={computes}
+            />,
+        );
+        expect(group("gone.test").getByText("A Compute being removed")).toBeTruthy();
+        expect(group("gone.test").queryByText("Each App's Compute")).toBeNull();
+    });
+
+    it("says how many records a waiting domain still needs at its provider, and opens them", () => {
+        render(
+            <DomainsList
+                domains={[
+                    domain({
+                        status: "PENDING",
+                        records: [
+                            record({ state: "PROPAGATING" }),
+                            record({ purpose: "TRAFFIC", name: "*.example.com", state: "MISMATCH" }),
+                            record({ purpose: "TRAFFIC", name: "example.com", state: "FOUND" }),
+                        ],
+                    }),
+                ]}
+                computes={computes}
+            />,
+        );
+        const row = group("example.com");
+        expect(row.getByText("2 of 3 records not in place at your DNS provider")).toBeTruthy();
+        expect(row.getByRole("button", { name: /Check DNS/ })).toBeTruthy();
+        fireEvent.click(row.getByRole("button", { name: "DNS records" }));
+        expect(within(screen.getByRole("dialog")).getByText("Points elsewhere")).toBeTruthy();
+    });
+
+    it("shows an open certificate Alert on the domain it links to", () => {
+        const alerts = new Map([
+            [
+                "domain-1",
+                [
+                    {
+                        id: "alert-1",
+                        kind: "CERTIFICATE_EXPIRING" as const,
+                        subjectName: "example.com",
+                        detail: "The HTTPS certificate for example.com expires on 2 Jan 2027 and hasn't renewed.\nACME said no.",
+                    },
+                ],
+            ],
+        ]);
+        render(<DomainsList domains={[domain({})]} computes={computes} alerts={alerts} />);
+        const row = group("example.com");
+        expect(row.getByText("HTTPS certificate expiring.")).toBeTruthy();
+        expect(row.getByText(/expires on 2 Jan 2027 and hasn't renewed\.$/)).toBeTruthy();
+        expect(row.queryByText(/ACME said no/)).toBeNull();
+        expect(row.getByRole("link", { name: "Alerts" }).getAttribute("href")).toBe("/alerts");
     });
 
     it("lists a started App's domain as Starting, not yet live", () => {
@@ -441,8 +546,11 @@ describe("DomainsList", () => {
         expect(screen.getByText("Needs attention")).toBeTruthy();
         const listLink = screen.getByRole("link", { name: "Connect Cloudflare again" });
         expect(listLink.getAttribute("href")).toBe("/settings/integrations");
+        // Checking DNS can't fix it, so neither the row nor the sheet offers it.
+        expect(screen.queryByRole("button", { name: /Check DNS/ })).toBeNull();
 
         const sheet = openSheet();
+        expect(sheet.queryByRole("button", { name: /Check DNS/ })).toBeNull();
         expect(sheet.getByText(/Cloudflare refuses the connection that writes this domain's records/)).toBeTruthy();
         expect(sheet.getByRole("link", { name: "Connect Cloudflare again" }).getAttribute("href")).toBe(
             "/settings/integrations",
@@ -507,7 +615,7 @@ describe("DomainsList", () => {
                 computes={computes}
             />,
         );
-        expect(screen.getByText("Connected")).toBeTruthy();
+        expect(group("example.com").getByText("Connected")).toBeTruthy();
         cleanup();
         render(
             <DomainsList
@@ -515,13 +623,15 @@ describe("DomainsList", () => {
                 computes={computes}
             />,
         );
-        expect(screen.getByText("Waiting for DNS")).toBeTruthy();
+        expect(within(head("example.com")).getByText("Waiting for DNS")).toBeTruthy();
     });
 
     it("says a domain is checking DNS while the page still reads it", () => {
         render(<DomainsList domains={[domain({ records: [], checking: true })]} computes={computes} />);
         expect(screen.getByText("Checking DNS")).toBeTruthy();
         expect(screen.queryByText("Waiting for DNS")).toBeNull();
+        // Its DNS is being read already, so there is nothing for Check DNS to do yet.
+        expect(screen.queryByRole("button", { name: /Check DNS/ })).toBeNull();
     });
 
     it("keeps the page up and says why when a domain's DNS cannot be read", () => {
@@ -568,12 +678,33 @@ describe("DomainsList", () => {
                 computes={computes}
             />,
         );
-        expect(screen.getByText("No domains yet")).toBeTruthy();
+        expect(screen.getByText("No Domains yet")).toBeTruthy();
         expect(screen.getByText("Built in")).toBeTruthy();
         const sheet = openSheet("acme.fastploy.app");
         expect(sheet.getByText("web.acme.fastploy.app")).toBeTruthy();
         expect(sheet.getByText("Production")).toBeTruthy();
         expect(sheet.queryByRole("button", { name: "Delete domain" })).toBeNull();
         expect(sheet.queryByText("DNS records")).toBeNull();
+    });
+
+    it("says on a built-in domain's head when its generated domains need attention", () => {
+        render(
+            <DomainsList
+                domains={[]}
+                builtIn={[
+                    {
+                        computeId: "compute-1",
+                        name: "acme.fastploy.app",
+                        appDomains: [
+                            appDomainRow({ address: "web.acme.fastploy.app" }),
+                            appDomainRow({ id: "r2", address: "api.acme.fastploy.app", status: "ERROR" }),
+                        ],
+                    },
+                ]}
+                computes={computes}
+            />,
+        );
+        expect(group("acme.fastploy.app").getByText("1 needs attention")).toBeTruthy();
+        expect(group("acme.fastploy.app").queryByText("2 generated")).toBeNull();
     });
 });

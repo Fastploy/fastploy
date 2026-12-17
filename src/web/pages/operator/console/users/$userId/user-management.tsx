@@ -2,12 +2,12 @@ import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { appContracts } from "@/shared/contracts/app";
 import type { OperatorChange } from "@/shared/model/operator-change.model";
-import { Button } from "@/web/components/ui/button";
-import { ListRow, ListRowGroup } from "@/web/components/ui/list-row";
+import { Link } from "@/web/components/ui/link";
 import { useApiMutation } from "@/web/lib/api/use-api";
 import { useInputDialog } from "@/web/lib/states/zustand.states";
 import { Actions } from "@/web/lib/utils/actions.utils";
 import { Toast } from "@/web/lib/utils/toast.utils";
+import { cn } from "@/web/lib/utils/utils";
 import { accountAccessDialog } from "../../../operator-tables.utils";
 import { useAuditReason } from "../../../use-audit-reason";
 import { useOperatorChange } from "../../../use-operator-change";
@@ -204,13 +204,13 @@ export function UserManagement({ user, canManage, isOwner, isSelf }: UserManagem
         ...(isOwner ? recoveryActions(user, changes) : []),
     ];
     return (
-        <div className="flex flex-col gap-3">
+        <>
             {isSelf && (
-                <p className="text-copy-13 text-muted-foreground">
-                    This is your own account. Manage it in Account and security.
+                <p className="op-note">
+                    This is your own account. Manage it in <Link href="/settings/account">Account and security</Link>.
                 </p>
             )}
-            <ListRowGroup>
+            <div className="list-group">
                 {actions.map((action) => (
                     <ActionRow
                         key={action.title}
@@ -232,8 +232,8 @@ export function UserManagement({ user, canManage, isOwner, isSelf }: UserManagem
                         onClick={Actions.handler(erase)}
                     />
                 )}
-            </ListRowGroup>
-        </div>
+            </div>
+        </>
     );
 }
 
@@ -253,20 +253,19 @@ function ActionRow({
     onClick: () => void;
 }) {
     return (
-        <ListRow density="comfortable" className="justify-between gap-6">
-            <div className="min-w-0 space-y-1">
-                <p className="text-label-14">{title}</p>
-                <p className="text-copy-13 text-muted-foreground">{detail}</p>
+        <div className="op-task">
+            <div className="stack-2">
+                <span>{title}</span>
+                <span>{detail}</span>
             </div>
-            <Button
-                size="sm"
-                variant={destructive ? "destructive" : "outline"}
-                className="shrink-0"
+            <button
+                type="button"
+                className={cn("btn btn-sm", destructive && "btn-danger")}
                 disabled={disabled}
                 onClick={onClick}
             >
                 {label}
-            </Button>
-        </ListRow>
+            </button>
+        </div>
     );
 }

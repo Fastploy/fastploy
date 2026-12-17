@@ -28,7 +28,7 @@ const ran = () =>
         .map(({ params, body }) => ({ task: params.task, ...(body as object) }));
 
 const northwind = { id: "org-1", name: "Northwind" };
-const row = (label: string) => screen.getByText(label).closest("[class*='justify-between']") as HTMLElement;
+const row = (label: string) => screen.getByText(label).closest(".op-task") as HTMLElement;
 const runButton = (label: string) => within(row(label)).getByRole("button", { name: "Run" }) as HTMLButtonElement;
 
 beforeEach(() => {
