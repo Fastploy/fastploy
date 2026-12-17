@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useId } from "react";
 import type { FieldValues, UseFormReturn } from "react-hook-form";
 import { Button } from "@/web/components/ui/button";
 import { Form } from "@/web/components/ui/form";
@@ -74,7 +74,10 @@ function SetFoot({
     pending,
     problem,
     onCancel,
+    formId,
 }: {
+    /** The form Save submits, which the foot sits after rather than inside. */
+    formId: string;
     dirty: boolean;
     pending?: boolean;
     /** Why the last save failed, at the start of the row. */
@@ -94,7 +97,7 @@ function SetFoot({
                     <Button type="button" size="sm" variant="ghost" onClick={onCancel} disabled={pending}>
                         Cancel
                     </Button>
-                    <Button type="submit" size="sm" disabled={pending}>
+                    <Button type="submit" form={formId} size="sm" disabled={pending}>
                         {pending && <Spinner className="size-3.5" />}
                         Save
                     </Button>
@@ -106,7 +109,9 @@ function SetFoot({
 
 /**
  * A section that saves its own fields through the API (`useApiForm`): Save and Cancel appear once a field changes,
- * Enter in a field saves, and a dot after the heading marks the unsaved change.
+ * Enter in a field saves, and a dot after the heading marks the unsaved change. `after` holds settings of the same
+ * section that save on their own, such as one that opens a dialog with its own form: they sit outside this form, since
+ * a dialog's submit bubbles through its portal to the form around it.
  */
 export function SetFormSection<TValues extends FieldValues, TOutput>({
     id,
@@ -115,6 +120,7 @@ export function SetFormSection<TValues extends FieldValues, TOutput>({
     form,
     save,
     wide,
+    after,
     children,
 }: {
     id?: string;
@@ -123,22 +129,26 @@ export function SetFormSection<TValues extends FieldValues, TOutput>({
     form: UseFormReturn<TValues, unknown, TOutput>;
     save: { submit: () => Promise<void>; isPending: boolean; problem?: ProblemPresentation };
     wide?: boolean;
+    after?: ReactNode;
     children: ReactNode;
 }) {
     const dirty = form.formState.isDirty;
+    const formId = useId();
     return (
         <Form {...form}>
-            <form onSubmit={Actions.handler(save.submit)} noValidate className="contents">
-                <SetSection id={id} title={title} description={description} dirty={dirty} wide={wide}>
+            <SetSection id={id} title={title} description={description} dirty={dirty} wide={wide}>
+                <form id={formId} onSubmit={Actions.handler(save.submit)} noValidate className="contents">
                     {children}
-                    <SetFoot
-                        dirty={dirty}
-                        pending={save.isPending}
-                        problem={save.problem?.summary}
-                        onCancel={() => form.reset()}
-                    />
-                </SetSection>
-            </form>
+                </form>
+                {after}
+                <SetFoot
+                    formId={formId}
+                    dirty={dirty}
+                    pending={save.isPending}
+                    problem={save.problem?.summary}
+                    onCancel={() => form.reset()}
+                />
+            </SetSection>
         </Form>
     );
 }
