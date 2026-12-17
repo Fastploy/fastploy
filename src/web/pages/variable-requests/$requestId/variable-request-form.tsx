@@ -111,7 +111,7 @@ function SecretField({
             <div className="pb-secret-top">
                 <label htmlFor={id}>{name}</label>
                 <span className="pb-secret-tag" data-saved={saved || undefined}>
-                    {saved ? "Saved. Type to replace." : "Required"}
+                    {saved ? "Saved. Type to replace." : "Not set yet"}
                 </span>
             </div>
             <div className="pb-pw">

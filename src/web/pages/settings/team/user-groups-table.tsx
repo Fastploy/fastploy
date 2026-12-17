@@ -12,12 +12,16 @@ import { Avatar } from "@/web/components/ui/avatar";
 import { DropdownMenuItem, DropdownMenuSeparator } from "@/web/components/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/web/components/ui/tooltip";
 import { useApiMutation } from "@/web/lib/api/use-api";
+import { usePagedItems } from "@/web/lib/hooks/use-paged-items";
 import { useConfirmDialog } from "@/web/lib/states/zustand.states";
 import { Toast } from "@/web/lib/utils/toast.utils";
 import { IntegrationMenu } from "../integrations/integration-card";
 import RoleEditOverlay from "./user-group-edit-overlay";
 
-/** The groups: who is in each and what they reach; a custom group can be edited, and deleted once empty. */
+/**
+ * The groups, a page at a time: who is in each and what they reach; a custom group can be edited, and deleted once
+ * empty.
+ */
 export default function UserGroupsTable({
     userGroups,
     projects,
@@ -28,18 +32,22 @@ export default function UserGroupsTable({
     /** The members, to show who is in each group. */
     members?: TeamMember[];
 }) {
+    const paged = usePagedItems(userGroups);
     return (
-        <div className="list-group">
-            {userGroups.map((group) => (
-                <GroupRow
-                    key={group.id}
-                    group={group}
-                    projects={projects}
-                    members={members.filter(
-                        (member) => member.organizationRole === "member" && member.userGroupId === group.id,
-                    )}
-                />
-            ))}
+        <div>
+            <div className="list-group">
+                {paged.items.map((group) => (
+                    <GroupRow
+                        key={group.id}
+                        group={group}
+                        projects={projects}
+                        members={members.filter(
+                            (member) => member.organizationRole === "member" && member.userGroupId === group.id,
+                        )}
+                    />
+                ))}
+            </div>
+            {paged.pager}
         </div>
     );
 }

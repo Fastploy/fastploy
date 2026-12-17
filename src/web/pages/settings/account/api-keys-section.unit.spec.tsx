@@ -97,7 +97,8 @@ it("names the role like the create dialog, and puts the last client in a tooltip
             projects={[]}
         />,
     );
-    expect(screen.getAllByText("Deploy only, all Projects")).toHaveLength(2);
+    // Each key says what it reaches and when it was made.
+    expect(screen.getAllByText("Deploy only, all Projects · Created 1 Jan 1970")).toHaveLength(2);
     const [, first, second] = screen.getAllByRole("row");
     expect(first.textContent).toContain("Never");
     // The client shows on hover of when the key was last used, never in the row itself.

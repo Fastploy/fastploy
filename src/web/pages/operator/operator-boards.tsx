@@ -110,8 +110,8 @@ export function OverviewBoard({ overview, computes }: { overview: Overview; comp
                 NOT_CONNECTED_ORDER.indexOf(computeStateOf(a.status) as (typeof NOT_CONNECTED_ORDER)[number]) -
                 NOT_CONNECTED_ORDER.indexOf(computeStateOf(b.status) as (typeof NOT_CONNECTED_ORDER)[number]),
         );
-    // Recent activity leaves out the 2FA confirmations, which only say that a change was confirmed.
-    const events = overview.recentAudit.filter((event) => !event.action.startsWith("operator.step_up"));
+    // The server already leaves out confirmed 2FA steps; a refused one is worth seeing, so every event shows.
+    const events = overview.recentAudit;
     return (
         <>
             <ConsoleHead

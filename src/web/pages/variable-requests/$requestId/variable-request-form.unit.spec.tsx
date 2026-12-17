@@ -60,7 +60,7 @@ describe("VariableRequestForm", () => {
             />,
         );
         expect(screen.getByText("Saved. Type to replace.")).toBeTruthy();
-        expect(screen.getByText("Required")).toBeTruthy();
+        expect(screen.getByText("Not set yet")).toBeTruthy();
 
         const resend = screen.getByLabelText("RESEND_API_KEY") as HTMLInputElement;
         fireEvent.click(screen.getByRole("button", { name: "Show RESEND_API_KEY" }));

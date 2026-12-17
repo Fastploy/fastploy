@@ -122,7 +122,9 @@ export default function ApiKeysSection({
                                                 <Icon aria-hidden />
                                                 <div className="stack-2">
                                                     <span title={key.name}>{key.name}</span>
-                                                    <span>{keySummary(key)}</span>
+                                                    <span>
+                                                        {keySummary(key)} · Created {formatDate(key.createdAt)}
+                                                    </span>
                                                 </div>
                                             </div>
                                         </td>

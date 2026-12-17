@@ -1,5 +1,12 @@
 import { useLocation } from "@tanstack/react-router";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/web/components/ui/dialog";
+import {
+    Dialog,
+    DialogBody,
+    DialogContent,
+    DialogDescription,
+    DialogHeader,
+    DialogTitle,
+} from "@/web/components/ui/dialog";
 import UserLoginForm from "@/web/pages/auth/login-form";
 
 /**
@@ -25,7 +32,9 @@ export function SignInDialog({
                         Your session ended. Sign in to continue where you were; this page stays as it is.
                     </DialogDescription>
                 </DialogHeader>
-                <UserLoginForm callbackUrl={pathname} onSignedIn={onSignedIn} />
+                <DialogBody>
+                    <UserLoginForm callbackUrl={pathname} onSignedIn={onSignedIn} />
+                </DialogBody>
             </DialogContent>
         </Dialog>
     );

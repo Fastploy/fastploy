@@ -37,6 +37,7 @@ export default function ProfileSection({
             description="How your team sees you in Fastploy."
             form={form}
             save={save}
+            after={<EmailChangeRow email={email} emailAvailable={emailAvailable} />}
         >
             <FormField
                 control={form.control}
@@ -54,7 +55,6 @@ export default function ProfileSection({
                     </FormItem>
                 )}
             />
-            <EmailChangeRow email={email} emailAvailable={emailAvailable} />
         </SetFormSection>
     );
 }

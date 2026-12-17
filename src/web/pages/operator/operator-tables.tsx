@@ -90,6 +90,7 @@ const ORGANIZATION_COLUMNS: ConsoleColumn<OperatorOrganizationRow>[] = [
     {
         key: "org",
         head: "Organization",
+        sort: (item) => item.name.toLowerCase(),
         grow: true,
         phone: "title",
         cell: (item) => (
@@ -99,6 +100,7 @@ const ORGANIZATION_COLUMNS: ConsoleColumn<OperatorOrganizationRow>[] = [
     {
         key: "status",
         head: "Status",
+        sort: (item) => item.platformStatus,
         optional: true,
         phone: "end",
         cell: (item) => <OrganizationState status={item.platformStatus} reason={item.suspendedReason} />,
@@ -130,6 +132,7 @@ const ORGANIZATION_COLUMNS: ConsoleColumn<OperatorOrganizationRow>[] = [
     {
         key: "created",
         head: "Created",
+        sort: (item) => time(item.createdAt),
         optional: true,
         cell: (item) => <When at={item.createdAt} className="op-off" />,
     },
@@ -152,12 +155,12 @@ export function OrganizationsTable({ data, canManage }: { data: OperatorOrganiza
     ];
     return (
         <ConsoleList
+            id="organizations"
             rows={data}
             rowKey={(item) => item.id}
             label="Organizations"
             search="Search Organizations…"
-            empty="No Organizations yet"
-            emptyIcon={IconBuildings}
+            empty={{ title: "No Organizations yet", icon: IconBuildings }}
             text={(item) => `${item.name} ${item.slug}`}
             filters={filters}
             columns={ORGANIZATION_COLUMNS}
@@ -196,12 +199,19 @@ interface OperatorUserRow {
     sessions: number;
 }
 
+/** A time to sort by: newest last, and never before anything. */
+const time = (at: Date | string | null) => (at ? new Date(at).getTime() : 0);
+
+/** Active, then suspended, then deleted. */
+const accountRank = (banned: boolean, deleted: boolean) => (deleted ? 2 : banned ? 1 : 0);
+
 const roleWords = (role: string) => (role === "user" ? "" : enumLabel(role));
 
 const USER_COLUMNS: ConsoleColumn<OperatorUserRow>[] = [
     {
         key: "user",
         head: "User",
+        sort: (item) => personName(item).toLowerCase(),
         grow: true,
         phone: "title",
         cell: (item) => (
@@ -215,6 +225,7 @@ const USER_COLUMNS: ConsoleColumn<OperatorUserRow>[] = [
     {
         key: "role",
         head: "Platform role",
+        sort: (item) => roleWords(item.role),
         optional: true,
         cell: (item) =>
             item.role === "user" ? (
@@ -226,6 +237,7 @@ const USER_COLUMNS: ConsoleColumn<OperatorUserRow>[] = [
     {
         key: "status",
         head: "Status",
+        sort: (item) => accountRank(item.banned, Boolean(item.deletedAt)),
         optional: true,
         phone: "end",
         cell: (item) => <AccountState banned={item.banned} deleted={Boolean(item.deletedAt)} />,
@@ -247,8 +259,20 @@ const USER_COLUMNS: ConsoleColumn<OperatorUserRow>[] = [
         sort: (item) => item.sessions,
         cell: (item) => fmt(item.sessions),
     },
-    { key: "twofa", head: "2FA", optional: true, cell: (item) => <OnOff on={Boolean(item.twoFactorEnabled)} /> },
-    { key: "joined", head: "Joined", optional: true, cell: (item) => <When at={item.createdAt} className="op-off" /> },
+    {
+        key: "twofa",
+        head: "2FA",
+        sort: (item) => (item.twoFactorEnabled ? 1 : 0),
+        optional: true,
+        cell: (item) => <OnOff on={Boolean(item.twoFactorEnabled)} />,
+    },
+    {
+        key: "joined",
+        head: "Joined",
+        sort: (item) => time(item.createdAt),
+        optional: true,
+        cell: (item) => <When at={item.createdAt} className="op-off" />,
+    },
 ];
 
 export function UsersTable({
@@ -301,12 +325,12 @@ export function UsersTable({
     ];
     return (
         <ConsoleList
+            id="users"
             rows={data}
             rowKey={(item) => item.id}
             label="Users"
             search="Search users…"
-            empty="No users yet"
-            emptyIcon={IconUsers}
+            empty={{ title: "No users yet", icon: IconUsers }}
             text={(item) => `${item.name} ${item.email} ${roleWords(item.role)}`}
             filters={filters}
             columns={USER_COLUMNS}
@@ -394,18 +418,19 @@ export function PlatformTeamTable({
     );
     return (
         <ConsoleList
+            id="platform-team"
             bare
             rows={rows}
             rowKey={(item) => item.id}
             label="Platform team"
             search="Search the platform team…"
-            empty="No platform team yet"
-            emptyIcon={IconUsers}
+            empty={{ title: "No platform team yet", icon: IconUsers }}
             text={(item) => `${item.name} ${item.email}`}
             columns={[
                 {
                     key: "name",
                     head: "Name",
+                    sort: (item) => personName(item).toLowerCase(),
                     grow: true,
                     phone: "title",
                     cell: (item) => (
@@ -416,16 +441,23 @@ export function PlatformTeamTable({
                         />
                     ),
                 },
-                { key: "role", head: "Role", cell: (item) => <span className="chip">{enumLabel(item.role)}</span> },
+                {
+                    key: "role",
+                    head: "Role",
+                    sort: (item) => PLATFORM_ROLES.indexOf(item.role as PlatformRole),
+                    cell: (item) => <span className="chip">{enumLabel(item.role)}</span>,
+                },
                 {
                     key: "status",
                     head: "Status",
+                    sort: (item) => accountRank(item.banned, false),
                     phone: "end",
                     cell: (item) => <AccountState banned={item.banned} deleted={false} />,
                 },
                 {
                     key: "twofa",
                     head: "2FA",
+                    sort: (item) => (item.twoFactorEnabled ? 1 : 0),
                     cell: (item) =>
                         item.twoFactorEnabled ? (
                             <OnOff on />
@@ -438,7 +470,21 @@ export function PlatformTeamTable({
                             </Tip>
                         ),
                 },
-                { key: "joined", head: "Joined", cell: (item) => <When at={item.createdAt} className="op-off" /> },
+                {
+                    key: "sessions",
+                    head: "Active sessions",
+                    optional: true,
+                    hidden: true,
+                    num: true,
+                    sort: (item) => item.sessions,
+                    cell: (item) => fmt(item.sessions),
+                },
+                {
+                    key: "joined",
+                    head: "Joined",
+                    sort: (item) => time(item.createdAt),
+                    cell: (item) => <When at={item.createdAt} className="op-off" />,
+                },
             ]}
             line={(item) => `${enumLabel(item.role)} · 2FA ${item.twoFactorEnabled ? "on" : "required"}`}
             menu={
@@ -531,18 +577,20 @@ export function PlatformInvitationsTable({ data, canRevoke }: { data: PlatformIn
     };
     return (
         <ConsoleList
+            id="platform-invitations"
             bare
             dense
             rows={data}
             rowKey={(item) => item.id}
             label="Invitations"
             search="Search invitations…"
-            empty="No invitations yet"
+            empty={{ title: "No invitations yet" }}
             text={(item) => item.email}
             columns={[
                 {
                     key: "email",
                     head: "Email",
+                    sort: (item) => item.email.toLowerCase(),
                     grow: true,
                     phone: "title",
                     cell: (item) => (
@@ -551,9 +599,20 @@ export function PlatformInvitationsTable({ data, canRevoke }: { data: PlatformIn
                         </span>
                     ),
                 },
-                { key: "role", head: "Role", cell: (item) => enumLabel(item.role) },
-                { key: "status", head: "Status", phone: "end", cell: (item) => <InvitationState item={item} /> },
-                { key: "sent", head: "Sent", cell: (item) => <When at={item.createdAt} className="op-off" /> },
+                { key: "role", head: "Role", sort: (item) => item.role, cell: (item) => enumLabel(item.role) },
+                {
+                    key: "status",
+                    head: "Status",
+                    sort: (item) => invitationStatus(item),
+                    phone: "end",
+                    cell: (item) => <InvitationState item={item} />,
+                },
+                {
+                    key: "sent",
+                    head: "Sent",
+                    sort: (item) => time(item.createdAt),
+                    cell: (item) => <When at={item.createdAt} className="op-off" />,
+                },
             ]}
             line={(item) => enumLabel(item.role)}
             menu={
@@ -676,18 +735,19 @@ export function ComputesTable({ data }: { data: ComputeRow[] }) {
     ];
     return (
         <ConsoleList
+            id="computes"
             rows={data}
             rowKey={(item) => item.id}
             label="Compute"
             search="Search Compute or Organization…"
-            empty="No Compute connected"
-            emptyIcon={IconServer}
+            empty={{ title: "No Compute connected", icon: IconServer }}
             text={(item) => `${item.name} ${item.organizationName}`}
             filters={filters}
             columns={[
                 {
                     key: "compute",
                     head: "Compute",
+                    sort: (item) => item.name.toLowerCase(),
                     grow: true,
                     phone: "title",
                     cell: (item) => (
@@ -704,6 +764,7 @@ export function ComputesTable({ data }: { data: ComputeRow[] }) {
                 {
                     key: "org",
                     head: "Organization",
+                    sort: (item) => item.organizationName.toLowerCase(),
                     optional: true,
                     cell: (item) => (
                         <span className="block max-w-72 truncate" title={item.organizationName}>
@@ -714,6 +775,7 @@ export function ComputesTable({ data }: { data: ComputeRow[] }) {
                 {
                     key: "status",
                     head: "Status",
+                    sort: (item) => computeStateOf(item.status),
                     optional: true,
                     phone: "end",
                     cell: (item) => <ComputeState status={item.status} />,
@@ -737,6 +799,7 @@ export function ComputesTable({ data }: { data: ComputeRow[] }) {
                 {
                     key: "seen",
                     head: "Last seen",
+                    sort: (item) => time(item.agentLastSeenAt),
                     optional: true,
                     cell: (item) => <When at={item.agentLastSeenAt} className="op-off" />,
                 },
@@ -781,12 +844,12 @@ export function AuditTable({ data }: { data: AuditRow[] }) {
     const { formatDateTime } = useDateFormat();
     return (
         <ConsoleList
+            id="audit"
             rows={data}
             rowKey={(item) => item.id}
             label="Audit log"
             search="Search the Audit log…"
-            empty="No audit events yet"
-            emptyIcon={IconHistory}
+            empty={{ title: "No audit events yet", icon: IconHistory }}
             text={(item) =>
                 `${item.action} ${item.actorEmail ?? "System"} ${item.targetType} ${item.targetId ?? ""} ${item.reason ?? ""} ${item.outcome}`
             }
@@ -809,6 +872,7 @@ export function AuditTable({ data }: { data: AuditRow[] }) {
                 {
                     key: "time",
                     head: "Time",
+                    sort: (item) => time(item.createdAt),
                     cell: (item) => (
                         <span className="mono op-off" title={formatDateTime(item.createdAt, true)}>
                             {formatDateTime(item.createdAt)}
@@ -818,6 +882,7 @@ export function AuditTable({ data }: { data: AuditRow[] }) {
                 {
                     key: "action",
                     head: "Action",
+                    sort: (item) => item.action,
                     grow: true,
                     phone: "title",
                     cell: (item) => (
@@ -834,6 +899,7 @@ export function AuditTable({ data }: { data: AuditRow[] }) {
                 {
                     key: "actor",
                     head: "Actor",
+                    sort: (item) => item.actorEmail ?? "",
                     optional: true,
                     cell: (item) => (
                         <div className="stack-2 max-w-60">
@@ -847,6 +913,7 @@ export function AuditTable({ data }: { data: AuditRow[] }) {
                 {
                     key: "outcome",
                     head: "Outcome",
+                    sort: (item) => item.outcome,
                     optional: true,
                     phone: "end",
                     cell: (item) => <RunState status={item.outcome} />,
@@ -854,6 +921,7 @@ export function AuditTable({ data }: { data: AuditRow[] }) {
                 {
                     key: "target",
                     head: "Target",
+                    sort: (item) => item.targetType,
                     optional: true,
                     cell: (item) => (
                         <div className="stack-2">
@@ -926,12 +994,12 @@ export function OperationsTable({
     const states = [...new Set(data.map((item) => describeStatus("operator", item.status).label))];
     return (
         <ConsoleList
+            id="operations"
             rows={data}
             rowKey={(item) => item.id}
             label="Operations"
             search="Search these operations…"
-            empty="No operations yet"
-            emptyIcon={IconActivity}
+            empty={{ title: "No operations yet", icon: IconActivity }}
             text={(item) =>
                 `${item.kind} ${item.resource} ${item.organization} ${describeStatus("operator", item.status).label} ${triggerWords(item.trigger)} ${item.errorMessage ?? ""}`
             }
@@ -959,10 +1027,11 @@ export function OperationsTable({
             ]}
             pager={pager}
             columns={[
-                { key: "type", head: "Type", optional: true, cell: (item) => item.kind },
+                { key: "type", head: "Type", sort: (item) => item.kind, optional: true, cell: (item) => item.kind },
                 {
                     key: "resource",
                     head: "Resource",
+                    sort: (item) => item.resource.toLowerCase(),
                     grow: true,
                     phone: "title",
                     cell: (item) => (
@@ -979,6 +1048,7 @@ export function OperationsTable({
                 {
                     key: "org",
                     head: "Organization",
+                    sort: (item) => item.organization.toLowerCase(),
                     optional: true,
                     cell: (item) => (
                         <span className="block max-w-60 truncate" title={item.organization}>
@@ -989,6 +1059,7 @@ export function OperationsTable({
                 {
                     key: "status",
                     head: "Status",
+                    sort: (item) => item.status,
                     optional: true,
                     phone: "end",
                     cell: (item) => <RunState status={item.status} />,
@@ -996,12 +1067,14 @@ export function OperationsTable({
                 {
                     key: "trigger",
                     head: "Trigger",
+                    sort: (item) => item.trigger,
                     optional: true,
                     cell: (item) => <span className="op-off">{triggerWords(item.trigger)}</span>,
                 },
                 {
                     key: "started",
                     head: "Started",
+                    sort: (item) => time(item.createdAt),
                     optional: true,
                     cell: (item) => <When at={item.createdAt} className="op-off" />,
                 },
@@ -1026,18 +1099,20 @@ interface SessionRow {
 export function UserSessionsTable({ data }: { data: SessionRow[] }) {
     return (
         <ConsoleList
+            id="user-sessions"
             bare
             dense
             rows={data}
             rowKey={(item) => item.id}
             label="Active sessions"
             search="Search sessions…"
-            empty="No active sessions"
+            empty={{ title: "No active sessions" }}
             text={(item) => `${item.userAgent ?? ""} ${item.ipAddress ?? ""}`}
             columns={[
                 {
                     key: "device",
                     head: "Device",
+                    sort: (item) => deviceLabel(item.userAgent).toLowerCase(),
                     grow: true,
                     phone: "title",
                     cell: (item) => (
@@ -1049,16 +1124,23 @@ export function UserSessionsTable({ data }: { data: SessionRow[] }) {
                 {
                     key: "ip",
                     head: "IP",
+                    sort: (item) => item.ipAddress ?? "",
                     cell: (item) => (
                         <span className="mono block max-w-44 truncate" title={item.ipAddress ?? undefined}>
                             {item.ipAddress || "—"}
                         </span>
                     ),
                 },
-                { key: "active", head: "Last active", cell: (item) => <When at={item.updatedAt} className="op-off" /> },
+                {
+                    key: "active",
+                    head: "Last active",
+                    sort: (item) => time(item.updatedAt),
+                    cell: (item) => <When at={item.updatedAt} className="op-off" />,
+                },
                 {
                     key: "status",
                     head: "Status",
+                    sort: (item) => time(item.expiresAt),
                     phone: "end",
                     cell: (item) =>
                         item.expiresAt > new Date() ? (

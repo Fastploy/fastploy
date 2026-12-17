@@ -106,7 +106,9 @@ function UsageAlertRow({
                     <Icon aria-hidden />
                     <Tooltip>
                         <TooltipTrigger asChild>
-                            <span className="cursor-default">{spec.label}</span>
+                            <button type="button" className="cursor-default rounded-sm focus-visible:focus-ring">
+                                {spec.label}
+                            </button>
                         </TooltipTrigger>
                         <TooltipContent>
                             {threshold ?? "–"}

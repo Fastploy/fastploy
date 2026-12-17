@@ -4,6 +4,7 @@ import type { OutputOf } from "@/shared/api/client";
 import { appContracts } from "@/shared/contracts/app";
 import BreadcrumbSetter from "@/web/components/breadcrumbs-setter";
 import { ErrorBlock } from "@/web/components/custom/error-block";
+import { FilterPicker } from "@/web/components/custom/filter-picker";
 import QueryTabs from "@/web/components/custom/query-tabs";
 import { SearchInput } from "@/web/components/custom/search-input";
 import { Button } from "@/web/components/ui/button";
@@ -15,11 +16,13 @@ import { NoAccess } from "@/web/lib/permissions/can";
 import { usePermissions } from "@/web/lib/permissions/use-permissions";
 import { ListLoading } from "../settings-loading";
 import { SetHead } from "../settings-parts";
+import { accessOptions } from "./access.utils";
 import InvitationsCard from "./invitations-card";
 import UserEditOverlay from "./user-edit-overlay";
 import RoleEditOverlay from "./user-group-edit-overlay";
 import UserGroupsTable from "./user-groups-table";
 import UsersTable from "./users-table";
+import { accessOf } from "./users-table.utils";
 
 type Team = OutputOf<typeof appContracts.getTeam>;
 
@@ -38,6 +41,7 @@ function TeamSettings() {
     const allowed = permissions?.can.manageTeam === true;
     const { data, error } = useApiQuery(appContracts.getTeam, {}, { enabled: allowed });
     const [query, setQuery] = useState("");
+    const [access, setAccess] = useState("");
     const tab = useSearchParams().get("tab") === "groups" ? "groups" : "members";
     if (permissions && !allowed) {
         return (
@@ -54,7 +58,14 @@ function TeamSettings() {
                 <ErrorBlock presentation={presentFailure(error)} />
             ) : (
                 <QueryTabs defaultValue="members" values={["members", "groups"]}>
-                    <TeamTools data={data} tab={tab} query={query} onQuery={setQuery} />
+                    <TeamTools
+                        data={data}
+                        tab={tab}
+                        query={query}
+                        onQuery={setQuery}
+                        access={access}
+                        onAccess={setAccess}
+                    />
                     {!me || !data ? (
                         <ListLoading rows={4} />
                     ) : (
@@ -65,6 +76,7 @@ function TeamSettings() {
                                     users={data.members}
                                     userGroups={data.groups}
                                     query={query}
+                                    access={access}
                                 />
                                 <InvitationsCard invitations={data.invitations} />
                             </TabsContent>
@@ -94,17 +106,39 @@ function InviteButton({ groups }: { groups?: Team["groups"] }) {
     return groups ? <UserEditOverlay userGroups={groups}>{button}</UserEditOverlay> : button;
 }
 
-/** The Members and Groups tabs with their counts, then search for members or Create group for groups. */
+const ALL = "all";
+
+/** The access filter's choices: everyone, the Owner, then each access with how many have it. */
+function accessChoices(team: Team) {
+    const count = (test: (member: Team["members"][number]) => boolean) => team.members.filter(test).length;
+    return [
+        { value: ALL, label: "All" },
+        { value: "owner", label: `Owner · ${count((m) => accessOf(m) === "owner")}` },
+        ...accessOptions(team.groups).map(([value, label]) => ({
+            value,
+            label: `${label} · ${count((m) => accessOf(m) === value)}`,
+        })),
+    ];
+}
+
+/**
+ * The Members and Groups tabs with their counts, then for members a filter by access and the search, or Create
+ * group for groups.
+ */
 function TeamTools({
     data,
     tab,
     query,
     onQuery,
+    access,
+    onAccess,
 }: {
     data?: Team;
     tab: "members" | "groups";
     query: string;
     onQuery: (query: string) => void;
+    access: string;
+    onAccess: (access: string) => void;
 }) {
     return (
         <div className="st-team-tools">
@@ -116,6 +150,14 @@ function TeamTools({
                     Groups {data && <span className="count">{data.groups.length}</span>}
                 </TabsTrigger>
             </TabsList>
+            {tab === "members" && data && (
+                <FilterPicker
+                    label="Access"
+                    value={access || ALL}
+                    choices={accessChoices(data)}
+                    onChange={(value) => onAccess(value === ALL ? "" : value)}
+                />
+            )}
             {tab === "members" ? (
                 <SearchInput
                     containerClassName="st-search ml-auto w-60 max-md:w-full"

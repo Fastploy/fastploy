@@ -16,6 +16,7 @@ import {
     DialogFooter,
     DialogHeader,
     DialogTitle,
+    DialogTrigger,
 } from "@/web/components/ui/dialog";
 import {
     DropdownMenu,
@@ -24,6 +25,7 @@ import {
     DropdownMenuSeparator,
     DropdownMenuTrigger,
 } from "@/web/components/ui/dropdown-menu";
+import { HelpHint } from "@/web/components/ui/help-hint";
 import { cn } from "@/web/lib/utils/utils";
 
 /**
@@ -63,14 +65,11 @@ export default function IntegrationCard({
             <div className="st-end-actions">
                 {children ? (
                     <Dialog open={open} onOpenChange={setOpen}>
-                        <Button
-                            size="sm"
-                            variant="outline"
-                            aria-label={`Configure ${title}`}
-                            onClick={() => setOpen(true)}
-                        >
-                            Configure
-                        </Button>
+                        <DialogTrigger asChild>
+                            <Button size="sm" variant="outline" aria-label={`Configure ${title}`}>
+                                Configure
+                            </Button>
+                        </DialogTrigger>
                         <DialogContent size="lg">
                             <DialogHeader leading={<span className="mark">{icon}</span>}>
                                 <DialogTitle>{title}</DialogTitle>
@@ -135,7 +134,7 @@ export function CredentialBlock({
     children,
 }: {
     title: string;
-    /** What the credentials are for, on hover. */
+    /** What the credentials are for, behind a help dot beside the name. */
     hint: string;
     count: number;
     /** The Add button's name for a screen reader, such as "Add Git Connection". */
@@ -155,7 +154,10 @@ export function CredentialBlock({
     return (
         <div className="st-cred-block" data-credentials={title}>
             <div className="st-sub-head">
-                <span title={hint}>{title}</span>
+                <span className="inline-flex items-center gap-1">
+                    {title}
+                    <HelpHint label={`About ${title}`}>{hint}</HelpHint>
+                </span>
                 {count > 0 && <span className="count">{count}</span>}
                 <span>{add(button)}</span>
             </div>
