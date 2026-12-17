@@ -430,9 +430,6 @@
     width: 36px;
     padding-right: 0;
 }
-.settings .st-members tr[data-picked] td {
-    background: var(--selected);
-}
 .settings .st-sort {
     display: inline-flex;
     align-items: center;
@@ -448,22 +445,22 @@
     color: var(--ink);
     background: var(--hover);
 }
-.settings .st-sort svg {
+.settings .st-sort-icon {
     width: 12px;
     height: 12px;
     opacity: 0;
 }
-.settings .st-sort:hover svg {
-    opacity: 0.6;
-}
 .settings th[aria-sort] .st-sort {
     color: var(--ink);
 }
-.settings th[aria-sort] .st-sort svg {
+.settings th[aria-sort] .st-sort-icon {
     opacity: 1;
 }
-.settings th[aria-sort="ascending"] .st-sort svg {
+.settings th[aria-sort="ascending"] .st-sort-icon {
     transform: rotate(180deg);
+}
+.settings th:not([aria-sort]) .st-sort:hover > .st-sort-icon {
+    opacity: 0.6;
 }
 /* The picked members' bar: how many, then what can be done to them together */
 .settings .st-bulk {
@@ -914,4 +911,8 @@
 .copy-field.st-secret > span {
     white-space: normal;
     overflow-wrap: anywhere;
+}
+/* A picked member's row, tinted like a selected row and kept tinted under the pointer */
+.settings .st-members tbody tr[data-picked] {
+    background: var(--selected);
 }

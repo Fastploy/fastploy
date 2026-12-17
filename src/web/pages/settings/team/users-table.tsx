@@ -261,7 +261,7 @@ function SortHead({
                     onClick={() => onSort(nextMemberSort(sort, column))}
                 >
                     {children}
-                    <IconChevronDown aria-hidden />
+                    <IconChevronDown aria-hidden className="st-sort-icon" />
                 </button>
                 {help}
             </span>
