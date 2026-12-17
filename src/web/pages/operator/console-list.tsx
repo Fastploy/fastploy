@@ -1,7 +1,8 @@
 import { IconAdjustmentsHorizontal, IconChevronDown, IconSearch } from "@tabler/icons-react";
 import { useNavigate } from "@tanstack/react-router";
-import type { ComponentType, ReactNode, RefObject } from "react";
-import { useDeferredValue, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { ComponentType, ReactNode } from "react";
+import { useDeferredValue, useEffect, useMemo, useState } from "react";
+import * as z from "zod";
 import { CatchUtils } from "@/shared/utils/catch.utils";
 import EmptyState from "@/web/components/custom/empty-state";
 import { FilterPicker } from "@/web/components/custom/filter-picker";
@@ -259,7 +260,10 @@ function ListTools<T>({
     columns,
     hidden,
     onToggle,
+    bare,
 }: {
+    /** A short list on a page of its own sections: only the View menu. */
+    bare?: boolean;
     search: string;
     term: string;
     onTerm: (term: string) => void;
@@ -271,6 +275,12 @@ function ListTools<T>({
     hidden: Set<string>;
     onToggle: (key: string, on: boolean) => void;
 }) {
+    if (bare)
+        return (
+            <div className="op-end">
+                <ColumnsMenu columns={columns} hidden={hidden} onToggle={onToggle} />
+            </div>
+        );
     return (
         <>
             <SearchInput
@@ -299,14 +309,51 @@ function ListTools<T>({
     );
 }
 
-/** What the reader set on a list: the search term, the sort, the hidden columns and how many rows show. */
-function useListState<T>(columns: ConsoleColumn<T>[]) {
+/** What a list keeps of the reader's view between visits: its sort and the optional columns they switched. */
+const storedView = z.object({
+    sort: z.object({ key: z.string(), dir: z.union([z.literal(1), z.literal(-1)]) }).nullable(),
+    hidden: z.array(z.string()),
+});
+
+const viewKey = (id: string) => `console-list-${id}`;
+
+function readStoredView(id: string): z.infer<typeof storedView> | undefined {
+    try {
+        const parsed = storedView.safeParse(JSON.parse(window.localStorage.getItem(viewKey(id)) ?? "null"));
+        return parsed.success ? parsed.data : undefined;
+    } catch {
+        return undefined;
+    }
+}
+
+function storeView(id: string, view: z.infer<typeof storedView>) {
+    try {
+        window.localStorage.setItem(viewKey(id), JSON.stringify(view));
+    } catch {
+        // The list still sorts and switches columns when browser storage is full or off.
+    }
+}
+
+/**
+ * What the reader set on a list: the search term, the sort, the hidden columns and how many rows show. The sort and
+ * the columns come back on the next visit, read before the first paint so the table opens as it was left.
+ */
+function useListState<T>(id: string, columns: ConsoleColumn<T>[]) {
     const params = useSearchParams();
+    const [stored] = useState(() => readStoredView(id));
     const [term, setTerm] = useState(() => params.get("q") ?? "");
-    const [sort, setSort] = useState<Sort>(null);
-    const [hidden, setHidden] = useState(() => new Set(columns.filter((c) => c.hidden).map((c) => c.key)));
+    const [sort, setSort] = useState<Sort>(() => stored?.sort ?? null);
+    const [hidden, setHidden] = useState(
+        () =>
+            new Set(
+                columns
+                    .filter((c) => (c.optional && stored ? stored.hidden.includes(c.key) : c.hidden))
+                    .map((c) => c.key),
+            ),
+    );
     const [shown, setShown] = useState(PAGE);
     const deferredTerm = useDeferredValue(term);
+    useEffect(() => storeView(id, { sort, hidden: [...hidden] }), [id, sort, hidden]);
     return {
         term,
         deferredTerm,
@@ -325,21 +372,21 @@ function useListState<T>(columns: ConsoleColumn<T>[]) {
     };
 }
 
-/** The header sticks under the tools, whose height changes as they wrap. */
-function useStickyHeader() {
-    const tools = useRef<HTMLDivElement>(null);
-    const wrap = useRef<HTMLElement>(null);
-    useLayoutEffect(() => {
-        const element = tools.current;
-        // Without ResizeObserver (a test DOM) the header keeps its first offset; it only matters once rows scroll.
-        if (!element || typeof ResizeObserver === "undefined") return;
-        const place = () => wrap.current?.style.setProperty("--tools-h", `${element.offsetHeight}px`);
-        place();
-        const observer = new ResizeObserver(place);
-        observer.observe(element);
-        return () => observer.disconnect();
-    }, []);
-    return { tools, wrap };
+/**
+ * The header sticks under the tools, whose height changes as they wrap. The height goes on the list's outer box, which
+ * stays while its rows come and go (a search with no results, then a cleared one), from the tools' own ref, so a list
+ * that first shows no rows still measures its tools once it has some.
+ */
+export function stickyToolsRef(element: HTMLDivElement | null) {
+    const outer = element?.parentElement;
+    if (!element || !outer) return;
+    const place = () => outer.style.setProperty("--tools-h", `${element.offsetHeight}px`);
+    place();
+    // Without ResizeObserver (a test DOM) the header keeps its first offset; it only matters once rows scroll.
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(place);
+    observer.observe(element);
+    return () => observer.disconnect();
 }
 
 /** What the foot says, and Load more (or the server's own pager). */
@@ -375,7 +422,6 @@ function ListFoot({
 function ListBody<T>({
     view,
     shown,
-    wrap,
     label,
     pager,
     bare,
@@ -384,17 +430,22 @@ function ListBody<T>({
 }: Omit<ListTableProps<T>, "rows"> & {
     view: T[];
     shown: number;
-    wrap: RefObject<HTMLElement | null>;
     label: string;
     pager?: { text: string; actions?: ReactNode };
     bare?: boolean;
     onMore: () => void;
 }) {
-    if (view.length === 0) return <EmptyState icon={IconSearch} title="No results match your search." />;
+    if (view.length === 0)
+        return (
+            <>
+                <EmptyState icon={IconSearch} title="No results match your search." />
+                {pager && <ListFoot pager={pager} count={0} total={0} onMore={onMore} />}
+            </>
+        );
     const count = pager || bare ? view.length : Math.min(shown, view.length);
     return (
         <>
-            <section ref={wrap} className="op-table-wrap" aria-label={label}>
+            <section className="op-table-wrap" aria-label={label}>
                 <ListTable rows={view.slice(0, count)} {...table} />
             </section>
             <ListFoot pager={pager} count={count} total={view.length} hidden={bare} onMore={onMore} />
@@ -408,10 +459,12 @@ const shownOf = (filtered: boolean, count: number, total: number) =>
 
 /**
  * A console list that uses the page (the design's `fpConsole.list`): search and picker filters in sticky tools, a
- * sticky header, sortable number columns, a View menu for the optional columns, 25 rows and Load more. A row's name
+ * sticky header, sortable columns, a View menu for the optional columns (both kept between visits), 25 rows and Load
+ * more. A row's name
  * opens its detail page. On a narrow page a row is two lines with its ⋯ menu at the end. Filters read the URL.
  */
 export function ConsoleList<T>({
+    id,
     rows,
     rowKey,
     columns,
@@ -427,6 +480,8 @@ export function ConsoleList<T>({
     dense,
     bare,
 }: {
+    /** Names the list in browser storage, which keeps its sort and columns between visits. */
+    id: string;
     rows: T[];
     rowKey: (row: T) => string;
     columns: ConsoleColumn<T>[];
@@ -449,17 +504,24 @@ export function ConsoleList<T>({
     /** A short list on a page of its own sections: no tools and no foot, every row shown. */
     bare?: boolean;
 }) {
-    const state = useListState(columns);
+    const state = useListState(id, columns);
+    const viewMenu = columns.some((c) => c.optional);
     const { view, picked, filtered } = useListView(rows, text, filters, columns, state.deferredTerm, state.sort);
     const setFilter = useSetFilter();
-    const { tools, wrap } = useStickyHeader();
 
-    if (rows.length === 0) return <EmptyState icon={emptyIcon} title={empty} />;
+    if (rows.length === 0)
+        return (
+            <div>
+                <EmptyState icon={emptyIcon} title={empty} />
+                {pager && <ListFoot pager={pager} count={0} total={0} onMore={state.more} />}
+            </div>
+        );
 
     return (
         <div>
-            <div ref={tools} className="op-tools" hidden={bare}>
+            <div ref={stickyToolsRef} className="op-tools" hidden={bare && !viewMenu}>
                 <ListTools
+                    bare={bare}
                     search={search}
                     term={state.term}
                     onTerm={state.search}
@@ -481,7 +543,6 @@ export function ConsoleList<T>({
                 rowKey={rowKey}
                 columns={columns.filter((c) => !state.hidden.has(c.key))}
                 label={label}
-                wrap={wrap}
                 line={line}
                 menu={menu}
                 dense={dense}
