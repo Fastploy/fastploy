@@ -381,6 +381,10 @@ it("names the roles, one health line and the containers in the Server details", 
     );
     const sheet = await openDetails("build-1");
     expect(sheet.getAllByText("Builds · Web traffic").length).toBeGreaterThan(0);
+    // Monitoring opens on this Server, not on every Compute.
+    expect(sheet.getByRole("link", { name: "Open in Monitoring" }).getAttribute("href")).toBe(
+        "/monitoring?compute=compute-1&server=build-1",
+    );
     expect(sheet.getAllByText("Firewall not working (its Apps are down), Low memory, Low disk").length).toBeGreaterThan(
         0,
     );

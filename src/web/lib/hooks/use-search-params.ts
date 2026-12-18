@@ -28,3 +28,19 @@ export function useSetSearchParam(param: string) {
         [navigate, pathname, searchParams, param],
     );
 }
+
+/** Takes one query parameter off the page on screen, in place, as dismissing what it said does. */
+export function useRemoveSearchParam(param: string) {
+    const navigate = useNavigate();
+    const pathname = usePageLocation((location) => location.pathname);
+    const searchParams = useSearchParams();
+    return useCallback(() => {
+        const params = new URLSearchParams(searchParams);
+        params.delete(param);
+        const query = params.size ? `?${params}` : "";
+        CatchUtils.detach(
+            navigate({ href: `${pathname}${query}`, replace: true, resetScroll: false }),
+            `dismiss ${param}`,
+        );
+    }, [navigate, pathname, searchParams, param]);
+}

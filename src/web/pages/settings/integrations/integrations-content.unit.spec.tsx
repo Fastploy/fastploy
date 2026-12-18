@@ -131,6 +131,16 @@ describe("IntegrationsContent", () => {
         expect(screen.queryByRole("alert")).toBeNull();
     });
 
+    it("dismisses a connection attempt's outcome, leaving the others", async () => {
+        await show({}, "?cloudflare=expired&zeeliVault=forbidden");
+        expect(screen.getAllByRole("button", { name: "Dismiss" })).toHaveLength(2);
+        fireEvent.click(screen.getAllByRole("button", { name: "Dismiss" })[0] as HTMLElement);
+        await waitFor(() =>
+            expect(screen.queryByText("The connection request expired. Connect Cloudflare again.")).toBeNull(),
+        );
+        expect(screen.getByText("Only owners and admins can connect Zeeli Vault.")).toBeTruthy();
+    });
+
     it("renders every other card while Cloudflare has not answered, and no Cloudflare card without a client", async () => {
         await show({ cloudflare: undefined });
         expect(screen.getByText("Cloudflare loading")).toBeTruthy();

@@ -14,10 +14,16 @@
 }
 .page-head {
     display: flex;
+    flex-wrap: wrap;
     align-items: flex-end;
     gap: 16px;
     margin-bottom: 24px;
     min-height: 36px;
+}
+/* The title keeps room for its line: actions too wide beside it, as Monitoring's range and pickers on a tablet, take
+   the next line instead of squeezing it. */
+.page-head > :first-child {
+    flex: 1 1 240px;
 }
 .page-head h1,
 .page-title {

@@ -92,9 +92,10 @@ class ProxyConfigService {
         // A Server without the Web traffic role serves no App domain once resolvers forgot it: its proxy drains.
         const serves = servesWebTraffic(server, now);
         const [domains, databases, issued, blocking, own] = await Promise.all([
+            // An App being deleted is gone from the internet at once, though its last Backup still reads it from inside.
             serves
                 ? dataAccess.client.appDomain.findMany({
-                      where: { app: { environment: { computeId: server.computeId } } },
+                      where: { app: { environment: { computeId: server.computeId }, deletionStatus: null } },
                       select: appDomainSelect,
                   })
                 : [],

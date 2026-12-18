@@ -424,6 +424,8 @@ function deletionDescription(project: ProjectSummaryModel, withoutLastBackup: bo
     if (withoutLastBackup)
         return "Its Apps go without the last Backup that failed. Whatever they stored since their latest Backup is gone for good. This can't be undone.";
     if (project.holdsData) return "Deletes all its Apps and their data. This can't be undone.";
+    // A Project whose Apps were all deleted deployed once, so it says what is true now: nothing is left to lose.
+    if (project.apps.length === 0) return "It has no Apps, so no data is lost.";
     return "Nothing has deployed in it yet, so no data is lost.";
 }
 

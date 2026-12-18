@@ -107,7 +107,10 @@ describe("each Server's proxy document", () => {
         const plan = await proxyConfigService.desiredFor(server, NOW);
 
         expect(mocks.appDomains).toHaveBeenCalledWith(
-            expect.objectContaining({ where: { app: { environment: { computeId: "compute-1" } } } }),
+            // An App being deleted is left out: its domains leave the internet as its deletion starts.
+            expect.objectContaining({
+                where: { app: { environment: { computeId: "compute-1" }, deletionStatus: null } },
+            }),
         );
         expect(mocks.blocking).toHaveBeenCalledWith("compute-1", new Date("2026-12-05T12:00:00Z"));
         expect(mocks.seal).toHaveBeenCalledWith("age1recipient", Buffer.from("compute key"));

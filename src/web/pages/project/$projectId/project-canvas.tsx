@@ -1,6 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { notFound } from "@tanstack/react-router";
-import { type ReactNode, useLayoutEffect, useMemo } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useMemo } from "react";
+import { toast } from "sonner";
 import type { OutputOf } from "@/shared/api/client";
 import { keys } from "@/shared/api/keys";
 import { ApiProblem } from "@/shared/api/problem";
@@ -65,6 +66,7 @@ export default function ProjectCanvas({
             <>
                 <CanvasSkeleton />
                 {!environmentId && settled && <SeedEnvironmentCanvas canvas={settled} />}
+                {appId && !settled?.project.deletionRequested && <AppGoneToast appId={appId} />}
                 <ProjectRedirect href={leaveFor} />
             </>
         );
@@ -208,6 +210,20 @@ function ProjectTrail({ project }: { project: { id: string; name: string } }) {
  * gone; a Project's path, or an Environment it does not have, to the Environment the canvas shows, keeping the query;
  * and an App deleted while its panel was open, or a stale link to one, to the canvas without the panel.
  */
+/**
+ * Says the App an address named isn't here as the canvas leaves it, as an old link to a deleted App's logs does; once,
+ * as the toast's ID keeps a second render from stacking another.
+ */
+function AppGoneToast({ appId }: { appId: string }) {
+    useEffect(() => {
+        toast.error("That App isn't here", {
+            id: `app-gone:${appId}`,
+            description: "It was deleted, or it's in another Environment.",
+        });
+    }, [appId]);
+    return null;
+}
+
 function leavingFor(
     canvas: Canvas | undefined,
     route: { environmentId?: string; appId?: string; appShown: boolean; search: URLSearchParams },

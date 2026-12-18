@@ -505,6 +505,19 @@ describe("ProjectsTable", () => {
         expect(screen.getByRole("article", { name: "Lab" }).querySelector('[style*="width"]')).toBeNull();
     });
 
+    it("says a Project whose deployed Apps were all deleted has none, not that nothing deployed", () => {
+        const emptied = {
+            ...project("lab", "Lab", [{ id: "prod", name: "Production", protected: true, deployedAt: new Date(0) }]),
+            apps: [],
+            holdsData: false,
+        } as ProjectSummaryModel;
+        renderTable([emptied]);
+        openMenu("Lab");
+        fireEvent.click(screen.getByRole("menuitem", { name: /Delete Project/ }));
+        expect(screen.getByText("It has no Apps, so no data is lost.")).toBeTruthy();
+        expect(screen.queryByText(/Nothing has deployed/)).toBeNull();
+    });
+
     it("deletes a Project where nothing has deployed with a plain confirm", async () => {
         api.answer(appContracts.deleteProject, undefined);
         renderTable([project("lab", "Lab", [{ id: "prod", name: "Production", protected: false, deployedAt: null }])]);

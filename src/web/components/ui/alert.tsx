@@ -1,3 +1,4 @@
+import { IconX } from "@tabler/icons-react";
 import { cva, type VariantProps } from "class-variance-authority";
 import * as React from "react";
 import { cn } from "@/web/lib/utils/utils";
@@ -20,11 +21,15 @@ const alertVariants = cva(
     },
 );
 
+/** `onDismiss` adds the X in the top corner, for a notice about something that ended. */
 const Alert = React.forwardRef<
     HTMLDivElement,
-    React.HTMLAttributes<HTMLDivElement> & VariantProps<typeof alertVariants>
->(({ className, variant, ...props }, ref) => (
-    <div ref={ref} role="alert" className={cn(alertVariants({ variant }), className)} {...props} />
+    React.HTMLAttributes<HTMLDivElement> & VariantProps<typeof alertVariants> & { onDismiss?: () => void }
+>(({ className, variant, onDismiss, children, ...props }, ref) => (
+    <div ref={ref} role="alert" className={cn(alertVariants({ variant }), onDismiss && "pr-8", className)} {...props}>
+        {onDismiss && <AlertDismiss onDismiss={onDismiss} className="absolute top-3 right-2" />}
+        {children}
+    </div>
 ));
 Alert.displayName = "Alert";
 
@@ -38,4 +43,19 @@ const AlertDescription = React.forwardRef<HTMLParagraphElement, React.HTMLAttrib
 );
 AlertDescription.displayName = "AlertDescription";
 
-export { Alert, AlertDescription, AlertTitle };
+/** The X that dismisses a notice about something that ended, as each toast has: the same glyph and name. */
+function AlertDismiss({ onDismiss, className }: { onDismiss: () => void; className?: string }) {
+    return (
+        <button
+            type="button"
+            aria-label="Dismiss"
+            title="Dismiss"
+            className={cn("icon-btn xs focus-visible:focus-ring", className)}
+            onClick={onDismiss}
+        >
+            <IconX aria-hidden="true" />
+        </button>
+    );
+}
+
+export { Alert, AlertDescription, AlertDismiss, AlertTitle };
