@@ -61,7 +61,9 @@ describe("Add Server", () => {
         fireEvent.click(screen.getByRole("switch"));
         expect(screen.getByText("Runs builds and no Apps, and serves no web traffic.")).toBeTruthy();
         const disk = screen.getByText("with Builds").parentElement as HTMLElement;
-        expect(disk.textContent).toBe("60 GiB on an ext4 or XFS root diskwith Builds");
+        expect(disk.textContent).toBe(
+            "at least 60 GiB free on an ext4 or XFS root disk, more on a larger diskwith Builds",
+        );
         expect(screen.getByText("443, 51820")).toBeTruthy();
         // Without Web traffic, the internet needs no ports open to it.
         expect(screen.queryByText("10000–65535")).toBeNull();

@@ -44,7 +44,8 @@ export function Requirements({ roles, first = false }: { roles: readonly ServerR
                     name="Free disk"
                     value={
                         <>
-                            {builds ? "60 GiB" : "40 GiB"} on an ext4 or XFS root disk
+                            at least {builds ? "60 GiB free" : "40 GiB free"} on an ext4 or XFS root disk,{" "}
+                            {"more on a larger disk"}
                             {builds && <span className="chip because">with Builds</span>}
                         </>
                     }
@@ -101,7 +102,11 @@ export function Requirements({ roles, first = false }: { roles: readonly ServerR
                     }
                 />
                 <Fact icon={<IconArrowUpRight />} name="Outbound" value="HTTPS and WSS on 443 to Fastploy" />
-                <Fact icon={<IconBrandDocker />} name="Docker" value="Not needed; one already installed can stay" />
+                <Fact
+                    icon={<IconBrandDocker />}
+                    name="Docker"
+                    value="No Docker needed; one already installed can stay"
+                />
                 <Fact
                     icon={<IconTrafficLightsFilled />}
                     name="Also"
