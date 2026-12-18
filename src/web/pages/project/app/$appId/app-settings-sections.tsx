@@ -121,6 +121,7 @@ function Source({ app, readonly, ...props }: AppTabProps) {
                 gitConnections={props.gitConnections}
                 githubInstallations={props.githubInstallations}
                 variables={props.variables.form}
+                branchApart={branch}
             />
             {branch && <GeneralAppBranch app={app} readonly={readonly} />}
         </>

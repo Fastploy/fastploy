@@ -42,9 +42,12 @@ export default function GeneralAppSource({
     gitConnections,
     githubInstallations,
     variables,
+    branchApart = false,
 }: {
     app: AppExtendedModel;
     readonly: boolean;
+    /** The branch has its own setting below, so the repository's row leaves it out rather than say it twice. */
+    branchApart?: boolean;
     gitSshPublicKey?: string;
     registryConnections: ContainerRegistryConnection[];
     gitConnections: GitConnection[];
@@ -86,6 +89,7 @@ export default function GeneralAppSource({
                 {configured ? (
                     <ConfiguredSource
                         app={app}
+                        branchApart={branchApart}
                         gitSshPublicKey={gitSshPublicKey}
                         registryConnections={registryConnections}
                         change={
@@ -119,14 +123,19 @@ export default function GeneralAppSource({
     );
 }
 
-/** The repository and branch, or the image and how it is pulled, on one row. */
+/**
+ * The repository and its branch, unless the branch has its own setting, or the image and how it is pulled, on one
+ * row.
+ */
 function ConfiguredSource({
     app,
+    branchApart,
     gitSshPublicKey,
     registryConnections,
     change,
 }: {
     app: AppExtendedModel;
+    branchApart: boolean;
     gitSshPublicKey?: string;
     registryConnections: ContainerRegistryConnection[];
     change: ReactNode;
@@ -153,7 +162,7 @@ function ConfiguredSource({
         <ReadonlyInfo
             icon={app.sourceType === "GITHUB" ? GithubIcon : GitIcon}
             value={repository}
-            detail={app.gitBranch}
+            detail={branchApart ? undefined : app.gitBranch}
             accessory={lock}
             action={
                 <>

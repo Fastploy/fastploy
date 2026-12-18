@@ -1,4 +1,5 @@
 import { cleanup, render, screen } from "@testing-library/react";
+import { spokenText } from "@/__tests__/spoken-text.utils";
 import type { ServerSecuritySummary, ServerSecurityView } from "@/shared/model/server-security.model";
 import { SecurityFindings } from "./server-security-details";
 
@@ -153,6 +154,19 @@ it("puts the worst findings first across the Servers, and folds the rest", () =>
         "low one",
     ]);
     expect(screen.getByRole("button", { name: "Show all 6 findings" })).toBeTruthy();
+    // Each finding's Server keeps its ending where its column cuts the name: test-bed-2's two, then test-bed-1's.
+    expect([...document.querySelectorAll(".cp-f-srv")].map((name) => spokenText(name))).toEqual([
+        "test-bed-2",
+        "test-bed-2",
+        "test-bed-1",
+        "test-bed-1",
+    ]);
+    expect([...document.querySelectorAll(".cp-f-srv .tail")].map((tail) => tail.textContent)).toEqual([
+        "-2",
+        "-2",
+        "-1",
+        "-1",
+    ]);
 });
 
 it("says so when there is nothing to fix and describes a quiet, locked-down Server", () => {

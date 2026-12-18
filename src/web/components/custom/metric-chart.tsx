@@ -25,6 +25,7 @@ import {
     lonePoints,
     MARKER_COLOR,
     PAD_BOTTOM,
+    THRESHOLD_ROOM,
     valueAxisWidth,
     valueTicks,
     withGaps,
@@ -360,9 +361,6 @@ function areaSeries({
         )),
     ];
 }
-
-/** How far above the Alert level the axis reaches at least, so the level's label sits inside the plot. */
-const THRESHOLD_ROOM = 1.15;
 
 /**
  * The value axis's top and ticks, and how far up the Alert level sits when the series reaches it, as a share of the

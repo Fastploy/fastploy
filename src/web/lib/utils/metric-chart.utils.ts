@@ -50,6 +50,9 @@ export function niceCeiling(value: number, base = 10): number {
     return Number((step * unit).toPrecision(12));
 }
 
+/** How far above the Alert level a chart's axis reaches at least, so the level's label sits inside the plot. */
+export const THRESHOLD_ROOM = 1.15;
+
 /** Data under this share of the axis's bound gets an axis of its own (`axisTop`). */
 const QUIET_SHARE = 0.2;
 
