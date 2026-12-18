@@ -1172,6 +1172,32 @@ describe("Backup schedules", () => {
         expect(backups.querySelectorAll(".run")).toHaveLength(8);
     });
 
+    it("leaves out the Backups retention deleted and says how many, so the list matches what it keeps", () => {
+        const runs = [
+            ...Array.from({ length: 3 }, (_, index) => ({
+                ...completedRun,
+                id: `kept-${index}`,
+                artifact: artifact({}),
+            })),
+            ...Array.from({ length: 2 }, (_, index) => ({ ...completedRun, id: `gone-${index}`, artifact: undefined })),
+        ];
+        render(
+            <BackupsTable
+                canChange={() => true}
+                databases={databases}
+                environments={environments}
+                data={[{ ...policy, retentionMode: "COUNT", retentionCount: 3, runs }]}
+            />,
+        );
+        openSchedules();
+        expect(screen.getByLabelText("Backups of Production").querySelectorAll(".run")).toHaveLength(3);
+        expect(
+            screen
+                .getByText(/newest first/, { selector: ".bk-runs-head" })
+                .textContent?.endsWith("newest first. 2 older were deleted: this schedule keeps 3 Backups"),
+        ).toBe(true);
+    });
+
     it("shows Activity a week of days at a time, and each day's first 6 events, then Show all", () => {
         mocks.tab = "activity";
         const backup = (id: string, createdAt: string) => ({ ...completedRun, id, createdAt, artifact: artifact({}) });

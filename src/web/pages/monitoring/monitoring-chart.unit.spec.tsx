@@ -17,7 +17,10 @@ const share = (value: number) => `${value}%`;
 const cpu = (values: (number | null)[]) => values.map((value, index) => ({ at: AT + index * MINUTE, cpu: value }));
 const series = [{ key: "cpu", label: "eu-server-1", color: "var(--chart-1)" }];
 
-function chart(rows: ReturnType<typeof cpu>) {
+const LEVEL = { value: 80, label: "Alert at 80%" };
+
+/** A chart with the Alert level, or without one (null), as a member's or a measure without a rule draws. */
+function chart(rows: ReturnType<typeof cpu>, threshold: typeof LEVEL | null = LEVEL) {
     return render(
         <MonitoringChart
             rows={rows}
@@ -26,7 +29,7 @@ function chart(rows: ReturnType<typeof cpu>) {
             domain={[AT - MINUTE, AT + 10 * MINUTE]}
             stepMs={MINUTE}
             maxValue={100}
-            threshold={{ value: 80, label: "Alert at 80%" }}
+            threshold={threshold ?? undefined}
             joined
         />,
     );
@@ -35,10 +38,17 @@ function chart(rows: ReturnType<typeof cpu>) {
 const axis = (container: HTMLElement) =>
     [...container.querySelectorAll(".recharts-yAxis-tick-labels text")].map((tick) => tick.textContent);
 
-it("draws an idle Server's CPU on an axis of its own, where an axis to 100% would hide it", () => {
-    const { container } = chart(cpu([0.3, 0.5, 0.4]));
+it("draws an idle Server's CPU on an axis of its own with no Alert level, where 100% would hide it", () => {
+    const { container } = chart(cpu([0.3, 0.5, 0.4]), null);
     expect(axis(container)).toEqual(["0%", "0.5%", "1%"]);
     expect(container.querySelector(".recharts-line-curve")?.getAttribute("d")).toBeTruthy();
+});
+
+it("reaches the Alert level over a quiet range, so the level the legend names has its line", () => {
+    const { container } = chart(cpu([0.3, 0.5, 0.4]));
+    expect(axis(container)).toEqual(["0%", "50%", "100%"]);
+    expect(container.querySelector(".recharts-reference-line")).toBeTruthy();
+    expect(container.textContent).toContain("Alert at 80%");
 });
 
 it("keeps the axis at 100% once the CPU reaches a fifth of it", () => {

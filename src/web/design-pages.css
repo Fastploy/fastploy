@@ -5473,9 +5473,11 @@ button.stat[aria-selected="true"] .stat-label {
 }
 
 /* Findings */
+/* The Server column fits a name such as "eu-server-12", as the sessions' does; a longer name cuts in its middle
+   (server-name.tsx), so two Servers of one family of names stay apart */
 .compute .cp-finding {
     display: grid;
-    grid-template-columns: 64px minmax(0, 1fr) 92px;
+    grid-template-columns: 64px minmax(0, 1fr) 112px;
     gap: 14px;
     align-items: start;
     padding: 12px 14px;
@@ -5547,10 +5549,7 @@ button.stat[aria-selected="true"] .stat-label {
     flex: 0 1 auto;
 }
 .compute .cp-f-srv {
-    overflow: hidden;
     color: var(--ink-2);
-    text-overflow: ellipsis;
-    white-space: nowrap;
 }
 .compute .cp-sec-facts {
     display: grid;

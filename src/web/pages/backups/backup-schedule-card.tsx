@@ -34,6 +34,7 @@ import {
     latestSize,
     nextRunLabel,
     recoveryPointActions,
+    retentionLabel,
     rowSchedule,
     runTicks,
     scheduleSummary,
@@ -320,18 +321,26 @@ const RUNS_SHOWN = 5;
 /** The page lists a schedule's latest 50 Backups; past that it says so instead of a count. */
 const RUNS_LISTED = 50;
 
-function runsHeading({ runs, storageName }: BackupPolicyRow) {
+/**
+ * Only retention deletes a Backup, and its run stays, done, without it: the list leaves it out, since it no longer
+ * restores, and its heading counts it apart.
+ */
+const isDeletedBackup = ({ status, artifact }: BackupPolicyRow["runs"][number]) => status === "COMPLETED" && !artifact;
+
+function runsHeading(policy: BackupPolicyRow, listed: number) {
+    const { runs, storageName } = policy;
     const count =
-        runs.length >= RUNS_LISTED
-            ? `The latest ${RUNS_LISTED} Backups`
-            : runs.length === 1
-              ? "1 Backup"
-              : `${runs.length} Backups`;
-    return `${count} in ${storageName}, newest first`;
+        runs.length >= RUNS_LISTED ? `The latest ${listed} Backups` : listed === 1 ? "1 Backup" : `${listed} Backups`;
+    const deleted = runs.length - listed;
+    const rule = retentionLabel(policy).replace(/^Keeps/, "keeps");
+    const gone =
+        deleted > 0 ? `. ${deleted} older ${deleted === 1 ? "was" : "were"} deleted: this schedule ${rule}` : "";
+    return `${count} in ${storageName}, newest first${gone}`;
 }
 
 function ScheduleDetails({ policy, actions }: { policy: BackupPolicyRow; actions?: BackupActions }) {
-    const recoveryPoints = useShowAll(policy.runs, { limit: RUNS_SHOWN, noun: "Backups" });
+    const listed = policy.runs.filter((run) => !isDeletedBackup(run));
+    const recoveryPoints = useShowAll(listed, { limit: RUNS_SHOWN, noun: "Backups" });
     return (
         <div className="bk-runs">
             {!actions && (
@@ -344,7 +353,7 @@ function ScheduleDetails({ policy, actions }: { policy: BackupPolicyRow; actions
                 <p className="bk-runs-head">No Backups yet.</p>
             ) : (
                 <div>
-                    <p className="bk-runs-head">{runsHeading(policy)}</p>
+                    <p className="bk-runs-head">{runsHeading(policy, listed.length)}</p>
                     <div className="bk-run-list">
                         <ul aria-label={`Backups of ${policy.name}`}>
                             {recoveryPoints.items.map((run) => (

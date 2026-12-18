@@ -22,6 +22,7 @@ import {
     lonePoints,
     MARKER_COLOR,
     PAD_BOTTOM,
+    THRESHOLD_ROOM,
     valueAxisWidth,
     valueTicks,
     withGaps,
@@ -38,7 +39,7 @@ export type MonitoringChartProps = {
     format: (value: number) => string;
     domain: [number, number];
     stepMs: number;
-    /** 100 for shares, while the data comes near it (`axisTop`); otherwise a round number above the data. */
+    /** 100 for shares, while the data or the Alert level comes near it (`axisTop`); otherwise a round number above. */
     maxValue?: number;
     bytes?: boolean;
     /** The Organization's usage Alert level for the measure, a dashed line the lines cross on their way up. */
@@ -72,7 +73,10 @@ function MonitoringChart({
     const { timeZone } = useTimeZoneSetting();
     const span = domain[1] - domain[0];
     const data = withGaps(rows, stepMs);
-    const top = axisTop(highestValue(rows, series, "area"), {
+    // The axis reaches the Alert level, with room for its label, as the App charts' does (MetricChart): the legend
+    // names the level, so the plot always draws its line, also over a range whose usage stays low.
+    const highest = highestValue(rows, series, "area");
+    const top = axisTop(threshold ? Math.max(highest, threshold.value * THRESHOLD_ROOM) : highest, {
         top: maxValue,
         floor: bytes ? 1024 : maxValue === undefined ? 0 : 1,
         base: bytes ? 1024 : 10,

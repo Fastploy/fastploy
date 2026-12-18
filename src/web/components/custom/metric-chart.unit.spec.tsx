@@ -99,6 +99,24 @@ it("reaches the Alert level of a quiet series, so the level the legend names has
     expect(screen.getByText("Alert at 90%")).toBeTruthy();
 });
 
+it("draws the Alert level on an axis that ends at 100%, however quiet the series", () => {
+    const { container } = render(
+        <MetricChart
+            points={points.map(({ at }) => ({ at, cpu: 0.4 }))}
+            series={[{ key: "cpu", label: "CPU", color: "var(--chart-1)" }]}
+            format={(value) => `${value}%`}
+            domain={[AT, AT + 3 * MINUTE]}
+            stepMs={MINUTE}
+            maxValue={100}
+            threshold={{ value: 90, label: "Alert at 90%" }}
+        />,
+    );
+    const values = [...container.querySelectorAll(".recharts-yAxis-tick-labels text")];
+    expect(values.map((tick) => tick.textContent)).toEqual(["0%", "50%", "100%"]);
+    expect(container.querySelector(".recharts-reference-line")).toBeTruthy();
+    expect(screen.getByText("Alert at 90%")).toBeTruthy();
+});
+
 it("turns the part of a line past the Alert level the warn colour", () => {
     const { container } = render(
         <MetricChart

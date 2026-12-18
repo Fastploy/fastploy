@@ -47,6 +47,22 @@ it("shows the repository and branch on one row, with Change for people who can e
     expect(screen.getByRole("button", { name: "Change" })).toBeTruthy();
 });
 
+it("leaves the branch off the repository's row when the branch has its own setting below", () => {
+    render(
+        <GeneralAppSource
+            app={createTestApp(github)}
+            readonly
+            registryConnections={[]}
+            gitConnections={[]}
+            githubInstallations={[]}
+            branchApart
+        />,
+        { wrapper: TooltipProvider },
+    );
+    expect(screen.getByText("acme/shop")).toBeTruthy();
+    expect(screen.queryByText("main")).toBeNull();
+});
+
 // People who can only read the App receive a set username as "".
 it.each([
     [{ ...container, containerRegistryUsername: "" }, "via saved credentials"],

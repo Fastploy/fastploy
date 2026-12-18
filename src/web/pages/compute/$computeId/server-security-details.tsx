@@ -5,6 +5,7 @@ import type { SecurityFinding, SecuritySeverity } from "@/shared/utils/server-se
 import { CopyButton } from "@/web/components/custom/copy-button";
 import { MoreRows } from "@/web/components/custom/list-limit";
 import { RelativeTime } from "@/web/components/custom/relative-time";
+import { ServerName } from "@/web/components/custom/server-name";
 import { cn } from "@/web/lib/utils/utils";
 import { installBadges } from "../server-install-steps";
 import { UnfinishedInstall } from "../unfinished-install";
@@ -99,7 +100,7 @@ function ServerWaiting({ server }: { server: ServerSecurityView }) {
                 </span>
                 {server.install && <UnfinishedInstall install={server.install} />}
             </div>
-            <span className="cp-f-srv mono">{server.name}</span>
+            <ServerName name={server.name} className="cp-f-srv mono" />
         </div>
     );
 }
@@ -128,7 +129,7 @@ function FindingRow({ server, finding }: { server: string; finding: SecurityFind
                     </span>
                 )}
             </div>
-            <span className="cp-f-srv mono">{server}</span>
+            <ServerName name={server} className="cp-f-srv mono" />
         </div>
     );
 }
