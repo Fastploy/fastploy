@@ -36,6 +36,14 @@ const verificationRowZodModel = z.object({
     errorMessage: z.string().optional(),
 });
 
+/**
+ * Why a Backup its schedule's rule alone would delete is still there: a restore or Test restore uses it (IN_USE), it is
+ * the newest Backup a Test restore passed (TESTED), or a Backup that stays builds on it (NEEDED). DUE goes the next
+ * time retention runs, after the schedule's next Backup.
+ */
+const pastRetentionZodModel = z.enum(["IN_USE", "TESTED", "NEEDED", "DUE"]);
+export type PastRetention = z.infer<typeof pastRetentionZodModel>;
+
 const runRowZodModel = z.object({
     id: z.string(),
     status: z.string(),
@@ -56,6 +64,8 @@ const runRowZodModel = z.object({
             rawSizeBytes: z.string().optional(),
             completedAt: z.string().optional(),
             lastVerifiedAt: z.string().optional(),
+            /** Set on a Backup the schedule's rule alone would delete. */
+            pastRetention: pastRetentionZodModel.optional(),
             restores: z.array(restoreRowZodModel),
             verifications: z.array(verificationRowZodModel),
         })

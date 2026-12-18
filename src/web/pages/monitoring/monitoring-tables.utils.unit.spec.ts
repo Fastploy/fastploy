@@ -20,6 +20,14 @@ describe("the tables' words", () => {
         expect(busiestApps(apps).map(({ appId }) => appId)).toEqual(["busy", "heavy", "quiet"]);
     });
 
+    it("lists an App not measured yet last, whatever its figures", () => {
+        const apps = [
+            testApp("new", { measured: false, cpuUsagePercent: 0 }),
+            testApp("quiet", { cpuUsagePercent: 0 }),
+        ];
+        expect(busiestApps(apps).map(({ appId }) => appId)).toEqual(["quiet", "new"]);
+    });
+
     it("keeps an App's own Volumes and sums them beside the heading", () => {
         const volumes = ownVolumes([testVolume("a"), testVolume("b"), testVolume("shared", { isBaseVolume: false })]);
         expect(volumes.map(({ volumeId }) => volumeId)).toEqual(["a", "b"]);

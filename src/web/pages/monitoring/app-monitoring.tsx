@@ -12,8 +12,19 @@ import { replicaSummary, rowLimit } from "./monitoring-tables.utils";
 import { TableMore } from "./table-more";
 
 const CPU_TIP = "CPU in use, as a share of its Compute's CPU";
+const UNMEASURED_TIP = "Not measured yet: the next reading of its Compute has it";
+
+/** Usage the live sample has no figures for yet, as for an App just started: a dash, not an idle 0. */
+function Unmeasured() {
+    return (
+        <span className="soft" title={UNMEASURED_TIP}>
+            —
+        </span>
+    );
+}
 
 function CpuCell({ item }: { item: AppMonitoringUsageModel }) {
+    if (!item.measured) return <Unmeasured />;
     return (
         <Tooltip delayDuration={200}>
             <TooltipTrigger asChild>
@@ -97,9 +108,12 @@ export const AppsTable = memo(function AppsTable({ apps, severalComputes, open, 
                             <td className="c-cpu">
                                 <CpuCell item={item} />
                             </td>
-                            <td className="num c-mem">{formatBytes(item.ramUsageBytes)}</td>
+                            <td className="num c-mem">
+                                {item.measured ? formatBytes(item.ramUsageBytes) : <Unmeasured />}
+                            </td>
                             <td className="m-line">
-                                <b>{formatBytes(item.ramUsageBytes)}</b> memory · {replicaSummary(item)} Replicas
+                                {item.measured ? <b>{formatBytes(item.ramUsageBytes)}</b> : <Unmeasured />} memory ·{" "}
+                                {replicaSummary(item)} Replicas
                             </td>
                         </tr>
                     ))}

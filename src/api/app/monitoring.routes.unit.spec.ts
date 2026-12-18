@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
     series: vi.fn(),
     markers: vi.fn(),
     live: vi.fn(),
+    volumeUsed: vi.fn(),
 }));
 vi.mock("@/server/compute/compute.service", () => ({ default: { getAllForOrganization: mocks.computes } }));
 vi.mock("@/server/compute/compute-server.service", () => ({
@@ -19,7 +20,9 @@ vi.mock("@/server/metrics/metrics-history.service", async (importOriginal) => ({
     ...(await importOriginal<object>()),
     default: { serverSeries: mocks.series, computeDeploymentMarkers: mocks.markers },
 }));
-vi.mock("@/server/metrics/usage-sampler.service", () => ({ default: { live: mocks.live } }));
+vi.mock("@/server/metrics/usage-sampler.service", () => ({
+    default: { live: mocks.live, volumeUsed: mocks.volumeUsed },
+}));
 
 import { appApi, MEMBER } from "./app-api-test.utils";
 import { monitoringRoutes } from "./monitoring.routes";
@@ -52,6 +55,7 @@ const usageRow = (appId: string, computeId: string) => ({
     environmentName: "Production",
     appName: appId,
     appId,
+    measured: true,
     cpuUsage: 0,
     cpuUsagePercent: 0,
     ramUsageBytes: 0,
@@ -115,7 +119,14 @@ describe("Monitoring on /api/app", () => {
             isBaseVolume: true,
         };
         mocks.volumes.mockResolvedValue([row]);
+        const used = new Map([["handle", 1]]);
+        mocks.volumeUsed.mockResolvedValue(used);
         expect((await call("GET", "/monitoring/volumes")).json).toEqual([row]);
+        // What each Volume's filesystem uses comes from the live usage of the ready Computes, as an App's usage does.
+        expect(mocks.volumeUsed).toHaveBeenCalledWith(
+            computes.filter(({ status }) => status === "READY").map(({ id }) => id),
+        );
+        expect(mocks.volumes).toHaveBeenCalledWith("org-1", used);
     });
 
     it("reads the Servers' history over a range, and refuses a range it does not know", async () => {

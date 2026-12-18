@@ -45,6 +45,17 @@ const deployment = (appId: string, extra: object = {}) => ({
     ...extra,
 });
 
+const usage = (appId: string) => ({
+    appId,
+    appName: appId,
+    projectId: "project-1",
+    projectName: "Shop",
+    environmentId: "env-1",
+    measured: true,
+    cpuUsagePercent: 1,
+    ramUsageBytes: 1,
+});
+
 beforeEach(() => {
     vi.spyOn(UserGroupUtils, "sessionHasReadAccessToProject").mockReturnValue(true);
     vi.spyOn(UserGroupUtils, "sessionHasReadAccessForApp").mockImplementation((_session, appId) => appId === "api");
@@ -64,15 +75,6 @@ beforeEach(() => {
         deployment("billing"),
         deployment("api", { id: "image", image: "nginx:1.27-alpine", gitCommitHash: null }),
     ]);
-    const usage = (appId: string) => ({
-        appId,
-        appName: appId,
-        projectId: "project-1",
-        projectName: "Shop",
-        environmentId: "env-1",
-        cpuUsagePercent: 1,
-        ramUsageBytes: 1,
-    });
     mocks.usage.mockResolvedValue([usage("api"), usage("billing")]);
 });
 
@@ -98,6 +100,19 @@ it("sends a member only the Apps, Deployments and usage they may read", async ()
         (data.busiestApps ?? []).map(({ appId, projectId, environmentId }) => [appId, projectId, environmentId]),
     ).toEqual([["api", "project-1", "env-1"]]);
     expect(mocks.computes).not.toHaveBeenCalled();
+});
+
+it("leaves out of Busiest Apps one the live sample has no figures for yet, rather than show it idle", async () => {
+    mocks.usage.mockResolvedValue([
+        { ...usage("api"), measured: false, cpuUsagePercent: 0, ramUsageBytes: 0 },
+        usage("billing"),
+    ]);
+    vi.spyOn(UserGroupUtils, "isAdmin").mockReturnValue(false);
+    vi.spyOn(UserGroupUtils, "sessionHasReadAccessForApp").mockReturnValue(true);
+
+    const { data } = await overviewService.read(session("member"));
+
+    expect((data.busiestApps ?? []).map(({ appId }) => appId)).toEqual(["billing"]);
 });
 
 it("shows each Compute's stored status, which follows its Servers' sessions and heartbeats, whatever its usage query got", async () => {

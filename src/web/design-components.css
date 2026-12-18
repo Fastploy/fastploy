@@ -1780,3 +1780,21 @@ button.row:hover,
         transition-duration: 0.001ms !important;
     }
 }
+
+/* A Server's name (server-name.tsx): when its place is narrow it cuts in the middle and keeps its ending,
+   "eu-serv…-1", so Servers of one family of names stay apart */
+.server-name {
+    display: inline-flex;
+    min-width: 0;
+    max-width: 100%;
+    vertical-align: bottom;
+    white-space: nowrap;
+}
+.server-name > .head {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.server-name > .tail {
+    flex: none;
+}

@@ -2,6 +2,7 @@ import type { AlertKind } from "@prisma/client";
 import type { AlertRow } from "@/shared/contracts/app/alerts";
 import {
     alertEmailState,
+    alertQueues,
     chunked,
     notifiesOnResolve,
     openLabel,
@@ -93,6 +94,16 @@ describe("openLabel", () => {
         expect(openLabel(alert("SERVER_SIGN_IN", "Server fsn-3 on Compute Hetzner (EU)"))).toBe(
             "Open Compute Hetzner (EU)",
         );
+        expect(
+            openLabel(
+                alert(
+                    "SERVER_SIGN_IN",
+                    "Server eu-server-2 on Compute eu-server-1",
+                    null,
+                    "/compute/c-1?tabName=security",
+                ),
+            ),
+        ).toBe("Open Security");
         expect(openLabel(alert("COMPUTE_CREDENTIALS_EXPIRING", "Compute Office"))).toBe("Open Compute Office");
         expect(openLabel(alert("BACKUP_OVERDUE", "Nightly (Parcelwise · Production)", "app"))).toBe("Open Backups");
         expect(openLabel(alert("DEPLOYMENT_FAILED", "api (Parcelwise · Production)", "app"))).toBe("Open api");
@@ -152,5 +163,18 @@ describe("unreadLine", () => {
         expect(unreadLine([row(false), row(false)])).toBe("2 unread");
         expect(unreadLine([row(false), row(true)])).toBe("1 unread · 1 read");
         expect(unreadLine([row(true)])).toBe("All 1 read");
+    });
+});
+
+describe("alertQueues", () => {
+    it("lists the newest resolved first, by when each resolved rather than when it opened", () => {
+        const resolved = (id: string, openedDaysAgo: number, resolvedDaysAgo: number) => ({
+            ...alert("DEPLOYMENT_FAILED", "api (Shop · Production)", "app"),
+            id,
+            openedAt: new Date(Date.now() - openedDaysAgo * 86_400_000),
+            resolvedAt: new Date(Date.now() - resolvedDaysAgo * 86_400_000),
+        });
+        const { resolved: rows } = alertQueues([resolved("late", 6, 5), resolved("early", 7, 3)], new Set());
+        expect(rows.map(([row]) => row.id)).toEqual(["early", "late"]);
     });
 });

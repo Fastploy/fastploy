@@ -1,10 +1,11 @@
 import type { Prisma, RestoreRun } from "@prisma/client";
 import type { AppBackupsApiModel, BackupApiModel, RestoreApiModel } from "@/shared/model/backup-api.model";
-import type { BackupPolicyRow } from "@/shared/model/backup-policy-row.model";
+import type { BackupPolicyRow, PastRetention } from "@/shared/model/backup-policy-row.model";
 import dataAccess from "../adapters/db.client";
 import { parseManaged } from "../apps/app-source-ownership.service";
 import { nextCronRun } from "../utils/cron.utils";
 import { keptUntil, OLDER_GENERATION, PAUSED_BACKUPS, restorableSchedules } from "./backup-policy.utils";
+import backupRetentionUtils, { BACKUP_USES } from "./backup-retention.utils";
 
 class BackupCatalogService {
     async getAll(organizationId: string, now = new Date()) {
@@ -44,6 +45,7 @@ class BackupCatalogService {
                                     },
                                 },
                                 verifications: { orderBy: { createdAt: "desc" }, take: 5 },
+                                _count: { select: BACKUP_USES },
                             },
                         },
                     },
@@ -56,6 +58,8 @@ class BackupCatalogService {
     async getRows(organizationId: string, now = new Date()): Promise<BackupPolicyRow[]> {
         const policies = await this.getAll(organizationId, now);
         const replayed = await restorableUpTo(policies);
+        // By Backup: each belongs to one schedule.
+        const pastRetention = new Map(policies.flatMap((policy) => [...pastRetentionOf(policy, now)]));
         return policies.map((policy) => ({
             id: policy.id,
             name: policy.name,
@@ -109,6 +113,7 @@ class BackupCatalogService {
                               rawSizeBytes: run.artifact.rawSizeBytes?.toString(),
                               completedAt: run.artifact.completedAt?.toISOString(),
                               lastVerifiedAt: run.artifact.lastVerifiedAt?.toISOString(),
+                              pastRetention: pastRetention.get(run.artifact.id),
                               restores: run.artifact.restoreRuns.map((restore) => ({
                                   id: restore.id,
                                   status: restore.status,
@@ -142,6 +147,19 @@ class BackupCatalogService {
             })),
         }));
     }
+}
+
+/**
+ * The Backups shown that the schedule's rule alone would delete, with what keeps each, decided as
+ * `backup-retention.service.ts` `enforce` decides. The Backups older than the runs loaded change none of them.
+ */
+function pastRetentionOf(policy: Awaited<ReturnType<BackupCatalogService["getAll"]>>[number], now: Date) {
+    if (!backupRetentionUtils.enforces(policy)) return new Map<string, PastRetention>();
+    const artifacts = policy.runs.flatMap(({ status, artifact }) =>
+        status === "COMPLETED" && artifact && !artifact.deletedAt && artifact.completedAt ? [artifact] : [],
+    );
+    const inUse = artifacts.filter((artifact) => backupRetentionUtils.inUse(artifact)).map(({ id }) => id);
+    return backupRetentionUtils.pastRetention(policy, artifacts, inUse, now);
 }
 
 /** While the copy saved first is kept; a restore that failed has something to undo only when it left the database empty. */

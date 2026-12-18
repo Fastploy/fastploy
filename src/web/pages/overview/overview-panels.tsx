@@ -8,6 +8,7 @@ import EmptyState from "@/web/components/custom/empty-state";
 import { MoreRows } from "@/web/components/custom/list-limit";
 import { ProductIcon } from "@/web/components/custom/product-icons";
 import { RelativeTime } from "@/web/components/custom/relative-time";
+import { ServerName } from "@/web/components/custom/server-name";
 import { Button } from "@/web/components/ui/button";
 import { Link } from "@/web/components/ui/link";
 import { LIST_ROW_LINK } from "@/web/components/ui/list-row";
@@ -203,9 +204,7 @@ type ServerUsage = NonNullable<OverviewCompute["servers"]>[number];
 function ServerLine({ server }: { server: ServerUsage }) {
     return (
         <div className="server-line">
-            <span className="name truncate" title={server.name}>
-                {server.name}
-            </span>
+            <ServerName name={server.name} className="name" />
             <UsageMeter label="CPU" percent={server.cpuPercent} thresholds={USAGE_LEVELS.cpuPercent} />
             <UsageMeter label="Memory" percent={server.ramPercent} thresholds={USAGE_LEVELS.ramPercent} />
             <UsageMeter label="Disk" percent={server.diskPercent} thresholds={USAGE_LEVELS.diskPercent} />

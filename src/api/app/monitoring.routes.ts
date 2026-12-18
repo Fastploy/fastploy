@@ -46,9 +46,16 @@ export const monitoringRoutes = [
     bind(contracts.getAppUsage, async ({ identity: { session }, query }) =>
         readable(session, await monitoringService.getMonitoringForAllApps(session.organizationId), query.computeId),
     ),
-    bind(contracts.getVolumeUsage, async ({ identity: { session }, query }) =>
-        readable(session, await volumeService.usageOfOrganization(session.organizationId), query.computeId),
-    ),
+    // What each Volume's filesystem uses, as an App's usage shows it, where a running Replica mounts it.
+    bind(contracts.getVolumeUsage, async ({ identity: { session }, query }) => {
+        const computes = await readyComputes(session.organizationId, query.computeId);
+        const used = await usageSamplerService.volumeUsed(computes.map(({ id }) => id));
+        return readable(
+            session,
+            await volumeService.usageOfOrganization(session.organizationId, used),
+            query.computeId,
+        );
+    }),
     bind(contracts.getServerSeries, async ({ identity: { session }, query }) => {
         const computes = await readyComputes(session.organizationId, query.computeId);
         const ids = computes.map(({ id }) => id);

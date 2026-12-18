@@ -29,6 +29,7 @@ import { toast } from "sonner";
 import type { PendingAppChange, ProjectStackSummary } from "@/shared/contracts/app/projects";
 import type { AppExtendedModel } from "@/shared/model/app-extended.model";
 import type { GitHubInstallationViewModel } from "@/shared/model/github-app.model";
+import { CatchUtils } from "@/shared/utils/catch.utils";
 import { appPath, type EnvironmentRef, environmentPath } from "@/shared/utils/dashboard-paths.utils";
 import AppStatusIndicator from "@/web/components/custom/app-status-indicator";
 import { isCanvasKey } from "@/web/components/custom/graph-controls.utils";
@@ -52,7 +53,7 @@ import { SlotPortal } from "@/web/shell/slot-portal";
 import AppActionButtons, { AppContextMenu } from "../app/$appId/app-action-buttons";
 import { ENVIRONMENT_TOOLS_SLOT_ID } from "./environment-switcher";
 import { MobileAppList, SelectionDock } from "./mobile-app-list";
-import { type NewMenuPage, NewMenuProvider, useNewMenuHost, useOpenNewMenu } from "./new-menu";
+import { type NewMenuLink, type NewMenuPage, NewMenuProvider, useNewMenuHost, useOpenNewMenu } from "./new-menu";
 import { NodeMark } from "./node-mark";
 import ProjectDeployBar from "./project-deploy-bar";
 import { PANEL_MIN, PANEL_WIDTH_COOKIE, panelRightInset, panelWidth } from "./project-overview.utils";
@@ -153,19 +154,21 @@ function useAppSelection(selectedAppId: string | undefined, environment: Environ
 type AppSelection = ReturnType<typeof useAppSelection>;
 
 /**
- * The Compose import panel, open while the URL says `import=compose`. Dropping a YAML file on the
- * canvas opens it with the file's contents.
+ * The Compose import panel, open while the URL says `import=compose`, or `new=compose` as the ⌘K palette's Import
+ * Compose links it. Dropping a YAML file on the canvas opens it with the file's contents.
  */
 function useComposeImport(canCreate: boolean) {
     const pathname = useLocation({ select: (location) => location.pathname });
     const searchParams = useSearchParams();
     const [droppedYaml, setDroppedYaml] = useState("");
     const [dragging, setDragging] = useState(false);
-    const importing = searchParams.get("import") === "compose" && canCreate;
+    const importing = (searchParams.get("import") === "compose" || searchParams.get("new") === "compose") && canCreate;
     const closeImport = useCallback(() => {
         const query = new URLSearchParams(window.location.search);
         query.delete("import");
-        window.history.replaceState(null, "", `${pathname}?${query}`);
+        if (query.get("new") === "compose") query.delete("new");
+        const rest = query.toString();
+        window.history.replaceState(null, "", rest ? `${pathname}?${rest}` : pathname);
         setDroppedYaml("");
     }, [pathname]);
     const readFile = (file: File) => {
@@ -295,14 +298,7 @@ function CanvasDock({ createActions }: { createActions: ReactNode }) {
     ];
     return (
         <>
-            <Tooltip>
-                <TooltipTrigger asChild>
-                    <span className="flex">{createActions}</span>
-                </TooltipTrigger>
-                <TooltipContent side="top" className="flex items-center gap-2">
-                    Add to this Environment <Kbd>N</Kbd>
-                </TooltipContent>
-            </Tooltip>
+            {createActions}
             <span className="vr" aria-hidden="true" />
             {shortcuts.map(([page, label, icon]) => (
                 <Tooltip key={page}>
@@ -615,10 +611,33 @@ function PanelIconButton({
     );
 }
 
-/** The canvas page: the New menu its dock, start cards and N key share, around the workspace. */
+/**
+ * A `?new=file` link, as the ⌘K palette's Link fastploy.yaml sends, opens New on its fastploy.yaml page. Dismissing the
+ * menu drops the link without a history entry, so going back never opens it again.
+ */
+function useNewMenuLinkInUrl(): NewMenuLink | undefined {
+    const navigate = useNavigate();
+    const pathname = useLocation({ select: (location) => location.pathname });
+    const searchParams = useSearchParams();
+    const linked = searchParams.get("new") === "file";
+    return useMemo(() => {
+        if (!linked) return undefined;
+        const forget = () => {
+            const query = new URLSearchParams(searchParams.toString());
+            query.delete("new");
+            const href = `${pathname}${query.size ? `?${query}` : ""}`;
+            CatchUtils.detach(navigate({ href, replace: true, resetScroll: false }), "close the New menu");
+        };
+        return { page: "file", forget };
+    }, [linked, navigate, pathname, searchParams]);
+}
+
+/** The canvas page: the New menu its dock, start cards, N key and `?new=file` link share, around the workspace. */
 export default function ProjectOverview(props: ProjectOverviewProps) {
-    const newMenu = useNewMenuHost();
-    useNewShortcut(Boolean(props.createActions), newMenu.open);
+    const host = useNewMenuHost();
+    const link = useNewMenuLinkInUrl();
+    const newMenu = useMemo(() => ({ ...host, link }), [host, link]);
+    useNewShortcut(Boolean(props.createActions), host.open);
     return (
         <NewMenuProvider value={newMenu}>
             <ProjectWorkspace {...props} />

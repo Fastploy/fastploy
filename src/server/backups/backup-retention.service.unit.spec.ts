@@ -57,27 +57,21 @@ describe("BackupRetentionService", () => {
                 runId: "run-of-new-1",
                 objectKey: "new-1",
                 completedAt: new Date("2026-07-16T02:00:00Z"),
-                restoreRuns: [],
-                safetyForRestores: [],
-                verifications: [],
+                _count: { restoreRuns: 0, safetyForRestores: 0, verifications: 0 },
             },
             {
                 id: "new-2",
                 runId: "run-of-new-2",
                 objectKey: "new-2",
                 completedAt: new Date("2026-07-15T02:00:00Z"),
-                restoreRuns: [],
-                safetyForRestores: [],
-                verifications: [],
+                _count: { restoreRuns: 0, safetyForRestores: 0, verifications: 0 },
             },
             {
                 id: expiredId,
                 runId: `run-of-${expiredId}`,
                 objectKey: "organizations/organization-1/backup-policies/policy-1/runs/run-1/artifact.data",
                 completedAt: new Date("2026-07-14T02:00:00Z"),
-                restoreRuns: [],
-                safetyForRestores: [],
-                verifications: [],
+                _count: { restoreRuns: 0, safetyForRestores: 0, verifications: 0 },
             },
         ]);
         mocks.artifactUpdateMany.mockResolvedValue({ count: 1 });
@@ -103,32 +97,35 @@ describe("BackupRetentionService", () => {
         expect(mocks.removeWal).not.toHaveBeenCalled();
     });
 
-    it.each(["PREPARING", "PENDING", "RUNNING", "FINALIZING", "CANCELLING"])(
-        "keeps the safety artifact and its ancestors while a restore is %s",
-        async (status) => {
+    it.each(["restoreRuns", "safetyForRestores", "verifications"] as const)(
+        "keeps an expired Backup and its ancestors while one of its %s needs it",
+        async (use) => {
             const artifacts = await mocks.artifactFindMany();
-            artifacts[2].safetyForRestores = [{ id: "restore-1", status }];
+            artifacts[2]._count[use] = 1;
             const active = ["PREPARING", "PENDING", "RUNNING", "FINALIZING", "CANCELLING"];
             const emptied = { databaseEmptied: true, targetAppId: { not: null } };
-            const inNeed = { where: { OR: [{ status: { in: active } }, emptied] }, select: { id: true } };
+            const inNeed = { where: { OR: [{ status: { in: active } }, emptied] } };
             artifacts[2].parentArtifactId = "a7fb0012-702b-4239-888c-3dc2dd25f36e";
             artifacts.push({
                 id: "a7fb0012-702b-4239-888c-3dc2dd25f36e",
                 runId: "run-of-a7fb0012-702b-4239-888c-3dc2dd25f36e",
                 objectKey: "organizations/organization-1/backup-policies/policy-1/runs/parent/artifact.data",
                 completedAt: new Date("2026-07-13T02:00:00Z"),
-                restoreRuns: [],
-                safetyForRestores: [],
-                verifications: [],
+                _count: { restoreRuns: 0, safetyForRestores: 0, verifications: 0 },
             });
             mocks.artifactFindMany.mockClear();
             await backupRetentionService.enforce("policy-1");
             expect(mocks.artifactFindMany).toHaveBeenCalledWith(
                 expect.objectContaining({
-                    include: expect.objectContaining({
-                        restoreRuns: inNeed,
-                        safetyForRestores: inNeed,
-                    }),
+                    include: {
+                        _count: {
+                            select: {
+                                restoreRuns: inNeed,
+                                safetyForRestores: inNeed,
+                                verifications: { where: { activeKey: { not: null } } },
+                            },
+                        },
+                    },
                 }),
             );
             expect(mocks.removeRun).not.toHaveBeenCalled();
@@ -193,18 +190,14 @@ describe("BackupRetentionService", () => {
                 runId: "run-of-newest",
                 objectKey: "newest",
                 completedAt: new Date(),
-                restoreRuns: [],
-                safetyForRestores: [],
-                verifications: [],
+                _count: { restoreRuns: 0, safetyForRestores: 0, verifications: 0 },
             },
             {
                 id: expiredId,
                 runId: `run-of-${expiredId}`,
                 objectKey: "organizations/organization-1/backup-policies/policy-1/runs/run-1/artifact.data",
                 completedAt: new Date(Date.now() - 2 * 24 * 60 * 60 * 1_000),
-                restoreRuns: [],
-                safetyForRestores: [],
-                verifications: [],
+                _count: { restoreRuns: 0, safetyForRestores: 0, verifications: 0 },
             },
         ]);
 
@@ -237,18 +230,14 @@ describe("BackupRetentionService", () => {
                 runId: "run-of-newest",
                 objectKey: "newest",
                 completedAt: new Date(),
-                restoreRuns: [],
-                safetyForRestores: [],
-                verifications: [],
+                _count: { restoreRuns: 0, safetyForRestores: 0, verifications: 0 },
             },
             {
                 id: expiredId,
                 runId: `run-of-${expiredId}`,
                 objectKey: "organizations/organization-1/backup-policies/policy-1/runs/run-1/volume.data",
                 completedAt: new Date(Date.now() - 8 * 24 * 60 * 60 * 1_000),
-                restoreRuns: [],
-                safetyForRestores: [],
-                verifications: [],
+                _count: { restoreRuns: 0, safetyForRestores: 0, verifications: 0 },
             },
         ]);
 
@@ -286,9 +275,7 @@ describe("BackupRetentionService", () => {
                 walGeneration: 1,
                 timelineId: "1",
                 walStart: "0/5000000",
-                restoreRuns: [],
-                safetyForRestores: [],
-                verifications: [],
+                _count: { restoreRuns: 0, safetyForRestores: 0, verifications: 0 },
             },
             {
                 id: expiredId,
@@ -298,9 +285,7 @@ describe("BackupRetentionService", () => {
                 walGeneration: 1,
                 timelineId: "1",
                 walStart: "0/3000000",
-                restoreRuns: [],
-                safetyForRestores: [],
-                verifications: [],
+                _count: { restoreRuns: 0, safetyForRestores: 0, verifications: 0 },
             },
         ]);
 

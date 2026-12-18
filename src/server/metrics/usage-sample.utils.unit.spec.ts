@@ -240,6 +240,8 @@ describe("deriveUsage", () => {
         expect(app?.responseP95Seconds).toBeCloseTo(0.55);
         // Each Replica's own CPU, for the autoscaler; a container of no Replica is left out.
         expect([...usage.replicaCpuCores]).toEqual([["r-web1", 0.05]]);
+        // What each mounted Volume's filesystem uses, by its handle, for the Volumes' own usage.
+        expect([...usage.volumeUsedBytes]).toEqual([["vol-data", 5000]]);
     });
 
     it("counts a container that ran again since the last sample from its new start", () => {

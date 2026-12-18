@@ -303,6 +303,16 @@ describe("MonitoringDashboard", () => {
         expect(within(row).getByText("2 of 2")).toBeTruthy();
     });
 
+    it("shows a dash, not an idle 0, for an App the live sample has no figures for yet", async () => {
+        renderDashboard({
+            apps: [testApp("new", { measured: false, cpuUsage: 0, cpuUsagePercent: 0, ramUsageBytes: 0 })],
+        });
+        const row = (await screen.findByRole("link", { name: /app-new/ })).closest("tr") as HTMLElement;
+        expect(within(row).queryByText("0%")).toBeNull();
+        expect(within(row).getAllByTitle("Not measured yet: the next reading of its Compute has it").length).toBe(3);
+        expect(within(row).getByText("2 of 2")).toBeTruthy();
+    });
+
     it("keeps the tab, the lines picked and an open table across a new range", async () => {
         renderDashboard({
             servers: Array.from({ length: 11 }, (_, index) => testServer(`srv-${index}`, { cpuUsage: index / 2 })),

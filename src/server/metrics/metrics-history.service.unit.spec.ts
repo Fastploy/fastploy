@@ -42,6 +42,7 @@ const usage = (at: number, servers: [string, ServerUsage][], apps: [string, AppU
     servers: new Map(servers),
     apps: new Map(apps),
     replicaCpuCores: new Map(),
+    volumeUsedBytes: new Map(),
 });
 
 it("keeps each resolution as long as the longest range that reads it, plus two rows", () => {

@@ -13,6 +13,7 @@ import { referenceName, referenceVariable } from "@/shared/utils/reference-varia
 import { ResourceNameUtils } from "@/shared/utils/resource-name.utils";
 import { CopyButton } from "@/web/components/custom/copy-button";
 import { RelativeTime } from "@/web/components/custom/relative-time";
+import { ServerName } from "@/web/components/custom/server-name";
 import { Button } from "@/web/components/ui/button";
 import {
     DropdownMenu,
@@ -417,7 +418,7 @@ function ReplicaPlacementList({ appId, replicas }: { appId: string; replicas?: R
                     <li key={replica.replicaId} className="replica">
                         <span className="top">
                             <ReplicaMark replica={replica} />
-                            <b title={replica.serverName}>{replica.serverName}</b>
+                            <ServerName name={replica.serverName} className="where" />
                             <span
                                 className={cn(
                                     "end tabular-nums",

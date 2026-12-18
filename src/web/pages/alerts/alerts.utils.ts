@@ -15,11 +15,18 @@ function byApp(alerts: AlertRow[]): AlertRow[][] {
     return [...rows.values()].map((row) => row.toSorted((a, b) => alertRank(a.kind) - alertRank(b.kind)));
 }
 
-/** The Alerts page's two lists: open ones, one row per App, unread first as they were at `readAtLoad`; resolved ones. */
+/**
+ * The Alerts page's two lists: open ones, one row per App, unread first as they were at `readAtLoad`; resolved ones,
+ * newest resolved first.
+ */
 export function alertQueues(alerts: AlertRow[], readAtLoad: ReadonlySet<string>) {
     const wasRead = (row: AlertRow[]) => Number(row.every(({ id }) => readAtLoad.has(id)));
     const open = byApp(alerts.filter(({ resolvedAt }) => !resolvedAt)).toSorted((a, b) => wasRead(a) - wasRead(b));
-    const resolved = alerts.filter(({ resolvedAt }) => resolvedAt).map((alert) => [alert]);
+    // Each row says when it resolved, so the newest resolved comes first, whenever it opened.
+    const resolved = alerts
+        .filter(({ resolvedAt }) => resolvedAt)
+        .toSorted((a, b) => new Date(b.resolvedAt ?? 0).getTime() - new Date(a.resolvedAt ?? 0).getTime())
+        .map((alert) => [alert]);
     return { open, resolved };
 }
 
@@ -69,14 +76,23 @@ export function splitSubject({ kind, appId, subjectName }: Pick<AlertRow, "kind"
     return { name: subjectName };
 }
 
+const queryOf = (path: string) => new URLSearchParams(path.split("?")[1]);
+
 /** Whether the Alert's link opens one Server (dashboard-paths.utils.ts `serverPath`) rather than its whole Compute. */
-const opensServer = (path: string) => new URLSearchParams(path.split("?")[1]).has("server");
+const opensServer = (path: string) => queryOf(path).has("server");
+
+/**
+ * Whether it opens its Compute's Security tab, as a sign-in Alert does: the tab lists every Server's sign-ins, so the
+ * action names the tab, not the Compute, whose name may be another Server's.
+ */
+const opensSecurity = (path: string) => queryOf(path).get("tabName") === "security";
 
 /** The main action's words: where `path` leads, by what the Alert is about. */
 export function openLabel(alert: AlertRow) {
     const subject = splitSubject(alert);
     if (alert.kind.startsWith("BACKUP_")) return "Open Backups";
     if (!onCompute(alert.kind)) return `Open ${subject.name}`;
+    if (opensSecurity(alert.path)) return "Open Security";
     if (subject.where === "Compute") return `Open Compute ${subject.name}`;
     if (opensServer(alert.path)) return `Open Server ${subject.name}`;
     return `Open ${subject.where ?? `Compute ${subject.name}`}`;

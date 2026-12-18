@@ -18,8 +18,10 @@ describe("sparkPath", () => {
         expect(start - end).toBeLessThan(2);
     });
 
-    it("draws nothing from a single value", () => {
-        expect(sparkPath([5])).toBe("");
+    it("draws a single reading as a dot at the right edge, where the line grows from, and nothing without one", () => {
+        expect(sparkPath([5], 10)).toBe("M119.5,14.0L120,14.0");
+        expect(sparkPath([5], undefined, true)).toBe("M119.5,14.0L120,14.0");
+        expect(sparkPath([])).toBe("");
     });
 });
 
@@ -35,5 +37,6 @@ describe("Spark", () => {
         expect(container.querySelector("path.area")?.getAttribute("d")).toBe("M0.0,28.0L120.0,0.0L120,28L0,28Z");
         rerender(<Spark values={[5]} area label="CPU" />);
         expect(container.querySelector("path.area")).toBeNull();
+        expect(container.querySelector("path.line")?.getAttribute("class")).toBe("line first");
     });
 });

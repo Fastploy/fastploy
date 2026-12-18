@@ -2,7 +2,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { createTestRouter } from "@/__tests__/router-test.utils";
 import type { GitHubInstallationViewModel } from "@/shared/model/github-app.model";
 import { templateOptions } from "@/shared/templates/all.templates";
-import CreateProjectActions, { type MenuTarget } from "./create-project-actions";
+import CreateProjectActions, { type MenuStart, type MenuTarget } from "./create-project-actions";
+import { NewMenuProvider } from "./new-menu";
 import { templateDetail } from "./template-detail.utils";
 
 const mocks = vi.hoisted(() => ({
@@ -617,6 +618,42 @@ describe("CreateProjectActions", () => {
         await waitFor(() => expect(mocks.repositories).toHaveBeenCalledTimes(2));
     });
 
+    it("opens itself at the canvas's link, on its fastploy.yaml page, and drops the link once dismissed", () => {
+        const forget = vi.fn();
+        render(
+            <NewMenuProvider value={{ open: vi.fn(), register: vi.fn(), link: { page: "file", forget } }}>
+                <CreateProjectActions target={IN_PRODUCTION} templates={templateOptions} />
+            </NewMenuProvider>,
+            { wrapper: routing.wrapper },
+        );
+        const menu = screen.getByRole("dialog", { name: "Add to Production" });
+        expect(screen.getByRole("button", { name: "fastploy.yaml" })).toBeTruthy();
+        fireEvent.keyDown(menu, { key: "Escape" });
+        expect(forget).not.toHaveBeenCalled();
+        fireEvent.keyDown(screen.getByRole("dialog", { name: "Add to Production" }), { key: "Escape" });
+        expect(forget).toHaveBeenCalledOnce();
+    });
+
+    it("drops the canvas's link once what it opened for is added, so the menu does not open again", async () => {
+        mocks.repositories.mockResolvedValue({ status: "success", data: [repository("shop", "acme", "trunk")] });
+        mocks.linkFile.mockResolvedValueOnce({ status: "success", data: { stackId: "stack-1" } });
+        const forget = vi.fn();
+        render(
+            <NewMenuProvider value={{ open: vi.fn(), register: vi.fn(), link: { page: "file", forget } }}>
+                <CreateProjectActions
+                    target={IN_PRODUCTION}
+                    templates={templateOptions}
+                    githubInstallations={[installation("one", "acme")]}
+                />
+            </NewMenuProvider>,
+            { wrapper: routing.wrapper },
+        );
+        await waitFor(() => expect(row(/^shop/)).toBeTruthy());
+        await act(async () => fireEvent.click(row(/^shop/)));
+        expect(mocks.linkFile).toHaveBeenCalledOnce();
+        expect(forget).toHaveBeenCalledOnce();
+    });
+
     it("links the Environment to a repository's fastploy.yaml and opens its plan", async () => {
         mocks.repositories.mockResolvedValue({ status: "success", data: [repository("shop", "acme", "trunk")] });
         mocks.linkFile.mockResolvedValueOnce({ status: "error", message: "No fastploy.yaml" });
@@ -710,6 +747,28 @@ describe("CreateProjectActions without a Project", () => {
         expect(mocks.createProject).toHaveBeenCalledWith({ name: "PostgreSQL", computeId: undefined });
         expect(mocks.template).not.toHaveBeenCalled();
         expect(routing.navigate).not.toHaveBeenCalled();
+    });
+
+    it("opens from a link at the page and search it names, also where the menu was already drawn", async () => {
+        const menu = (opened: boolean, start?: MenuStart) => (
+            <CreateProjectActions
+                target={{ computes: [computes[0]] }}
+                templates={templateOptions}
+                trigger={{ label: "New Project" }}
+                opened={opened}
+                start={start}
+            />
+        );
+        const { rerender } = render(menu(true, { page: "file" }), { wrapper: routing.wrapper });
+        expect(screen.getByRole("dialog", { name: "New Project" })).toBeTruthy();
+        expect(screen.getByRole("button", { name: "fastploy.yaml" })).toBeTruthy();
+
+        rerender(menu(false));
+        await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+        rerender(menu(true, { search: "Import Compose" }));
+        expect((input() as HTMLInputElement).value).toBe("Import Compose");
+        await waitFor(() => expect(row(/^Import Compose/).getAttribute("aria-selected")).toBe("true"));
+        expect(mocks.createProject).not.toHaveBeenCalled();
     });
 
     it("opens a Compose import on the new Project's canvas", async () => {

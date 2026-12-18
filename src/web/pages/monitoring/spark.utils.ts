@@ -7,7 +7,14 @@ export const SPARK_HEIGHT = 28;
  * thousandth of the value, so a disk that gained a few megabytes stays nearly flat instead of filling the box.
  */
 export function sparkPath(values: number[], max?: number, fit = false) {
-    if (values.length < 2) return "";
+    if (values.length === 0) return "";
+    // One reading so far is a dot at the right edge, where the line then grows from: a point, not a made-up line.
+    if (values.length === 1) {
+        const [value] = values;
+        const high = fit ? undefined : (max ?? value);
+        const y = high ? SPARK_HEIGHT - (Math.min(value, high) / high) * SPARK_HEIGHT : SPARK_HEIGHT / 2;
+        return `M${SPARK_WIDTH - 0.5},${y.toFixed(1)}L${SPARK_WIDTH},${y.toFixed(1)}`;
+    }
     const lowest = Math.min(...values);
     const highest = Math.max(...values);
     const pad = fit ? Math.max((highest - lowest) * 0.2, Math.abs(highest) * 0.001) : 0;

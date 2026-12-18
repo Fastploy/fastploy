@@ -272,8 +272,8 @@ function chartAxes({ format, domain, series, markers = [], stepMs, threshold, ti
 }
 
 /**
- * The Alert level as a dashed line, left out above the axis where its label would float over the plot, and each
- * Deployment as a dashed upright with its dot on top.
+ * The Alert level as a dashed line, left out only above a fixed axis top (`maxValue`), where its label would float over
+ * the plot, and each Deployment as a dashed upright with its dot on top.
  */
 function referenceLines(
     threshold: MetricChartProps["threshold"],
@@ -361,6 +361,9 @@ function areaSeries({
     ];
 }
 
+/** How far above the Alert level the axis reaches at least, so the level's label sits inside the plot. */
+const THRESHOLD_ROOM = 1.15;
+
 /**
  * The value axis's top and ticks, and how far up the Alert level sits when the series reaches it, as a share of the
  * axis, for the line's warning colour above it.
@@ -377,8 +380,10 @@ function chartScale({
     bytes: boolean;
 }) {
     const highest = highestValue(points, series, kind);
-    // A byte axis reaches 1 KB at least: below that, every tick would read "0 B".
-    const top = maxValue ?? axisTop(highest, { floor: bytes ? 1024 : 0, base: bytes ? 1024 : 10 });
+    // The axis reaches the Alert level, with room for its label, as the design's chart does: the legend names the
+    // level, so the plot always draws its line. A byte axis reaches 1 KB at least: below that, every tick reads "0 B".
+    const reach = threshold ? Math.max(highest, threshold.value * THRESHOLD_ROOM) : highest;
+    const top = maxValue ?? axisTop(reach, { floor: bytes ? 1024 : 0, base: bytes ? 1024 : 10 });
     const reached = threshold && threshold.value <= top && highest >= threshold.value;
     return { top, ticks: valueTicks(top), over: reached ? threshold.value / top : undefined };
 }

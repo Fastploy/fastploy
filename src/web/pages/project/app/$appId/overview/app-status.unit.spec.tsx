@@ -11,6 +11,7 @@ import type { ReactElement } from "react";
 import { createTestApi } from "@/__tests__/api-test-client";
 import { createTestApp } from "@/__tests__/app-test.utils";
 import { createTestRouter } from "@/__tests__/router-test.utils";
+import { spokenText } from "@/__tests__/spoken-text.utils";
 import { appContracts } from "@/shared/contracts/app";
 import type { AppLiveStatusModel } from "@/shared/model/app-live-status.model";
 import type { ReplicaPlacement } from "@/shared/model/replica-info.model";
@@ -293,7 +294,7 @@ describe("AppStatusSummary", () => {
         mocks.replicaCpu.set("r-2", [0.2, 0.3]);
         render(<AppStatusSummary app={createTestApp({ appType: "APP" })} everDeployed connectsTo={[]} />);
         const rows = within(screen.getByRole("list", { name: "Replica placement" })).getAllByRole("listitem");
-        expect(rows.map((row) => row.textContent)).toEqual([
+        expect(rows.map(spokenText)).toEqual([
             "server-a0.12 CPU",
             "server-bNot ready",
             "server-cStarting",
@@ -312,7 +313,7 @@ describe("AppStatusSummary", () => {
         // A Replica the Compute has not measured yet says it is ready until its first reading.
         mocks.appStatus.set("demo-app", live({ replicas: 1, readyReplicas: 1, placement: [replica({})] }));
         render(<AppStatusSummary app={createTestApp({ appType: "APP" })} everDeployed connectsTo={[]} />);
-        expect(screen.getByRole("listitem").textContent).toBe("server-aReady");
+        expect(spokenText(screen.getByRole("listitem"))).toBe("server-aReady");
         cleanup();
 
         // Scaled to two: the list shows both Replicas the moment the count reads 2/2.

@@ -34,6 +34,43 @@ describe("Replica log streaming", () => {
         expect(fetchMock).toHaveBeenCalledTimes(2);
     });
 
+    it("says it is still connecting after a while, and Reconnect asks again instead of waiting on the first request", async () => {
+        vi.useFakeTimers();
+        const fetchMock = vi
+            .fn()
+            .mockImplementationOnce(
+                (_url: string, init: RequestInit) =>
+                    new Promise((_resolve, reject) =>
+                        init.signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError"))),
+                    ),
+            )
+            .mockResolvedValueOnce(new Response(`data: ${JSON.stringify("postgres ready\n")}\n\n`));
+        vi.stubGlobal("fetch", fetchMock);
+        const { unmount } = render(<LogsStreamed replicas={[{ replicaId: "db" }]} />);
+        try {
+            await act(async () => vi.advanceTimersByTimeAsync(16));
+            expect(screen.getByText("Connecting…")).toBeTruthy();
+            expect(screen.queryByRole("button", { name: "Reconnect" })).toBeNull();
+            await act(async () => vi.advanceTimersByTimeAsync(8_000));
+            expect(screen.getByText("Still connecting to the log stream")).toBeTruthy();
+            fireEvent.click(screen.getByRole("button", { name: "Reconnect" }));
+            await act(async () => vi.advanceTimersByTimeAsync(16));
+            expect(fetchMock).toHaveBeenCalledTimes(2);
+            expect(screen.getByRole("log").textContent).toContain("postgres ready");
+        } finally {
+            unmount();
+            vi.useRealTimers();
+        }
+    });
+
+    it("counts only the lines it shows, leaving out blank ones", async () => {
+        const text = "first\n\n   \nsecond\n";
+        vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(`data: ${JSON.stringify(text)}\n\n`)));
+        render(<LogsStreamed replicas={[{ replicaId: "pod" }]} />);
+        expect(await screen.findByText("second")).toBeTruthy();
+        expect(screen.getByText("2 lines")).toBeTruthy();
+    });
+
     it("automatically resumes a paused stream without duplicating replayed records", async () => {
         vi.useFakeTimers();
         const original = "2026-09-20T10:00:00.123456789Z first\n";

@@ -19,6 +19,8 @@ const appUsage = z.object({
     environmentName: z.string(),
     appName: z.string(),
     appId: z.string(),
+    /** False while the live sample has no figures for the App, as for one just started; its usage reads 0 then. */
+    measured: z.boolean(),
     cpuUsage: z.number(),
     cpuUsagePercent: z.number(),
     ramUsageBytes: z.number(),

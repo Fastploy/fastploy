@@ -6,6 +6,8 @@ export class TextStream {
     private reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
     private wakeRetry: (() => void) | undefined;
     private receivedData = false;
+    /** Set by `restart`, so the attempt it drops is tried again at once rather than after the wait. */
+    private retryAtOnce = false;
     stopped = false;
 
     async follow(connect: () => Promise<void>, onDisconnect: (retrying: boolean, error?: unknown) => void) {
@@ -23,6 +25,10 @@ export class TextStream {
             onDisconnect(retrying, failure);
             if (!retrying) return;
             if (this.receivedData) failures = 0;
+            if (this.retryAtOnce) {
+                this.retryAtOnce = false;
+                continue;
+            }
             await this.waitToRetry(Math.min(10_000, 1_000 * 2 ** Math.min(failures++, 4)));
         }
     }
@@ -44,6 +50,21 @@ export class TextStream {
 
     retryNow() {
         this.wakeRetry?.();
+    }
+
+    /**
+     * Drops the attempt in progress, a request still waiting for its answer or a stream gone quiet, and connects again
+     * at once; while it waits to retry, it retries now.
+     */
+    restart() {
+        if (this.stopped) return;
+        if (this.wakeRetry) {
+            this.retryNow();
+            return;
+        }
+        this.retryAtOnce = true;
+        if (this.reader) void this.reader.cancel().catch(() => undefined);
+        else this.controller?.abort();
     }
 
     async connect(url: string, init: RequestInit): Promise<boolean> {

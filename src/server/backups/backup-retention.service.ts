@@ -1,19 +1,12 @@
 import { mapConcurrent } from "@/shared/utils/concurrency.utils";
 import dataAccess from "../adapters/db.client";
 import { CryptoUtils } from "../utils/crypto.utils";
-import { ACTIVE_RESTORE_STATUSES, claimArtifactForDeletion } from "./backup-artifact-fence.utils";
-import backupRetentionUtils from "./backup-retention.utils";
+import { claimArtifactForDeletion } from "./backup-artifact-fence.utils";
+import backupRetentionUtils, { BACKUP_USES } from "./backup-retention.utils";
 import backupStorageService from "./backup-storage.service";
 import { lsnValue } from "./wal-archive.utils";
 
 const DELETION_CONCURRENCY = 4;
-/** One that left its database empty can still be undone, from its Backup's row with the copy saved first. */
-const RESTORES_IN_NEED = {
-    where: {
-        OR: [{ status: { in: ACTIVE_RESTORE_STATUSES } }, { databaseEmptied: true, targetAppId: { not: null } }],
-    },
-    select: { id: true },
-};
 
 /** No Server ever holds a credential that deletes a Backup: only the control plane's key does. */
 class BackupRetentionService {
@@ -21,30 +14,18 @@ class BackupRetentionService {
         const policy = await dataAccess.client.backupPolicy.findFirst({
             where: { id: policyId, deletedAt: null },
         });
-        if (!policy?.environmentId || !policy.appId) return;
-        if (policy.kind === "VOLUME" ? !policy.volumeId : !policy.databaseEngine) return;
+        if (!policy || !backupRetentionUtils.enforces(policy)) return;
         const artifacts = await dataAccess.client.backupArtifact.findMany({
             where: {
                 deletedAt: null,
                 completedAt: { not: null },
                 run: { policyId, status: "COMPLETED" },
             },
-            include: {
-                restoreRuns: RESTORES_IN_NEED,
-                safetyForRestores: RESTORES_IN_NEED,
-                verifications: { where: { activeKey: { not: null } }, select: { id: true } },
-            },
+            include: { _count: { select: BACKUP_USES } },
             orderBy: { completedAt: "desc" },
         });
         const artifactById = new Map(artifacts.map((artifact) => [artifact.id, artifact]));
-        const protectedIds = artifacts
-            .filter(
-                (artifact) =>
-                    artifact.restoreRuns.length > 0 ||
-                    artifact.safetyForRestores.length > 0 ||
-                    artifact.verifications.length > 0,
-            )
-            .map(({ id }) => id);
+        const protectedIds = artifacts.filter((artifact) => backupRetentionUtils.inUse(artifact)).map(({ id }) => id);
         const expiredIds = backupRetentionUtils.deletableArtifactIds(policy, artifacts, protectedIds);
         const deleted = await mapConcurrent(expiredIds, DELETION_CONCURRENCY, async (artifactId) => {
             const artifact = artifactById.get(artifactId);

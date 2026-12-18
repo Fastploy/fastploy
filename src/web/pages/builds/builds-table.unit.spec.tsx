@@ -110,7 +110,7 @@ it("sums up builds in progress, recent failures and the weekly built rate as KPI
     expect(kpi("In progress")).toBe("In progress2Queued or building");
     // A build whose deploy failed counts as the Failed its row says, and the line under it names the Apps.
     expect(kpi("Failed in last 24 hours")).toBe("Failed in last 24 hours2App failed, App deploy-failed");
-    expect(kpi("Built in last 7 days")).toBe("Built in last 7 days25%1 of 4 builds succeeded");
+    expect(kpi("Succeeded in last 7 days")).toBe("Succeeded in last 7 days25%1 of 4 builds succeeded");
     expect(row("App running").getByText("Building")).toBeTruthy();
     expect(row("App queued").getByText("Queued")).toBeTruthy();
     expect(row("App ok").getByText("Built")).toBeTruthy();
@@ -119,7 +119,7 @@ it("sums up builds in progress, recent failures and the weekly built rate as KPI
 it("shows a dash without finished builds, and only an empty state when builds could not load", async () => {
     const { unmount } = renderBuilds([]);
     expect(await screen.findByText("No builds yet")).toBeTruthy();
-    expect(kpi("Built in last 7 days")).toBe("Built in last 7 days—No builds finished");
+    expect(kpi("Succeeded in last 7 days")).toBe("Succeeded in last 7 days—No builds finished");
     unmount();
     renderBuilds([], false);
     expect(await screen.findByText("Builds could not load")).toBeTruthy();

@@ -49,6 +49,7 @@ export function testApp(appId: string, overrides: Partial<AppMonitoringUsageMode
         environmentName: "production",
         appName: `app-${appId}`,
         appId,
+        measured: true,
         cpuUsage: 0.5,
         cpuUsagePercent: 6.25,
         ramUsageBytes: 512 * 1024 ** 2,

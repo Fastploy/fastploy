@@ -45,21 +45,25 @@ export default function GeneralAppBranch({ app, readonly }: AppSettingsProps) {
                 name="gitBranch"
                 render={({ field }) => (
                     <FormItem>
-                        <FieldLabel file={["gitBranch"]}>Branch</FieldLabel>
-                        <SearchableSelect
-                            value={field.value}
-                            items={branchNames(field.value, branches.data).map((name) => ({
-                                value: name,
-                                label: name,
-                                icon: <BranchIcon className="size-4 shrink-0" />,
-                            }))}
-                            placeholder="Choose a branch"
-                            searchPlaceholder="Search branches…"
-                            emptyMessage="No branch matches."
-                            searchThreshold={0}
-                            disabled={field.disabled}
-                            onChange={field.onChange}
-                        />
+                        <FieldLabel file={["gitBranch"]} hidden>
+                            Branch
+                        </FieldLabel>
+                        <FormControl>
+                            <SearchableSelect
+                                value={field.value}
+                                items={branchNames(field.value, branches.data).map((name) => ({
+                                    value: name,
+                                    label: name,
+                                    icon: <BranchIcon className="size-4 shrink-0" />,
+                                }))}
+                                placeholder="Choose a branch"
+                                searchPlaceholder="Search branches…"
+                                emptyMessage="No branch matches."
+                                searchThreshold={0}
+                                disabled={field.disabled}
+                                onChange={field.onChange}
+                            />
+                        </FormControl>
                         {Boolean(branches.error) && (
                             <FormDescription>Couldn't list the repository's branches. Try again later.</FormDescription>
                         )}

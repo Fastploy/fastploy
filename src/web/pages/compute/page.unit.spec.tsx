@@ -123,6 +123,8 @@ describe("the Compute page", () => {
         expect((await screen.findByRole("tooltip")).textContent).toBe(
             "Server Falkenstein203.0.113.10 · Ubuntu 26.04 · amd64",
         );
+        // The head says it is the Compute, where a Server shares its name; one named apart needs no word.
+        expect(within(section).getByText("Compute · 1 Server · 13 Apps")).toBeTruthy();
     });
 
     it("shows a lost Server without meters, and lets it be forgotten once it may be", async () => {

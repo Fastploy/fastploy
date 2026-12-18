@@ -142,7 +142,8 @@ class OverviewService {
                 };
             }),
             busiestApps: appUsage
-                ?.filter((app) => appIds.has(app.appId))
+                // An App the live sample has no figures for yet is left out rather than shown idle.
+                ?.filter((app) => app.measured && appIds.has(app.appId))
                 .sort((a, b) => b.cpuUsagePercent - a.cpuUsagePercent)
                 .map(({ appId, appName, projectId, projectName, environmentId, cpuUsagePercent, ramUsageBytes }) => ({
                     appId,

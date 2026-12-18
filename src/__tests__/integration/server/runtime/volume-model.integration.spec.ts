@@ -173,6 +173,14 @@ describe("the volume model", () => {
         expect(await volumeService.usageOfApp(owner.id)).toEqual([{ volumeId: original?.id, usedBytes: 300 * MIB }]);
         // The reader's own Volume is not made; the one it attaches is measured as the original it mounts.
         expect(await volumeService.usageOfApp(reader.id)).toEqual([{ volumeId: original?.id, usedBytes: 300 * MIB }]);
+        // While a Replica mounts it, what its filesystem uses counts, as the App's usage shows it.
+        const filesystemUsed = new Map([[original?.handle ?? "", 480 * MIB]]);
+        expect(await volumeService.usageOfApp(owner.id, filesystemUsed)).toEqual([
+            { volumeId: original?.id, usedBytes: 480 * MIB },
+        ]);
+        expect(await volumeService.usageOfApp(reader.id, filesystemUsed)).toEqual([
+            { volumeId: original?.id, usedBytes: 480 * MIB },
+        ]);
     });
 
     it("refuses a Replica whose new Volumes fit on no Server", async () => {

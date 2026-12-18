@@ -1,3 +1,22 @@
+import type { Prisma } from "@prisma/client";
+import type { PastRetention } from "@/shared/model/backup-policy-row.model";
+import { ACTIVE_RESTORE_STATUSES } from "./backup-artifact-fence.utils";
+
+/** One that left its database empty can still be undone, from its Backup's row with the copy saved first. */
+const RESTORES_IN_NEED = {
+    OR: [{ status: { in: ACTIVE_RESTORE_STATUSES } }, { databaseEmptied: true, targetAppId: { not: null } }],
+} satisfies Prisma.RestoreRunWhereInput;
+
+/**
+ * What keeps a Backup its schedule's rule would delete, as the counts of `_count: { select: BACKUP_USES }`: a restore
+ * from it or one it was saved before that still needs it, and a Test restore of it under way.
+ */
+export const BACKUP_USES = {
+    restoreRuns: { where: RESTORES_IN_NEED },
+    safetyForRestores: { where: RESTORES_IN_NEED },
+    verifications: { where: { activeKey: { not: null } } },
+} satisfies Prisma.BackupArtifactCountOutputTypeSelect;
+
 type RetentionPolicy = {
     retentionMode: string;
     retentionCount?: number | null;
@@ -51,18 +70,50 @@ class BackupRetentionUtils {
         protectedArtifactIds: Iterable<string> = [],
         now: Date = new Date(),
     ): string[] {
-        const expiredIds = new Set(this.expiredArtifactIds(policy, artifacts, now));
+        const pastRetention = this.pastRetention(policy, artifacts, protectedArtifactIds, now);
         const artifactById = new Map(artifacts.map((artifact) => [artifact.id, artifact]));
-        const retainedIds = artifacts.filter(({ id }) => !expiredIds.has(id)).map(({ id }) => id);
-        const protectedWithAncestors = this.withAncestors(
-            [...retainedIds, ...protectedArtifactIds, ...this.newestVerified(artifacts)],
-            artifactById,
-        );
-
         return artifacts
-            .filter(({ id }) => expiredIds.has(id) && !protectedWithAncestors.has(id))
+            .filter(({ id }) => pastRetention.get(id) === "DUE")
             .toSorted((left, right) => this.depth(right, artifactById) - this.depth(left, artifactById))
             .map(({ id }) => id);
+    }
+
+    /** Each Backup the schedule's rule alone would delete, with what keeps it. */
+    pastRetention(
+        policy: RetentionPolicy,
+        artifacts: RetentionArtifact[],
+        protectedArtifactIds: Iterable<string> = [],
+        now: Date = new Date(),
+    ): Map<string, PastRetention> {
+        const expiredIds = new Set(this.expiredArtifactIds(policy, artifacts, now));
+        const artifactById = new Map(artifacts.map((artifact) => [artifact.id, artifact]));
+        const inUse = new Set(protectedArtifactIds);
+        const tested = new Set(this.newestVerified(artifacts));
+        const retainedIds = artifacts.filter(({ id }) => !expiredIds.has(id)).map(({ id }) => id);
+        const needed = this.withAncestors([...retainedIds, ...inUse, ...tested], artifactById);
+        const reason = (id: string): PastRetention => {
+            if (inUse.has(id)) return "IN_USE";
+            if (tested.has(id)) return "TESTED";
+            return needed.has(id) ? "NEEDED" : "DUE";
+        };
+        return new Map([...expiredIds].map((id) => [id, reason(id)]));
+    }
+
+    inUse(artifact: { _count: Record<keyof typeof BACKUP_USES, number> }): boolean {
+        return Object.values(artifact._count).some((count) => count > 0);
+    }
+
+    /** The schedules whose Backups retention deletes: live ones that still have their App and its database or Volume. */
+    enforces(policy: {
+        deletedAt: Date | null;
+        environmentId: string | null;
+        appId: string | null;
+        kind: string;
+        volumeId: string | null;
+        databaseEngine: string | null;
+    }): boolean {
+        if (policy.deletedAt || !policy.environmentId || !policy.appId) return false;
+        return policy.kind === "VOLUME" ? !!policy.volumeId : !!policy.databaseEngine;
     }
 
     /** So one known-good Backup remains. */
