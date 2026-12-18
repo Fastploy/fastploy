@@ -4,7 +4,9 @@ import appService from "@/server/apps/app.service";
 import backupPolicyService from "@/server/backups/backup-policy.service";
 import { auditRestoreRequest } from "@/server/backups/restore-audit.utils";
 import volumeRestoreService from "@/server/backups/volume-restore.service";
+import computeService from "@/server/compute/compute.service";
 import { signalNodeWork } from "@/server/compute/node-work-signal.utils";
+import usageSamplerService from "@/server/metrics/usage-sampler.service";
 import downloadTicketService from "@/server/platform/download-ticket.service";
 import volumeService from "@/server/runtime/volume.service";
 import volumeArchiveService from "@/server/runtime/volume-archive.service";
@@ -154,7 +156,11 @@ export const appStorageRoutes = [
         if (!fileName) throw new ServiceException("This download expired. Prepare it again.");
         return volumeArchiveService.progress(fileName);
     }),
-    bind(appStorageContracts.getAppVolumeUsage, ({ resolved: { app } }) => volumeService.usageOfApp(app.id)),
+    // What each Volume's filesystem uses, as the App's usage shows it, while a running Replica mounts it.
+    bind(appStorageContracts.getAppVolumeUsage, async ({ resolved: { app } }) => {
+        const compute = await computeService.getComputeForEnvironment(app.environmentId);
+        return volumeService.usageOfApp(app.id, await usageSamplerService.volumeUsed([compute.id]));
+    }),
     bind(appStorageContracts.getShareableVolumes, ({ resolved: { app } }) =>
         appService.getShareableVolumesByEnvironmentId(app.environmentId, app.id),
     ),

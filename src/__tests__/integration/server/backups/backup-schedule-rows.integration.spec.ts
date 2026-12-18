@@ -120,4 +120,60 @@ describe("Backup schedule rows", () => {
         ]);
         expect(await backupPolicyService.getLastBackups(organizationId, [])).toEqual([]);
     });
+    it("says what keeps each Backup past the schedule's count, from the restores and Test restores using it", async () => {
+        const { organizationId, appId } = await schedules();
+        const nightly = await db().backupPolicy.findFirstOrThrow({ where: { appId, name: "Nightly" } });
+        const { computeId, environmentId, storageConnectionId } = nightly;
+        const kept = await db().backupPolicy.create({
+            data: {
+                organizationId,
+                computeId,
+                environmentId,
+                appId,
+                storageConnectionId,
+                name: "Kept",
+                kind: "DATABASE_LOGICAL",
+                databaseEngine: "POSTGRESQL",
+                schedule: "0 3 * * *",
+                retentionCount: 1,
+                encryptedRecoveryKey: "encrypted",
+            },
+        });
+        const backup = async (name: string, day: number) => {
+            const completedAt = new Date(`2026-12-${day}T03:00:00Z`);
+            const run = await db().backupRun.create({
+                data: {
+                    organizationId,
+                    computeId,
+                    policyId: kept.id,
+                    status: "COMPLETED",
+                    createdAt: completedAt,
+                    artifact: { create: { kind: "DATABASE_LOGICAL", objectKey: name, completedAt } },
+                },
+                include: { artifact: true },
+            });
+            return run.artifact?.id ?? "";
+        };
+        await backup("newest", 13);
+        const testing = await backup("testing", 12);
+        const emptied = await backup("emptied", 11);
+        const restored = await backup("restored", 10);
+        await db().backupVerification.create({ data: { artifactId: testing, activeKey: testing, status: "RUNNING" } });
+        await db().restoreRun.createMany({
+            data: [
+                { artifactId: emptied, status: "FAILED", databaseEmptied: true, targetAppId: appId },
+                { artifactId: restored, status: "COMPLETED", targetAppId: appId },
+            ].map((restore) => ({ ...restore, organizationId, computeId })),
+        });
+
+        const rows = await backupCatalogService.getRows(organizationId, now);
+
+        const row = rows.find(({ name }) => name === "Kept");
+        expect(row?.runs.map(({ artifact }) => [artifact?.id, artifact?.pastRetention])).toEqual([
+            [expect.any(String), undefined],
+            [testing, "IN_USE"],
+            [emptied, "IN_USE"],
+            [restored, "DUE"],
+        ]);
+    });
 });

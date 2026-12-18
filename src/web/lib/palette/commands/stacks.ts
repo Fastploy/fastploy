@@ -1,7 +1,9 @@
+import { IconFileCodeFilled, IconFileUploadFilled } from "@tabler/icons-react";
 import { environmentLabel } from "@/shared/format/environment";
-import { environmentPath, stackPath } from "@/shared/utils/dashboard-paths.utils";
+import { environmentPath, projectPath, stackPath } from "@/shared/utils/dashboard-paths.utils";
 import { ProductIcon } from "@/web/components/custom/product-icons";
-import { type ListedCommand, type PaletteMatches, registerCommands } from "../registry";
+import type { Permissions } from "@/web/lib/permissions/use-permissions";
+import { type ListedCommand, type PaletteContext, type PaletteMatches, registerCommands } from "../registry";
 
 type Stack = PaletteMatches["stacks"][number];
 
@@ -15,9 +17,65 @@ function placeOf(stack: Stack) {
     return `${stack.projectName} · ${environmentLabel(stack.environmentName)} · ${file}`;
 }
 
+/** So "Stack" finds the ways to make one, also before the Organization has any. */
+const STACK_KEYWORDS = [
+    "Stack",
+    "Stacks",
+    "Compose",
+    "docker compose",
+    "fastploy.yaml",
+    "infrastructure as code",
+    "yaml",
+];
+
+/**
+ * The Environment whose page is on screen, its Project's ID and its path, read from the address: only a Project the
+ * search route listed counts, so `/deployments/<id>` is never taken for one.
+ */
+function environmentOnScreen({ pathname, matches }: Pick<PaletteContext, "pathname" | "matches">) {
+    const [, project, environment] = pathname.split("/");
+    const projectId = matches.projects.find(({ id }) => projectPath(id) === `/${project}`)?.id;
+    return projectId && environment ? { projectId, path: `/${project}/${environment}` } : undefined;
+}
+
+/**
+ * Making a Stack: on an Environment's page, its canvas opens the Compose import or New on its fastploy.yaml page;
+ * elsewhere, New Project does, as the palette's New Project opens it.
+ */
+function stackActions(context: PaletteContext): ListedCommand[] {
+    const environment = environmentOnScreen(context);
+    const allowed = environment
+        ? ({ canCreateApp }: Permissions) => canCreateApp(environment.projectId)
+        : ({ can }: Permissions) => can.manageOrganization;
+    return [
+        {
+            kind: "action",
+            id: "stacks:import-compose",
+            label: "Import Compose",
+            group: "Actions",
+            icon: IconFileUploadFilled,
+            detail: "Each service becomes an App",
+            keywords: STACK_KEYWORDS,
+            href: environment ? `${environment.path}?import=compose` : "/projects?new=compose",
+            allowed,
+        },
+        {
+            kind: "action",
+            id: "stacks:link-file",
+            label: "Link fastploy.yaml",
+            group: "Actions",
+            icon: IconFileCodeFilled,
+            detail: "A Stack of the Apps your repository's file declares",
+            keywords: [...STACK_KEYWORDS, "repository", "GitHub"],
+            href: `${environment?.path ?? "/projects"}?new=file`,
+            allowed,
+        },
+    ];
+}
+
 registerCommands("stacks", {
-    listed: ({ matches }) =>
-        matches.stacks.map(
+    listed: (context) => [
+        ...context.matches.stacks.map(
             (stack): ListedCommand => ({
                 kind: "object",
                 id: `stack:${stack.id}`,
@@ -30,4 +88,6 @@ registerCommands("stacks", {
                 allowed: ({ canReadProject }) => canReadProject(stack.projectId),
             }),
         ),
+        ...stackActions(context),
+    ],
 });

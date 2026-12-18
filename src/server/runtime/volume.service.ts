@@ -55,10 +55,25 @@ const imageSelect = {
     server: { select: { storageReport: true } },
 } as const;
 
-function imageUsage(volume: { handle: string; server: { storageReport: unknown } | null }) {
+/** What a Volume's filesystem uses, by its handle, while a Replica mounts it (`usageSamplerService.volumeUsed`). */
+type FilesystemUsed = ReadonlyMap<string, number>;
+
+/**
+ * What a Volume uses of its size: what its filesystem uses when that was measured, as the App's usage shows it, or
+ * else what its image takes on its Server.
+ */
+function imageUsage(
+    volume: { handle: string; server: { storageReport: unknown } | null },
+    filesystemUsed: FilesystemUsed = new Map(),
+) {
     const report = volume.server?.storageReport as StorageReport | null | undefined;
     const image = report?.volumes.find(({ id }) => id === volume.handle);
-    return image && { usedBytes: image.allocatedBytes, capacityBytes: image.sizeBytes };
+    return (
+        image && {
+            usedBytes: filesystemUsed.get(volume.handle) ?? image.allocatedBytes,
+            capacityBytes: image.sizeBytes,
+        }
+    );
 }
 
 /**
@@ -737,20 +752,23 @@ class VolumeService {
         return unknownImages(report, new Set(known));
     }
 
-    async usageOfApp(appId: string) {
+    async usageOfApp(appId: string, filesystemUsed?: FilesystemUsed) {
         const volumes = await dataAccess.client.appVolume.findMany({
             where: { appId },
             select: { id: true, sharedVolume: { select: imageSelect }, ...imageSelect },
         });
         return volumes.flatMap(({ id, sharedVolume, ...own }) => {
-            const usage = imageUsage(sharedVolume ?? own);
+            const usage = imageUsage(sharedVolume ?? own, filesystemUsed);
             return usage
                 ? [{ volumeId: sharedVolume ? (own.sharedVolumeId ?? id) : id, usedBytes: usage.usedBytes }]
                 : [];
         });
     }
 
-    async usageOfOrganization(organizationId: string): Promise<AppVolumeMonitoringUsageModel[]> {
+    async usageOfOrganization(
+        organizationId: string,
+        filesystemUsed?: FilesystemUsed,
+    ): Promise<AppVolumeMonitoringUsageModel[]> {
         const volumes = await dataAccess.client.appVolume.findMany({
             where: { app: { project: { organizationId } } },
             select: {
@@ -771,7 +789,7 @@ class VolumeService {
             },
         });
         const rows = volumes.flatMap(({ id, sharedVolume, app, containerMountPath, appId, ...own }) => {
-            const usage = imageUsage(sharedVolume ?? own);
+            const usage = imageUsage(sharedVolume ?? own, filesystemUsed);
             if (!usage) return [];
             return [
                 {

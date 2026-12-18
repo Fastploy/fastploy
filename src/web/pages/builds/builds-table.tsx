@@ -95,7 +95,7 @@ function BuildsSummary({ kpis }: { kpis: ReturnType<typeof buildKpis> }) {
                 <span className="stat-ctx truncate">{kpis.failedApps.join(", ") || "None"}</span>
             </div>
             <div className="stat">
-                <span className="stat-label">Built in last 7 days</span>
+                <span className="stat-label">Succeeded in last 7 days</span>
                 <span className="stat-value">
                     {kpis.builtRate7d === undefined ? (
                         "—"

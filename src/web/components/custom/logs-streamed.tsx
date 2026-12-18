@@ -5,7 +5,7 @@ import {
     IconPlayerPauseFilled as PauseIcon,
     IconPlayerPlayFilled as PlayIcon,
 } from "@tabler/icons-react";
-import { memo, type ReactNode, useDeferredValue, useMemo, useRef, useState } from "react";
+import { memo, type ReactNode, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { formatNumber } from "@/shared/format/number";
 import { type AppLogLevel, appLogLevels } from "@/shared/utils/app-log.utils";
@@ -146,11 +146,12 @@ export default memo(function LogsStreamed({
     );
 });
 
+/** The lines the console shows and counts: a blank line shows nothing (`LogLines`), so it is not counted either. */
 function filterLogs(logs: StreamedLogLine[], search: string, levels: Set<AppLogLevel>) {
     const query = search.trim().toLocaleLowerCase();
-    if (!query && levels.size === 0) return logs;
     return logs.filter(
         (line) =>
+            line.message.trim() !== "" &&
             (levels.size === 0 || levels.has(line.level)) &&
             (!query || line.message.toLocaleLowerCase().includes(query)),
     );
@@ -296,25 +297,47 @@ type StreamState = Omit<
     "lines" | "bufferedLineCount" | "isPaused" | "togglePaused"
 >;
 
-function streamLabel({ isConnected, isReconnecting }: StreamState) {
+/** How long a stream may stay unanswered before the console says so and offers to try again. */
+const SLOW_CONNECT_MS = 8_000;
+
+function streamLabel({ isConnected, isReconnecting, isLoading }: StreamState, slow: boolean) {
     if (isConnected) return "Live stream connected";
+    if (isLoading) return slow ? "Still connecting to the log stream" : "Connecting…";
     return isReconnecting ? "Reconnecting…" : "Log stream disconnected";
+}
+
+/** Whether `waiting` has held for `ms`, starting over each time it begins again. */
+function useWaitedLong(waiting: boolean, ms: number) {
+    const [long, setLong] = useState(false);
+    const [was, setWas] = useState(waiting);
+    if (was !== waiting) {
+        setWas(waiting);
+        setLong(false);
+    }
+    useEffect(() => {
+        if (!waiting) return;
+        const timer = setTimeout(() => setLong(true), ms);
+        return () => clearTimeout(timer);
+    }, [waiting, ms]);
+    return waiting && long;
 }
 
 /**
  * Whether lines still arrive, and in a console that reads several Replicas, which of them stopped streaming. Reconnect
- * starts every stream that ended again and wakes those waiting to retry.
+ * starts every stream that ended again, and tries again now those still connecting or waiting to retry; a first
+ * connection is given `SLOW_CONNECT_MS` before it is offered.
  */
 function LogStreamStatus({ stream, visibleLines }: { stream: StreamState; visibleLines: number }) {
     const stopped = stream.disconnected.map((replica) => replica.name ?? replica.replicaId);
-    const canReconnect = !stream.isLoading && (!stream.isConnected || stopped.length > 0);
+    const slow = useWaitedLong(stream.isLoading, SLOW_CONNECT_MS);
+    const canReconnect = stream.isLoading ? slow : !stream.isConnected || stopped.length > 0;
     return (
         <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
             <span
                 aria-hidden="true"
                 className={cn("size-2 rounded-full", stream.isConnected ? "bg-success" : "bg-muted-foreground")}
             />
-            {streamLabel(stream)}
+            {streamLabel(stream, slow)}
             <span aria-hidden="true">·</span>
             <span>
                 {formatNumber(visibleLines)} {visibleLines === 1 ? "line" : "lines"}

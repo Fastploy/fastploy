@@ -83,7 +83,7 @@ it("labels the time axis in the zone times show in, and the value axis at zero, 
     expect(values.map((tick) => tick.textContent)).toEqual(["0 cores", "2 cores", "4 cores"]);
 });
 
-it("fits the value axis to a quiet series under its Alert level, which it then leaves out", () => {
+it("reaches the Alert level of a quiet series, so the level the legend names has its line", () => {
     const { container } = render(
         <MetricChart
             points={points.map(({ at }) => ({ at, cpu: 0.002 }))}
@@ -95,8 +95,8 @@ it("fits the value axis to a quiet series under its Alert level, which it then l
         />,
     );
     const values = [...container.querySelectorAll(".recharts-yAxis-tick-labels text")];
-    expect(values.map((tick) => tick.textContent)).toEqual(["0 cores", "0.0015 cores", "0.003 cores"]);
-    expect(screen.queryByText("Alert at 90%")).toBeNull();
+    expect(values.map((tick) => tick.textContent)).toEqual(["0 cores", "1.5 cores", "3 cores"]);
+    expect(screen.getByText("Alert at 90%")).toBeTruthy();
 });
 
 it("turns the part of a line past the Alert level the warn colour", () => {

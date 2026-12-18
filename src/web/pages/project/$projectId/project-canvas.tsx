@@ -10,6 +10,7 @@ import { environmentPath, projectPath, stackPath } from "@/shared/utils/dashboar
 import BreadcrumbSetter from "@/web/components/breadcrumbs-setter";
 import { ErrorBlock } from "@/web/components/custom/error-block";
 import { CanvasSkeleton } from "@/web/components/custom/route-skeleton";
+import { Kbd } from "@/web/components/ui/kbd";
 import { presentFailure } from "@/web/lib/api/problem-ui";
 import { useApiQuery } from "@/web/lib/api/use-api";
 import { useSearchParams } from "@/web/lib/hooks/use-search-params";
@@ -141,6 +142,14 @@ function EnvironmentCanvas({
                             githubInstallations={canvas.githubInstallations}
                             templates={canvas.templates}
                             canConnectGitHub={canManage}
+                            trigger={{
+                                label: "New",
+                                tip: (
+                                    <>
+                                        Add to this Environment <Kbd>N</Kbd>
+                                    </>
+                                ),
+                            }}
                         />
                     )
                 }

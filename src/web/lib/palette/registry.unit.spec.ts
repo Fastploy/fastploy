@@ -214,6 +214,8 @@ describe("the dashboard's commands", () => {
             "Pages: Integrations",
             "Pages: Notifications",
             "Actions: New Project",
+            "Actions: Import Compose",
+            "Actions: Link fastploy.yaml",
             "Actions: Switch theme",
         ]);
     });
@@ -317,6 +319,36 @@ describe("the dashboard's commands", () => {
         });
         expect(groups.find(({ heading }) => heading === "Jump to")?.commands).toHaveLength(10);
         expect(groups.find(({ heading }) => heading === "Pages")?.commands.length).toBeGreaterThan(10);
+    });
+
+    it("offers the ways to make a Stack before there is one: on an Environment's page there, elsewhere in New Project", () => {
+        const stackActions = (permissions = owner, pathname = "/", search = "stack") =>
+            commandsOf(permissions, search, pathname)
+                .filter(({ id }) => id.startsWith("stacks:"))
+                .map((command) => [command.label, "href" in command ? command.href : undefined]);
+        expect(stackActions(owner, "/shop/env-1/app-api/settings")).toEqual([
+            ["Import Compose", "/shop/env-1?import=compose"],
+            ["Link fastploy.yaml", "/shop/env-1?new=file"],
+        ]);
+        expect(stackActions(owner, "/shop/env-1")).toEqual(stackActions(owner, "/shop/env-1/stacks/stack-1"));
+        const elsewhere = [
+            ["Import Compose", "/projects?new=compose"],
+            ["Link fastploy.yaml", "/projects?new=file"],
+        ];
+        for (const pathname of ["/", "/projects", "/deployments/dep-1", "/shop", "/gone/env-1"])
+            expect(stackActions(owner, pathname)).toEqual(elsewhere);
+        for (const search of ["Stacks", "docker compose", "fastploy.yaml", "infrastructure as code"])
+            expect(stackActions(owner, "/", search)).toHaveLength(2);
+        expect(stackActions(owner, "/", "github")).toEqual([elsewhere[1]]);
+
+        // A Member adds Apps to the Projects they may, and makes no Project.
+        const builder = permissionsOf(
+            meOf({ projects: { shop: { read: true, createApps: true, deleteApps: false, writeApps: true } } }),
+        );
+        expect(stackActions(builder, "/shop/env-1")).toHaveLength(2);
+        expect(stackActions(builder, "/")).toEqual([]);
+        expect(stackActions(member, "/shop/env-1")).toEqual([]);
+        expect(stackActions(member, "/")).toEqual([]);
     });
 
     it("shows an operator the platform console", () => {

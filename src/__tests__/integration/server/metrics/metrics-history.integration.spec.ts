@@ -105,6 +105,7 @@ describe("Metrics history", () => {
                 ["gone", appUsage()],
             ]),
             replicaCpuCores: new Map(),
+            volumeUsedBytes: new Map(),
         };
         mocks.sample.mockResolvedValueOnce(usage);
         await metricsHistoryService.collect();

@@ -52,6 +52,7 @@ const usage = (at: number, cpu: Record<string, number>): UsageSample => ({
     servers: new Map(),
     apps: new Map(),
     replicaCpuCores: new Map(Object.entries(cpu)),
+    volumeUsedBytes: new Map(),
 });
 
 const replicaRows = (...ids: string[]) => ids.map((id) => ({ id, ready: true, readySince: LONG_READY }));

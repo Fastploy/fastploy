@@ -16,6 +16,7 @@ import { DialogFormFooter } from "@/web/components/custom/dialog-form-footer";
 import { InputFormField } from "@/web/components/custom/input-form-field";
 import { MoreRows } from "@/web/components/custom/list-limit";
 import { RelativeTime } from "@/web/components/custom/relative-time";
+import { ServerName } from "@/web/components/custom/server-name";
 import { StatusWord } from "@/web/components/custom/status-word";
 import type { WordTone } from "@/web/components/custom/status-word.utils";
 import {
@@ -83,7 +84,7 @@ export function ServerSignIns({ view }: { view: ServerAccessView }) {
                                 )}
                             </span>
                             <span className="cp-from mono">{signIn.source || "—"}</span>
-                            <span className="cp-s-srv mono">{server}</span>
+                            <ServerName name={server} className="cp-s-srv mono" />
                             <RelativeTime at={signIn.at} className="cp-when" />
                         </div>
                     ))}

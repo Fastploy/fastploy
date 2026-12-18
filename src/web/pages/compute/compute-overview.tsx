@@ -350,6 +350,17 @@ function SetupActions({ compute }: { compute: ComputeSummary }) {
 }
 
 /** A Compute: its head line, then its Servers as rows. */
+/**
+ * "1 Server · 2 Apps" under a Compute's name. A Compute named as one of its Servers, as the first Server's often is,
+ * starts with "Compute", so the head and that Server's row read apart.
+ */
+function headCounts(compute: ComputeSummary, servers: ComputePage["servers"] | undefined, count: number | undefined) {
+    const kind = servers?.some(({ name }) => name === compute.name) ? "Compute" : undefined;
+    return [kind, count === undefined ? undefined : serversWord(count), plural(compute.appCount, "App")]
+        .filter(Boolean)
+        .join(" · ");
+}
+
 function ComputeSection({
     compute,
     page,
@@ -379,11 +390,7 @@ function ComputeSection({
                         </Link>
                     </h2>
                     <div className="cp-meta">
-                        <span>
-                            {[count === undefined ? undefined : serversWord(count), plural(compute.appCount, "App")]
-                                .filter(Boolean)
-                                .join(" · ")}
-                        </span>
+                        <span>{headCounts(compute, servers, count)}</span>
                         {!ready ? (
                             <>
                                 <span className="sep-dot" />

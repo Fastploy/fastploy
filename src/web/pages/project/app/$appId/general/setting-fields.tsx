@@ -9,7 +9,25 @@ import { FileMark } from "../managed-by-file";
  * A field label with an optional "?" and, for the fields in `file`, the fastploy.yaml mark after it. Both sit
  * outside the label so they never become part of the control's name. Use inside a `FormItem`.
  */
-export function FieldLabel({ children, hint, file }: { children: ReactNode; hint?: ReactNode; file?: string[] }) {
+export function FieldLabel({
+    children,
+    hint,
+    file,
+    hidden = false,
+}: {
+    children: ReactNode;
+    hint?: ReactNode;
+    file?: string[];
+    /** Named only for assistive technology, where the card's title already says it, as Branch's does. */
+    hidden?: boolean;
+}) {
+    if (hidden)
+        return (
+            <>
+                <FormLabel className="sr-only">{children}</FormLabel>
+                {file && <FileMark fields={file} />}
+            </>
+        );
     return (
         <div className="flex min-w-0 items-center gap-2">
             <FormLabel>{children}</FormLabel>

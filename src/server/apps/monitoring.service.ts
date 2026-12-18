@@ -55,6 +55,7 @@ class MonitorService {
                 environmentName: environment.name,
                 appName: app.name,
                 appId: app.id,
+                measured: appUsage !== undefined,
                 cpuUsage,
                 cpuUsagePercent: percentOf(cpuUsage, usage.capacity.cpu),
                 ramUsageBytes: appUsage?.memoryBytes ?? 0,

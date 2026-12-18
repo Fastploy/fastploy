@@ -27,6 +27,7 @@ export function SearchableSelect({
     onChange,
     searchThreshold = 7,
     className,
+    ...control
 }: {
     value: string;
     items: SearchableSelectItem[];
@@ -37,6 +38,10 @@ export function SearchableSelect({
     onChange: (value: string) => void;
     searchThreshold?: number;
     className?: string;
+    /** What a form's `FormControl` gives its control, so the field's label names the trigger. */
+    id?: string;
+    "aria-describedby"?: string;
+    "aria-invalid"?: boolean;
 }) {
     const [open, setOpen] = React.useState(false);
     const selected = items.find((item) => item.value === value);
@@ -44,6 +49,7 @@ export function SearchableSelect({
     return (
         <Popover open={open} onOpenChange={setOpen}>
             <PopoverTrigger
+                {...control}
                 disabled={disabled}
                 className={cn(
                     "flex h-[var(--control-height)] w-full items-center justify-between gap-2 rounded-field border border-input bg-input-surface px-3 text-sm transition-colors duration-fast focus:outline-none focus-visible:border-ring focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50",

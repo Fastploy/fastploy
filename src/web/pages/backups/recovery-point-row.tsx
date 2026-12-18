@@ -5,7 +5,7 @@ import {
     IconPlayerStopFilled as Stop,
     IconCircleCheckFilled as Verify,
 } from "@tabler/icons-react";
-import type { BackupPolicyRow } from "@/shared/model/backup-policy-row.model";
+import type { BackupPolicyRow, PastRetention } from "@/shared/model/backup-policy-row.model";
 import { describeStatus } from "@/shared/status/registry";
 import { restoredData } from "@/shared/utils/restored-data.utils";
 import { RelativeTime } from "@/web/components/custom/relative-time";
@@ -29,6 +29,7 @@ import {
     recoveryPointActions,
     recoveryPointFacts,
     recoveryPointWait,
+    retentionLabel,
 } from "./backup-view.utils";
 import type { BackupActions } from "./use-backup-actions";
 
@@ -59,6 +60,7 @@ export function RecoveryPointRow({
                             Saved before restore
                         </StatusBadge>
                     )}
+                    <PastRetentionBadge policy={policy} reason={run.artifact?.pastRetention} />
                 </span>
                 {(facts || latestRestore) && (
                     <span className="facts-line">
@@ -79,6 +81,36 @@ export function RecoveryPointRow({
             </div>
             {actions && <RowActions policy={policy} run={run} actions={actions} />}
         </li>
+    );
+}
+
+/** A Backup kept past what its schedule keeps: the badge, then the full reason on hover. */
+const PAST_RETENTION: Record<PastRetention, { label: string; reason: string }> = {
+    IN_USE: {
+        label: "Kept: in use",
+        reason: "This one stays while a restore or Test restore uses it, or Undo restore still needs it.",
+    },
+    TESTED: {
+        label: "Kept: newest tested",
+        reason: "This one stays as the newest Backup a Test restore passed, so one known-good Backup remains.",
+    },
+    NEEDED: { label: "Kept: a newer Backup needs it", reason: "This one stays because a newer Backup builds on it." },
+    DUE: { label: "Deleted after next Backup", reason: "Nothing keeps this one, so it goes after the next Backup." },
+};
+
+/** Says why a schedule shows more Backups than it keeps. */
+function PastRetentionBadge({ policy, reason }: { policy: BackupPolicyRow; reason?: PastRetention }) {
+    if (!reason) return null;
+    const { label, reason: why } = PAST_RETENTION[reason];
+    const keeps = retentionLabel(policy);
+    return (
+        <StatusBadge
+            tone="neutral"
+            size="sm"
+            title={`This schedule ${keeps.charAt(0).toLowerCase()}${keeps.slice(1)}. ${why}`}
+        >
+            {label}
+        </StatusBadge>
     );
 }
 

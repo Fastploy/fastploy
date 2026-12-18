@@ -18,7 +18,11 @@ const mocks = vi.hoisted(() => ({
     removeSnapshot: vi.fn(),
     restoreSnapshot: vi.fn(),
     audit: vi.fn(),
+    computeOf: vi.fn(),
+    volumeUsed: vi.fn(),
 }));
+vi.mock("@/server/compute/compute.service", () => ({ default: { getComputeForEnvironment: mocks.computeOf } }));
+vi.mock("@/server/metrics/usage-sampler.service", () => ({ default: { volumeUsed: mocks.volumeUsed } }));
 vi.mock("@/api/resolvers", () => ({ resolve: mocks.resolve }));
 vi.mock("@/api/authorize", () => ({ authorize: vi.fn(), requireOperator: vi.fn() }));
 vi.mock("@/server/adapters/db.client", () => ({
@@ -193,9 +197,14 @@ describe("a Volume's own routes", () => {
 describe("reads about an App's storage", () => {
     it("answers the Volumes' usage and the shareable Volumes", async () => {
         mocks.usage.mockResolvedValue([{ volumeId: "volume", usedBytes: 10 }]);
+        const used = new Map([["handle", 10]]);
+        mocks.computeOf.mockResolvedValue({ id: "compute-1" });
+        mocks.volumeUsed.mockResolvedValue(used);
         mocks.shareable.mockResolvedValue([{ id: "v", containerMountPath: "/d", size: 1, app: { name: "db" } }]);
         expect((await call("GET", "/apps/app-a/volumes/usage")).body).toEqual([{ volumeId: "volume", usedBytes: 10 }]);
-        expect(mocks.usage).toHaveBeenCalledWith("app-a");
+        // What each Volume's filesystem uses, from its Compute's live usage, as the App's usage shows it.
+        expect(mocks.volumeUsed).toHaveBeenCalledWith(["compute-1"]);
+        expect(mocks.usage).toHaveBeenCalledWith("app-a", used);
         expect((await call("GET", "/apps/app-a/volumes/shareable")).body).toHaveLength(1);
         expect(mocks.shareable).toHaveBeenCalledWith("production", "app-a");
     });

@@ -1,4 +1,4 @@
-import backupRetentionUtils from "./backup-retention.utils";
+import backupRetentionUtils, { BACKUP_USES } from "./backup-retention.utils";
 
 describe("BackupRetentionUtils", () => {
     it("expires recovery points beyond the configured count while always retaining the newest", () => {
@@ -136,5 +136,81 @@ describe("BackupRetentionUtils", () => {
                 new Date("2026-07-16T12:00:00Z"),
             ),
         ).toEqual([]);
+    });
+    it("says what keeps each Backup the rule alone would delete, keeping only the newest tested one for its test", () => {
+        const artifacts = [
+            { id: "newest", completedAt: new Date("2026-07-16T12:00:00Z"), parentArtifactId: "base" },
+            { id: "base", completedAt: new Date("2026-07-15T12:00:00Z"), parentArtifactId: null },
+            {
+                id: "tested",
+                completedAt: new Date("2026-07-14T12:00:00Z"),
+                lastVerifiedAt: new Date("2026-07-14T13:00:00Z"),
+            },
+            {
+                id: "tested-earlier",
+                completedAt: new Date("2026-07-13T12:00:00Z"),
+                lastVerifiedAt: new Date("2026-07-13T13:00:00Z"),
+            },
+            { id: "parent-of-in-use", completedAt: new Date("2026-07-12T12:00:00Z") },
+            { id: "in-use", completedAt: new Date("2026-07-11T12:00:00Z"), parentArtifactId: "parent-of-in-use" },
+            { id: "due", completedAt: new Date("2026-07-10T12:00:00Z") },
+        ];
+
+        const pastRetention = backupRetentionUtils.pastRetention(
+            { retentionMode: "COUNT", retentionCount: 1 },
+            artifacts,
+            ["in-use"],
+            new Date("2026-07-17T12:00:00Z"),
+        );
+
+        expect(Object.fromEntries(pastRetention)).toEqual({
+            base: "NEEDED",
+            tested: "TESTED",
+            "tested-earlier": "DUE",
+            "parent-of-in-use": "NEEDED",
+            "in-use": "IN_USE",
+            due: "DUE",
+        });
+        expect(
+            backupRetentionUtils.deletableArtifactIds(
+                { retentionMode: "COUNT", retentionCount: 1 },
+                artifacts,
+                ["in-use"],
+                new Date("2026-07-17T12:00:00Z"),
+            ),
+        ).toEqual(["tested-earlier", "due"]);
+        const tested = backupRetentionUtils.pastRetention(
+            { retentionMode: "COUNT", retentionCount: 1 },
+            artifacts,
+            ["tested"],
+            new Date("2026-07-17T12:00:00Z"),
+        );
+        expect(tested.get("tested")).toBe("IN_USE");
+    });
+
+    it("counts a Backup in use when anything in BACKUP_USES needs it", () => {
+        const counts = { restoreRuns: 0, safetyForRestores: 0, verifications: 0 };
+        expect(backupRetentionUtils.inUse({ _count: counts })).toBe(false);
+        for (const use of Object.keys(BACKUP_USES) as Array<keyof typeof BACKUP_USES>) {
+            expect(backupRetentionUtils.inUse({ _count: { ...counts, [use]: 1 } })).toBe(true);
+        }
+    });
+
+    it("enforces only a live schedule that still has its App and its database or Volume", () => {
+        const live = {
+            deletedAt: null,
+            environmentId: "environment-1",
+            appId: "app-1",
+            kind: "DATABASE_LOGICAL",
+            volumeId: null,
+            databaseEngine: "POSTGRESQL",
+        };
+        expect(backupRetentionUtils.enforces(live)).toBe(true);
+        expect(backupRetentionUtils.enforces({ ...live, kind: "VOLUME", volumeId: "volume-1" })).toBe(true);
+        expect(backupRetentionUtils.enforces({ ...live, deletedAt: new Date() })).toBe(false);
+        expect(backupRetentionUtils.enforces({ ...live, appId: null })).toBe(false);
+        expect(backupRetentionUtils.enforces({ ...live, environmentId: null })).toBe(false);
+        expect(backupRetentionUtils.enforces({ ...live, databaseEngine: null })).toBe(false);
+        expect(backupRetentionUtils.enforces({ ...live, kind: "VOLUME" })).toBe(false);
     });
 });

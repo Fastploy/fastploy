@@ -64,6 +64,15 @@ class UsageSamplerService {
         return usage;
     }
 
+    /**
+     * What each mounted Volume's filesystem uses now on these Computes, by its handle, as the App's usage counts it. A
+     * Volume no running Replica mounts, or one on a Compute that cannot be read, is left out.
+     */
+    async volumeUsed(computeIds: string[]): Promise<Map<string, number>> {
+        const samples = await Promise.all(computeIds.map((computeId) => this.live(computeId)));
+        return new Map(samples.flatMap((sample) => [...(sample?.volumeUsedBytes ?? [])]));
+    }
+
     /** The CPU each of the App's own Replicas uses now; a Replica the live sample could not compare is left out. */
     async liveReplicaCpu(computeId: string, appId: string): Promise<{ replicaId: string; cpuCores: number }[]> {
         const [usage, replicas] = await Promise.all([

@@ -29,8 +29,10 @@ export function Spark({
             role="img"
             aria-label={label}
         >
-            {area && line && <path className="area" d={`${line}L${SPARK_WIDTH},${SPARK_HEIGHT}L0,${SPARK_HEIGHT}Z`} />}
-            <path className="line" d={line} />
+            {area && values.length > 1 && (
+                <path className="area" d={`${line}L${SPARK_WIDTH},${SPARK_HEIGHT}L0,${SPARK_HEIGHT}Z`} />
+            )}
+            <path className={cn("line", values.length === 1 && "first")} d={line} />
         </svg>
     );
 }

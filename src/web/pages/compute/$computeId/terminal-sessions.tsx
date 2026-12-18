@@ -18,6 +18,7 @@ import { DialogFormFooter } from "@/web/components/custom/dialog-form-footer";
 import { InputFormField } from "@/web/components/custom/input-form-field";
 import { MoreRows } from "@/web/components/custom/list-limit";
 import { RelativeTime } from "@/web/components/custom/relative-time";
+import { ServerName } from "@/web/components/custom/server-name";
 import { Avatar } from "@/web/components/ui/avatar";
 import { Button } from "@/web/components/ui/button";
 import {
@@ -215,7 +216,7 @@ function SessionList({ computeId, sessions }: { computeId: string; sessions: Ser
                                       : ""}
                             </span>
                         </span>
-                        <span className="cp-s-srv mono">{session.serverName}</span>
+                        <ServerName name={session.serverName} className="cp-s-srv mono" />
                         <span className="cp-len">
                             {session.state === "ACTIVE" ? (
                                 <span className="text-ok-text">Live</span>

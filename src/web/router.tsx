@@ -104,6 +104,10 @@ declare module "@tanstack/react-router" {
     }
 }
 
+/** The sidebar's pages, by path: their code loads ahead of a switch to one (`warmFramePages`). */
+const FRAME_PAGES = new Set(["/", "projects", "deployments", "monitoring", "alerts", "compute", "domains", "backups"]);
+const framePageCode: Array<() => Promise<unknown> | undefined> = [];
+
 /** A page, loaded with its route; its default export receives the route's path parameters as props. */
 function pageRoute<P extends Record<string, string>>(
     parent: Parameters<typeof createRoute>[0]["getParentRoute"],
@@ -113,6 +117,7 @@ function pageRoute<P extends Record<string, string>>(
     staticData: StaticDataRouteOption = {},
 ) {
     const Page = lazyRouteComponent(importer);
+    if (parent === root && FRAME_PAGES.has(path) && Page.preload) framePageCode.push(Page.preload);
     return createRoute({
         getParentRoute: parent,
         path,
@@ -432,4 +437,28 @@ export const router = createRouter({
     scrollRestoration: true,
     // The frame never scrolls; the page does, inside it (PageViewport).
     scrollToTopSelectors: [`#${PAGE_SCROLL_ID}`],
+});
+
+/** Safari has no idle callback; a short timer leaves the first page's own work to finish first. */
+const whenIdle = (work: () => void) =>
+    typeof requestIdleCallback === "function" ? requestIdleCallback(work) : setTimeout(work, 200);
+
+/**
+ * Once the first page shows, the sidebar's other pages and a Project's canvas load their code, one at a time while
+ * the browser is idle. A switch to one then waits only for its first reads, at most `page-data.ts`'s wait, rather than
+ * for its code's chunks over a slow connection, while the page left behind stays on screen.
+ */
+function warmFramePages() {
+    const pending = [...framePageCode, canvasCode];
+    const next = () => {
+        const code = pending.shift();
+        if (!code) return;
+        whenIdle(() => CatchUtils.detach(Promise.resolve(code()).finally(next), "Loading a page ahead"));
+    };
+    next();
+}
+
+const stopWaiting = router.subscribe("onResolved", () => {
+    stopWaiting();
+    warmFramePages();
 });

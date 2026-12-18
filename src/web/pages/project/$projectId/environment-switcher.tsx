@@ -2,6 +2,7 @@ import {
     IconCheck as Check,
     IconCopyFilled as Copy,
     IconFileDownloadFilled as FileExport,
+    IconFileUploadFilled as FileImport,
     IconPencilFilled as Pencil,
     IconCirclePlusFilled as Plus,
     IconSelector as Selector,
@@ -45,12 +46,14 @@ import { Switch } from "@/web/components/ui/switch";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/web/components/ui/tooltip";
 import { useApiMutation } from "@/web/lib/api/use-api";
 import { useSearchParams } from "@/web/lib/hooks/use-search-params";
+import { usePermissions } from "@/web/lib/permissions/use-permissions";
 import { useConfirmDialog } from "@/web/lib/states/zustand.states";
 import { Actions } from "@/web/lib/utils/actions.utils";
 import { Toast } from "@/web/lib/utils/toast.utils";
 import { SlotPortal } from "@/web/shell/slot-portal";
 import { EditProjectDialog } from "../../projects/edit-project-dialog";
 import { ExportToFileDialog } from "./export-to-file-dialog";
+import { type NewMenuPage, useOpenNewMenu } from "./new-menu";
 import { SharedVariablesDialog } from "./shared-variables-dialog";
 import { useReturnedFromZeeliVault, ZeeliVaultSettings } from "./zeeli-vault-settings";
 
@@ -58,6 +61,9 @@ import { useReturnedFromZeeliVault, ZeeliVaultSettings } from "./zeeli-vault-set
 export const ENVIRONMENT_TOOLS_SLOT_ID = "environment-tools-slot";
 
 const NO_INSTALLATIONS: GitHubInstallationViewModel[] = [];
+
+/** The New menu's ways to make a Stack. */
+type StackStart = Extract<NewMenuPage, "file" | "compose">;
 
 /** The selected Environment when it has Apps and no fastploy.yaml declares them yet, so it can be exported. */
 function exportableEnvironment(environment: EnvironmentOption | undefined, hasFileStack: boolean) {
@@ -120,6 +126,7 @@ export default function EnvironmentSwitcher({
                 canManage={canManage}
                 onSelect={selectEnvironment}
                 fileStackHref={fileStackHref}
+                projectId={projectId}
                 onCreate={() => create.start()}
                 onDuplicate={() => create.start(selectedEnvironment)}
                 onManage={() => setManageOpen(true)}
@@ -177,6 +184,13 @@ export default function EnvironmentSwitcher({
             />
         </>
     );
+}
+
+/** Opens the canvas's New menu to make a Stack, for people who may add Apps to the Project. */
+function useAddStack(projectId: string): ((page: StackStart) => void) | undefined {
+    const { permissions } = usePermissions();
+    const openNewMenu = useOpenNewMenu();
+    return permissions?.canCreateApp(projectId) ? openNewMenu : undefined;
 }
 
 /**
@@ -281,6 +295,37 @@ function EnvironmentTool({ label, onClick, children }: { label: string; onClick:
     );
 }
 
+/**
+ * The Environment's fastploy.yaml Stack; without one, the ways to make a Stack for people who may add Apps: New on its
+ * fastploy.yaml page, or the Compose import.
+ */
+function StackItems({ fileStackHref, projectId }: { fileStackHref?: string; projectId: string }) {
+    const onAddStack = useAddStack(projectId);
+    if (fileStackHref)
+        return (
+            <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem asChild>
+                    <Link href={fileStackHref}>
+                        <ProductIcon.stack /> fastploy.yaml Stack
+                    </Link>
+                </DropdownMenuItem>
+            </>
+        );
+    if (!onAddStack) return null;
+    return (
+        <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={() => onAddStack("file")}>
+                <ProductIcon.stack /> Add a fastploy.yaml Stack
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => onAddStack("compose")}>
+                <FileImport /> Import Compose
+            </DropdownMenuItem>
+        </>
+    );
+}
+
 /** The current Environment as the trail's last crumb; switching, creating and settings live inside it. */
 function EnvironmentToolbar({
     environments,
@@ -288,6 +333,7 @@ function EnvironmentToolbar({
     canManage,
     onSelect,
     fileStackHref,
+    projectId,
     onCreate,
     onDuplicate,
     onManage,
@@ -301,6 +347,7 @@ function EnvironmentToolbar({
     canManage: boolean;
     onSelect: (id: string) => void;
     fileStackHref?: string;
+    projectId: string;
     onCreate: () => void;
     /** Opens the new Environment's form as a copy of the selected one. */
     onDuplicate: () => void;
@@ -335,16 +382,7 @@ function EnvironmentToolbar({
                         {environment.id === selectedEnvironmentId && <Check className="text-foreground" />}
                     </DropdownMenuItem>
                 ))}
-                {fileStackHref && (
-                    <>
-                        <DropdownMenuSeparator />
-                        <DropdownMenuItem asChild>
-                            <Link href={fileStackHref}>
-                                <ProductIcon.stack /> fastploy.yaml Stack
-                            </Link>
-                        </DropdownMenuItem>
-                    </>
-                )}
+                <StackItems fileStackHref={fileStackHref} projectId={projectId} />
                 {canManage && (
                     <>
                         <DropdownMenuSeparator />

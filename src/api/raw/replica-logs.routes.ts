@@ -43,6 +43,9 @@ export const replicaLogsRoute = bind(streamContracts.streamReplicaLogs, async ({
                 controller.close();
                 stop();
             };
+            // A first byte at once: a proxy that holds the headers until the body starts would otherwise leave the
+            // console connecting until the Replica writes, which a quiet database may not do for a long time.
+            controller.enqueue(encoder.encode(": connected\n\n"));
             heartbeat = setInterval(() => {
                 if (!closed && (controller.desiredSize ?? 0) > 0) controller.enqueue(encoder.encode(": heartbeat\n\n"));
             }, 15_000);

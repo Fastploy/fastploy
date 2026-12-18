@@ -172,7 +172,16 @@ it("offers a Member neither what only admins may open nor a deploy they may not 
     renderPalette(member);
     await open();
     await screen.findByRole("option", { name: "Open logs" });
-    for (const name of [/New Project/, /^Backups/, /^Compute/, /^Domains/, /^Team/, /^Deploy$/])
+    for (const name of [
+        /New Project/,
+        /^Import Compose/,
+        /^Link fastploy/,
+        /^Backups/,
+        /^Compute/,
+        /^Domains/,
+        /^Team/,
+        /^Deploy$/,
+    ])
         expect(screen.queryByRole("option", { name })).toBeNull();
     // Alerts follow their subject: a Member sees those of the Apps they may read.
     expect(screen.getByRole("option", { name: /^Alerts/ })).toBeTruthy();
@@ -269,6 +278,31 @@ it("opens a fastploy.yaml Stack's page, and an imported Compose Stack on its Env
     type("legacy");
     fireEvent.click(await screen.findByRole("option", { name: /legacy.*Compose/ }));
     expect(mocks.push).toHaveBeenLastCalledWith("/p1/env-1");
+});
+
+it("finds the ways to make a Stack in an Organization with none, on the canvas there and elsewhere in New Project", async () => {
+    mocks.pathname = "/p1/env-1";
+    renderPalette(owner, () => ({ ...resting, stacks: [] }));
+    await open();
+    type("Stack");
+    fireEvent.click(await screen.findByRole("option", { name: "Import Compose Each service becomes an App" }));
+    expect(mocks.push).toHaveBeenCalledExactlyOnceWith("/p1/env-1?import=compose");
+    await open();
+    type("Stacks");
+    fireEvent.click(await screen.findByRole("option", { name: /^Link fastploy\.yaml/ }));
+    expect(mocks.push).toHaveBeenLastCalledWith("/p1/env-1?new=file");
+    cleanup();
+
+    mocks.pathname = "/deployments";
+    renderPalette(owner, () => ({ ...resting, stacks: [] }));
+    await open();
+    type("compose");
+    fireEvent.click(await screen.findByRole("option", { name: "Import Compose Each service becomes an App" }));
+    expect(mocks.push).toHaveBeenLastCalledWith("/projects?new=compose");
+    await open();
+    type("fastploy.yaml");
+    fireEvent.click(await screen.findByRole("option", { name: /^Link fastploy\.yaml/ }));
+    expect(mocks.push).toHaveBeenLastCalledWith("/projects?new=file");
 });
 
 it("lists no Stack of a Project the person may not read", async () => {

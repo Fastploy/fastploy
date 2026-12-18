@@ -53,7 +53,7 @@ it("saves another branch and root directory as one setting, and offers to deploy
     saveAppBranch.mockResolvedValue({ status: "success" });
     render(<GeneralAppBranch app={app} readonly={false} />);
 
-    fireEvent.click(screen.getByRole("button", { name: /main/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Branch" }));
     fireEvent.click(await screen.findByRole("option", { name: "feature/search" }));
     fireEvent.change(screen.getByLabelText(/^Root directory/), { target: { value: "apps/web" } });
     fireEvent.click(await screen.findByRole("button", { name: "Save changes" }));
@@ -68,7 +68,7 @@ it("saves another branch and root directory as one setting, and offers to deploy
 it("searches the repository's branches however few it has", async () => {
     render(<GeneralAppBranch app={app} readonly={false} />);
 
-    fireEvent.click(screen.getByRole("button", { name: /main/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Branch" }));
     await screen.findByRole("option", { name: "feature/search" });
     fireEvent.change(screen.getByPlaceholderText("Search branches…"), { target: { value: "feat" } });
 
@@ -86,4 +86,11 @@ it("puts the App's own branch first while the repository's list lacks it", () =>
     expect(branchNames("main", undefined)).toEqual(["main"]);
     expect(branchNames("old", ["main"])).toEqual(["old", "main"]);
     expect(branchNames("main", ["dev", "main"])).toEqual(["dev", "main"]);
+});
+
+it("says Branch once, as the card's title, and still names the field for assistive technology", () => {
+    render(<GeneralAppBranch app={app} readonly={false} />);
+    const shown = screen.getAllByText("Branch").filter((element) => !element.classList.contains("sr-only"));
+    expect(shown).toHaveLength(1);
+    expect(screen.getByLabelText("Branch").textContent).toBe("main");
 });

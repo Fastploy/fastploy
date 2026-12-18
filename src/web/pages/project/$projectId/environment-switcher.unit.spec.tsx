@@ -6,6 +6,7 @@ import { ApiProblem } from "@/shared/api/problem";
 import { appContracts } from "@/shared/contracts/app";
 import { TooltipProvider } from "@/web/components/ui/tooltip";
 import EnvironmentSwitcher from "./environment-switcher";
+import { NewMenuProvider } from "./new-menu";
 
 let api: ReturnType<typeof createTestApi>;
 let routing: ReturnType<typeof createTestRouter>;
@@ -23,7 +24,12 @@ const render = (ui: React.ReactElement) => {
 };
 const callsOf = (contract: Contract) => api.calls.filter((call) => call.contract === contract);
 
-const mocks = vi.hoisted(() => ({ search: "logs=d-1&import=compose&view=list", confirm: vi.fn() }));
+const mocks = vi.hoisted(() => ({ search: "logs=d-1&import=compose&view=list", confirm: vi.fn(), canCreate: false }));
+vi.mock("@/web/lib/permissions/use-permissions", () => ({
+    usePermissions: () => ({
+        permissions: { canCreateApp: (projectId: string) => mocks.canCreate && projectId === "project-1" },
+    }),
+}));
 vi.mock("@/web/lib/states/zustand.states", async (importActual) => ({
     ...(await importActual<object>()),
     useConfirmDialog: { getState: () => ({ openConfirmDialog: mocks.confirm }) },
@@ -102,6 +108,7 @@ afterEach(() => {
     vi.clearAllMocks();
     vi.unstubAllGlobals();
     mocks.search = "logs=d-1&import=compose&view=list";
+    mocks.canCreate = false;
 });
 
 describe("EnvironmentSwitcher", () => {
@@ -395,4 +402,45 @@ it("opens the fastploy.yaml Stack of the Environment from its menu, for those wh
     openMenu();
     await screen.findByRole("menuitem", { name: /Environment settings/ });
     expect(screen.queryByRole("menuitem", { name: "fastploy.yaml Stack" })).toBeNull();
+});
+
+it("offers people who may add Apps the ways to make a Stack while the Environment has none, in the canvas's New menu", async () => {
+    const newMenu = { open: vi.fn(), register: vi.fn() };
+    const switcher = (fileStackHref?: string) => (
+        <NewMenuProvider value={newMenu}>
+            <EnvironmentSwitcher
+                projectId="project-1"
+                project={{ id: "project-1", name: "Lab" } as never}
+                environments={[production] as never}
+                computeResources={[] as never}
+                selectedEnvironmentId="production"
+                canManage={false}
+                fileStackHref={fileStackHref}
+            />
+        </NewMenuProvider>
+    );
+    mocks.canCreate = true;
+    render(switcher());
+    openMenu();
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Add a fastploy.yaml Stack" }));
+    expect(newMenu.open).toHaveBeenCalledExactlyOnceWith("file");
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    openMenu();
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Import Compose" }));
+    expect(newMenu.open).toHaveBeenLastCalledWith("compose");
+    cleanup();
+
+    render(switcher("/project-1/production/stacks/stack-1"));
+    openMenu();
+    expect(await screen.findByRole("menuitem", { name: "fastploy.yaml Stack" })).toBeTruthy();
+    expect(screen.queryByRole("menuitem", { name: "Add a fastploy.yaml Stack" })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: "Import Compose" })).toBeNull();
+    cleanup();
+
+    mocks.canCreate = false;
+    render(switcher());
+    openMenu();
+    expect(await screen.findByRole("menuitem", { name: /^Production/ })).toBeTruthy();
+    expect(screen.queryByRole("menuitem", { name: "Add a fastploy.yaml Stack" })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: "Import Compose" })).toBeNull();
 });

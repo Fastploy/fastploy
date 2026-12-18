@@ -1,11 +1,15 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 
 /** Where the New menu opens: its first page, a source's own page, or straight into a Compose import. */
-export type NewMenuPage = "root" | "github" | "database" | "image" | "compose";
+export type NewMenuPage = "root" | "github" | "database" | "image" | "file" | "compose";
+
+/** A link the canvas was opened with, such as `?new=file`: the menu opens at its page and drops it once dismissed. */
+export type NewMenuLink = { page: Exclude<NewMenuPage, "compose">; forget: () => void };
 
 type NewMenu = {
     open: (page: NewMenuPage) => void;
     register: (open: ((page: NewMenuPage) => void) | undefined) => void;
+    link?: NewMenuLink;
 };
 
 const NewMenuContext = createContext<NewMenu | null>(null);
@@ -32,6 +36,11 @@ export function useNewMenuHost(): NewMenu {
 /** Opens the New menu, from a button or card on the canvas. */
 export function useOpenNewMenu() {
     return useContext(NewMenuContext)?.open;
+}
+
+/** The link the canvas was opened with, which opens the menu as it is drawn, however late its dock loads. */
+export function useNewMenuLink() {
+    return useContext(NewMenuContext)?.link;
 }
 
 /** Lets the canvas open this New menu: on a page, or for a Compose import. */

@@ -48,7 +48,8 @@
 }
 
 /* Replicas placed on Servers: as many cards a row as fit a Server's name such as "eu-server-1" beside its
-   state, three in a wide panel, one on a phone; a longer name still cuts, with the whole of it on hover */
+   state, three in a wide panel, one on a phone; a longer name cuts in its middle and keeps its ending
+   (server-name.tsx), with the whole of it on hover */
 .replicas {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(196px, 1fr));
@@ -71,11 +72,7 @@
     font-size: var(--t-12);
     color: var(--ink-3);
 }
-.replica .top b {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+.replica .where {
     font-family: var(--mono);
     font-size: var(--t-12);
     font-weight: 500;

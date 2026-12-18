@@ -7,6 +7,8 @@ export interface AppMonitoringUsageModel {
     environmentName: string;
     appName: string;
     appId: string;
+    /** False while the live sample has no figures for the App, as for one just started; its usage reads 0 then. */
+    measured: boolean;
     cpuUsage: number;
     cpuUsagePercent: number;
     ramUsageBytes: number;

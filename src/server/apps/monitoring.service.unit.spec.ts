@@ -41,9 +41,17 @@ describe("monitoring", () => {
         const result = await monitoringService.getMonitoringForAllApps("org-1");
         expect(mocks.live).toHaveBeenCalledExactlyOnceWith("compute-1");
         expect(mocks.servers).toHaveBeenCalledOnce();
-        expect(result.map(({ appName, computeName, cpuUsage }) => ({ appName, computeName, cpuUsage }))).toEqual([
-            { appName: "Alpha", computeName: "Primary", cpuUsage: 0 },
-            { appName: "Zebra", computeName: "Primary", cpuUsage: 0 },
+        // The sample has no figures for these Apps yet: they read 0 and say they are not measured.
+        expect(
+            result.map(({ appName, computeName, cpuUsage, measured }) => ({
+                appName,
+                computeName,
+                cpuUsage,
+                measured,
+            })),
+        ).toEqual([
+            { appName: "Alpha", computeName: "Primary", cpuUsage: 0, measured: false },
+            { appName: "Zebra", computeName: "Primary", cpuUsage: 0, measured: false },
         ]);
     });
 
@@ -58,16 +66,31 @@ describe("monitoring", () => {
         const result = await monitoringService.getMonitoringForAllApps("org-1");
 
         expect(
-            result.map(({ appName, cpuUsage, cpuUsagePercent, ramUsageBytes, currentReplicas }) => ({
+            result.map(({ appName, measured, cpuUsage, cpuUsagePercent, ramUsageBytes, currentReplicas }) => ({
                 appName,
+                measured,
                 cpuUsage,
                 cpuUsagePercent,
                 ramUsageBytes,
                 currentReplicas,
             })),
         ).toEqual([
-            { appName: "Alpha", cpuUsage: 0.1, cpuUsagePercent: 1.25, ramUsageBytes: 1024, currentReplicas: 1 },
-            { appName: "Zebra", cpuUsage: 0.75, cpuUsagePercent: 9.375, ramUsageBytes: 1024, currentReplicas: 2 },
+            {
+                appName: "Alpha",
+                measured: true,
+                cpuUsage: 0.1,
+                cpuUsagePercent: 1.25,
+                ramUsageBytes: 1024,
+                currentReplicas: 1,
+            },
+            {
+                appName: "Zebra",
+                measured: true,
+                cpuUsage: 0.75,
+                cpuUsagePercent: 9.375,
+                ramUsageBytes: 1024,
+                currentReplicas: 2,
+            },
         ]);
     });
 

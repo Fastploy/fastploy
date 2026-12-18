@@ -5,6 +5,7 @@ import { createTestRouter } from "@/__tests__/router-test.utils";
 import type { PendingAppChange } from "@/shared/contracts/app/projects";
 import { TooltipProvider } from "@/web/components/ui/tooltip";
 import { useConfirmDialog } from "@/web/lib/states/zustand.states";
+import { useNewMenuLink } from "./new-menu";
 import ProjectOverview from "./project-overview";
 import { PANEL_MIN, panelRightInset, panelWidth } from "./project-overview.utils";
 
@@ -109,6 +110,18 @@ vi.mock("./stacks/stack-setup", () => ({
 
 const api = createTestApp({ id: "api", name: "API" });
 
+/** The canvas's New menu, reduced to the link it opens at and its dismissal. */
+function NewMenu() {
+    const link = useNewMenuLink();
+    return link ? (
+        <button type="button" onClick={link.forget}>
+            dismiss New at {link.page}
+        </button>
+    ) : (
+        <button type="button">New</button>
+    );
+}
+
 const stack = {
     id: "stack",
     name: "shop",
@@ -125,6 +138,7 @@ const stack = {
 
 type OverviewProps = {
     selectedAppId?: string;
+    createActions?: ReactNode;
     apps?: (typeof api)[];
     stacks?: (typeof stack)[];
     pendingChanges?: PendingAppChange[];
@@ -338,6 +352,36 @@ describe("ProjectOverview", () => {
         window.history.replaceState(null, "", "/project/env?import=compose");
         fireEvent.click(screen.getByRole("button", { name: "Close Compose import" }));
         expect(window.location.search).toBe("");
+    });
+
+    it("opens New on its fastploy.yaml page from a ?new=file link, and drops the link once it is dismissed", () => {
+        mocks.search = new URLSearchParams("new=file&view=list");
+        renderOverview({ createActions: <NewMenu /> });
+        fireEvent.click(screen.getByRole("button", { name: "dismiss New at file" }));
+        expect(routing.navigate).toHaveBeenCalledExactlyOnceWith({
+            href: "/project/env?view=list",
+            replace: true,
+            resetScroll: false,
+        });
+        cleanup();
+
+        mocks.search = new URLSearchParams("new=project");
+        renderOverview({ createActions: <NewMenu /> });
+        expect(screen.getByRole("button", { name: "New" })).toBeTruthy();
+    });
+
+    it("opens the Compose import from a ?new=compose link, for people who may add Apps, and drops it on close", () => {
+        mocks.search = new URLSearchParams("new=compose");
+        window.history.replaceState(null, "", "/project/env?new=compose&view=list");
+        renderOverview();
+        expect(screen.getByRole("region", { name: "Import Compose" })).toBeTruthy();
+        fireEvent.click(screen.getByRole("button", { name: "Close Compose import" }));
+        expect(window.location.search).toBe("?view=list");
+        cleanup();
+
+        mocks.canCreate = false;
+        renderOverview();
+        expect(screen.queryByRole("region", { name: "Import Compose" })).toBeNull();
     });
 
     it("keeps one orange Deploy: the bar's while changes are staged, the panel's on a phone, where the bar hides it", () => {

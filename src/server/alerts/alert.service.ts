@@ -34,6 +34,8 @@ const RESOLVED_VISIBLE_MS = 7 * 24 * 60 * 60_000;
 /** A flapping check can resolve many Alerts in a week; the Alerts page lists the newest of them. */
 const MAX_RESOLVED_LISTED = 200;
 const OPENED_FIRST = { openedAt: "desc" } as const;
+/** The resolved list shows when each Alert resolved, so the newest resolved comes first and the cap keeps those. */
+const RESOLVED_FIRST = { resolvedAt: "desc" } as const;
 const BACKUP_KINDS = Object.values(AlertKind).filter((kind) => kind.startsWith("BACKUP"));
 const MAX_DETAIL_LENGTH = 500;
 const ALERT_WRITE_CONCURRENCY = 4;
@@ -236,7 +238,7 @@ class AlertService {
             dataAccess.client.alert.findMany({ where: { ...where, resolvedAt: null }, orderBy: OPENED_FIRST, select }),
             dataAccess.client.alert.findMany({
                 where: { ...where, resolvedAt: { gte: new Date(Date.now() - RESOLVED_VISIBLE_MS) } },
-                orderBy: OPENED_FIRST,
+                orderBy: RESOLVED_FIRST,
                 take: MAX_RESOLVED_LISTED,
                 select,
             }),

@@ -82,7 +82,7 @@ describe("replica logs route", () => {
     });
     afterEach(() => vi.useRealTimers());
 
-    it("follows a Replica's log from its Server, each line its time and text, with heartbeats while it is quiet", async () => {
+    it("answers at once, then follows a Replica's log from its Server, each line its time and text, with heartbeats while it is quiet", async () => {
         vi.useFakeTimers();
         const logs = scriptedLogs();
         const response = await POST({ replicaId: "r-web1" });
@@ -90,8 +90,9 @@ describe("replica logs route", () => {
         expect(accessMocks.ensureReadApp).toHaveBeenCalledWith(expect.anything(), "app");
         const reader = response.body?.getReader();
         if (!reader) throw new Error("No stream");
-        logs.push(entry("2026-12-06T08:00:00Z", "listening on 80 ☃"));
         const decoder = new TextDecoder();
+        expect(decoder.decode((await reader.read()).value)).toBe(": connected\n\n");
+        logs.push(entry("2026-12-06T08:00:00Z", "listening on 80 ☃"));
         expect(decoder.decode((await reader.read()).value)).toBe(
             `data: ${JSON.stringify("2026-12-06T08:00:00Z listening on 80 ☃\n")}\n\n`,
         );

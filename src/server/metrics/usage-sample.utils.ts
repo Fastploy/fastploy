@@ -77,6 +77,8 @@ export type UsageSample = {
     apps: Map<string, AppUsage>;
     /** Only those compared with the previous sample. */
     replicaCpuCores: Map<string, number>;
+    /** What each mounted Volume's filesystem uses, by its handle, as `df` counts it inside the Replica. */
+    volumeUsedBytes: Map<string, number>;
 };
 
 export type SampledServer = { name: string; cpuCapacity: number; memoryCapacity: number };
@@ -350,5 +352,6 @@ export function deriveUsage(previous: RawSample, current: RawSample): UsageSampl
         servers,
         apps,
         replicaCpuCores: containerCpu,
+        volumeUsedBytes: new Map([...current.apps.values()].flatMap(({ volumes }) => [...volumes])),
     };
 }

@@ -8,23 +8,35 @@ import { Button } from "@/web/components/ui/button";
 import { presentFailure } from "@/web/lib/api/problem-ui";
 import { useApiQuery } from "@/web/lib/api/use-api";
 import { useSearchParams } from "@/web/lib/hooks/use-search-params";
-import CreateProjectActions from "../project/$projectId/create-project-actions";
+import CreateProjectActions, { type MenuStart } from "../project/$projectId/create-project-actions";
 
 const NO_TEMPLATES: TemplateOption[] = [];
+
+/**
+ * What each `?new=` link opens the menu at. Compose opens on the first page with its row found rather than importing at
+ * once, since an import creates the Project.
+ */
+const LINKS = new Map<string, MenuStart>([
+    ["project", {}],
+    ["file", { page: "file" }],
+    ["compose", { search: "Import Compose" }],
+]);
 
 /**
  * New Project: the New menu without a Project, whose first App creates one named after it, on the Organization's only
  * Compute or the one chosen in the menu. For admins, once the Organization has a Compute. One per page, in its header,
  * so it stays put while the first Project appears; empty states open it with `?new=project`, as the ⌘K palette's New
- * Project does. What the menu offers beyond the Computes is read once it opens. The plain button where another action
- * on the page is its primary, as on the Overview.
+ * Project does, and the palette's Stack actions with `?new=file` and `?new=compose`. What the menu offers beyond the
+ * Computes is read once it opens. The plain button where another action on the page is its primary, as on the
+ * Overview.
  */
 export function NewProjectButton({ variant = "default" }: { variant?: "default" | "secondary" }) {
     const { data } = useApiQuery(appContracts.listProjects, {});
     const searchParams = useSearchParams();
     const navigate = useNavigate();
     const pathname = useLocation({ select: (location) => location.pathname });
-    const linked = searchParams.get("new") === "project";
+    const link = LINKS.get(searchParams.get("new") ?? "");
+    const linked = link !== undefined;
     const [asked, setAsked] = useState(false);
     const menu = useApiQuery(appContracts.getNewProjectMenu, {}, { enabled: asked || linked });
     // Held in place, disabled, until the Computes are read, so the header never moves when it appears.
@@ -56,6 +68,7 @@ export function NewProjectButton({ variant = "default" }: { variant?: "default" 
             canConnectGitHub
             trigger={{ label: "New Project", variant }}
             opened={linked}
+            start={link}
             onOpen={() => setAsked(true)}
             onClose={linked ? forgetLink : undefined}
         />

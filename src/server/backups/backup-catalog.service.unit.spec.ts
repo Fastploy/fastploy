@@ -17,6 +17,7 @@ vi.mock("../adapters/db.client", () => ({
 }));
 
 import backupCatalogService, { appBackupsService } from "./backup-catalog.service";
+import { BACKUP_USES } from "./backup-retention.utils";
 
 const replayedTo = {
     where: {
@@ -322,6 +323,88 @@ describe("Backup catalog restore availability", () => {
                 },
             }),
         );
+    });
+});
+
+describe("Backups kept past their schedule's retention", () => {
+    const day = (date: number) => new Date(`2026-09-${String(date).padStart(2, "0")}T02:00:00Z`);
+    const unused = { restoreRuns: 0, safetyForRestores: 0, verifications: 0 };
+    const backup = (id: string, date: number, artifact: Record<string, unknown> = {}) => ({
+        id: `run-${id}`,
+        status: "COMPLETED",
+        createdAt: day(date),
+        artifact: {
+            id,
+            kind: "DATABASE_LOGICAL",
+            deletedAt: null,
+            completedAt: day(date),
+            parentArtifactId: null,
+            lastVerifiedAt: null,
+            restoreRuns: [],
+            verifications: [],
+            _count: unused,
+            ...artifact,
+        },
+    });
+    const schedule = (overrides: Record<string, unknown> = {}) => ({
+        id: "policy-1",
+        kind: "DATABASE_LOGICAL",
+        appId: "app-1",
+        environmentId: "environment-1",
+        databaseEngine: "POSTGRESQL",
+        volumeId: null,
+        deletedAt: null,
+        retentionMode: "COUNT",
+        retentionCount: 2,
+        storageConnection: { name: "Storage" },
+        runs: [
+            backup("newest", 9),
+            backup("incremental", 8, { parentArtifactId: "base" }),
+            backup("base", 7),
+            backup("tested", 6, { lastVerifiedAt: day(6) }),
+            backup("restoring", 5, { _count: { ...unused, restoreRuns: 1 } }),
+            backup("saved-first", 4, { _count: { ...unused, safetyForRestores: 1 } }),
+            backup("testing", 3, { _count: { ...unused, verifications: 1 } }),
+            backup("old", 2),
+            { id: "run-failed", status: "FAILED", createdAt: day(2), artifact: null },
+            backup("deleted", 1, { deletedAt: day(9) }),
+        ],
+        ...overrides,
+    });
+    const reasons = (row: { runs: Array<{ artifact?: { id: string; pastRetention?: string } }> }) =>
+        Object.fromEntries(
+            row.runs.flatMap(({ artifact }) => (artifact ? [[artifact.id, artifact.pastRetention]] : [])),
+        );
+
+    it("says what keeps each Backup the schedule's count alone would delete, and which one goes next", async () => {
+        mocks.findPolicies.mockResolvedValue([schedule()]);
+
+        const [row] = await backupCatalogService.getRows("organization-1");
+
+        expect(reasons(row)).toEqual({
+            newest: undefined,
+            incremental: undefined,
+            base: "NEEDED",
+            tested: "TESTED",
+            restoring: "IN_USE",
+            "saved-first": "IN_USE",
+            testing: "IN_USE",
+            old: "DUE",
+        });
+        const { include } = mocks.findPolicies.mock.lastCall?.[0] ?? {};
+        expect(include.runs.include.artifact.include._count).toEqual({ select: BACKUP_USES });
+    });
+
+    it("says nothing for a deleted schedule, or one whose database is gone, which retention leaves alone", async () => {
+        mocks.findPolicies.mockResolvedValue([
+            schedule({ deletedAt: day(9) }),
+            schedule({ id: "policy-2", appId: null }),
+            schedule({ id: "policy-3", databaseEngine: null }),
+        ]);
+
+        const rows = await backupCatalogService.getRows("organization-1");
+
+        expect(rows.flatMap((row) => Object.values(reasons(row))).filter(Boolean)).toEqual([]);
     });
 });
 

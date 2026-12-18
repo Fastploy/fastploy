@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { spokenText } from "@/__tests__/spoken-text.utils";
 import { ApiProblem } from "@/shared/api/problem";
 import { securityContracts } from "@/shared/contracts/app/security";
 import type { ServerAccessServer, ServerAccessView } from "@/shared/model/server-access.model";
@@ -66,7 +67,7 @@ describe("ServerSignIns", () => {
             />,
         );
         expect(screen.getByText("3 in the last 30 days")).toBeTruthy();
-        expect([...container.querySelectorAll(".cp-signin")].map((row) => row.textContent)).toEqual([
+        expect([...container.querySelectorAll(".cp-signin")].map(spokenText)).toEqual([
             "rootPassword203.0.113.4test-bed-21 hour ago",
             "rootSSH key as maya@laptopSHA256:aaaaaaaa…aaaaa203.0.113.4test-bed-12 days ago",
             "rootThe consoleSHA256:aaaaaaaa…aaaaa—test-bed-13 days ago",

@@ -39,6 +39,7 @@ import {
 } from "@/web/components/ui/command";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/web/components/ui/dialog";
 import { Loader } from "@/web/components/ui/loader";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/web/components/ui/tooltip";
 import { useApiContext } from "@/web/lib/api/api-provider";
 import { presentFailure } from "@/web/lib/api/problem-ui";
 import { useApiMutation } from "@/web/lib/api/use-api";
@@ -49,7 +50,7 @@ import { Toast } from "@/web/lib/utils/toast.utils";
 import { cn } from "@/web/lib/utils/utils";
 import { type ConnectRegistry, ContainerImagePage, useConnectRegistry } from "./container-image-page";
 import { LoadingRow } from "./menu-rows";
-import { useRegisterNewMenu } from "./new-menu";
+import { type NewMenuPage, useNewMenuLink, useRegisterNewMenu } from "./new-menu";
 import { branchBusyKey, pressVariablesFirst, type QuickNext } from "./quick-actions.utils";
 import { type AddFromBranch, type PickedRepository, RepositoryBranchPage } from "./repository-branch-page";
 import { templateDetail } from "./template-detail.utils";
@@ -73,6 +74,8 @@ type PickRepository = (installation: GitHubInstallationViewModel, repository: Gi
 type Origin = { from: Page; search: string };
 /** The Environment an App is added to. */
 type Place = { projectId: string; environmentId: string };
+/** Where a link opens the menu: a page other than the Compose import, which starts at once, and a search typed on it. */
+export type MenuStart = { page?: Exclude<NewMenuPage, "compose">; search?: string };
 /** Where the menu adds Apps: an Environment of a Project, or a Project it creates on one of these Computes. */
 export type MenuTarget = (Place & { environmentName?: string }) | { computes: ComputeOptionModel[] };
 
@@ -86,6 +89,7 @@ const NO_INSTALLATIONS: GitHubInstallationViewModel[] = [];
 const NO_COMPUTES: ComputeOptionModel[] = [];
 const LOADING_REPOSITORIES: Repositories = { loading: true, groups: [], failed: false };
 const NO_REPOSITORIES: Repositories = { loading: false, groups: [], failed: false };
+const FIRST_PAGE: MenuStart = {};
 
 /** Whether typed text is a repository's address rather than a search. */
 const looksLikeRepositoryUrl = (text: string) => /^(?:https?:\/\/|ssh:\/\/|git@)\S+$/.test(text);
@@ -162,12 +166,40 @@ function useGitHubRepositories(
     return loaded ?? NO_REPOSITORIES;
 }
 
-/** Whether the menu is open, the page it shows, that page's search and the repository whose branches it lists. */
-function useMenuPages(opened: boolean, onClose?: () => void) {
+/**
+ * How the menu opens without its trigger: while `opened`, at `start`, what dismissing it tells, and the link that opened
+ * it, to drop however it closes.
+ */
+type Opening = { opened: boolean; start: MenuStart; onClose?: () => void; forget?: () => void };
+
+/**
+ * On the canvas, a link such as `?new=file` opens the menu itself, so it opens whenever the dock draws it; elsewhere,
+ * the page opens it.
+ */
+function useOpening(asked: Opening): Opening {
+    const link = useNewMenuLink();
+    return link ? { opened: true, start: link, onClose: link.forget, forget: link.forget } : asked;
+}
+
+/**
+ * Whether the menu is open, the page it shows, that page's search and the repository whose branches it lists. A link
+ * opens it at its start, also on a page where it was already mounted.
+ */
+function useMenuPages(asked: Opening) {
+    const { opened, start, onClose, forget } = useOpening(asked);
     const [open, setOpen] = useState(false);
     const [page, setPage] = useState<Page>("root");
     const [search, setSearch] = useState("");
     const [picked, setPicked] = useState<PickedRepository & Origin>();
+    // Adjusted during render, no effect needed.
+    const [linked, setLinked] = useState(false);
+    if (opened !== linked) {
+        setLinked(opened);
+        if (opened) {
+            setPage(start.page ?? "root");
+            setSearch(start.search ?? "");
+        }
+    }
     const go = (next: Page, keepSearch = "") => {
         setPage(next);
         setSearch(keepSearch);
@@ -181,7 +213,10 @@ function useMenuPages(opened: boolean, onClose?: () => void) {
         // A repository's branches go back to where it was picked, with that search.
         back: () => (page === "repository" && picked ? go(picked.from, picked.search) : go("root")),
         // Adding something leaves for what was added; only dismissing the menu tells the page.
-        close: () => setOpen(false),
+        close: () => {
+            setOpen(false);
+            forget?.();
+        },
         dismiss: () => {
             setOpen(false);
             onClose?.();
@@ -363,6 +398,22 @@ function useAdders(run: Run, target: MenuTarget, picked?: PickedRepository) {
 }
 
 /**
+ * The tip over the menu's button. It wraps the button alone: React passes a focus or pointer event in the menu's
+ * dialog up to its parents, so a tip around the whole menu would open over the dialog and take its Escape.
+ */
+function TriggerTip({ tip, children }: { tip?: ReactNode; children: ReactNode }) {
+    if (!tip) return children;
+    return (
+        <Tooltip>
+            <TooltipTrigger asChild>{children}</TooltipTrigger>
+            <TooltipContent side="top" className="flex items-center gap-2">
+                {tip}
+            </TooltipContent>
+        </Tooltip>
+    );
+}
+
+/**
  * The one entry point for adding anything to an Environment, or to a new Project: a command menu whose first page
  * lists every source, and whose search also finds every database and the repositories the GitHub App reaches. A
  * repository asks for its branch, set to its default; a database is added at once with its recommended version and
@@ -376,6 +427,7 @@ export default function CreateProjectActions({
     canConnectGitHub = false,
     trigger = { label: "New" },
     opened = false,
+    start = FIRST_PAGE,
     onOpen,
     onClose,
     options,
@@ -386,18 +438,22 @@ export default function CreateProjectActions({
     templates: TemplateOption[];
     /** Admins install the GitHub App; others ask one. */
     canConnectGitHub?: boolean;
-    trigger?: { label: string; variant?: "default" | "secondary" };
+    /** The button that opens the menu, with a tip over it on hover or focus. */
+    trigger?: { label: string; variant?: "default" | "secondary"; tip?: ReactNode };
     /** Open without the trigger, as a link to it does. */
     opened?: boolean;
+    /** Where `opened` opens the menu; its first page with an empty search otherwise. */
+    start?: MenuStart;
     onOpen?: () => void;
     onClose?: () => void;
     /** How the installations and templates, read once the menu opens, are coming along. */
     options?: MenuOptions;
 }) {
-    const { open, page, search, setSearch, go, back, close, dismiss, show, picked, pickRepository } = useMenuPages(
+    const { open, page, search, setSearch, go, back, close, dismiss, show, picked, pickRepository } = useMenuPages({
         opened,
+        start,
         onClose,
-    );
+    });
     const { projectId, placeFor, undo, computes, computeId, setComputeId } = usePlace(target);
     const { busy, run } = useRun(placeFor, undo, close);
     const registry = useConnectRegistry();
@@ -415,15 +471,17 @@ export default function CreateProjectActions({
 
     return (
         <>
-            <Button
-                variant={trigger.variant}
-                onClick={() => {
-                    onOpen?.();
-                    show();
-                }}
-            >
-                <Plus /> {trigger.label}
-            </Button>
+            <TriggerTip tip={trigger.tip}>
+                <Button
+                    variant={trigger.variant}
+                    onClick={() => {
+                        onOpen?.();
+                        show();
+                    }}
+                >
+                    <Plus /> {trigger.label}
+                </Button>
+            </TriggerTip>
             <Dialog open={open} onOpenChange={(next) => (next ? show() : dismiss())}>
                 <DialogContent
                     size="md"
@@ -756,7 +814,7 @@ function RootPage({
                     icon={FileCode}
                     label="fastploy.yaml"
                     hint="Apps defined in your repo"
-                    keywords={["infrastructure as code", "iac", "config", "yaml", "file"]}
+                    keywords={["infrastructure as code", "iac", "config", "yaml", "file", "stack", "stacks"]}
                     onSelect={() => go("file")}
                     next
                 />

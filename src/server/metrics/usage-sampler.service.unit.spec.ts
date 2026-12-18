@@ -52,7 +52,7 @@ function runtimeStats() {
                 ioWriteBytes: 0,
                 networkRxBytes: 0,
                 networkTxBytes: 0,
-                volumes: [],
+                volumes: [{ volume: "vol-data", usedBytes: 480, capacityBytes: 1000 }],
             },
         ],
     };
@@ -167,6 +167,13 @@ it("reads each of an App's own Replicas' CPU from the live sample, leaving out t
         where: { appId: APP, role: "APP", phase: { notIn: ["LOST", "STOPPED"] } },
         select: { id: true },
     });
+});
+
+it("reads what each mounted Volume's filesystem uses from the live samples of the Computes asked", async () => {
+    await usageSamplerService.sample("compute-9", "history");
+    vi.setSystemTime(T0 + 20_000);
+    expect([...(await usageSamplerService.volumeUsed(["compute-9"]))]).toEqual([["vol-data", 480]]);
+    expect([...(await usageSamplerService.volumeUsed([]))]).toEqual([]);
 });
 
 it("reads twice a moment apart for a first live sample with nothing recent to compare", async () => {

@@ -102,6 +102,11 @@ function followReplica(
 ): FollowedReplica {
     const stream = new TextStream();
     const cursor = new ReplicaLogCursor();
+    let connection: Connection = "loading";
+    const report = (next: Connection) => {
+        connection = next;
+        onConnection(next);
+    };
     const mark =
         options.source === undefined ? undefined : { name: replica.name ?? replica.replicaId, detail: replica.detail };
     // A line without a time, such as a notice, sorts with the line before it, or as written now when it is the first.
@@ -128,7 +133,7 @@ function followReplica(
             }),
         });
         if (!connected) return;
-        onConnection("connected");
+        report("connected");
         for await (const frame of readSseData(stream.chunks())) {
             const text: unknown = JSON.parse(frame);
             if (typeof text !== "string") throw new Error("Invalid log stream response.");
@@ -140,7 +145,7 @@ function followReplica(
     const follow = () =>
         void stream.follow(connect, (retrying, error) => {
             ended = !retrying;
-            onConnection(retrying ? "reconnecting" : "disconnected");
+            report(retrying ? "reconnecting" : "disconnected");
             if (!retrying && error instanceof Error) feed.push(`[ERROR] ${error.message}\n`);
         });
     follow();
@@ -149,14 +154,16 @@ function followReplica(
             stream.stop();
             feed.stop();
         },
-        // The cursor stays, so a stream started again resumes after the last line it read.
+        // The cursor stays, so a stream started again resumes after the last line it read. A stream that still answers
+        // is left alone; one still connecting or waiting to retry tries again now.
         reconnect: () => {
+            if (connection === "connected") return;
             if (!ended) {
-                stream.retryNow();
+                stream.restart();
                 return;
             }
             ended = false;
-            onConnection("loading");
+            report("loading");
             follow();
         },
     };

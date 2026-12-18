@@ -11,9 +11,14 @@ export function replicaSummary(item: AppMonitoringUsageModel) {
         : `${item.currentReplicas} of ${item.replicas}`;
 }
 
-/** The busiest first: the most of its Compute's CPU, then the most memory. */
+/** The busiest first: the most of its Compute's CPU, then the most memory; one not measured yet goes last. */
 export function busiestApps(apps: AppMonitoringUsageModel[]) {
-    return [...apps].sort((a, b) => b.cpuUsagePercent - a.cpuUsagePercent || b.ramUsageBytes - a.ramUsageBytes);
+    return apps.toSorted(
+        (a, b) =>
+            Number(b.measured) - Number(a.measured) ||
+            b.cpuUsagePercent - a.cpuUsagePercent ||
+            b.ramUsageBytes - a.ramUsageBytes,
+    );
 }
 
 export type VolumeUsage = OutputOf<typeof monitoringContracts.getVolumeUsage>[number];

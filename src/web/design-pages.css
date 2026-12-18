@@ -426,6 +426,9 @@
 .compute-head:hover {
     background: var(--hover);
 }
+.server-lines {
+    container-type: inline-size;
+}
 .server-line {
     display: grid;
     /* The meters give up width before the name does, down to what "Memory 58%" needs. */
@@ -433,6 +436,17 @@
     gap: 14px;
     align-items: center;
     padding: 10px 14px;
+}
+/* Too narrow for a name such as "eu-server-12" beside three meters, as in the Overview's side column: the name
+   takes its own line above them */
+@container (max-width: 400px) {
+    .server-line {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        row-gap: 8px;
+    }
+    .server-line .name {
+        grid-column: 1 / -1;
+    }
 }
 .server-line + .server-line,
 .server-lines > .more-row {
@@ -1962,6 +1976,11 @@ button.stat[aria-selected="true"] .stat-label {
     stroke: var(--ink-3);
     stroke-width: 1.5;
     vector-effect: non-scaling-stroke;
+}
+/* The first reading, before there is a line: a dot at the right edge */
+.spark path.first {
+    stroke-width: 4;
+    stroke-linecap: round;
 }
 .spark.warn path.line {
     stroke: var(--warn);
@@ -5993,7 +6012,8 @@ button.stat[aria-selected="true"] .stat-label {
 }
 .compute .cp-sess {
     display: grid;
-    grid-template-columns: 22px minmax(0, 1fr) 64px 64px 92px auto;
+    /* The Server column fits a name such as "eu-server-12"; a longer name cuts in its middle (server-name.tsx) */
+    grid-template-columns: 22px minmax(0, 1fr) 112px 64px 92px auto;
     gap: 12px;
 }
 .compute .cp-sess-text {
@@ -6034,7 +6054,7 @@ button.stat[aria-selected="true"] .stat-label {
 }
 .compute .cp-signin {
     display: grid;
-    grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) 72px 116px;
+    grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) 112px 116px;
     grid-template-areas: "a f s w" "m f s w";
     column-gap: 14px;
     row-gap: 2px;
