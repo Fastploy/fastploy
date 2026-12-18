@@ -38,7 +38,9 @@ const listedInclude = {
     // Why Fastploy can't write the domain's records through its Cloudflare connection, if it can't, and what its
     // grant allows.
     cloudflareConnection: { select: { lastError: true, scopes: true } },
+    // A deleted App's hostnames leave with its deletion's start, as its routes do.
     appDomains: {
+        where: { app: { deletionStatus: null } },
         orderBy: [{ hostname: "asc" }, { pathPrefix: "asc" }],
         select: {
             id: true,

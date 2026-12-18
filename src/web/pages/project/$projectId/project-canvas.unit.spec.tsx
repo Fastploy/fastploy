@@ -5,7 +5,8 @@ import { createTestRouter } from "@/__tests__/router-test.utils";
 import { appContracts } from "@/shared/contracts/app";
 import ProjectCanvas from "./project-canvas";
 
-const mocks = vi.hoisted(() => ({ search: "", overview: vi.fn() }));
+const mocks = vi.hoisted(() => ({ search: "", overview: vi.fn(), toastError: vi.fn() }));
+vi.mock("sonner", () => ({ toast: { error: mocks.toastError } }));
 let routing = createTestRouter();
 vi.mock("@/web/components/breadcrumbs-setter", () => ({ default: () => null }));
 vi.mock("./project-overview", () => ({
@@ -129,8 +130,14 @@ describe("ProjectCanvas", () => {
                 expect.objectContaining({ to: "/project-1/production", search: { view: "list" } }),
             ),
         );
+        // An old link to a deleted App's logs says why it opened the canvas instead.
+        expect(mocks.toastError).toHaveBeenCalledWith("That App isn't here", {
+            id: "app-gone:gone",
+            description: "It was deleted, or it's in another Environment.",
+        });
         cleanup();
         mocks.overview.mockClear();
+        mocks.toastError.mockClear();
         mocks.search = "";
         renderCanvas(canvas({ project: { id: "project-1", name: "Shop", deletionRequested: true } }), testMe(), {
             environmentId: "production",
@@ -139,6 +146,7 @@ describe("ProjectCanvas", () => {
             expect(routing.navigate).toHaveBeenCalledWith(expect.objectContaining({ to: "/projects" })),
         );
         expect(mocks.overview).not.toHaveBeenCalled();
+        expect(mocks.toastError).not.toHaveBeenCalled();
     });
 
     it("reads the canvas again while an App or a Stack is being deleted", async () => {

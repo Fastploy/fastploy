@@ -7,8 +7,12 @@ import { Button } from "@/web/components/ui/button";
 import { StatusBadge } from "@/web/components/ui/status-badge";
 import { useApiQuery } from "@/web/lib/api/use-api";
 import { useDateFormat } from "@/web/lib/hooks/use-date-format";
+import { useDismissed } from "@/web/lib/hooks/use-dismissed";
 
-/** How long an ended restore on another Server stays on the App's Overview: as long as its old copy is offered. */
+/**
+ * How long an ended restore on another Server stays on the App's Overview: as long as its old copy is offered, unless
+ * the person dismisses it sooner.
+ */
 const SHOWN_FOR_MS = 7 * 24 * 3_600_000;
 
 type Recovery = NonNullable<ServerLossModel["recovery"]>;
@@ -78,15 +82,23 @@ function LostServer({
     );
 }
 
-/** `away` while the App's Server is lost. */
+/** Once the restore ended, the person may dismiss it; one under way stays. */
 function RecoveryState({ recovery, away }: { recovery: Recovery; away: boolean }) {
+    const [dismissed, dismiss] = useDismissed(`restore-elsewhere:${recovery.id}`);
+    const ended = recovery.phase === "COMPLETED" || recovery.phase === "FAILED";
+    if (ended && dismissed) return null;
+    return <RecoveryAlert recovery={recovery} away={away} onDismiss={ended ? dismiss : undefined} />;
+}
+
+/** `away` while the App's Server is lost. */
+function RecoveryAlert({ recovery, away, onDismiss }: { recovery: Recovery; away: boolean; onDismiss?: () => void }) {
     const format = useDateFormat();
     const { formatDateTime } = format;
     const unchanged = recovery.phase === "FAILED" && !recovery.swapped;
     const how = recovery.kind === "AUTOMATIC" ? "Automatic restore on another Server" : "Restore on another Server";
     const where = recovery.targetServerName ? ` on ${recovery.targetServerName}` : "";
     return (
-        <Alert variant={recovery.phase === "FAILED" ? "destructive" : "default"}>
+        <Alert variant={recovery.phase === "FAILED" ? "destructive" : "default"} onDismiss={onDismiss}>
             <AlertTitle className="flex items-center gap-2">
                 {how}
                 {where}

@@ -22,6 +22,7 @@ import { useApiMutation } from "@/web/lib/api/use-api";
 import { useConfirmDialog, useInputDialog } from "@/web/lib/states/zustand.states";
 import { Toast } from "@/web/lib/utils/toast.utils";
 import { cn } from "@/web/lib/utils/utils";
+import { monitoringHref } from "@/web/pages/monitoring/use-monitoring-scope";
 import { RemoveServerDialog } from "../compute-dialogs";
 import { CleanupCommand } from "../compute-removal-content";
 import {
@@ -642,7 +643,7 @@ function ServerDetails({
                 <div className="cp-s-actions">
                     {terminal && <OpenTerminalButton computeId={computeId} servers={[terminal]} />}
                     <Button variant="outline" size="sm" asChild>
-                        <Link href="/monitoring">
+                        <Link href={monitoringHref({ computeId, serverName: server.name })}>
                             <ProductIcon.monitoring aria-hidden="true" />
                             Open in Monitoring
                         </Link>

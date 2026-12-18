@@ -67,6 +67,7 @@ describe("AppDeletionService", () => {
         mocks.held.mockResolvedValue(null);
         mocks.schedules.mockResolvedValue([]);
         mocks.findFirst.mockResolvedValue({
+            environment: { computeId: "compute-1" },
             project: { organizationId: "org-1" },
             appVolumes: [],
             backupPolicies: [],
@@ -77,6 +78,7 @@ describe("AppDeletionService", () => {
         mocks.findUnique.mockResolvedValue({
             environmentId: "env-1",
             projectId: "project-1",
+            environment: { computeId: "compute-1" },
             project: { organizationId: "org-1" },
             appVolumes: [],
             backupPolicies: [],
@@ -100,6 +102,7 @@ describe("AppDeletionService", () => {
 
     it("closes a public database's public access as its deletion is asked for, before its last Backup", async () => {
         mocks.findFirst.mockResolvedValue({
+            environment: { computeId: "compute-1" },
             project: { organizationId: "org-1" },
             appVolumes: [],
             backupPolicies: [],
@@ -116,12 +119,21 @@ describe("AppDeletionService", () => {
         expect(mocks.signalCompute).toHaveBeenCalledBefore(mocks.updateMany);
     });
 
+    it("wakes the App's Servers as its deletion is asked for, so their proxies drop its domains at once", async () => {
+        await appDeletionService.deleteById("app-1");
+
+        expect(mocks.signalCompute).toHaveBeenCalledExactlyOnceWith("compute-1");
+        expect(mocks.signalCompute).toHaveBeenCalledBefore(mocks.updateMany);
+        expect(mocks.signalCompute).toHaveBeenCalledBefore(mocks.deleteApp);
+    });
+
     it("leaves a private App's access alone and deletes it even when closing public access fails", async () => {
         await appDeletionService.deleteById("app-1");
         expect(mocks.setPublicState).not.toHaveBeenCalled();
 
         vi.spyOn(console, "warn").mockImplementation(() => undefined);
         mocks.findFirst.mockResolvedValue({
+            environment: { computeId: "compute-1" },
             project: { organizationId: "org-1" },
             appVolumes: [],
             backupPolicies: [],
@@ -193,6 +205,7 @@ describe("AppDeletionService", () => {
 
     it("stops before destructive cleanup when another App consumes owned storage", async () => {
         mocks.findFirst.mockResolvedValueOnce({
+            environment: { computeId: "compute-1" },
             project: { organizationId: "org-1" },
             appVolumes: [{ id: "volume-1" }],
             backupPolicies: [],
@@ -225,6 +238,7 @@ describe("AppDeletionService", () => {
                 environmentId: "env-1",
                 projectId: "project-1",
                 deletionRequestedAt: requestedAt,
+                environment: { computeId: "compute-1" },
                 project: { organizationId: "org-1" },
                 appVolumes: [],
                 backupPolicies: [],
@@ -238,6 +252,7 @@ describe("AppDeletionService", () => {
                 environmentId: "env-1",
                 projectId: "project-1",
                 deletionRequestedAt: requestedAt,
+                environment: { computeId: "compute-1" },
                 project: { organizationId: "org-1" },
                 appVolumes: [],
                 backupPolicies: [],
@@ -335,6 +350,7 @@ describe("AppDeletionService", () => {
                 projectId: "project-1",
                 deletionRequestedAt: requestedAt,
                 deletionSkipsLastBackup: true,
+                environment: { computeId: "compute-1" },
                 project: { organizationId: "org-1" },
                 appVolumes: [],
                 backupPolicies: [],

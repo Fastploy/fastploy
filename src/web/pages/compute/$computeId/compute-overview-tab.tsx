@@ -8,9 +8,11 @@ import {
 import type { OutputOf } from "@/shared/api/client";
 import type { computeContracts } from "@/shared/contracts/app/compute";
 import EmptyState from "@/web/components/custom/empty-state";
+import { AlertDismiss } from "@/web/components/ui/alert";
 import { Button } from "@/web/components/ui/button";
 import { Link } from "@/web/components/ui/link";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/web/components/ui/tooltip";
+import { useDismissed } from "@/web/lib/hooks/use-dismissed";
 import { cn } from "@/web/lib/utils/utils";
 import { failover, type UsageLevels } from "../compute-view.utils";
 import { useServerParam } from "../use-server-param";
@@ -18,11 +20,17 @@ import ComputeServers from "./compute-servers";
 
 type ComputePage = OutputOf<typeof computeContracts.getCompute>;
 
-/** One line over the Servers when failover is missing or used up: what happens, and the way to fix it. */
+/**
+ * One line over the Servers when failover is missing or used up: what happens, and the way to fix it. A Compute of
+ * one Server says "No failover" for good, so the person may dismiss that advice; a Server down always shows.
+ */
 function FailoverNotice({ page }: { page: ComputePage }) {
     const servers = page.servers ?? [];
     const down = servers.filter(({ connected }) => !connected);
+    const [dismissed, dismiss] = useDismissed(`no-failover:${page.compute.id}`);
     if (servers.length !== 1 && down.length === 0) return null;
+    const advice = down.length === 0;
+    if (advice && dismissed) return null;
     const { tone, text, detail } = failover(servers);
     return (
         <div className={cn("cp-notice", tone === "danger" && "danger")}>
@@ -43,6 +51,7 @@ function FailoverNotice({ page }: { page: ComputePage }) {
                     </Link>
                 </Button>
             )}
+            {advice && <AlertDismiss onDismiss={dismiss} />}
         </div>
     );
 }

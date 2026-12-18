@@ -189,7 +189,7 @@ test("an Environment is duplicated with its Apps into a new Environment", async 
     expect(copy.appPorts.map(({ port }) => port)).toEqual([80]);
 });
 
-test("a Project where nothing has deployed is deleted with a plain confirm", async ({ page, freshOwner, db }) => {
+test("a Project without Apps is deleted with a plain confirm", async ({ page, freshOwner, db }) => {
     const compute = await db.compute.create({
         data: { organizationId: freshOwner.organizationId, name: "Main", status: "READY" },
     });
@@ -207,7 +207,7 @@ test("a Project where nothing has deployed is deleted with a plain confirm", asy
     await page.goto("/projects");
     await chooseFromMenu(page, "Open Scratch menu", "Delete Project");
     const dialog = page.getByRole("dialog", { name: "Delete Scratch?" });
-    await expect(dialog.getByText("Nothing has deployed in it yet, so no data is lost.")).toBeVisible();
+    await expect(dialog.getByText("It has no Apps, so no data is lost.")).toBeVisible();
     await expect(dialog.getByRole("textbox")).toHaveCount(0);
     await dialog.getByRole("button", { name: "Delete Project" }).click();
 

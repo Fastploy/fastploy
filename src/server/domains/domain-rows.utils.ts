@@ -100,7 +100,7 @@ export async function domainsPage(organizationId: string) {
         }),
         // Hostnames without a domain are built in: below their Compute's own domain.
         dataAccess.client.appDomain.findMany({
-            where: { domainId: null, app: { project: { organizationId } } },
+            where: { domainId: null, app: { project: { organizationId }, deletionStatus: null } },
             orderBy: [{ hostname: "asc" }, { pathPrefix: "asc" }],
             select: {
                 ...appDomainRowSelect,

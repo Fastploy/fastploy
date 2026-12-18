@@ -187,8 +187,9 @@ export function usagePast(servers: ServerUsage[]): UsagePast[] {
         .map(({ over: _over, ...past }) => past);
 }
 
-/** The line under the title: what is in view, "4 Servers on 2 Compute", or one Compute's Servers. */
-export function scopeLine(servers: Pick<ServerUsage, "computeId">[], computeChosen: boolean) {
+/** The line under the title: what is in view, "4 Servers on 2 Compute", one Compute's Servers, or "1 of 2 Servers". */
+export function scopeLine(servers: Pick<ServerUsage, "computeId">[], computeChosen: boolean, of?: number) {
+    if (of !== undefined && of > servers.length) return `${servers.length} of ${plural(of, "Server")}`;
     if (computeChosen) return plural(servers.length, "Server");
     const computes = new Set(servers.map(({ computeId }) => computeId)).size;
     return `${plural(servers.length, "Server")} on ${computes} Compute`;

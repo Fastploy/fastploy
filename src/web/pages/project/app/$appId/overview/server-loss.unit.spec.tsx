@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createTestApi } from "@/__tests__/api-test-client";
 import { appContracts } from "@/shared/contracts/app";
 import type { ServerLossModel } from "@/shared/model/server-loss.model";
@@ -49,6 +49,7 @@ function show(loss: ServerLossModel, readonly = false, timeZone = "UTC") {
 
 beforeEach(() => {
     api = createTestApi();
+    localStorage.clear();
 });
 afterEach(cleanup);
 
@@ -111,6 +112,30 @@ it("states a relocated database's last replayed commit, and not the estimate it 
         screen.getByText(/Data up to 7 Dec 2026, 14:02:11 UTC; its Backups could not restore the writes after it/),
     ).toBeTruthy();
     expect(screen.queryByText(/The restored data reaches/)).toBeNull();
+});
+
+it("lets the person dismiss an ended restore, which stays dismissed when the App opens again", async () => {
+    show({ ...none, recovery: recovery() });
+    fireEvent.click(await screen.findByRole("button", { name: "Dismiss" }));
+    expect(screen.queryByText("Automatic restore on another Server on server-b")).toBeNull();
+    cleanup();
+    api = createTestApi();
+    show({ ...none, lostServer: { id: "server-a", name: "server-a", lostAt }, refusal: null, recovery: recovery() });
+    expect(await screen.findByText(/server-a was lost at/)).toBeTruthy();
+    expect(screen.queryByText(/Automatic restore on another Server/)).toBeNull();
+    // The next restore is another notice, so it shows.
+    cleanup();
+    show({ ...none, recovery: recovery({ id: "recovery-2" }) });
+    expect(await screen.findByText("Automatic restore on another Server on server-b")).toBeTruthy();
+});
+
+it("offers no Dismiss while a restore is under way", async () => {
+    show({
+        ...none,
+        recovery: recovery({ phase: "RESTORING", lastCommit: null, lastCommitAt: null, completeUntil: null }),
+    });
+    expect(await screen.findByText(/The restored data reaches/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Dismiss" })).toBeNull();
 });
 
 it("states the data a restore expects while it replays", async () => {

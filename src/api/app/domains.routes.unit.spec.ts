@@ -149,7 +149,10 @@ describe("the Domains page on /api/app", () => {
             offerCloudflare: "add",
         });
         expect(mocks.appDomains).toHaveBeenCalledWith(
-            expect.objectContaining({ where: { domainId: null, app: { project: { organizationId: "org-1" } } } }),
+            // A deleted App's hostnames leave the page as its deletion starts.
+            expect.objectContaining({
+                where: { domainId: null, app: { project: { organizationId: "org-1" }, deletionStatus: null } },
+            }),
         );
     });
 

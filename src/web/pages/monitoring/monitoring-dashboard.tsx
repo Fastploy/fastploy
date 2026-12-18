@@ -37,6 +37,7 @@ import { ServersTable } from "./monitoring-servers";
 import { MonitoringEmpty } from "./monitoring-states";
 import { busiestApps, ownVolumes, type VolumeUsage, volumesCount } from "./monitoring-tables.utils";
 import { RefreshNote, useMonitoringRefresh } from "./use-monitoring-refresh";
+import { type MonitoringScope, useMonitoringScope } from "./use-monitoring-scope";
 import { type ServerLine, useServerLines } from "./use-server-lines";
 import { useServerStates } from "./use-server-states";
 
@@ -84,10 +85,13 @@ function RangePicker({ value, onChange }: { value: MetricRange; onChange: (range
 function ScopeSub({
     rows,
     computeChosen,
+    of,
     unreachable,
 }: {
     rows?: ServerRow[];
     computeChosen: boolean;
+    /** How many Servers the Compute has, while one of them is chosen. */
+    of?: number;
     unreachable?: string;
 }) {
     if (!rows) return "\u00a0";
@@ -96,7 +100,7 @@ function ScopeSub({
     if (statuses.length === 0 && rows.length > 0) statuses.push({ text: "No Server near its limits", tone: "ok" });
     return (
         <>
-            <span>{scopeLine(rows, computeChosen)}</span>
+            <span>{scopeLine(rows, computeChosen, of)}</span>
             {statuses.map(({ text, tone }) => (
                 <Fragment key={text}>
                     <span className="sep-dot" />
@@ -130,15 +134,18 @@ function useMonitoringView() {
 type MonitoringView = ReturnType<typeof useMonitoringView>;
 
 /**
- * The range and Compute pickers over the board, the Servers, Apps and Volumes, each reading its own. The pickers
- * show before the Compute list loads, so the page's head keeps its shape; the list only adds choices to them.
+ * The range, Compute and Server pickers over the board, the Servers, Apps and Volumes, each reading its own. The
+ * pickers show before the Compute list loads, so the page's head keeps its shape; the list only adds choices to them.
+ * What they show is in the page's address, so a Server's "Open in Monitoring" opens on that Server.
  */
 export default function MonitoringDashboard() {
     const computes = useApiQuery(monitoringContracts.listMonitoringComputes);
-    const [selection, setSelection] = useState(ALL);
+    const [scope, choose] = useMonitoringScope();
     const [range, setRange] = useState<MetricRange>("1h");
     const view = useMonitoringView();
-    const computeId = selection === ALL ? undefined : selection;
+    // A Compute the address names but the Organization no longer has shows every Compute instead.
+    const known = !computes.data || computes.data.some(({ id }) => id === scope.computeId);
+    const computeId = known ? scope.computeId : undefined;
     const choices = [
         { value: ALL, label: "All" },
         ...(computes.data ?? []).map((compute) => ({ value: compute.id, label: compute.name })),
@@ -146,7 +153,12 @@ export default function MonitoringDashboard() {
     const actions = (
         <>
             <RangePicker value={range} onChange={setRange} />
-            <FilterPicker label="Compute" value={selection} choices={choices} onChange={setSelection} />
+            <FilterPicker
+                label="Compute"
+                value={computeId ?? ALL}
+                choices={choices}
+                onChange={(value) => choose({ computeId: value === ALL ? undefined : value })}
+            />
         </>
     );
     if (computes.error && !computes.data) {
@@ -160,6 +172,8 @@ export default function MonitoringDashboard() {
     return (
         <MonitoringBody
             computeId={computeId}
+            serverName={computeId && scope.serverName}
+            onChoose={choose}
             computeIds={computeId ? [computeId] : computes.data?.map(({ id }) => id)}
             range={range}
             actions={actions}
@@ -196,8 +210,93 @@ function useBoardLines(range: MetricRange, ordered: ServerUsage[] | undefined, v
     return { lines, drawn };
 }
 
+/**
+ * The Server picker: every Server in view, under its Compute's name when they span several. Picking one names its
+ * Compute too, as a Server's name is unique only there; "All" goes back to the Compute's Servers, or to every one.
+ * It shows once there are two Servers to pick between, or one is chosen.
+ */
+function ServerPicker({
+    servers = NO_SERVERS,
+    computeId,
+    serverName,
+    onChoose,
+}: {
+    servers?: ServerUsage[];
+    computeId?: string;
+    serverName?: string;
+    onChoose: (scope: MonitoringScope) => void;
+}) {
+    // One Server alone has nothing to pick between, unless a link chose it.
+    if (servers.length < 2 && !serverName) return null;
+    const byCompute = Map.groupBy(
+        servers.toSorted((a, b) => a.computeName.localeCompare(b.computeName) || a.name.localeCompare(b.name)),
+        ({ computeId }) => computeId,
+    );
+    const choicesOf = (group: ServerUsage[]) =>
+        group.map((server) => ({ value: serverKey(server), label: server.name }));
+    const groups = [...byCompute.entries()].map(([id, group]) => ({
+        id,
+        group: `Compute ${group[0]?.computeName}`,
+        choices: choicesOf(group),
+    }));
+    const all = { value: ALL, label: "All" };
+    return (
+        <FilterPicker
+            label="Server"
+            value={computeId && serverName ? serverKey({ computeId, name: serverName }) : ALL}
+            choices={groups.length > 1 ? [all, ...groups] : [all, ...groups.flatMap(({ choices }) => choices)]}
+            onChange={(value) => {
+                if (value === ALL) return onChoose({ computeId });
+                const server = servers.find((candidate) => serverKey(candidate) === value);
+                if (server) onChoose({ computeId: server.computeId, serverName: server.name });
+            }}
+        />
+    );
+}
+
+/**
+ * The Server chosen, once the Compute's Servers list it; one the Compute no longer has shows them all. Until they
+ * load, the chosen one is read as asked, so the chart doesn't first draw the whole Compute.
+ */
+function chosenServer(servers: ServerUsage[] | undefined, serverName: string | undefined) {
+    if (!serverName || !servers) return serverName;
+    return servers.some(({ name }) => name === serverName) ? serverName : undefined;
+}
+
+/**
+ * The Servers on the board and in the table, only the one chosen when there is one. An empty page waits for the
+ * person's access and the Compute list, and an admin's for the Compute pages, which may list a lost Server: until then
+ * it shows the loading board, never "No Servers yet" first.
+ */
+function useServersInView(
+    servers: ServerUsage[] | undefined,
+    serverName: string | undefined,
+    states: ReturnType<typeof useServerStates>,
+    stat: UsageStat,
+) {
+    const inView = useMemo(
+        () => (serverName ? servers?.filter(({ name }) => name === serverName) : servers),
+        [servers, serverName],
+    );
+    const usage = inView?.length === 0 && !states.settled ? undefined : inView;
+    const ordered = useMemo(() => usage && busiestFirst(usage, stat), [usage, stat]);
+    const rows = useMemo(() => {
+        const all = usage && tableOrder(serverRows(usage, states.known), stat);
+        return serverName ? all?.filter(({ name }) => name === serverName) : all;
+    }, [usage, states.known, stat, serverName]);
+    return { ordered, rows };
+}
+
+/** With one Server chosen: how many the Compute has, and its name for the sections that span them all. */
+function oneOf(servers: ServerUsage[] | undefined, serverName: string | undefined) {
+    if (!serverName || !servers) return undefined;
+    return { of: servers.length, compute: servers[0]?.computeName };
+}
+
 function MonitoringBody({
     computeId,
+    serverName: asked,
+    onChoose,
     computeIds,
     range,
     actions,
@@ -205,6 +304,8 @@ function MonitoringBody({
     view,
 }: {
     computeId?: string;
+    serverName?: string;
+    onChoose: (scope: MonitoringScope) => void;
     computeIds?: string[];
     range: MetricRange;
     actions: ReactNode;
@@ -215,21 +316,31 @@ function MonitoringBody({
     const apps = useMonitoringRefresh(monitoringContracts.getAppUsage, computeId, APPS_REFRESH_MS);
     const volumes = useMonitoringRefresh(monitoringContracts.getVolumeUsage, computeId, APPS_REFRESH_MS);
     const states = useServerStates(computeIds);
-    const summed = useServerMetricSeries(range, computeId);
-    const { stat } = view;
-    // An empty page waits for the person's access and the Compute list, and an admin's for the Compute pages, which
-    // may list a lost Server: until then it shows the loading board, never "No Servers yet" first.
-    const usage = servers.data?.length === 0 && !states.settled ? undefined : servers.data;
-    const ordered = useMemo(() => usage && busiestFirst(usage, stat), [usage, stat]);
-    const rows = useMemo(() => usage && tableOrder(serverRows(usage, states.known), stat), [usage, states.known, stat]);
+    const serverName = chosenServer(servers.data, asked);
+    const summed = useServerMetricSeries(range, computeId, serverName);
+    const { ordered, rows } = useServersInView(servers.data, serverName, states, view.stat);
     const { lines, drawn } = useBoardLines(range, ordered, view);
+    const one = oneOf(servers.data, serverName);
+    const pickers = (
+        <>
+            {actions}
+            <ServerPicker servers={servers.data} computeId={computeId} serverName={serverName} onChoose={onChoose} />
+        </>
+    );
 
     if (rows?.length === 0) return <NothingToMonitor unreachable={unreachable} actions={actions} />;
     return (
         <>
             <MonitoringHead
-                sub={<ScopeSub rows={rows} computeChosen={computeId !== undefined} unreachable={unreachable} />}
-                actions={actions}
+                sub={
+                    <ScopeSub
+                        rows={rows}
+                        computeChosen={computeId !== undefined}
+                        of={one?.of}
+                        unreachable={unreachable}
+                    />
+                }
+                actions={pickers}
             />
             <UsageBoard view={view} range={range} servers={ordered} lines={lines} drawn={drawn} summed={summed} />
             {/* The sections come in together under the board, so none of them pushes another down as it loads. */}
@@ -244,6 +355,7 @@ function MonitoringBody({
                     stale={{ servers: servers.stale || summed.stale, apps: apps.stale, volumes: volumes.stale }}
                     states={states}
                     unreachable={unreachable}
+                    wholeCompute={one?.compute}
                 />
             )}
         </>
@@ -315,7 +427,10 @@ function UsageBoard({
     );
 }
 
-/** The Servers, Apps and Volumes in view, each table with the Compute column only when they span several. */
+/**
+ * The Servers, Apps and Volumes in view, each table with the Compute column only when they span several. With one
+ * Server chosen, `wholeCompute` names its Compute: an App's Replicas and Volumes are the Compute's, not one Server's.
+ */
 function MonitoringSections({
     rows,
     lines,
@@ -326,6 +441,7 @@ function MonitoringSections({
     stale,
     states,
     unreachable,
+    wholeCompute,
 }: {
     rows: ServerRow[];
     lines: ServerLine[];
@@ -336,8 +452,10 @@ function MonitoringSections({
     stale: { servers: boolean; apps: boolean; volumes: boolean };
     states: { shown: boolean; loaded: boolean };
     unreachable?: string;
+    wholeCompute?: string;
 }) {
     const { stat, open, toggles } = view;
+    const across = wholeCompute && `every Server of ${wholeCompute}`;
     const severalComputes = new Set(rows.map(({ computeId }) => computeId)).size > 1;
     const count = serverRowsFold(rows.length) ? `${rows.length} · ${busiestWords(stat)}` : `${rows.length}`;
     return (
@@ -370,6 +488,7 @@ function MonitoringSections({
                 stale={stale.apps}
                 severalComputes={severalComputes}
                 unreachable={unreachable}
+                across={across}
                 open={open.apps}
                 onToggle={toggles.apps}
             />
@@ -377,6 +496,7 @@ function MonitoringSections({
                 volumes={ownVolumes(volumes)}
                 stale={stale.volumes}
                 severalComputes={severalComputes}
+                across={across}
                 open={open.volumes}
                 onToggle={toggles.volumes}
             />
@@ -386,11 +506,18 @@ function MonitoringSections({
 
 type SectionFold = { open: boolean; onToggle: () => void };
 
+/** The count by a section's title, then the Servers it spans when they are more than the one chosen. */
+function SectionCount({ count, across }: { count?: string; across?: string }) {
+    const words = [count, across].filter(Boolean).join(" · ");
+    return words ? <span className="count">{words}</span> : null;
+}
+
 function AppsSection({
     apps,
     stale,
     severalComputes,
     unreachable,
+    across,
     open,
     onToggle,
 }: {
@@ -398,12 +525,13 @@ function AppsSection({
     stale: boolean;
     severalComputes: boolean;
     unreachable?: string;
+    across?: string;
 } & SectionFold) {
     return (
         <section className="section" aria-labelledby="monitoring-apps">
             <div className="section-head">
                 <h2 id="monitoring-apps">Apps</h2>
-                {apps.length > 0 && <span className="count">{apps.length} · busiest first</span>}
+                <SectionCount count={apps.length > 0 ? `${apps.length} · busiest first` : undefined} across={across} />
                 <div className="actions">
                     <RefreshNote stale={stale} />
                 </div>
@@ -426,18 +554,20 @@ function VolumesSection({
     volumes,
     stale,
     severalComputes,
+    across,
     open,
     onToggle,
 }: {
     volumes: VolumeUsage[];
     stale: boolean;
     severalComputes: boolean;
+    across?: string;
 } & SectionFold) {
     return (
         <section className="section" aria-labelledby="monitoring-volumes">
             <div className="section-head">
                 <h2 id="monitoring-volumes">Volumes</h2>
-                {volumesCount(volumes) && <span className="count">{volumesCount(volumes)}</span>}
+                <SectionCount count={volumesCount(volumes)} across={across} />
                 <div className="actions">
                     <RefreshNote stale={stale} />
                 </div>

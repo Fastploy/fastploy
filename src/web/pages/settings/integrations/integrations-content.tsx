@@ -1,5 +1,5 @@
 import { IconGitBranch as GitIcon } from "@tabler/icons-react";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import type { OutputOf } from "@/shared/api/client";
 import type { appContracts } from "@/shared/contracts/app";
 import {
@@ -26,7 +26,7 @@ import {
     DropdownMenuItem,
     DropdownMenuTrigger,
 } from "@/web/components/ui/dropdown-menu";
-import { useSearchParams } from "@/web/lib/hooks/use-search-params";
+import { useRemoveSearchParam, useSearchParams } from "@/web/lib/hooks/use-search-params";
 import { SetSection } from "../settings-parts";
 import CloudflareCard, { CloudflareCardLoading } from "./cloudflare-card";
 import { GitConnectionDialog } from "./git-connections/git-connection-dialog";
@@ -149,23 +149,35 @@ function ConnectOutcomes() {
     return (
         <div className="st-outcome flex flex-col gap-2">
             {githubOutcome && githubOutcome !== "connected" && (
-                <Alert variant={githubOutcome === "requested" ? "default" : "destructive"}>
-                    <AlertDescription>{githubConnectMessages[githubOutcome]}</AlertDescription>
-                </Alert>
+                <ConnectOutcome param="github" destructive={githubOutcome !== "requested"}>
+                    {githubConnectMessages[githubOutcome]}
+                </ConnectOutcome>
             )}
-
             {cloudflareOutcome && cloudflareOutcome !== "connected" && (
-                <Alert variant="destructive">
-                    <AlertDescription>{cloudflareConnectMessages[cloudflareOutcome]}</AlertDescription>
-                </Alert>
+                <ConnectOutcome param="cloudflare">{cloudflareConnectMessages[cloudflareOutcome]}</ConnectOutcome>
             )}
-
             {zeeliVaultOutcome && zeeliVaultOutcome !== "connected" && (
-                <Alert variant="destructive">
-                    <AlertDescription>{zeeliVaultConnectMessages[zeeliVaultOutcome]}</AlertDescription>
-                </Alert>
+                <ConnectOutcome param="zeeliVault">{zeeliVaultConnectMessages[zeeliVaultOutcome]}</ConnectOutcome>
             )}
         </div>
+    );
+}
+
+/** One attempt's outcome; dismissing it takes its word off the address, so a reload doesn't bring it back. */
+function ConnectOutcome({
+    param,
+    destructive = true,
+    children,
+}: {
+    param: string;
+    destructive?: boolean;
+    children: ReactNode;
+}) {
+    const dismiss = useRemoveSearchParam(param);
+    return (
+        <Alert variant={destructive ? "destructive" : "default"} onDismiss={dismiss}>
+            <AlertDescription>{children}</AlertDescription>
+        </Alert>
     );
 }
 

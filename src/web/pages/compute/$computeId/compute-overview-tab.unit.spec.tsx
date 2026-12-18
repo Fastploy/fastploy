@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { createTestRouter } from "@/__tests__/router-test.utils";
 import type { OutputOf } from "@/shared/api/client";
 import type { computeContracts } from "@/shared/contracts/app/compute";
@@ -73,6 +73,7 @@ function renderTab(answer: ComputePage) {
     );
 }
 
+beforeEach(() => localStorage.clear());
 afterEach(cleanup);
 
 it("lists the Servers and says how many it survives losing under them", async () => {
@@ -90,10 +91,22 @@ it("says a single Server has no failover, with the way to add one", async () => 
     );
 });
 
+it("lets the person dismiss the advice for a Compute of one Server, which stays dismissed", async () => {
+    renderTab(page({ servers: [server("fra-1")] }));
+    fireEvent.click(await screen.findByRole("button", { name: "Dismiss" }));
+    expect(screen.queryByText("No failover")).toBeNull();
+    cleanup();
+    renderTab(page({ servers: [server("fra-1")] }));
+    expect(await screen.findByText("Servers: fra-1")).toBeTruthy();
+    expect(screen.queryByText("No failover")).toBeNull();
+});
+
 it("says failover is used up while a Server is down", async () => {
     renderTab(page({ servers: [server("fra-1"), server("fra-2", false)] }));
     expect(await screen.findByText("Failover used up until fra-2 is back")).toBeTruthy();
     expect(screen.getByText(/^Failover used up until fra-2 is back: Their Replicas are replaced/)).toBeTruthy();
+    // A Server down is not advice to put away: it shows until the Server is back.
+    expect(screen.queryByRole("button", { name: "Dismiss" })).toBeNull();
 });
 
 it("says a Compute being removed, which answers without its Servers, is being removed", async () => {

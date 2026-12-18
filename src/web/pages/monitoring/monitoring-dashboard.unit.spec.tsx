@@ -63,6 +63,8 @@ type Answers = {
     markers?: unknown[];
     /** What each Compute page lists; by default each Server in `servers`, online. */
     computePages?: (computeId: string) => unknown;
+    /** Where the page opens; Monitoring by default. */
+    url?: string;
 };
 
 function renderDashboard({
@@ -80,10 +82,11 @@ function renderDashboard({
     computePages,
     me,
     markers = [],
+    url = "/monitoring",
 }: Answers = {}) {
     const api = createTestApi();
-    const routing = createTestRouter("/monitoring");
-    const series = vi.fn(({ query }: { query: { range: string; serverName?: string } }) => ({
+    const routing = createTestRouter(url);
+    const series = vi.fn(({ query }: { query: { range: string; computeId?: string; serverName?: string } }) => ({
         points,
         markers: query.serverName ? [] : markers,
     }));
@@ -126,7 +129,7 @@ function renderDashboard({
         </routing.wrapper>
     );
     render(<MonitoringDashboard />, { wrapper });
-    return { api, series, serverUsage };
+    return { api, series, serverUsage, routing };
 }
 
 beforeEach(() => {
@@ -224,6 +227,48 @@ describe("MonitoringDashboard", () => {
         const scopes = serverUsage.mock.calls.map(([received]) => received.query);
         expect(scopes).toContainEqual({ computeId: "compute-2" });
         expect((await screen.findByRole("table", { name: "Servers" })).classList.contains("one-compute")).toBe(true);
+    });
+
+    it("shows one Server once it is picked, and keeps the choice in the page's address", async () => {
+        Element.prototype.scrollIntoView = vi.fn();
+        const servers = [testServer("fsn-1", { cpuUsage: 6 }), testServer("fsn-2")];
+        const { series, routing } = renderDashboard({
+            servers,
+            computes: [{ id: "compute-1", name: "fsn-1", status: "READY" }],
+        });
+        await screen.findByRole("heading", { name: "Servers" });
+        fireEvent.keyDown(screen.getByRole("combobox", { name: "Server: All" }), { key: "ArrowDown" });
+        fireEvent.keyDown(await screen.findByRole("option", { name: "fsn-2" }), { key: "Enter" });
+        await screen.findByRole("combobox", { name: "Server: fsn-2" });
+        // A Compute named as its first Server is still told apart: each picker says what it picks.
+        expect(screen.getByRole("combobox", { name: "Compute: fsn-1" })).toBeTruthy();
+        expect(routing.path()).toBe("/monitoring?compute=compute-1&server=fsn-2");
+        await act(() => Promise.resolve());
+        expect(series.mock.calls.map(([received]) => received.query)).toContainEqual({
+            range: "1h",
+            computeId: "compute-1",
+            serverName: "fsn-2",
+        });
+        const table = await screen.findByRole("table", { name: "Servers" });
+        expect(within(table).queryByText("fsn-1")).toBeNull();
+        expect(within(table).getByText("fsn-2")).toBeTruthy();
+        expect(screen.getByText("1 of 2 Servers")).toBeTruthy();
+        // An App's Replicas and Volumes are the Compute's, so those sections say they span all its Servers.
+        expect(screen.getByText("2 · busiest first · every Server of Falkenstein")).toBeTruthy();
+    });
+
+    it("opens on the Server a link names, as a Server's Open in Monitoring does", async () => {
+        const { series } = renderDashboard({ url: "/monitoring?compute=compute-2&server=fsn-2" });
+        expect(await screen.findByRole("combobox", { name: "Compute: Office" })).toBeTruthy();
+        expect(await screen.findByRole("combobox", { name: "Server: fsn-2" })).toBeTruthy();
+        expect(series.mock.calls[0]?.[0].query).toEqual({ range: "1h", computeId: "compute-2", serverName: "fsn-2" });
+    });
+
+    it("shows the whole Compute when the Server a link names is gone", async () => {
+        renderDashboard({ url: "/monitoring?compute=compute-1&server=gone-1" });
+        const table = await screen.findByRole("table", { name: "Servers" });
+        expect(within(table).getByText("fsn-1")).toBeTruthy();
+        expect(screen.queryByRole("combobox", { name: "Server: gone-1" })).toBeNull();
     });
 
     it("folds a long Servers list behind one button", async () => {

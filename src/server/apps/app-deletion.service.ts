@@ -39,6 +39,7 @@ const deletionResources = {
     deletionRequestedAt: true,
     deletionSkipsLastBackup: true,
     publicDomain: true,
+    environment: { select: { computeId: true } },
     project: { select: { organizationId: true } },
     appVolumes: { select: { id: true } },
     backupPolicies: {
@@ -101,8 +102,10 @@ class AppDeletionService {
         });
         // Its Alerts end with it: whoever heard of them hears they are resolved.
         await alertService.resolveForDeletedApp(appId);
-        // Deleting means gone from the internet at once, though its last Backup still reads it from inside.
+        // Deleting means gone from the internet at once, though its last Backup still reads it from inside: the
+        // Servers' next proxy document leaves out the App's domains, and its public database's port closes.
         if (app.publicDomain) await this.closePublicAccess(appId);
+        await signalCompute(app.environment.computeId);
         await this.refreshPages(appId);
         await this.reconcile(appId);
     }
@@ -110,9 +113,8 @@ class AppDeletionService {
     /** Its rows take the routes with them in the end, so a failure here leaves the deletion to finish the job. */
     private async closePublicAccess(appId: string) {
         try {
-            const { computeId } = await publicDatabaseService.setPublicState(appId, false);
+            await publicDatabaseService.setPublicState(appId, false);
             await publicDatabaseService.apply(await appService.getExtendedForExecution(appId));
-            await signalCompute(computeId);
         } catch (error) {
             console.warn(`[Deletion] App ${appId} stays public until its deletion ends.`, error);
         }
