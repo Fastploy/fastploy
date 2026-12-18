@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.90.4](https://github.com/Fastploy/fastploy/compare/v0.90.3...v0.90.4) (2026-12-18)
+
+### Bug Fixes
+
+* **ui:** QA Dec 18: a Server filter on Monitoring, dismissible notices, deleted Apps leave at once ([#176](https://github.com/Fastploy/fastploy/issues/176)) ([fd682c1](https://github.com/Fastploy/fastploy/commit/fd682c1386423dae51b554c91fc59d90e2d49340))
+
 ## [0.90.3](https://github.com/Fastploy/fastploy/compare/v0.90.2...v0.90.3) (2026-12-18)
 
 ### Bug Fixes
