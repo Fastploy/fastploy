@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.90.3](https://github.com/Fastploy/fastploy/compare/v0.90.2...v0.90.3) (2026-12-18)
+
+### Bug Fixes
+
+* **ui:** QA v0.90.2: Security findings' Server names, deleted Backups, one branch, Alert level on Monitoring ([#175](https://github.com/Fastploy/fastploy/issues/175)) ([7e04304](https://github.com/Fastploy/fastploy/commit/7e0430469c49a7c5af655725aee8f0fc44a4b3f3))
+
 ## [0.90.2](https://github.com/Fastploy/fastploy/compare/v0.90.1...v0.90.2) (2026-12-18)
 
 ### Bug Fixes
