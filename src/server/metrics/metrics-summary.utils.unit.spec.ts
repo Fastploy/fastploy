@@ -131,7 +131,7 @@ describe("findings", () => {
             [
                 "cpu",
                 "warn",
-                "CPU averaged 95% of its 0.5 cores limit per Replica, so requests wait for CPU. Raise resources.cpuLimit or add Replicas.",
+                "CPU averaged 95% of its 0.5 CPU limit per Replica, so requests wait for CPU. Raise resources.cpuLimit or add Replicas.",
             ],
             [
                 "restarts",
@@ -154,7 +154,7 @@ describe("findings", () => {
             {
                 kind: "cpu",
                 level: "info",
-                message: "CPU reached 92% of its 0.5 cores limit per Replica at its busiest, and averaged 20%.",
+                message: "CPU reached 92% of its 0.5 CPU limit per Replica at its busiest, and averaged 20%.",
             },
             {
                 kind: "coverage",
@@ -189,7 +189,7 @@ describe("deploymentChanges", () => {
             ["warn", "After the deploy of abc1234, the 95th percentile response time went from 100 ms to 900 ms."],
             ["warn", "After the deploy of abc1234, the share of requests failing with 5xx went from 0% to 4%."],
             ["warn", "After the deploy of abc1234, average memory went from 200 MB to 300 MB."],
-            ["warn", "After the deploy of abc1234, average CPU went from 0.1 cores to 0.2 cores."],
+            ["warn", "After the deploy of abc1234, average CPU went from 0.1 CPU to 0.2 CPU."],
             ["warn", "After the deploy of abc1234, restarts went from 0 to 2."],
         ]);
         expect(deploymentChanges(after, before, label, levels).map(({ level }) => level)).toEqual(["info", "info"]);

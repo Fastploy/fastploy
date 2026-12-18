@@ -11,13 +11,12 @@ import { appDomainStatusZodModel } from "@/shared/model/app-domain.model";
 import type { AppExtendedModel } from "@/shared/model/app-extended.model";
 import { cloudflareCovers } from "@/shared/model/domain.model";
 import { CollectionCard } from "@/web/components/custom/collection-card";
-import { DataTableHeader } from "@/web/components/custom/data-table-header";
+import { ProductIcon } from "@/web/components/custom/product-icons";
 import { CloudflareLogo } from "@/web/components/custom/provider-logos";
 import { Button } from "@/web/components/ui/button";
 import { HelpHint } from "@/web/components/ui/help-hint";
 import { StatusBadge } from "@/web/components/ui/status-badge";
 import { Switch } from "@/web/components/ui/switch";
-import { Table, TableBody, TableCell, TableRow } from "@/web/components/ui/table";
 import { useApiMutation } from "@/web/lib/api/use-api";
 import { useConfirmDialog } from "@/web/lib/states/zustand.states";
 import { Actions } from "@/web/lib/utils/actions.utils";
@@ -73,50 +72,35 @@ export default function AppDomainsList({ app, readonly }: { app: AppExtendedMode
                 )
             }
         >
-            <Table>
-                <DataTableHeader
-                    columns={[
-                        "Domain",
-                        { label: "Port", className: "w-[90px]" },
-                        { label: "Status", className: "w-[180px]" },
-                        ...(readonly ? [] : [{ label: "Actions", srOnly: true, className: "w-[100px]" }]),
-                    ]}
-                />
-                <TableBody>
-                    {app.domains.map((appDomain) => (
-                        <TableRow key={appDomain.id}>
-                            <TableCell className="min-w-0">
-                                <AppDomainAddress appDomain={appDomain} readonly={readonly} />
-                            </TableCell>
-                            <TableCell className="font-mono text-copy-13 text-muted-foreground">
-                                {appDomain.port}
-                            </TableCell>
-                            <TableCell>
-                                <AppDomainStatusBadge appDomain={appDomain} />
-                            </TableCell>
-                            {!readonly && (
-                                <TableCell>
-                                    <div className="flex gap-1">
-                                        <DomainEditDialog appId={app.id} appDomain={appDomain} ports={ports}>
-                                            <Button variant="ghost" size="icon" aria-label="Edit domain">
-                                                <EditIcon />
-                                            </Button>
-                                        </DomainEditDialog>
-                                        <Button
-                                            variant="ghost"
-                                            size="icon"
-                                            aria-label="Remove domain"
-                                            onClick={Actions.handler(() => remove(appDomain))}
-                                        >
-                                            <TrashIcon />
-                                        </Button>
-                                    </div>
-                                </TableCell>
-                            )}
-                        </TableRow>
-                    ))}
-                </TableBody>
-            </Table>
+            <ul className="list-group" aria-label="Domains">
+                {app.domains.map((appDomain) => (
+                    <li key={appDomain.id} className="row items-start">
+                        {appDomain.domainId === null ? (
+                            <GenerateIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+                        ) : (
+                            <ProductIcon.domain aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+                        )}
+                        <AppDomainAddress appDomain={appDomain} readonly={readonly} />
+                        {!readonly && (
+                            <div className="flex shrink-0 gap-1">
+                                <DomainEditDialog appId={app.id} appDomain={appDomain} ports={ports}>
+                                    <Button variant="ghost" size="icon-sm" aria-label="Edit domain">
+                                        <EditIcon />
+                                    </Button>
+                                </DomainEditDialog>
+                                <Button
+                                    variant="ghost"
+                                    size="icon-sm"
+                                    aria-label="Remove domain"
+                                    onClick={Actions.handler(() => remove(appDomain))}
+                                >
+                                    <TrashIcon />
+                                </Button>
+                            </div>
+                        )}
+                    </li>
+                ))}
+            </ul>
         </CollectionCard>
     );
 }
@@ -150,7 +134,7 @@ function AppDomainAddress({ appDomain, readonly }: { appDomain: AppDomain; reado
         status === "ISSUING_CERTIFICATE" ||
         (status === "PENDING_DNS" && !!appDomain.domainId);
     return (
-        <div className="flex min-w-0 flex-col gap-2">
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
             <span className="flex min-w-0 items-center gap-2">
                 {status === "ACTIVE" ? (
                     <a
@@ -170,6 +154,7 @@ function AppDomainAddress({ appDomain, readonly }: { appDomain: AppDomain; reado
                     </span>
                 )}
             </span>
+            <AppDomainState appDomain={appDomain} />
             {appDomain.domain?.cloudflareZoneId && (
                 <CloudflareProxy
                     appDomain={appDomain}
@@ -231,6 +216,18 @@ function CloudflareProxy({
                     ? "Through Cloudflare, uploads over 100 MB and responses slower than 2 minutes fail."
                     : "Cloudflare's free certificate covers one level below the zone, so this domain stays direct."}
             </HelpHint>
+        </span>
+    );
+}
+
+/** Under the address: Live, or where it stands with Check again, then its port, and Generated for the generated one. */
+function AppDomainState({ appDomain }: { appDomain: AppDomain }) {
+    const live = appDomain.status === "ACTIVE";
+    return (
+        <span className="flex min-w-0 flex-wrap items-center gap-x-1 gap-y-1 text-copy-12 text-muted-foreground">
+            {live ? <span>Live</span> : <AppDomainStatusBadge appDomain={appDomain} />}
+            <span>· port {appDomain.port}</span>
+            {appDomain.domainId === null && <span>· Generated</span>}
         </span>
     );
 }

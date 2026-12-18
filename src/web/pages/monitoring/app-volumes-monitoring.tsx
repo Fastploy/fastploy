@@ -1,6 +1,6 @@
 import { IconArrowRight } from "@tabler/icons-react";
 import { memo } from "react";
-import { formatMetricBytes } from "@/shared/format/number";
+import { formatBytes } from "@/shared/format/number";
 import { appPath } from "@/shared/utils/dashboard-paths.utils";
 import { Link } from "@/web/components/ui/link";
 import { cn } from "@/web/lib/utils/utils";
@@ -47,7 +47,9 @@ export const VolumesTable = memo(function VolumesTable({
                         return (
                             <tr key={volume.volumeId}>
                                 <td className="soft c-compute">
-                                    <span className="truncate">{volume.computeName}</span>
+                                    <span className="truncate" title={`Compute ${volume.computeName}`}>
+                                        {volume.computeName}
+                                    </span>
                                 </td>
                                 <td className="c-project">{volume.projectName}</td>
                                 <td className="c-app">{volume.appName}</td>
@@ -57,8 +59,7 @@ export const VolumesTable = memo(function VolumesTable({
                                         {/* Volumes take the disk's levels: both fill the same way. */}
                                         <ShareMeter share={share} tone={shareTone(share, "disk")} />
                                         <span className="tnum">
-                                            {formatMetricBytes(volume.usedBytes)} of{" "}
-                                            {formatMetricBytes(volume.capacityBytes)}
+                                            {formatBytes(volume.usedBytes)} of {formatBytes(volume.capacityBytes)}
                                         </span>
                                     </div>
                                 </td>

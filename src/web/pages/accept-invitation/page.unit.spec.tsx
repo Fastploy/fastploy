@@ -17,6 +17,10 @@ import AcceptInvitationPage from "./page";
 const invitation = (overrides: Record<string, unknown> = {}) => ({
     email: "ada@example.com",
     organizationName: "Acme",
+    invitedBy: "Olivia Owner",
+    role: "Member",
+    members: 4,
+    projects: 1,
     expired: false,
     ...overrides,
 });
@@ -62,6 +66,10 @@ it("names the inviting Organization and lets the invited person accept", async (
     renderPage("inv-1");
     expect(await screen.findByText("accept inv-1")).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Join Acme" })).toBeTruthy();
+    expect(
+        screen.getByText("Olivia Owner invited you to collaborate on Acme's Projects, Compute, and Deployments."),
+    ).toBeTruthy();
+    expect(screen.getByText("Role: Member · 4 teammates · 1 Project")).toBeTruthy();
     expect(api.calls.find(({ contract }) => contract === appContracts.getInvitation)?.query).toEqual({ id: "inv-1" });
 });
 
@@ -74,7 +82,9 @@ it("sends a signed-out person to sign in or sign up and come back", async () => 
     expect(screen.getByRole("link", { name: "Create account" }).getAttribute("href")).toBe(
         `/auth?tab=signup&callbackURL=${back}`,
     );
-    expect(screen.getByText("ada@example.com")).toBeTruthy();
+    expect(screen.getByText("ada@example.com").closest("p")?.textContent).toBe(
+        "Olivia Owner invited ada@example.com to join Acme as a Member. Sign in or create an account to accept.",
+    );
 });
 
 it("offers someone signed in to another account a way to switch", async () => {
@@ -89,12 +99,23 @@ it("offers someone signed in to another account a way to switch", async () => {
     expect(screen.queryByText("accept inv-3")).toBeNull();
 });
 
-it("says an expired invitation needs resending", async () => {
-    api.answer(appContracts.getInvitation, invitation({ expired: true }));
+it("names a teammate for an inviter without a name", async () => {
+    api.answer(appContracts.getInvitation, invitation({ invitedBy: null }));
+    renderPage("inv-6");
+    expect(
+        await screen.findByText("A teammate invited you to collaborate on Acme's Projects, Compute, and Deployments."),
+    ).toBeTruthy();
+});
+
+it("says an expired invitation needs resending, from nothing but that it expired", async () => {
+    api.answer(appContracts.getInvitation, { expired: true });
     renderPage("inv-4");
     expect(
-        await screen.findByText("This invitation has expired. Ask an admin of Acme to send a new one."),
+        await screen.findByText(
+            "This invitation link is no longer valid or has already been used. Ask an admin to send a new invitation.",
+        ),
     ).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Invitation expired" })).toBeTruthy();
     expect(screen.queryByText("accept inv-4")).toBeNull();
 });
 

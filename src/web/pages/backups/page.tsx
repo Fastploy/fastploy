@@ -104,7 +104,10 @@ function BackupsHead({ title, description, actions }: { title: string; descripti
     );
 }
 
-/** The line under the title: when the last Backup was, how many schedules, and the failures among those listed. */
+/**
+ * The line under the title: when the last Backup was, how many schedules run and how many are kept from deleted Apps,
+ * as the list groups them, and the failures among those listed.
+ */
 function BackupsSummary({ rows }: { rows: BackupPolicyRow[] }) {
     const { formatDateTime } = useDateFormat();
     const latest = rows
@@ -113,6 +116,7 @@ function BackupsSummary({ rows }: { rows: BackupPolicyRow[] }) {
         .sort()
         .at(-1);
     const live = rows.filter(({ keptUntil }) => !keptUntil).length;
+    const kept = rows.length - live;
     const { failed, total } = recentFailures(rows);
     const newest = failed[0];
     return (
@@ -127,6 +131,7 @@ function BackupsSummary({ rows }: { rows: BackupPolicyRow[] }) {
                 )}
             </span>
             <span>{live === 1 ? "1 schedule" : `${live} schedules`}</span>
+            {kept > 0 && <span>{kept} kept from deleted Apps</span>}
             {newest && (
                 <Tooltip>
                     <TooltipTrigger asChild>

@@ -751,6 +751,12 @@
         text-rendering: geometricPrecision;
         font-feature-settings: "ss01", "cv11";
     }
+    /* The design's headings (ui.css) draw a hair tighter than the copy under them. */
+    h1,
+    h2,
+    h3 {
+        letter-spacing: -0.01em;
+    }
     ::selection {
         background: var(--accent-soft);
     }
@@ -815,7 +821,7 @@
  * exactly this tall, so the filter docks against its border and nothing scrolls into view between the two.
  */
 .canvas-panel-scroll {
-    --settings-sticky-top: 2.5rem;
+    --settings-sticky-top: 2.8125rem;
 }
 
 /* The sticky filter spans the panel's padding so scrolled content never shows beside or above it. */
@@ -833,9 +839,15 @@
     height: var(--settings-sticky-top);
     margin-inline: calc(-1 * var(--sp-gutter));
     padding-inline: var(--sp-gutter);
-    padding-top: 0.25rem;
+    padding-bottom: 0.75rem;
     border-bottom: 1px solid var(--line);
     background: var(--sheet);
+    /* The panel body's own top padding, as the design spaces the first section under the tab bar. */
+    margin-block-end: 1.25rem;
+}
+/* The tab bar's margin is the whole gap, also where a full-height tab lays the panel out as a column. */
+.canvas-panel-scroll [data-app-tabs-nav] ~ [role="tabpanel"] {
+    margin-top: 0;
 }
 
 /* Inside a settings section, cards read as flat subsections under the section's rail. */
@@ -872,6 +884,12 @@
 /* The card's description then sits under the section title, as the section's own would. */
 [data-merge-heading] [data-settings-heading] + [data-slot="card"] > [data-slot="card-header"] {
     margin-top: -1.375rem;
+}
+
+/* The App panel's denser rail and a subsection leave less room under their title, so the description rises less. */
+[data-merge-heading] > [data-settings-heading] + [data-slot="card"] > [data-slot="card-header"],
+[data-merge-heading][data-compact] [data-settings-heading] + [data-slot="card"] > [data-slot="card-header"] {
+    margin-top: -0.75rem;
 }
 
 /*

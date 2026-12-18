@@ -34,9 +34,9 @@ function useSettled(value: string, delayMs: number) {
 }
 
 /**
- * What the search route offers: the Projects and Apps once per opening, and the App domains, commits and Domains for
- * the search once typing pauses, so a keystroke never sends every Project and App again. `searching` is true until
- * the search's own answer is in.
+ * What the search route offers: the Projects, Apps and Stacks once per opening, and the App domains, commits and
+ * Domains for the search once typing pauses, so a keystroke never sends every Project and App again. `searching` is
+ * true until the search's own answer is in.
  */
 function usePaletteMatches(isOpen: boolean, search: string) {
     const query = useSettled(search.trim(), SEARCH_DELAY_MS);
@@ -51,6 +51,7 @@ function usePaletteMatches(isOpen: boolean, search: string) {
         matches: {
             projects: resting.data?.projects ?? [],
             apps: resting.data?.apps ?? [],
+            stacks: resting.data?.stacks ?? [],
             appDomains: searched?.appDomains ?? [],
             commits: searched?.commits ?? [],
             domains: searched?.domains ?? [],
@@ -75,6 +76,12 @@ export default function CommandPaletteDialog() {
     const deployApp = useDeployApp();
     const isDeploying = (appId: string) => isDeploymentActive(appStatus.get(appId)?.deploymentStatus);
     const groups = permissions ? listCommands({ permissions, pathname, search, matches, isDeploying }) : [];
+    // The keyboard starts on the first command that can run, also once the Apps and Projects arrive above the pages,
+    // and stays where the person moved it until that command changes: cmdk does not skip a disabled value it is given.
+    const first =
+        groups.flatMap((group) => group.commands).find((command) => command.unavailable === undefined)?.id ?? "";
+    const [moved, setMoved] = useState({ first, value: first });
+    const active = moved.first === first ? moved.value : first;
 
     const openChange = (open: boolean) => {
         setOpen(open);
@@ -98,6 +105,8 @@ export default function CommandPaletteDialog() {
             title="Search or jump"
             shouldFilter={false}
             footer={<PaletteFoot />}
+            value={active}
+            onValueChange={(value) => setMoved({ first, value })}
         >
             <CommandInput
                 placeholder="Search Apps, Projects, pages and actions"
@@ -105,7 +114,7 @@ export default function CommandPaletteDialog() {
                 onValueChange={setSearch}
                 trailing={<Kbd>esc</Kbd>}
             />
-            <CommandList className="palette-list">
+            <CommandList className="palette-list max-h-[380px]">
                 <CommandEmpty>{searching ? "Searching…" : "No results found."}</CommandEmpty>
                 {/* Headings, not separators, divide the groups: a listbox holds only groups and options. */}
                 {groups.map((group) => (
@@ -161,13 +170,14 @@ function PaletteItem({
             value={command.id}
             onSelect={onSelect}
             disabled={command.unavailable !== undefined}
-            // Keeps the detail apart from the label in the name: "api, Storefront · Production".
-            aria-label={detail ? `${command.label}, ${detail}` : undefined}
             aria-describedby={shortcut ? shortcutId : undefined}
         >
-            <command.icon />
-            <span className="truncate">{command.label}</span>
-            {detail && <span className="meta ml-auto truncate">{detail}</span>}
+            <span className="mark sm">
+                <command.icon />
+            </span>
+            {/* The name is what the row shows, its label then its detail: "api Storefront · Production". */}
+            <span className="truncate">{command.label}</span>{" "}
+            {detail && <span className="truncate text-copy-12 text-ink-3">{detail}</span>}
             {shortcut && (
                 <>
                     {/* Read as the item's description rather than its name, so the name stays the destination. */}

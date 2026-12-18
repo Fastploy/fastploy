@@ -62,6 +62,13 @@ export const fileStackWorkspaceZodModel = z.object({
             appId: z.string(),
             appName: z.string(),
             appType: z.string(),
+            /** Its first domain; none for a private App. */
+            hostname: z.string().nullable(),
+            /** The image it runs, for a database's engine version. */
+            image: z.string().nullable(),
+            /** The commit its running Deployment was built from. */
+            runningCommit: z.string().nullable(),
+            volumes: z.array(z.object({ id: z.string(), name: z.string(), size: z.number() })),
             managedFields: z.array(z.string()),
             /** Managed fields saved in the dashboard since the file last applied ("Differs from fastploy.yaml"). */
             overriddenFields: z.array(z.string()).optional(),

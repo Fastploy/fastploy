@@ -242,6 +242,13 @@ const routeTree = rootRoute.addChildren([
                 : [readPages(api.listDeployments, { query: { limit: LOAD_MORE_STEP } }), read(api.listProjects)]),
         ],
     ),
+    pageRoute(
+        root,
+        "deployments/$deploymentId",
+        () => import("./pages/deployments/$deploymentId/page"),
+        ({ params }) => [read(api.getDeployment, { params })],
+        { fullPanel: true },
+    ),
     pageRoute(root, "dev/gallery", () => import("./pages/dev/gallery/page")),
     pageRoute(root, "dev/reference/$screen", () => import("./pages/dev/reference/$screen/page")),
     pageRoute(root, "device", () => import("./pages/device/page"), undefined, alone),

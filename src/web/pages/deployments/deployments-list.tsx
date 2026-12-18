@@ -55,6 +55,7 @@ function DeploymentsSkeleton() {
                         </span>
                         <Skeleton className="h-3 w-3/5" />
                         <Skeleton className="h-3 w-13" />
+                        <Skeleton className="h-3 w-21" />
                         <Skeleton className="h-3 w-10" />
                     </div>
                 ))}

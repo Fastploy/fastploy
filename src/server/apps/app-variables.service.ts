@@ -199,15 +199,6 @@ class AppVariablesService {
             liveChanges.publish({ topic: "app", id: appId, projectId });
         }
     }
-
-    /** For analysis that stays on the server. */
-    async getForApps(appIds: string[]): Promise<Map<string, EnvVariables>> {
-        const apps = await dataAccess.client.app.findMany({
-            where: { id: { in: appIds } },
-            select: { id: true, encryptedVariables: true },
-        });
-        return new Map(apps.map(({ id, encryptedVariables }) => [id, EnvVarUtils.decrypt(encryptedVariables)]));
-    }
 }
 
 const appVariablesService = new AppVariablesService();

@@ -1,4 +1,5 @@
 import type { App } from "@prisma/client";
+import { formatMegabytes } from "@/shared/format/number";
 import { engineTemplate } from "@/shared/model/fastploy-file.model";
 import type { ServicePlan } from "@/shared/model/fastploy-plan.model";
 import { publicPortConflict } from "@/shared/model/public-port-edit.model";
@@ -390,7 +391,7 @@ function volumeBlock(desired: DesiredService, current: CurrentService) {
         );
         if (!existing) continue;
         if (volume.size < existing.size)
-            return `Volume ${volume.containerMountPath} cannot shrink from ${existing.size} MB. Create a new Volume and move the data.`;
+            return `Volume ${volume.containerMountPath} cannot shrink from ${formatMegabytes(existing.size)}. Create a new Volume and move the data.`;
         if (volume.sharedAccess !== existing.sharedAccess)
             return `Volume ${volume.containerMountPath} cannot change whether replicas share it. Create a new Volume at another path, move the data, then remove this one.`;
     }
@@ -405,7 +406,7 @@ function volumeBlock(desired: DesiredService, current: CurrentService) {
 function dataVolumeBlock(desired: DesiredService, current: CurrentService) {
     const dataVolume = current.volumes[0];
     if (desired.dataVolumeSize !== undefined && dataVolume && desired.dataVolumeSize < dataVolume.size)
-        return `The database volume cannot shrink from ${dataVolume.size} MB.`;
+        return `The database volume cannot shrink from ${formatMegabytes(dataVolume.size)}.`;
     return undefined;
 }
 
@@ -558,14 +559,16 @@ function volumeChanges(desired: VolumeSpec[] | undefined, current: CurrentServic
         if (!existing) return [`volume ${volume.containerMountPath} added`];
         return existing.size === volume.size
             ? []
-            : [`volume ${volume.containerMountPath}: ${existing.size} MB → ${volume.size} MB`];
+            : [
+                  `volume ${volume.containerMountPath}: ${formatMegabytes(existing.size)} → ${formatMegabytes(volume.size)}`,
+              ];
     });
 }
 
 function dataVolumeChange(desired: DesiredService, current: CurrentService) {
     const volume = current.volumes[0];
     if (desired.dataVolumeSize === undefined || !volume || volume.size === desired.dataVolumeSize) return [];
-    return [`database volume: ${volume.size} MB → ${desired.dataVolumeSize} MB`];
+    return [`database volume: ${formatMegabytes(volume.size)} → ${formatMegabytes(desired.dataVolumeSize)}`];
 }
 
 /** The file leaves the other schedule as it is. */

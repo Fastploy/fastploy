@@ -317,6 +317,45 @@ describe("EnvEdit", () => {
         expect(mocks.save.mock.lastCall?.[1]).toEqual({ variables: "A=2", revision: "r2" });
     });
 
+    it("marks the variables a deploy changes", () => {
+        renderEdit(
+            <EnvEdit
+                app={app}
+                variables={{ names: [], form: { variables: "A=1\nB=2", revision: "r" } }}
+                readonly={false}
+                browse
+                staged={["B"]}
+            />,
+        );
+        const [first, second] = within(screen.getByRole("list", { name: "Variables" })).getAllByRole("listitem");
+        expect(first.className).not.toContain("staged");
+        expect(second.className).toContain("staged");
+        expect(within(second).getByText("Changed, not deployed yet")).toBeTruthy();
+    });
+
+    it("shows ten variables until Show all, and filters all of them", () => {
+        const text = Array.from({ length: 12 }, (_, index) => `VAR_${index + 1}=value`).join("\n");
+        renderEdit(
+            <EnvEdit
+                app={app}
+                variables={{ names: [], form: { variables: text, revision: "r" } }}
+                readonly={false}
+                browse
+            />,
+        );
+        const list = () => within(screen.getByRole("list", { name: "Variables" }));
+        expect(list().getAllByRole("listitem")).toHaveLength(11);
+        fireEvent.change(screen.getByRole("searchbox", { name: "Filter variables" }), { target: { value: "var_12" } });
+        expect(
+            list()
+                .getAllByRole("listitem")
+                .map((row) => row.textContent),
+        ).toEqual(["VAR_12••••••••••••"]);
+        fireEvent.change(screen.getByRole("searchbox", { name: "Filter variables" }), { target: { value: "" } });
+        fireEvent.click(list().getByRole("button", { name: "Show all 12 variables" }));
+        expect(list().getAllByRole("listitem")).toHaveLength(13);
+    });
+
     it("lists the variables to read, masked, with references as what they read, and edits them on request", async () => {
         const text = [
             `DATABASE_URL=${referenceVariable("postgres", "DATABASE_URL")}`,
@@ -330,9 +369,14 @@ describe("EnvEdit", () => {
                 variables={{ names: [], form: { variables: text, revision: "r" } }}
                 readonly={false}
                 browse
+                referenceMark={(name) => (name === "DATABASE_URL" ? <img alt="postgres mark" /> : undefined)}
             />,
         );
         const rows = () => within(screen.getByRole("list", { name: "Variables" })).getAllByRole("listitem");
+        // A reference to an App shows its mark; a shared one keeps the flag.
+        expect(within(rows()[0]).getByRole("img", { name: "postgres mark" })).toBeTruthy();
+        expect(rows()[0].querySelector(".tabler-icon-link-filled")).toBeNull();
+        expect(rows()[1].querySelector(".tabler-icon-flag-filled")).toBeTruthy();
         expect(rows().map((row) => row.textContent)).toEqual([
             "DATABASE_URLpostgres.DATABASE_URL",
             "NODE_ENVenvironment.NODE_ENV",

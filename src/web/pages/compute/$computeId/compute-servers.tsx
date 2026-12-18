@@ -5,14 +5,15 @@ import {
     IconChevronRight,
     IconInfoCircleFilled,
 } from "@tabler/icons-react";
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, type ReactNode, useEffect, useState } from "react";
 import type { ServerInstallState } from "@/shared/agent-protocol/v1/enroll";
 import { computeContracts } from "@/shared/contracts/app/compute";
-import { formatMetricBytes } from "@/shared/format/number";
 import type { ComputeNodeLifecycleModel, ComputeServerModel } from "@/shared/model/compute-management.model";
 import { type ServerRole, serverRolesDescription, serverRolesLabel } from "@/shared/model/server-info.model";
+import { CopyButton } from "@/web/components/custom/copy-button";
 import { ProductIcon } from "@/web/components/custom/product-icons";
 import { Button } from "@/web/components/ui/button";
+import { HelpHint } from "@/web/components/ui/help-hint";
 import { Link } from "@/web/components/ui/link";
 import { Progress } from "@/web/components/ui/progress";
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/web/components/ui/sheet";
@@ -37,6 +38,7 @@ import { installBadges } from "../server-install-steps";
 import { ServerRolesSelect } from "../server-roles-select";
 import { UnfinishedInstall } from "../unfinished-install";
 import { useTerminalServers } from "./security-queries";
+import { ServerUsage } from "./server-usage";
 import { OpenTerminalButton } from "./terminal-sessions";
 
 type TerminalServer = { id: string; name: string };
@@ -52,6 +54,7 @@ const PHONE_COLUMNS = 3;
  */
 export default function ComputeServers({
     computeId,
+    computeName,
     servers,
     lifecycleNodes,
     levels,
@@ -59,6 +62,7 @@ export default function ComputeServers({
     onOpenServer,
 }: {
     computeId: string;
+    computeName: string;
     servers: ComputeServerModel[];
     lifecycleNodes: ComputeNodeLifecycleModel[];
     levels: UsageLevels;
@@ -120,6 +124,7 @@ export default function ComputeServers({
             )}
             <ServerDrawer
                 computeId={computeId}
+                computeName={computeName}
                 server={open}
                 othersUp={open ? othersUp(open.name) : false}
                 levels={levels}
@@ -437,18 +442,56 @@ function ServerRoleField({ computeId, server }: { computeId: string; server: Com
 
 const unknown = "Not reported yet";
 
+const STATUS_FACT: Record<ServerView["state"], { text: string; tone: string }> = {
+    online: { text: "Connected", tone: "ok" },
+    offline: { text: "Not connected", tone: "warn" },
+    lost: { text: "Lost: its Apps run on other Servers until it is back", tone: "danger" },
+};
+
+/** A fact as the Agent reports it, such as a kernel version, in mono; one it has not reported, in words. */
+const reported = (value: string | null | undefined) => (value ? <span className="cp-mono">{value}</span> : unknown);
+
 /** The Server's facts, as its Agent reported them at its last hello and heartbeat. */
-function serverFacts(server: ComputeServerModel, view: ServerView) {
-    const health = view.state === "online" ? view.problems.join(", ") || "OK" : "Not reported right now";
+function serverFacts(server: ComputeServerModel, view: ServerView): [string, ReactNode][] {
+    const status = STATUS_FACT[view.state];
+    const health =
+        view.state === "online" ? (
+            <>
+                {view.problems.join(", ") || "OK"}
+                <HelpHint label="About health">
+                    Health is what the Server reports about itself: its firewall works, its containers answer, and it is
+                    not short of memory, disk or process IDs.
+                </HelpHint>
+            </>
+        ) : (
+            "Not reported right now"
+        );
     return [
+        [
+            "Status",
+            <span key="status" className="status">
+                <span className={cn("dot", status.tone)} />
+                {status.text}
+            </span>,
+        ],
         ["Health", health],
-        ["Address", server.ip ?? unknown],
-        ["System", view.system ?? unknown],
-        ["CPU", server.cpuMillis === null ? unknown : `${server.cpuMillis / 1000} cores`],
-        ["Memory", server.memoryBytes === null ? unknown : formatMetricBytes(server.memoryBytes)],
-        ["Kernel", server.kernelVersion ?? unknown],
+        [
+            "IP address",
+            server.ip ? (
+                <Fragment key="ip">
+                    <span className="cp-mono">{server.ip}</span>
+                    <CopyButton value={server.ip} label="IP address" className="size-6" />
+                </Fragment>
+            ) : (
+                unknown
+            ),
+        ],
+        ["Size", view.size ?? unknown],
+        ["Operating system", reported(server.os)],
+        ["Architecture", reported(server.architecture)],
+        ["Kernel", reported(server.kernelVersion)],
         ["Containers", server.containerdVersion ? `containerd ${server.containerdVersion}` : "Not set up yet"],
-    ] as const;
+    ];
 }
 
 /** What needs doing, in one line: a lost Server, a stopped removal, a health problem, or a measure past its level. */
@@ -496,6 +539,7 @@ function advice(
 
 function ServerDrawer({
     computeId,
+    computeName,
     server,
     othersUp,
     levels,
@@ -504,6 +548,7 @@ function ServerDrawer({
     onClose,
 }: {
     computeId: string;
+    computeName: string;
     server?: ComputeServerModel;
     othersUp: boolean;
     levels: UsageLevels;
@@ -520,6 +565,7 @@ function ServerDrawer({
                 {shown && (
                     <ServerDetails
                         computeId={computeId}
+                        computeName={computeName}
                         server={shown}
                         othersUp={othersUp}
                         levels={levels}
@@ -532,8 +578,10 @@ function ServerDrawer({
     );
 }
 
+/** A Server's details; the head names its Compute, which can share the Server's name, so the two read apart. */
 function ServerDetails({
     computeId,
+    computeName,
     server,
     othersUp,
     levels,
@@ -541,6 +589,7 @@ function ServerDetails({
     terminal,
 }: {
     computeId: string;
+    computeName: string;
     server: ComputeServerModel;
     othersUp: boolean;
     levels: UsageLevels;
@@ -572,7 +621,9 @@ function ServerDetails({
                 }
             >
                 <SheetTitle className="mono cp-drawer-name">{server.name}</SheetTitle>
-                <SheetDescription>{serverRolesLabel(server.roles)}</SheetDescription>
+                <SheetDescription>
+                    Server on Compute {computeName} · {serverRolesLabel(server.roles)}
+                </SheetDescription>
             </SheetHeader>
             <SheetBody className="cp-drawer">
                 {note && (
@@ -599,20 +650,9 @@ function ServerDetails({
                 </div>
                 <div className="cp-drawer-sec">
                     <h3>
-                        Usage <span className="muted">now</span>
+                        Usage <span className="muted">last 24 hours</span>
                     </h3>
-                    {server.resources ? (
-                        <div className="cp-usage">
-                            {MEASURES.map((measure) => (
-                                <div key={measure} className="cp-usage-row">
-                                    <MeterRow measure={measure} view={view} levels={levels} />
-                                    <span className="cp-amount">{amountOf(server, measure) ?? ""}</span>
-                                </div>
-                            ))}
-                        </div>
-                    ) : (
-                        <div className="cp-s-none">No usage reported right now</div>
-                    )}
+                    <ServerUsage computeId={computeId} server={server} view={view} />
                 </div>
                 <ServerRoleField computeId={computeId} server={server} />
                 <dl className="facts">
@@ -626,14 +666,20 @@ function ServerDetails({
                 <div className="cp-danger-row">
                     {server.forgettable && !server.connected ? (
                         <>
-                            <span className="grow">Gone for good? Forget it without waiting for it to answer.</span>
+                            <span className="stack-2 grow">
+                                <span>Forget Server</span>
+                                <span>Gone for good? Forget it without waiting for it to answer.</span>
+                            </span>
                             <Button variant="destructive" size="sm" onClick={() => void forget()}>
                                 Forget Server
                             </Button>
                         </>
                     ) : (
                         <>
-                            <span className="grow">Moves its Apps to other Servers, then uninstalls Fastploy.</span>
+                            <span className="stack-2 grow">
+                                <span>Remove Server</span>
+                                <span>Moves its Apps to other Servers, then uninstalls Fastploy.</span>
+                            </span>
                             <RemoveServerDialog computeId={computeId} serverName={server.name}>
                                 <Button variant="destructive" size="sm">
                                     Remove Server

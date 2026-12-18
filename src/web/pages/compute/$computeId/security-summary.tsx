@@ -1,6 +1,7 @@
 import { IconAlertTriangleFilled, IconRefresh, IconShieldCheckFilled, IconShieldFilled } from "@tabler/icons-react";
 import type { ReactNode } from "react";
 import { securityContracts } from "@/shared/contracts/app/security";
+import { formatNumber } from "@/shared/format/number";
 import type { ComputeLockdownView, Lockdown } from "@/shared/model/compute-lockdown.model";
 import type { ComputeSecurityView } from "@/shared/model/server-security.model";
 import EmptyState from "@/web/components/custom/empty-state";
@@ -16,7 +17,6 @@ import { stateBadges } from "./security-labels";
 import { openFromInternet, openPorts, scanReach, securityGaps, sshStat, summaryLine } from "./security-overview.utils";
 import { useComputeSecurity, useSecurityChange } from "./security-queries";
 
-const numbers = new Intl.NumberFormat("en-US");
 const PORTS_SHOWN = 4;
 
 const tones = { AT_RISK: "danger", NEEDS_ATTENTION: "warn", PROTECTED: "ok" } as const;
@@ -156,7 +156,7 @@ function SummaryStats({
             <Stat
                 section="blocking"
                 label="Blocked"
-                value={blocked === undefined ? "—" : numbers.format(blocked)}
+                value={blocked === undefined ? "—" : formatNumber(blocked)}
                 context={blocking ? `in ${blocking.activity.days} days` : " "}
             />
             <Stat section="access" label="SSH" value={ssh.value} context={ssh.context} />

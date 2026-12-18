@@ -311,6 +311,13 @@
     display: grid;
     gap: 6px;
 }
+/* A form field (`FormItem`): its label, control and hint 6px apart as `.field`, laid out as a column a caller may
+   turn into a row with utilities. */
+.field-item {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
 .label {
     font-size: var(--t-13);
     font-weight: 500;
@@ -925,8 +932,8 @@ button.row:hover,
 /* The design keeps cells on one line; the product's cells carry descriptions, so they may wrap. */
 .data-table td {
     height: 48px;
-    /* The design's 48px row; a cell with a description grows and keeps clear of the hairlines. */
-    padding: 8px 14px;
+    /* The design's 48px row holds a name over a sub-line (38px); a cell with more grows and keeps clear of the hairlines. */
+    padding: 5px 14px;
     border-bottom: 1px solid var(--line);
 }
 .data-table tr:last-child td {
@@ -1622,7 +1629,9 @@ button.row:hover,
     display: flex;
     align-items: center;
     gap: 10px;
-    width: var(--width);
+    /* As wide as its words, up to Sonner's width, against the right edge as the design's stack is. */
+    width: max-content;
+    max-width: var(--width);
     min-height: 44px;
     padding: 8px 8px 8px 14px;
     border-radius: var(--r-lg);

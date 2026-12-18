@@ -149,7 +149,7 @@ test("a staged change shows in Review and is discarded", async ({ page, seed, db
     await expect(bar).toBeVisible();
     await expect.poll(async () => (await db.app.findUniqueOrThrow({ where: { id: appId } })).replicas).toBe(2);
 
-    await bar.getByRole("button", { name: "Review" }).click();
+    await chooseFromMenu(page, "Review 1 change", "Review changes");
     const review = page.getByRole("dialog", { name: "Deploy changes" });
     await expect(review.getByRole("checkbox", { name: `${appName} Scale` })).toBeChecked();
     const change = review.getByRole("listitem").filter({ hasText: "Replicas" });

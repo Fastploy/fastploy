@@ -23,8 +23,6 @@ export default function PreDeployStep({ app, readonly }: AppSettingsProps) {
     );
     return (
         <SettingsFormCard
-            title="Pre-deploy command"
-            description="Runs before each deploy goes live, like migrations. A failure keeps the current version."
             form={form}
             save={(_state, values) =>
                 guarded(changedFields(form.formState.dirtyFields), () => savePreDeployStep(values))
@@ -39,8 +37,11 @@ export default function PreDeployStep({ app, readonly }: AppSettingsProps) {
                 name="preDeployCommand"
                 render={({ field }) => (
                     <FormItem>
-                        <FieldLabel file={["preDeployCommand"]} hint="Shell syntax works. Volumes aren't mounted.">
-                            Command
+                        <FieldLabel
+                            file={["preDeployCommand"]}
+                            hint="Runs before each deploy goes live, like migrations; a failure keeps the current version. Shell syntax works. Volumes aren't mounted."
+                        >
+                            Pre-deploy command
                         </FieldLabel>
                         <FormControl>
                             <Input {...field} placeholder="npx prisma migrate deploy" className="font-mono" />

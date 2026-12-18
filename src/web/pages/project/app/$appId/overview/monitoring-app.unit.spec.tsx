@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render as renderUi, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render as renderUi, screen, within } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { createTestApi } from "@/__tests__/api-test-client";
 import { appContracts } from "@/shared/contracts/app";
@@ -6,26 +6,22 @@ import type { AppExtendedModel } from "@/shared/model/app-extended.model";
 import type { AppMetricPoint } from "@/shared/model/metrics.model";
 import { DEFAULT_TRAFFIC_SETTINGS } from "@/shared/model/traffic-protection.model";
 import { TooltipProvider } from "@/web/components/ui/tooltip";
-import { useAppStatus } from "@/web/lib/states/zustand.states";
-import { replicaSummary } from "@/web/lib/utils/app-replicas.utils";
 
 const mocks = vi.hoisted(() => ({
     useMetricSeries: vi.fn(),
-    card: vi.fn((props: { title: string; headline?: string; detail?: string; points?: unknown[] }) => (
-        <section aria-label={props.title}>
-            {props.headline} · {props.detail} · {props.points?.length ?? "loading"}
-        </section>
-    )),
+    openTab: vi.fn(),
+    cloudflare: vi.fn((_props: { range: string }) => null),
     body: vi.fn((props: { series: { key: string }[]; points?: unknown[] }) => (
         <div data-testid="chart">
             {props.series.map(({ key }) => key).join(", ")} · {props.points?.length ?? "loading"}
         </div>
     )),
 }));
+vi.mock("@/web/lib/hooks/use-tab-navigation", () => ({ useTabNavigation: () => ["overview", mocks.openTab] }));
+vi.mock("./cloudflare-traffic-card", () => ({ CloudflareTrafficCard: mocks.cloudflare }));
 vi.mock("@/web/lib/hooks/use-metric-series", () => ({ useMetricSeries: mocks.useMetricSeries }));
 vi.mock("@/web/components/custom/metric-chart-card", async (importOriginal) => ({
     ...(await importOriginal<typeof import("@/web/components/custom/metric-chart-card")>()),
-    MetricChartCard: mocks.card,
     MetricChartBody: mocks.body,
 }));
 
@@ -49,31 +45,17 @@ const tile = (label: string) => {
     if (!button) return undefined;
     return `${button.querySelector(".stat-value")?.textContent} · ${button.querySelector(".stat-ctx")?.textContent ?? ""}`;
 };
+const labels = () =>
+    screen.getAllByRole("button").flatMap((button) => button.querySelector(".stat-label")?.textContent ?? []);
 const pick = (label: string) => fireEvent.click(tileButton(label) ?? document.body);
 const chart = () => screen.getByTestId("chart").textContent;
+const chartProps = () => mocks.body.mock.lastCall?.[0] as unknown as Record<string, unknown>;
 beforeEach(() => {
     api = createTestApi();
-    api.answer(appContracts.getAppCloudflareTraffic, { state: "none" });
+    mocks.body.mockClear();
+    mocks.cloudflare.mockClear();
 });
-afterEach(() => {
-    cleanup();
-    useAppStatus.setState({ appStatus: new Map(), isLoading: true });
-});
-
-const liveStatus = (readyReplicas: number, replicas = 2, deploymentStatus = "DEPLOYED") =>
-    useAppStatus.getState().setAppStatus([
-        {
-            appId: "app-1",
-            appName: "web",
-            projectId: "project-1",
-            projectName: "Shop",
-            environmentId: "env-1",
-            deploymentStatus,
-            hasDeployment: true,
-            replicas,
-            readyReplicas,
-        } as Parameters<ReturnType<typeof useAppStatus.getState>["setAppStatus"]>[0][number],
-    ]);
+afterEach(cleanup);
 
 const point = (overrides: Partial<AppMetricPoint> = {}): AppMetricPoint => ({
     at: 1000,
@@ -86,11 +68,11 @@ const point = (overrides: Partial<AppMetricPoint> = {}): AppMetricPoint => ({
     replicas: 2,
     restarts: 0,
     volumeUsedBytes: null,
-    requestsPerSecond: 1,
-    responses2xxPerSecond: 0.9,
+    requestsPerSecond: 42,
+    responses2xxPerSecond: 41.958,
     responses3xxPerSecond: 0,
     responses4xxPerSecond: 0,
-    responses5xxPerSecond: 0.1,
+    responses5xxPerSecond: 0.042,
     responseAvgSeconds: 0.1,
     responseP95Seconds: 0.3,
     rateLimitedPerSecond: 0,
@@ -109,90 +91,99 @@ const app = (overrides: Partial<AppExtendedModel> = {}) =>
         ...overrides,
     }) as AppExtendedModel;
 
-it("charts the App's usage, limits, traffic and Replicas over the picked range", async () => {
-    mocks.useMetricSeries.mockReturnValue({
-        series: {
-            points: [point({ restarts: 1 }), point({ at: 2000, restarts: 2, volumeUsedBytes: 1024 ** 3 })],
-            markers: [],
-        },
-        stale: false,
-        now: 3000,
-    });
-    act(() => liveStatus(2));
-    render(<MonitoringTab app={app({ appVolumes: [{ id: "v-1" }] as AppExtendedModel["appVolumes"] })} />);
+const LEVELS = { cpuPercent: 90, memoryPercent: 90, serverErrorsPercent: 5 };
+const series = (points: AppMetricPoint[], extra: Record<string, unknown> = {}) => ({
+    series: { points, markers: [], alertLevels: LEVELS, ...extra },
+    stale: false,
+    now: 3000,
+});
+
+it("puts an App's CPU, memory, requests and 5xx in one row, and charts the tile picked over the range", async () => {
+    mocks.useMetricSeries.mockReturnValue(series([point({ cpuCores: 0.1 }), point({ at: 2000 })]));
+    render(<MonitoringTab app={app()} />);
     expect(screen.getByRole("heading", { name: "Usage" })).toBeTruthy();
-    // Usage is both Replicas together, so the line is both Replicas' limits.
-    expect(tile("CPU")).toBe("0.25 cores · Limit 0.5 cores per Replica");
-    expect(tile("Memory")).toBe("256 MB · Limit 512 MB per Replica");
-    expect(tile("Requests")).toBe("60/min · 10% server errors in this range");
-    expect(tile("Response time")).toBe("300 ms · 95th percentile; average below it");
-    expect(tile("Network")).toBe("1 KB/s in · 2 KB/s out");
-    expect(tile("Replicas")).toBe("2 of 2 ready · 3 restarts in this range");
-    expect(tile("Volume")).toBe("1 GB · Used by the App's Volumes");
-    // In the design's order, and the first tile is the chart until another is picked.
-    expect(
-        screen.getAllByRole("button").flatMap((button) => button.querySelector(".stat-label")?.textContent ?? []),
-    ).toEqual(["CPU", "Memory", "Requests", "Response time", "Network", "Replicas", "Volume"]);
-    expect(chart()).toBe("cpuCores · 2");
+    expect(labels()).toEqual(["CPU", "Memory", "Requests", "5xx"]);
+    // Two Replicas of 0.5 CPU each, together using 0.25.
+    expect(tile("CPU")).toBe("25% · ");
+    expect(tile("Memory")).toBe("256MB · ");
+    expect(tile("Requests")).toBe("42/s · ");
+    expect(tile("5xx")).toBe("0.1% · ");
+    expect(chart()).toBe("cpuPercent · 2");
+    expect(chartProps()).toMatchObject({ maxValue: 100, threshold: { value: 90, label: "Alert at 90%" } });
     pick("Memory");
     expect(chart()).toBe("memoryBytes · 2");
-    expect(mocks.body).toHaveBeenLastCalledWith(
-        expect.objectContaining({ limit: { value: 1024 * 1024 ** 2, label: "Limit × 2" } }),
-        undefined,
-    );
-    pick("Requests");
-    expect(chart()).toBe(
-        "responses2xxPerSecond, responses3xxPerSecond, responses4xxPerSecond, responses5xxPerSecond · 2",
-    );
-    expect(screen.getByRole("button", { pressed: true }).textContent).toContain("Requests");
+    // The axis ends at what both Replicas may use together, and the Alert opens at 90% of it.
+    expect(chartProps()).toMatchObject({
+        maxValue: 1024 * 1024 ** 2,
+        threshold: { value: 0.9 * 1024 * 1024 ** 2, label: "Alert at 90%" },
+    });
+    pick("5xx");
+    expect(chart()).toBe("errorPercent · 2");
+    expect(chartProps()).toMatchObject({ threshold: { value: 5, label: "Alert at 5%" } });
+    expect(screen.getByRole("button", { pressed: true }).textContent).toContain("5xx");
 
     expect(mocks.useMetricSeries.mock.lastCall?.[0]).toBe("1h");
     fireEvent.click(screen.getByRole("radio", { name: "7d" }));
     expect(mocks.useMetricSeries.mock.lastCall?.[0]).toBe("7d");
     // The tile picked stays picked over another range.
-    expect(chart()).toMatch(/^responses2xxPerSecond/);
+    expect(chart()).toMatch(/^errorPercent/);
     const [, loadSeries, loadLive] = mocks.useMetricSeries.mock.lastCall ?? [];
-    api.answer(appContracts.getAppMetrics, { points: [point()], markers: [] });
+    api.answer(appContracts.getAppMetrics, { points: [point()], markers: [], alertLevels: LEVELS });
     api.answer(appContracts.getLiveAppMetrics, null);
     expect((await loadSeries("7d")).points).toHaveLength(1);
     expect(await loadLive()).toBeNull();
-    const metrics = api.calls.filter(({ contract }) => contract !== appContracts.getAppCloudflareTraffic);
-    expect(metrics.map(({ params, query }) => ({ params, query }))).toEqual([
+    expect(api.calls.map(({ params, query }) => ({ params, query }))).toEqual([
         { params: { appId: "app-1" }, query: { range: "7d" } },
         { params: { appId: "app-1" }, query: {} },
     ]);
     // Cloudflare's traffic follows the range picked.
-    expect(
-        api.calls.filter(({ contract }) => contract === appContracts.getAppCloudflareTraffic).map(({ query }) => query),
-    ).toContainEqual({ range: "7d" });
+    expect(mocks.cloudflare.mock.lastCall?.[0]).toMatchObject({ appId: "app-1", range: "7d" });
 });
 
-it("draws no traffic it did not measure, and no web charts for a database", () => {
-    mocks.useMetricSeries.mockReturnValue({
-        series: {
-            points: [point({ requestsPerSecond: null, responseP95Seconds: null, restarts: 1 })],
-            markers: [],
-        },
-        stale: false,
-        now: 3000,
-    });
-    act(() => liveStatus(2));
-    render(<MonitoringTab app={app({ cpuLimit: null, memoryLimit: null })} />);
-    expect(tile("CPU")).toBe("0.25 cores · No limit");
+it("draws cores without a CPU limit, no Alert line for a rule turned off, and no traffic it did not measure", () => {
+    mocks.useMetricSeries.mockReturnValue(
+        series([point({ requestsPerSecond: null, responses5xxPerSecond: null })], {
+            alertLevels: { cpuPercent: 90, memoryPercent: null, serverErrorsPercent: null },
+        }),
+    );
+    render(<MonitoringTab app={app({ cpuLimit: null })} />);
+    expect(tile("CPU")).toBe("0.25CPU · ");
+    expect(chart()).toBe("cpuCores · 1");
+    expect(chartProps().threshold).toBeUndefined();
+    pick("Memory");
+    expect(chartProps().threshold).toBeUndefined();
     expect(tile("Requests")).toBe("— · ");
-    pick("Requests");
-    expect(chart()).toMatch(/ · 0$/);
-    expect(tile("Replicas")).toBe("2 of 2 ready · 1 restart in this range");
-    expect(tile("Volume")).toBeUndefined();
+    expect(tile("5xx")).toBe("— · ");
+    pick("5xx");
+    expect(chartProps().threshold).toBeUndefined();
+});
+
+it("gives a database CPU, memory and its Volume, each against what it may use", () => {
+    mocks.useMetricSeries.mockReturnValue(series([point({ replicas: 1, volumeUsedBytes: 4 * 1024 ** 3 })]));
+    const volume = { id: "v-1", size: 20 * 1024, stackVolumeName: "pg-data" };
+    render(
+        <MonitoringTab
+            app={app({
+                appType: "POSTGRES",
+                cpuLimit: 1000,
+                memoryLimit: 2048,
+                appVolumes: [volume] as AppExtendedModel["appVolumes"],
+            })}
+        />,
+    );
+    expect(labels()).toEqual(["CPU", "Memory", "Volume"]);
+    expect(tile("CPU")).toBe("25% · of 1 CPU");
+    expect(tile("Memory")).toBe("256MB · of 2 GB");
+    expect(tile("Volume")).toBe("4GB · of 20 GB · pg-data");
+    expect(screen.queryByRole("region", { name: "Refused requests" })).toBeNull();
+    expect(mocks.cloudflare).not.toHaveBeenCalled();
     cleanup();
 
-    // The count ready now needs no chart points.
+    // A tile waits for its value while the points load.
     mocks.useMetricSeries.mockReturnValue({ series: undefined, stale: false, now: 0 });
     render(<MonitoringTab app={app({ appType: "POSTGRES" })} />);
-    expect(tile("Requests")).toBeUndefined();
-    expect(tile("Memory")).toBe(" · Limit 512 MB");
-    expect(tile("Replicas")).toBe("2 of 2 ready · No restarts in this range");
-    expect(chart()).toBe("cpuCores · loading");
+    expect(labels()).toEqual(["CPU", "Memory"]);
+    expect(chart()).toBe("cpuPercent · loading");
 });
 
 it("shows the requests traffic protection refused while it is on, or while the range still has some", () => {
@@ -200,62 +191,43 @@ it("shows the requests traffic protection refused while it is on, or while the r
         point({ at: 0, rateLimitedPerSecond: 0.5, blockedPerSecond: 0.1 }),
         point({ at: 60_000, blockedPerSecond: 0.05 }),
     ];
-    mocks.useMetricSeries.mockReturnValue({ series: { points, markers: [] }, stale: false, now: 120_000 });
+    mocks.useMetricSeries.mockReturnValue(series(points));
     render(<MonitoringTab app={app()} />);
     // Turned off since, but the range still holds what it refused: 30 + 6 + 3 over two minutes.
     const refused = screen.getByRole("region", { name: "Refused requests" });
-    expect(within(refused).getByText("39 in this range")).toBeTruthy();
-    expect(within(refused).getByText("Rate limited (429) 30")).toBeTruthy();
-    expect(within(refused).getByText("Address not allowed (403) 9")).toBeTruthy();
+    expect(within(refused).getByText("30")).toBeTruthy();
+    expect(within(refused).getByText("9")).toBeTruthy();
+    expect(within(refused).getByText("Rate limited (429)")).toBeTruthy();
+    fireEvent.click(within(refused).getByRole("button", { name: "Traffic protection" }));
+    expect(mocks.openTab).toHaveBeenCalledWith("settings", "access");
     cleanup();
 
-    mocks.useMetricSeries.mockReturnValue({ series: { points: [point()], markers: [] }, stale: false, now: 3000 });
+    mocks.useMetricSeries.mockReturnValue(series([point()]));
     render(<MonitoringTab app={app()} />);
     expect(screen.queryByRole("region", { name: "Refused requests" })).toBeNull();
     cleanup();
 
     render(<MonitoringTab app={app({ allowedAddresses: ["203.0.113.7"] })} />);
-    expect(within(screen.getByRole("region", { name: "Refused requests" })).getByText("0 in this range")).toBeTruthy();
+    expect(within(screen.getByRole("region", { name: "Refused requests" })).getAllByText("0")).toHaveLength(2);
 });
 
-it("says what the Deployment lines mean once the range has any, and keeps a Volume's tile while points load", () => {
-    mocks.useMetricSeries.mockReturnValue({
-        series: { points: [point()], markers: [{ at: 1000, label: "a3f9c21", failed: true }] },
-        stale: false,
-        now: 3000,
-    });
+it("says what the Deployment marks and the Alert line mean once the chart has any", () => {
+    mocks.useMetricSeries.mockReturnValue(
+        series([point()], { markers: [{ at: 1000, label: "a3f9c21", result: "failed" }] }),
+    );
     render(<MonitoringTab app={app()} />);
     const legend = screen.getByRole("region", { name: "CPU chart" });
     expect(within(legend).getByText("Deployments")).toBeTruthy();
     expect(within(legend).getByText("Succeeded")).toBeTruthy();
     expect(within(legend).getByText("Failed")).toBeTruthy();
+    expect(within(legend).getByText("Deploying")).toBeTruthy();
+    expect(within(legend).getByText("Alert at 90%")).toBeTruthy();
+    pick("Requests");
+    // Requests have no Alert rule; the marks still explain themselves.
+    expect(within(screen.getByRole("region", { name: "Requests chart" })).queryByText(/Alert at/)).toBeNull();
     cleanup();
 
-    mocks.useMetricSeries.mockReturnValue({ series: undefined, stale: false, now: 0 });
-    render(<MonitoringTab app={app({ appVolumes: [{ id: "v-1" }] as AppExtendedModel["appVolumes"] })} />);
-    expect(tile("Volume")).toBe(" · Used by the App's Volumes");
-});
-
-it("counts the Replicas ready now from the live status, never from the last point a minute ago", () => {
-    // The minute's sample still counts one Replica, where the second is ready since.
-    mocks.useMetricSeries.mockReturnValue({
-        series: { points: [point({ replicas: 1 })], markers: [] },
-        stale: false,
-        now: 2000,
-    });
-    render(<MonitoringTab app={app()} />);
-    expect(tile("Replicas")).toBe("— · No restarts in this range");
-    act(() => liveStatus(2));
-    expect(tile("Replicas")).toBe("2 of 2 ready · No restarts in this range");
-    act(() => liveStatus(1, 3));
-    expect(tile("Replicas")).toBe("1 of 3 ready · No restarts in this range");
-    act(() => liveStatus(0, 0, "SHUTDOWN"));
-    expect(tile("Replicas")).toBe("Stopped · No restarts in this range");
-    act(() => liveStatus(0, 2, "UNKNOWN"));
-    expect(tile("Replicas")).toBe("Unknown · No restarts in this range");
-    // A stopped App on a Compute that can't be reached, as the Overview's count reads it.
-    act(() => liveStatus(0, 0, "UNKNOWN"));
-    const stopped = useAppStatus.getState().appStatus.get("app-1");
-    expect(replicaSummary(stopped, true)).toBe("Stopped");
-    expect(tile("Replicas")).toBe("Stopped · No restarts in this range");
+    mocks.useMetricSeries.mockReturnValue(series([point()]));
+    render(<MonitoringTab app={app({ cpuLimit: null })} />);
+    expect(within(screen.getByRole("region", { name: "CPU chart" })).queryByText("Deployments")).toBeNull();
 });

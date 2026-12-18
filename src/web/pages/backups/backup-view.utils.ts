@@ -1,9 +1,9 @@
 import type { EnvironmentChoice } from "@/shared/contracts/app/backups";
 import { formatCron } from "@/shared/format/cron";
 import { dateParts } from "@/shared/format/date";
+import { formatBytes } from "@/shared/format/number";
 import { BACKUP_ENGINE_BY_APP_TYPE } from "@/shared/model/backup-policy-edit.model";
 import type { BackupPolicyRow } from "@/shared/model/backup-policy-row.model";
-import { SizeConverter } from "@/shared/utils/size-converter.utils";
 
 const DAY_MS = 24 * 60 * 60_000;
 
@@ -112,7 +112,7 @@ export const latestTest = (run: BackupRunRow) =>
 export function recoveryPointFacts(run: BackupRunRow): string[] {
     const facts: string[] = [];
     const size = run.artifact?.sizeBytes;
-    if (size) facts.push(SizeConverter.convertBytesToReadableSize(Number(size)));
+    if (size) facts.push(formatBytes(Number(size)));
     const test = latestTest(run);
     if (test?.status === "COMPLETED" && test.restoreVerified) {
         const counted = testedCount(test);
@@ -249,7 +249,7 @@ export function latestSize(policy: Pick<BackupPolicyRow, "runs">): string | unde
 
 /** A Backup's size as people read it; none until it is known. */
 export function backupSize(sizeBytes?: string | null): string | undefined {
-    return sizeBytes ? SizeConverter.convertBytesToReadableSize(Number(sizeBytes)) : undefined;
+    return sizeBytes ? formatBytes(Number(sizeBytes)) : undefined;
 }
 
 const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;

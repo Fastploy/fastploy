@@ -279,7 +279,7 @@ describe("planService", () => {
             "port 3000/tcp removed",
             "domain new.test added",
             "domain old.test removed",
-            "volume /data: 1024 MB → 2048 MB",
+            "volume /data: 1 GB → 2 GB",
             "volume /cache added",
             "cron job b added",
             "cron job c removed",
@@ -384,7 +384,7 @@ describe("planService", () => {
                 database,
                 "stack-1",
             ).changes,
-        ).toEqual(["database volume: 10240 MB → 20480 MB", "backups change: backups 0 4 * * * UTC, keep 7, to r2"]);
+        ).toEqual(["database volume: 10 GB → 20 GB", "backups change: backups 0 4 * * * UTC, keep 7, to r2"]);
         expect(
             planService(
                 desired({ appType: "POSTGRES", backup: { schedule: "0 3 * * *", retentionCount: 7 } }),

@@ -50,7 +50,7 @@ export function SidebarAccountMenu({
                     <Selector aria-hidden />
                 </DropdownMenuTrigger>
             </RailTip>
-            <DropdownMenuContent side="top" align="start" sideOffset={8} className="w-60">
+            <DropdownMenuContent side="top" align="start" sideOffset={6}>
                 <DropdownMenuLabel className="truncate">{email}</DropdownMenuLabel>
                 <DropdownMenuItem asChild>
                     <Link href="/settings/account">

@@ -9,9 +9,10 @@ import type {
     overviewDeploymentSchema,
 } from "@/shared/contracts/app/overview";
 import { environmentLabel } from "@/shared/format/environment";
+import { formatPercent } from "@/shared/format/number";
 import { alertKindLabels } from "@/shared/model/alert.model";
 import { type DeploymentRecordStatus, describeStatus } from "@/shared/status/registry";
-import { appPath } from "@/shared/utils/dashboard-paths.utils";
+import { appPath, deploymentPath } from "@/shared/utils/dashboard-paths.utils";
 import type { AppState } from "@/web/lib/utils/app-state.utils";
 import { USAGE_LEVELS } from "@/web/lib/utils/usage-tone.utils";
 
@@ -236,7 +237,7 @@ function logsHref(app: OverviewAppInProject | undefined, findings: Finding[], fa
     if (!app) return undefined;
     const at = { projectId: app.projectId, environmentId: app.environmentId, appId: app.id };
     if (findings.some(({ reason }) => REPLICA_PROBLEMS.includes(reason))) return appPath({ ...at, tab: "overview" });
-    return failure && appPath({ ...at, tab: "deployments", logs: failure.id });
+    return failure && deploymentPath(failure.id);
 }
 
 /**
@@ -386,7 +387,7 @@ function usagePastLevels(server: NonNullable<OverviewCompute["servers"]>[number]
         const percent = server[key];
         const level = USAGE_LEVELS[key];
         if (percent === undefined || percent < level.warn) return [];
-        const text = `${server.name} ${USAGE_WORDS[key]} ${Math.round(percent)}%`;
+        const text = `${server.name} ${USAGE_WORDS[key]} ${formatPercent(percent)}`;
         return [{ text, critical: percent >= level.critical, over: percent - level.warn }];
     });
 }

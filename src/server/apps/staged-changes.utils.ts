@@ -1,3 +1,4 @@
+import { formatMegabytes, formatMillicores, formatPercent } from "@/shared/format/number";
 import type { AppExecutionModel } from "@/shared/model/app-extended.model";
 import type { StagedChange } from "@/shared/model/staged-change.model";
 import { listChangeText } from "@/shared/utils/list-change.utils";
@@ -29,11 +30,10 @@ const enumLabel: Format = (value) => {
     const words = String(value).toLowerCase().replaceAll("_", " ");
     return words.charAt(0).toUpperCase() + words.slice(1);
 };
-const cores: Format = (value) => `${Number(value) / 1000} cores`;
-const megabytes: Format = (value) =>
-    Number(value) >= 1024 ? `${Number((Number(value) / 1024).toFixed(2))} GB` : `${Number(value)} MB`;
+const cores: Format = (value) => formatMillicores(Number(value));
+const megabytes: Format = (value) => formatMegabytes(Number(value));
 const seconds: Format = (value) => `${Number(value)} s`;
-const percent: Format = (value) => `${Number(value)}%`;
+const percent: Format = (value) => formatPercent(Number(value));
 
 const TRAFFIC = lookup({
     ALLOW_ALL: "Open",

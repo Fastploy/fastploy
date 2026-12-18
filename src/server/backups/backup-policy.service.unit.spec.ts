@@ -573,4 +573,34 @@ describe("BackupPolicyService", () => {
         );
         expect(mocks.updateManyPolicies).not.toHaveBeenCalled();
     });
+    it("reads each App's enabled schedules with when its last Backup finished, and asks nothing for no Apps", async () => {
+        const finished = new Date("2026-12-07T03:00:00Z");
+        mocks.findPolicies.mockResolvedValue([
+            {
+                appId: "db",
+                volumeId: null,
+                kind: "DATABASE_LOGICAL",
+                schedule: "0 3 * * *",
+                runs: [{ finishedAt: finished }],
+            },
+            { appId: "cache", volumeId: "v1", kind: "VOLUME", schedule: "0 4 * * *", runs: [] },
+        ]);
+        await expect(backupPolicyService.getLastBackups("org-1", ["db", "cache"])).resolves.toEqual([
+            { appId: "db", volumeId: null, kind: "DATABASE_LOGICAL", schedule: "0 3 * * *", lastBackupAt: finished },
+            { appId: "cache", volumeId: "v1", kind: "VOLUME", schedule: "0 4 * * *", lastBackupAt: null },
+        ]);
+        expect(mocks.findPolicies).toHaveBeenCalledWith(
+            expect.objectContaining({
+                where: { organizationId: "org-1", appId: { in: ["db", "cache"] }, enabled: true, deletedAt: null },
+            }),
+        );
+        expect(mocks.findPolicies.mock.calls[0][0].select.runs).toMatchObject({
+            where: { status: "COMPLETED", finishedAt: { not: null } },
+            take: 1,
+        });
+
+        mocks.findPolicies.mockClear();
+        await expect(backupPolicyService.getLastBackups("org-1", [])).resolves.toEqual([]);
+        expect(mocks.findPolicies).not.toHaveBeenCalled();
+    });
 });

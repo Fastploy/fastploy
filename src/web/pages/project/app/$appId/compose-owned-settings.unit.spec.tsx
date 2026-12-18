@@ -70,7 +70,7 @@ it("saves another resource field without asking about the ones fastploy.yaml set
 it("keeps the start command fastploy.yaml sets editable, and Run as saves without asking", async () => {
     const app = createTestApp({ startCommand: "/bin/server --serve" });
     renderManaged(<GeneralAppContainerConfig app={app} readonly={false} />, ["startCommand"]);
-    expect(screen.getByLabelText("Command").hasAttribute("disabled")).toBe(false);
+    expect(screen.getByLabelText("Start command").hasAttribute("disabled")).toBe(false);
     fireEvent.change(screen.getByLabelText("User ID"), { target: { value: "1001" } });
     fireEvent.click(await screen.findByRole("button", { name: "Save changes" }));
     await waitFor(() =>
@@ -156,7 +156,7 @@ it("shows the start command fastploy.yaml sets in the Command field, editable an
         <GeneralAppContainerConfig app={createTestApp({ startCommand: 'sh -c "yarn worker"' })} readonly={false} />,
         ["startCommand"],
     );
-    const command = screen.getByLabelText("Command") as HTMLInputElement;
+    const command = screen.getByLabelText("Start command") as HTMLInputElement;
     expect(command.value).toBe('sh -c "yarn worker"');
     expect(command.hasAttribute("disabled")).toBe(false);
     expect(screen.getAllByLabelText("In fastploy.yaml").length).toBeGreaterThan(0);

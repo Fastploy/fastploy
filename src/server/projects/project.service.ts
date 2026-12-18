@@ -7,7 +7,6 @@ import type { UserSession } from "@/shared/model/sim-session.model";
 import { UserGroupUtils } from "@/shared/utils/role.utils";
 import dataAccess from "../adapters/db.client";
 import { appDeletionSignal } from "../signals/app-deletion.signal";
-import { type EnvVariables, EnvVarUtils } from "../utils/env-var.utils";
 import { liveChanges } from "../utils/live-changes.utils";
 import { eachApart } from "../utils/pass.utils";
 import environmentService from "./environment.service";
@@ -17,7 +16,6 @@ type CardFactsRow = {
     appType: string;
     iconSource: string | null;
     publicDomain: string | null;
-    encryptedVariables: string | null;
     hasDomain: boolean;
     hasPublicPort: boolean;
     deploymentId: string | null;
@@ -35,18 +33,6 @@ function cardFactsOf(row: CardFactsRow): ProjectCardFacts {
         public: row.hasDomain || (row.publicDomain !== null && hasPort),
         lastDeployment: row.deploymentId ? { id: row.deploymentId, triggeredBy: row.triggeredBy } : null,
     };
-}
-
-/**
- * The variables a card's preview finds connections in. A preview is a picture: an App whose variables can't be read
- * draws no connections rather than failing the whole Projects list, which only its own canvas should.
- */
-function previewVariablesOf(row: CardFactsRow): EnvVariables {
-    try {
-        return EnvVarUtils.decrypt(row.encryptedVariables);
-    } catch {
-        return {};
-    }
 }
 
 class ProjectService {
@@ -159,14 +145,10 @@ class ProjectService {
      * variables of the `previewAppIds` among them, from which a card's canvas preview finds the connections between
      * Apps; they are for the server only.
      */
-    async getCardFacts(
-        organizationId: string,
-        appIds: string[],
-        previewAppIds: ReadonlySet<string>,
-    ): Promise<{ facts: Map<string, ProjectCardFacts>; variables: Map<string, EnvVariables> }> {
-        if (appIds.length === 0) return { facts: new Map(), variables: new Map() };
+    async getCardFacts(organizationId: string, appIds: string[]): Promise<Map<string, ProjectCardFacts>> {
+        if (appIds.length === 0) return new Map();
         const rows = await dataAccess.client.$queryRaw<CardFactsRow[]>`
-            SELECT app."id", app."appType", app."iconSource", app."publicDomain", app."encryptedVariables",
+            SELECT app."id", app."appType", app."iconSource", app."publicDomain",
                 EXISTS (SELECT 1 FROM "AppDomain" AS domain WHERE domain."appId" = app."id") AS "hasDomain",
                 EXISTS (SELECT 1 FROM "AppPublicPort" AS port WHERE port."appId" = app."id") AS "hasPublicPort",
                 latest."id" AS "deploymentId", latest."triggeredBy"
@@ -177,12 +159,7 @@ class ProjectService {
                 WHERE deployment."appId" = app."id" ORDER BY deployment."sequence" DESC LIMIT 1
             ) AS latest ON true
             WHERE app."id" IN (${Prisma.join(appIds)})`;
-        return {
-            facts: new Map(rows.map((row) => [row.id, cardFactsOf(row)])),
-            variables: new Map(
-                rows.filter(({ id }) => previewAppIds.has(id)).map((row) => [row.id, previewVariablesOf(row)]),
-            ),
-        };
+        return new Map(rows.map((row) => [row.id, cardFactsOf(row)]));
     }
 
     /** What an API key of theirs can be limited to. */

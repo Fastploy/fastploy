@@ -273,7 +273,6 @@ export const operatorContracts = {
                     twoFactorEnabled: z.boolean().nullable(),
                     banned: z.boolean(),
                     createdAt: z.date(),
-                    sessions: z.number().int(),
                 }),
             ),
             invitations: z.array(

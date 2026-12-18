@@ -1,11 +1,5 @@
 import { IconLockFilled, IconMinus, IconPlus, IconSitemapFilled, IconZoomScanFilled } from "@tabler/icons-react";
-import {
-    type FitViewOptions,
-    useOptionsStore,
-    useReactFlow,
-    useReactFlowStoreApi,
-    useViewportStore,
-} from "@xyflow/react";
+import { useOptionsStore, useReactFlow, useReactFlowStoreApi, useViewportStore } from "@xyflow/react";
 import { type ReactNode, useEffect, useEffectEvent } from "react";
 import { IconLockOpenGlyph } from "@/web/components/custom/product-icons";
 import { Kbd } from "@/web/components/ui/kbd";
@@ -26,6 +20,9 @@ function HudTip({ label, shortcut, children }: { label: string; shortcut?: strin
 
 /** The canvas's keys: + and - zoom, F (or 0) fits everything on screen. */
 const CANVAS_SHORTCUTS = { zoomIn: "+", zoomOut: "−", fit: "F" } as const;
+
+/** How long Fit everything takes to move the canvas. */
+const FIT_MS = 400;
 
 function useCanvasShortcuts(actions: { zoomIn: () => void; zoomOut: () => void; fit: () => void }) {
     const onKey = useEffectEvent((event: KeyboardEvent) => {
@@ -49,17 +46,23 @@ function useCanvasShortcuts(actions: { zoomIn: () => void; zoomOut: () => void; 
     }, []);
 }
 
-/** The zoom bar at the canvas's bottom left: out, the zoom that resets to 100%, in, and fit everything. */
-function ZoomBar({ fit }: { fit: () => void }) {
-    const { zoomIn, zoomOut, zoomTo } = useReactFlow();
+/**
+ * The zoom bar at the canvas's bottom left: out, the zoom that resets to 100%, in, and fit everything. `onZoom` hears
+ * each zoom the person chose.
+ */
+function ZoomBar({ fit, onZoom }: { fit: () => void; onZoom?: () => void }) {
+    const flow = useReactFlow();
     const zoom = useViewportStore((state) => state.transform[2]);
     const minZoom = useOptionsStore((state) => state.minZoom);
     const maxZoom = useOptionsStore((state) => state.maxZoom);
-    useCanvasShortcuts({
-        zoomIn: () => void zoomIn({ duration: 200 }),
-        zoomOut: () => void zoomOut({ duration: 200 }),
-        fit,
-    });
+    const chosen = (change: () => Promise<boolean>) => () => {
+        onZoom?.();
+        void change();
+    };
+    const zoomIn = chosen(() => flow.zoomIn({ duration: 200 }));
+    const zoomOut = chosen(() => flow.zoomOut({ duration: 200 }));
+    const zoomTo100 = chosen(() => flow.zoomTo(1, { duration: 200 }));
+    useCanvasShortcuts({ zoomIn, zoomOut, fit });
     return (
         <div className="hud hud-zoom" role="toolbar" aria-label="Zoom">
             <HudTip label="Zoom out" shortcut={CANVAS_SHORTCUTS.zoomOut}>
@@ -68,7 +71,7 @@ function ZoomBar({ fit }: { fit: () => void }) {
                     className="icon-btn"
                     aria-label="Zoom out"
                     disabled={zoom <= minZoom}
-                    onClick={() => void zoomOut({ duration: 200 })}
+                    onClick={zoomOut}
                 >
                     <IconMinus aria-hidden="true" />
                 </button>
@@ -78,7 +81,7 @@ function ZoomBar({ fit }: { fit: () => void }) {
                     type="button"
                     className="zoom-val"
                     aria-label={`Zoom ${Math.round(zoom * 100)}%, reset to 100%`}
-                    onClick={() => void zoomTo(1, { duration: 200 })}
+                    onClick={zoomTo100}
                 >
                     {Math.round(zoom * 100)}%
                 </button>
@@ -89,7 +92,7 @@ function ZoomBar({ fit }: { fit: () => void }) {
                     className="icon-btn"
                     aria-label="Zoom in"
                     disabled={zoom >= maxZoom}
-                    onClick={() => void zoomIn({ duration: 200 })}
+                    onClick={zoomIn}
                 >
                     <IconPlus aria-hidden="true" />
                 </button>
@@ -146,20 +149,30 @@ function LayoutControls({ onTidy }: { onTidy?: () => void }) {
  * the page adds (New and its shortcuts) then Tidy and Lock, and the traffic legend at the bottom right.
  */
 export function GraphControls({
-    fitPadding,
+    fitCanvas,
     onTidy,
+    onZoom,
+    onFit,
     dock,
 }: {
-    fitPadding?: FitViewOptions["padding"];
+    /** Fits the Apps the page's own way, over the given milliseconds, in place of React Flow's fit. */
+    fitCanvas?: (duration: number) => void;
     onTidy?: () => void;
+    onZoom?: () => void;
+    /** Hears Fit everything, before the canvas fits. */
+    onFit?: () => void;
     /** The page's own dock items, before the layout controls. */
     dock?: ReactNode;
 }) {
     const { fitView } = useReactFlow();
-    const fit = () => void fitView({ padding: fitPadding, maxZoom: 1, duration: 400 });
+    const fit = () => {
+        onFit?.();
+        if (fitCanvas) fitCanvas(FIT_MS);
+        else void fitView({ maxZoom: 1, duration: FIT_MS });
+    };
     return (
         <>
-            <ZoomBar fit={fit} />
+            <ZoomBar fit={fit} onZoom={onZoom} />
             <div className="hud hud-dock" role="toolbar" aria-label="Canvas tools">
                 {dock && (
                     <>

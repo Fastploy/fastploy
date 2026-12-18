@@ -3,6 +3,7 @@ import { defineContract } from "@/shared/api/contract";
 import { keys } from "@/shared/api/keys";
 import { rootDirectoryZodModel } from "@/shared/model/app-build-config.model";
 import { AppExtendedZodModel } from "@/shared/model/app-extended.model";
+import { backupPolicyRowZodModel } from "@/shared/model/backup-policy-row.model";
 import { databaseSizeZodModel } from "@/shared/model/database-size.model";
 import { EnvironmentModel, ProjectModel } from "@/shared/model/prisma.model";
 import { stagedChangeZodModel } from "@/shared/model/staged-change.model";
@@ -132,9 +133,31 @@ const pendingAppChange = z.object({
     changes: z.array(z.string()),
     isNew: z.boolean(),
     needsBuild: z.boolean().optional(),
+    /** The App's own variables whose value the deploy changes. */
+    variables: z.array(z.string()).optional(),
+    /** Why the App can't deploy as it is, such as a reference to a database without a port or password. */
+    problem: z.string().optional(),
 });
 
 export type PendingAppChange = z.infer<typeof pendingAppChange>;
+
+/** An enabled backup schedule of a database on the canvas, with when its last Backup finished. */
+const canvasBackup = backupPolicyRowZodModel
+    .pick({
+        kind: true,
+        schedule: true,
+        retentionMode: true,
+        retentionCount: true,
+        retentionDays: true,
+        keepHourly: true,
+        keepDaily: true,
+        keepWeekly: true,
+        keepMonthly: true,
+        keepYearly: true,
+    })
+    .extend({ appId: z.string(), volumeId: z.string().nullable(), lastBackupAt: z.date().nullable() });
+
+export type CanvasBackup = z.infer<typeof canvasBackup>;
 
 const canvasEnvironment = EnvironmentModel.extend({
     compute: z.object({ id: z.string(), name: z.string(), status: z.string() }),
@@ -160,6 +183,8 @@ const getProjectCanvas = defineContract({
         connections: z.array(z.object({ source: z.string(), target: z.string() })),
         stacks: z.array(canvasStack),
         pendingChanges: z.array(pendingAppChange),
+        /** The databases' enabled backup schedules; a database without one has no Backups. */
+        backups: z.array(canvasBackup),
         githubInstallations: z.array(githubInstallation),
         /** For those who manage Environments. */
         zeeliVaultLink: zeeliVaultLinkViewZodModel.nullable(),

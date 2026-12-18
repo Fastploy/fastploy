@@ -539,6 +539,10 @@
 .operator .op-err {
     color: var(--danger-text);
 }
+/* Under a name in a list row the reason is the row's quiet second line; the Failed state beside it is the red. */
+.operator .stack-2 > .op-err:last-child {
+    color: var(--ink-3);
+}
 .operator .op-subline {
     color: var(--ink-3);
 }
@@ -696,23 +700,29 @@
     padding: 0 14px 6px 40px;
     white-space: normal;
 }
+/* The steps share one column grid, so the Server column grows to the longest name and the parts still line up */
 .operator .op-run-steps {
     display: grid;
+    grid-template-columns: minmax(120px, max-content) 72px minmax(0, 1fr);
+    column-gap: 12px;
     padding: 2px 14px 12px 38px;
 }
 .operator .op-run-step {
     display: grid;
-    grid-template-columns: 120px 72px minmax(0, 1fr);
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
     align-items: center;
     gap: 12px;
     min-height: 32px;
     font-size: var(--t-12);
 }
 .operator .op-run-step .op-srv {
+    max-width: 240px;
     font-family: var(--mono);
     color: var(--ink);
     overflow: hidden;
     text-overflow: ellipsis;
+    white-space: nowrap;
 }
 .operator .op-run-step .op-part {
     color: var(--ink-3);

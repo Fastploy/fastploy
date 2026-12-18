@@ -1,3 +1,4 @@
+import type { PendingAppChange } from "@/shared/contracts/app/projects";
 import type { AppLiveStatusModel } from "@/shared/model/app-live-status.model";
 
 export type RunEntry = { appId?: string; name: string; deploymentId?: string; error?: string };
@@ -21,6 +22,10 @@ export function entryState(entry: RunEntry, run: Run, status?: AppLiveStatusMode
     if (status.deploymentStatus === "CANCELLED") return "cancelled";
     return "queued";
 }
+
+/** The changes a Deploy starts: those not left out, never one of an App that can't deploy as it is. */
+export const deployable = (changes: PendingAppChange[], excluded: ReadonlySet<string>) =>
+    changes.filter(({ appId, problem }) => !excluded.has(appId) && !problem);
 
 export const appCount = (count: number) => `${count} ${count === 1 ? "App" : "Apps"}`;
 

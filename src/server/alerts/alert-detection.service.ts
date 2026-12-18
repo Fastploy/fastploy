@@ -2,7 +2,7 @@ import { type AlertKind, Prisma } from "@prisma/client";
 import { dateFormat } from "@/shared/format/date";
 import { formatBytes } from "@/shared/format/number";
 import type { AppVolumeMonitoringUsageModel } from "@/shared/model/app-volume-monitoring-usage.model";
-import { appPath } from "@/shared/utils/dashboard-paths.utils";
+import { appPath, serverPath } from "@/shared/utils/dashboard-paths.utils";
 import type { SecurityFinding } from "@/shared/utils/server-security-findings.utils";
 import dataAccess from "../adapters/db.client";
 import backupRunReconcilerService from "../backups/backup-run-reconciler.service";
@@ -248,7 +248,7 @@ class AlertDetectionService {
                     kind,
                     subjectId: server.id,
                     subjectName: serverSubjectName(server.name, server.computeName),
-                    path: `/compute/${server.computeId}`,
+                    path: serverPath(server.computeId, server.name),
                     detail: findingsDetail(findings),
                     computeId: server.computeId,
                 });

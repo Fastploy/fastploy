@@ -32,7 +32,7 @@ import { FileMark } from "./managed-by-file";
 import AppDomainsList from "./networking/domains";
 import PrivateNetworking, { PrivateDomain } from "./networking/private-networking";
 import ProtectionSettings from "./networking/protection-settings";
-import PublicAccess from "./networking/public-access";
+import { PublicAccessPointer } from "./networking/public-access";
 import PublicPortsCard from "./networking/public-ports";
 import TrafficProtectionSettings from "./networking/traffic-protection-settings";
 import TrafficRules from "./networking/traffic-rules";
@@ -141,7 +141,11 @@ function buildSection({ app, readonly, variables, zeeliVaultLink }: AppTabProps)
                 <GeneralAppBuildConfig readonly={readonly} app={app} />
                 {ownBuildVariables && (
                     <RareSetting terms="Used at build, build variables" set={app.buildVariableNames.length > 0}>
-                        <Subsection title="Used at build" accessory={<FileMark fields={["buildVariableNames"]} />}>
+                        <Subsection
+                            title="Used at build"
+                            mergeHeading
+                            accessory={<FileMark fields={["buildVariableNames"]} />}
+                        >
                             <BuildVariables
                                 app={app}
                                 variableNames={variables.names}
@@ -177,7 +181,7 @@ function deploySection(props: AppTabProps): SettingsSectionItem {
                 )}
                 {triggers && !readonly && (
                     <RareSetting terms="Deploy hook, webhook" set={writable?.hasDeployHook}>
-                        <Subsection title="Deploy hook">
+                        <Subsection title="Deploy hook" mergeHeading>
                             <DeployHookInfo role={role} app={app} hasDeployHook={writable?.hasDeployHook ?? false} />
                         </Subsection>
                     </RareSetting>
@@ -214,6 +218,7 @@ function networkingSection({ app, readonly, stackMembership }: AppTabProps): Set
                     <RareSetting terms="TCP/UDP ports, public ports" set={app.publicPorts.length > 0}>
                         <Subsection
                             title="TCP/UDP ports"
+                            mergeHeading
                             accessory={<HelpHint>For non-HTTP traffic like SFTP or game servers.</HelpHint>}
                         >
                             <PublicPortsCard readonly={readonly} app={app} />
@@ -228,7 +233,7 @@ function networkingSection({ app, readonly, stackMembership }: AppTabProps): Set
     };
 }
 
-/** A database: public access, with the rare connection pooling for PostgreSQL, then its private domain. */
+/** A database: its private domain, whether it is open (set on Connect), then the rare connection pooling. */
 function databaseNetworkingSection({ app, readonly, stackMembership }: AppTabProps): SettingsSectionItem {
     return {
         id: "networking",
@@ -236,19 +241,15 @@ function databaseNetworkingSection({ app, readonly, stackMembership }: AppTabPro
         icon: <IconBinaryTreeFilled />,
         content: (
             <>
-                <Subsection title="Public networking">
-                    <PublicAccess readonly={readonly} app={app} />
-                    {app.appType === "POSTGRES" && (
-                        <RareSetting terms="Connection pooling, PgBouncer, pooler" set={app.connectionPooling}>
-                            <Subsection title="Connection pooling">
-                                <ConnectionPooling readonly={readonly} app={app} />
-                            </Subsection>
-                        </RareSetting>
-                    )}
-                </Subsection>
-                <Subsection title="Private networking">
-                    <PrivateDomain app={app} serviceName={stackMembership?.serviceName} />
-                </Subsection>
+                <PrivateDomain app={app} serviceName={stackMembership?.serviceName} />
+                <PublicAccessPointer app={app} />
+                {app.appType === "POSTGRES" && (
+                    <RareSetting terms="Connection pooling, PgBouncer, pooler" set={app.connectionPooling}>
+                        <Subsection title="Connection pooling" mergeHeading>
+                            <ConnectionPooling readonly={readonly} app={app} />
+                        </Subsection>
+                    </RareSetting>
+                )}
             </>
         ),
     };
@@ -259,7 +260,7 @@ function accessSection({ app, readonly }: AppTabProps): SettingsSectionItem {
     const isApp = app.appType === "APP";
     const rules = (
         <RareSetting terms="Traffic rules, allowed addresses, block">
-            <Subsection title="Traffic rules">
+            <Subsection title="Traffic rules" mergeHeading>
                 <TrafficRules readonly={readonly} app={app} />
             </Subsection>
         </RareSetting>
@@ -274,7 +275,9 @@ function accessSection({ app, readonly }: AppTabProps): SettingsSectionItem {
             <>
                 <ProtectionSettings readonly={readonly} app={app} />
                 <RareSetting terms="Traffic protection, rate limit">
-                    <Subsection title="Traffic protection">{trafficProtection}</Subsection>
+                    <Subsection title="Traffic protection" mergeHeading>
+                        {trafficProtection}
+                    </Subsection>
                 </RareSetting>
                 {rules}
             </>
@@ -323,7 +326,7 @@ function storageSection({
                 />
                 {app.appType === "APP" && (
                     <RareSetting terms="File mounts, config file" set={(fileMounts?.length ?? 0) > 0}>
-                        <Subsection title="File mounts">
+                        <Subsection title="File mounts" mergeHeading>
                             <FileMount app={app} fileMounts={fileMounts} />
                         </Subsection>
                     </RareSetting>
@@ -359,7 +362,9 @@ function previewsSection(props: AppTabProps): SettingsSectionItem | undefined {
             <>
                 <Previews app={app} readonly={readonly} {...previews} />
                 <RareSetting terms="Preview variables" set={previews.variables.names.length > 0}>
-                    <Subsection title="Preview variables">{variables}</Subsection>
+                    <Subsection title="Preview variables" mergeHeading>
+                        {variables}
+                    </Subsection>
                 </RareSetting>
             </>
         ) : (

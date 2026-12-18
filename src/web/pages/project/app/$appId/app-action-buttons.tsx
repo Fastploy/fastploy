@@ -6,6 +6,7 @@ import {
     IconDotsFilled as MoreHorizontal,
     IconPencilFilled as Pencil,
     IconPlayerPlayFilled as Play,
+    IconRefresh as Redeploy,
     IconRotateClockwise as Restart,
     IconPlayerStopFilled as Square,
     IconTrashFilled as Trash,
@@ -324,11 +325,14 @@ export function useAppDeploy(app: AppExtendedModel): AppDeploy | undefined {
 export default function AppActionButtons({
     app,
     emphasis = "primary",
+    compact = false,
     onDeleted,
     managedBy,
 }: {
     app: AppExtendedModel;
     emphasis?: "primary" | "secondary";
+    /** The small buttons of the canvas panel's head, which sit beside its 28 px icon buttons. */
+    compact?: boolean;
     onDeleted?: () => void;
     /** The fastploy.yaml Stack that declares the App. */
     managedBy?: string;
@@ -340,16 +344,16 @@ export default function AppActionButtons({
     return (
         <div className="flex items-center gap-2">
             {cancel && (
-                <Button variant="outline" onClick={() => void cancel()}>
+                <Button variant="outline" size={compact ? "sm" : "default"} onClick={() => void cancel()}>
                     <Square /> Cancel deployment
                 </Button>
             )}
             {hasWriteAccess && !cancel && (
-                <DeployButton app={app} actions={actions} secondary={emphasis === "secondary"} />
+                <DeployButton app={app} actions={actions} secondary={emphasis === "secondary"} compact={compact} />
             )}
             <DropdownMenu modal={false}>
                 <DropdownMenuTrigger asChild>
-                    <Button variant="outline" size="icon" aria-label="App actions">
+                    <Button variant="outline" size={compact ? "icon-sm" : "icon"} aria-label="App actions">
                         <MoreHorizontal />
                     </Button>
                 </DropdownMenuTrigger>
@@ -363,7 +367,17 @@ export default function AppActionButtons({
 }
 
 /** The deploy button, named for what it does with a tooltip that says how, and a rebuild behind its chevron. */
-function DeployButton({ app, actions, secondary }: { app: AppExtendedModel; actions: AppActions; secondary: boolean }) {
+function DeployButton({
+    app,
+    actions,
+    secondary,
+    compact,
+}: {
+    app: AppExtendedModel;
+    actions: AppActions;
+    secondary: boolean;
+    compact: boolean;
+}) {
     const deployState = useDeployState(app);
     const button = deployButton(app, actions.hasDeployment, deployState);
     const variant = secondary ? "outline" : "brand";
@@ -373,11 +387,13 @@ function DeployButton({ app, actions, secondary }: { app: AppExtendedModel; acti
                 <TooltipTrigger asChild>
                     <Button
                         variant={variant}
+                        size={compact ? "sm" : "default"}
                         className={actions.canRebuild ? "rounded-r-none" : undefined}
                         disabled={!actions.canDeploy}
                         onClick={() => void actions.deploy()}
                     >
-                        <ProductIcon.deployment /> {button.label}
+                        {/* Running the same again is a refresh; anything new is a rocket. */}
+                        {button.label === "Redeploy" ? <Redeploy /> : <ProductIcon.deployment />} {button.label}
                     </Button>
                 </TooltipTrigger>
                 <TooltipContent className="max-w-72">{button.description}</TooltipContent>
@@ -387,7 +403,7 @@ function DeployButton({ app, actions, secondary }: { app: AppExtendedModel; acti
                     <DropdownMenuTrigger asChild>
                         <Button
                             variant={variant}
-                            size="icon"
+                            size={compact ? "icon-sm" : "icon"}
                             aria-label="More deploy options"
                             className={cn(
                                 "w-7 rounded-l-none",
@@ -471,20 +487,22 @@ export function AppContextMenu({
 export function AppDangerZone({ app, managedBy }: { app: AppExtendedModel; managedBy?: string }) {
     const actions = useAppActions(app, undefined, managedBy);
     return (
-        <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="min-w-0 space-y-1">
-                <p className="text-label-14">Delete App</p>
-                <p className="text-copy-13 text-muted-foreground">
+        <div className="flex items-center justify-between gap-4 max-md:flex-wrap">
+            <div className="stack-2 min-w-0 flex-1">
+                <span>Delete {app.name}</span>
+                <span>
                     {managedBy ? `Remove it from fastploy.yaml in ${managedBy} first.` : DELETE_APP_CONSEQUENCE}
-                </p>
+                </span>
             </div>
             <Button
                 type="button"
                 variant="destructive"
+                size="sm"
+                className="shrink-0"
                 disabled={!actions.canDelete || Boolean(managedBy)}
                 onClick={() => void actions.remove()}
             >
-                <Trash /> Delete App
+                <Trash /> {app.appType === "APP" ? "Delete App" : "Delete database"}
             </Button>
         </div>
     );

@@ -93,6 +93,7 @@ export default function ComputeOverviewTab({ page, levels }: { page: ComputePage
                 ) : (
                     <ComputeServers
                         computeId={page.compute.id}
+                        computeName={page.compute.name}
                         servers={page.servers}
                         lifecycleNodes={page.lifecycleNodes}
                         levels={levels}

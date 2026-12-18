@@ -69,13 +69,31 @@ function formatLogTime(timestamp: Date, timeZone: string) {
     return sameDay ? time : `${parts.day} ${parts.month} ${time}`;
 }
 
-const LogMessage = memo(function LogMessage({ message }: { message: string }) {
+/**
+ * The redesign's log (design-pages.css `.logs`) colours fewer kinds: commands and steps, strings, numbers. The rest
+ * take the line's own colour, which says how serious it is.
+ */
+const GRID_TOKEN_CLASSES: Partial<Record<LogTokenKind, string>> = {
+    url: "k",
+    step: "k",
+    string: "s",
+    number: "n",
+    time: "ts",
+};
+
+const LogMessage = memo(function LogMessage({
+    message,
+    classes = TOKEN_CLASSES,
+}: {
+    message: string;
+    classes?: Partial<Record<LogTokenKind, string>>;
+}) {
     return (
         <>
             {tokenizeLogMessage(message).map((token, index) =>
-                token.kind ? (
+                token.kind && classes[token.kind] ? (
                     // biome-ignore lint/suspicious/noArrayIndexKey: tokens of one immutable string, never reordered.
-                    <span key={index} className={TOKEN_CLASSES[token.kind]}>
+                    <span key={index} className={classes[token.kind]}>
                         {token.text}
                     </span>
                 ) : (
@@ -86,11 +104,14 @@ const LogMessage = memo(function LogMessage({ message }: { message: string }) {
     );
 });
 
+/** A line of a log; `source` names the Replica it came from when one log holds several. */
+type LogLineModel = ParsedAppLogLine & { source?: { name: string; detail?: string } };
+
 const LogLine = memo(function LogLine({
     line,
     dates,
 }: {
-    line: ParsedAppLogLine;
+    line: LogLineModel;
     /** Undefined when the log hides timestamps. */
     dates: DateFormat | undefined;
 }) {
@@ -121,6 +142,14 @@ const LogLine = memo(function LogLine({
             >
                 {style.label}
             </span>
+            {line.source && (
+                <span
+                    className="shrink-0 select-none whitespace-nowrap text-muted-foreground"
+                    title={line.source.detail ? `${line.source.name} · ${line.source.detail}` : undefined}
+                >
+                    {line.source.name}
+                </span>
+            )}
             {/* Long lines wrap, so the end of an error, which usually says why, is never off-screen. */}
             <span className="min-w-0 flex-1 whitespace-pre-wrap wrap-anywhere text-foreground">
                 {technical === undefined ? (
@@ -133,18 +162,23 @@ const LogLine = memo(function LogLine({
     );
 });
 
+/** The lines with something to read: a timestamped line with no message carries nothing. */
+function useVisibleLines(lines: LogLineModel[]) {
+    return useMemo(() => lines.filter((line) => line.message.trim() !== ""), [lines]);
+}
+
 /** Lines of a log. Timestamped lines with no message are dropped: they carry nothing to read. */
 export function LogLines({
     lines,
     showTimestamps = true,
     placeholder,
 }: {
-    lines: ParsedAppLogLine[];
+    lines: LogLineModel[];
     showTimestamps?: boolean;
     placeholder: string;
 }) {
     const dates = useDateFormat();
-    const visible = useMemo(() => lines.filter((line) => line.message.trim() !== ""), [lines]);
+    const visible = useVisibleLines(lines);
     if (visible.length === 0) {
         return <div className="flex h-full items-center justify-center text-muted-foreground">{placeholder}</div>;
     }
@@ -152,6 +186,71 @@ export function LogLines({
         <>
             {visible.map((line) => (
                 <LogLine key={line.id} line={line} dates={showTimestamps ? dates : undefined} />
+            ))}
+        </>
+    );
+}
+
+/** The level of a line as the redesign's log marks it: its dot, and a tint for an error. */
+const GRID_LEVEL: Record<AppLogLevel, string> = {
+    error: "err",
+    warning: "warn",
+    success: "ok",
+    info: "",
+    debug: "dim",
+};
+
+/** The level a screen reader hears ahead of a line, which sees no dot or tint; an ordinary line says none. */
+const GRID_LEVEL_WORD: Record<AppLogLevel, string> = {
+    error: "Error: ",
+    warning: "Warning: ",
+    success: "Success: ",
+    info: "",
+    debug: "Debug: ",
+};
+
+const LogGridLine = memo(function LogGridLine({ line, dates }: { line: LogLineModel; dates: DateFormat }) {
+    const technical = technicalDetailsOf(line.message);
+    const parts = line.timestamp ? dateParts(line.timestamp, dates.timeZone) : undefined;
+    return (
+        <div className={cn("log", GRID_LEVEL[line.level])}>
+            <span className="ts" title={dates.formatDateTime(line.timestamp, true) || undefined}>
+                {parts ? `${parts.hour}:${parts.minute}:${parts.second}` : ""}
+            </span>
+            <span className="lv" aria-hidden="true" />
+            <span className="msg">
+                {GRID_LEVEL_WORD[line.level] && (
+                    <span className="sr-only select-none">{GRID_LEVEL_WORD[line.level]}</span>
+                )}
+                {technical === undefined ? (
+                    <LogMessage message={line.message} classes={GRID_TOKEN_CLASSES} />
+                ) : (
+                    <TechnicalDetails>{technical}</TechnicalDetails>
+                )}
+            </span>
+        </div>
+    );
+});
+
+/**
+ * Lines of one Deployment's log on its page, as the redesign draws them: the time of day (the full date on hover), a
+ * level mark and the line. Timestamped lines with no message are dropped, as `LogLines` drops them.
+ */
+export function LogGridLines({ lines, placeholder }: { lines: LogLineModel[]; placeholder: string }) {
+    const dates = useDateFormat();
+    const visible = useVisibleLines(lines);
+    if (visible.length === 0)
+        return (
+            <div className="log dim">
+                <span className="ts" />
+                <span className="lv" aria-hidden="true" />
+                <span className="msg">{placeholder}</span>
+            </div>
+        );
+    return (
+        <>
+            {visible.map((line) => (
+                <LogGridLine key={line.id} line={line} dates={dates} />
             ))}
         </>
     );

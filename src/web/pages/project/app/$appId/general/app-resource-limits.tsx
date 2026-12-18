@@ -3,10 +3,10 @@ import { IconSparklesFilled as Sparkles } from "@tabler/icons-react";
 import type { UseFormReturn } from "react-hook-form";
 import type { z } from "zod";
 import { appContracts } from "@/shared/contracts/app";
+import { formatMegabytes, formatMillicores } from "@/shared/format/number";
 import { type AppResourceLimitsModel, appResourceLimitsZodModel } from "@/shared/model/app-resource-limits.model";
 import type { FieldId } from "@/shared/settings/field-behaviour";
 import { CoresInput, MegabytesInput } from "@/web/components/custom/resource-inputs";
-import { formatCores, formatMegabytes } from "@/web/components/custom/resource-inputs.utils";
 import { ResourceSlider } from "@/web/components/custom/resource-slider";
 import {
     CPU_MARKS,
@@ -129,7 +129,7 @@ function ResourceFields({
                     base={CPU_MARKS}
                     saved={app.cpuReservation}
                     suggestion={suggestedCpuMillicores}
-                    format={(value) => (value === null ? "None" : `${formatCores(value)} CPU`)}
+                    format={(value) => (value === null ? "None" : formatMillicores(value))}
                     tick={shortCores}
                     readonly={readonly}
                 />

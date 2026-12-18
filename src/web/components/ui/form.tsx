@@ -74,7 +74,7 @@ const FormItem = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivEl
 
         return (
             <FormItemContext.Provider value={itemContext}>
-                <div ref={ref} className={cn("flex flex-col gap-3", className)} {...props} />
+                <div ref={ref} className={cn("field-item", className)} {...props} />
             </FormItemContext.Provider>
         );
     },

@@ -372,7 +372,6 @@ class PlatformOperatorService {
                     twoFactorEnabled: true,
                     banned: true,
                     createdAt: true,
-                    _count: { select: { sessions: { where: activeSessions() } } },
                 },
             }),
             dataAccess.client.platformInvitation.findMany({

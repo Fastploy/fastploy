@@ -110,7 +110,7 @@ it("sums up builds in progress, recent failures and the weekly built rate as KPI
     expect(kpi("In progress")).toBe("In progress2Queued or building");
     // A build whose deploy failed counts as the Failed its row says, and the line under it names the Apps.
     expect(kpi("Failed in last 24 hours")).toBe("Failed in last 24 hours2App failed, App deploy-failed");
-    expect(kpi("Built in last 7 days")).toBe("Built in last 7 days25%of 4");
+    expect(kpi("Built in last 7 days")).toBe("Built in last 7 days25%1 of 4 builds succeeded");
     expect(row("App running").getByText("Building")).toBeTruthy();
     expect(row("App queued").getByText("Queued")).toBeTruthy();
     expect(row("App ok").getByText("Built")).toBeTruthy();

@@ -1,5 +1,6 @@
 import {
     IconCheck,
+    IconCircleXFilled,
     IconPlayerPlayFilled,
     IconPlayerStopFilled,
     IconStack2Filled,
@@ -10,7 +11,6 @@ import type { PendingAppChange, ProjectStackSummary } from "@/shared/contracts/a
 import type { AppExtendedModel } from "@/shared/model/app-extended.model";
 import { isDeleting } from "@/shared/status/registry";
 import { stackPath } from "@/shared/utils/dashboard-paths.utils";
-import AppStatusIndicator from "@/web/components/custom/app-status-indicator";
 import { DeletingIcon } from "@/web/components/custom/deleting-icon";
 import { ProductIcon } from "@/web/components/custom/product-icons";
 import { Button } from "@/web/components/ui/button";
@@ -20,6 +20,8 @@ import { useAppStatus } from "@/web/lib/states/zustand.states";
 import { isServing, liveAppState } from "@/web/lib/utils/app-state.utils";
 import { deletingLabel } from "./app-deletion.utils";
 import { appSource, domainNames } from "./canvas-node.utils";
+import { CardStateWord } from "./card-state-word";
+import { DatabaseUsed } from "./database-field";
 import { NodeMark } from "./node-mark";
 import type { AppSelectMode } from "./use-bulk-app-actions";
 
@@ -29,15 +31,12 @@ const stackStatus = (stack: ProjectStackSummary) =>
         ? (stack.deployments[0]?.status ?? stack.drafts[0]?.status ?? "DRAFT")
         : stack.lifecycleStatus;
 
-/** What a card's foot ends with: ready Replicas for an App once more than one serves, a database's Volume size. */
+/** What a card's foot ends with: ready Replicas for an App once more than one serves, what a database uses. */
 function CardEnd({ app }: { app: AppExtendedModel }) {
     const ready = useAppStatus((state) => state.appStatus.get(app.id)?.readyReplicas ?? 0);
     const deploying = useAppStatus((state) => state.appStatus.get(app.id)?.deploymentStatus === "DEPLOYING");
     if (app.deletionStatus) return null;
-    if (app.appType !== "APP") {
-        const size = app.appVolumes.reduce((sum, { size }) => sum + size, 0);
-        return size ? <span className="tabular-nums">{size} GB</span> : null;
-    }
+    if (app.appType !== "APP") return <DatabaseUsed app={app} />;
     // As the canvas's chip: a rollout says its own progress, and one Replica is no news.
     if (deploying || ready < 2) return null;
     return <span className="tabular-nums">{ready} Replicas</span>;
@@ -48,7 +47,7 @@ function CardState({ app, isNew }: { app: AppExtendedModel; isNew: boolean }) {
     if (app.deletionStatus === "FAILED")
         return (
             <span className="status danger-text">
-                <IconX aria-hidden="true" /> Deletion failed
+                <IconCircleXFilled aria-hidden="true" /> Deletion failed
             </span>
         );
     if (isDeleting(app))
@@ -57,11 +56,14 @@ function CardState({ app, isNew }: { app: AppExtendedModel; isNew: boolean }) {
                 <DeletingIcon moving /> {deletingLabel(app)}
             </span>
         );
-    return <AppStatusIndicator appId={app.id} showLabel neverDeployed={isNew} appearance="word" />;
+    return <CardStateWord app={app} isNew={isNew} />;
 }
 
-/** One quiet red line under the card's field: why its deletion failed, or that its last deploy failed while it serves. */
-function CardAlert({ app }: { app: AppExtendedModel }) {
+/**
+ * One quiet red line under the card's field: why its deletion failed, why it can't deploy, or that its last deploy
+ * failed while it serves.
+ */
+function CardAlert({ app, problem }: { app: AppExtendedModel; problem?: string }) {
     const lastDeployFailed = useAppStatus((state) => {
         const live = state.appStatus.get(app.id);
         return liveAppState(live?.deploymentStatus, isServing(live)).lastDeployFailed;
@@ -69,14 +71,12 @@ function CardAlert({ app }: { app: AppExtendedModel }) {
     const text =
         app.deletionStatus === "FAILED"
             ? app.deletionError?.split("\n")[0]
-            : !app.deletionStatus && lastDeployFailed && "Last deploy failed";
+            : !app.deletionStatus && (problem || (lastDeployFailed && "Last deploy failed"));
     if (!text) return null;
+    const title = app.deletionStatus === "FAILED" ? (app.deletionError ?? undefined) : problem;
     return (
-        <span
-            className="node-alert"
-            title={app.deletionStatus === "FAILED" ? (app.deletionError ?? undefined) : undefined}
-        >
-            <IconX aria-hidden="true" />
+        <span className="node-alert" title={title}>
+            <IconCircleXFilled aria-hidden="true" />
             <span>{text}</span>
         </span>
     );
@@ -105,7 +105,7 @@ function AppCard({
                 {change && <span className="chip chip-warn">{change.isNew ? "New" : "Changed"}</span>}
             </span>
             <span className="ml-sub">{domainNames(app)[0] ?? appSource(app).text}</span>
-            <CardAlert app={app} />
+            <CardAlert app={app} problem={change?.problem} />
             <span className="ml-foot">
                 <CardState app={app} isNew={!!change?.isNew} />
                 <CardEnd app={app} />

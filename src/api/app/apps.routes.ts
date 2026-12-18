@@ -1,4 +1,5 @@
 import { bind } from "@/api/bind";
+import usageAlertService from "@/server/alerts/usage-alert.service";
 import appService from "@/server/apps/app.service";
 import appEventService from "@/server/apps/app-event.service";
 import appGitSshKeyService from "@/server/apps/app-git-ssh-key.service";
@@ -22,7 +23,8 @@ import projectDeploymentService from "@/server/deployments/project-deployment.se
 import metricsHistoryService, { appLivePoint } from "@/server/metrics/metrics-history.service";
 import usageSamplerService from "@/server/metrics/usage-sampler.service";
 import environmentService from "@/server/projects/environment.service";
-import { getAppConnections } from "@/server/projects/project-network-dependencies.utils";
+import projectConnectionsService from "@/server/projects/project-connections.service";
+import type { AppConnection } from "@/server/projects/project-network-dependencies.utils";
 import runtimeClient from "@/server/runtime/runtime-client";
 import { rolloutSignal } from "@/server/signals/rollout.signal";
 import stackService from "@/server/stacks/stack.service";
@@ -120,25 +122,46 @@ async function settingsOf(session: UserSession, app: StoredApp) {
         // A new App's Deploy button already says it all; after that, saved changes wait for a deploy.
         undeployed: everDeployed ? pending[0]?.changes : undefined,
         undeployedNeedsBuild: pending[0]?.needsBuild,
+        // A new App's Deploy button would fail on it too, so it is said whether or not the App ever deployed.
+        undeployedProblem: pending[0]?.problem,
+        undeployedVariables: everDeployed ? pending[0]?.variables : undefined,
         runningCommit,
         privilegedAllowed: process.env.FP_ENABLE_PRIVILEGED_APPS === "true",
         serverCount: environments.find(({ id }) => id === app.environmentId)?.compute._count.nodes ?? 0,
     };
 }
 
+/**
+ * Such as `db, by DATABASE_URL`: the Apps the person may read that this App reaches, as the canvas draws them, or
+ * with `toward` the Apps that reach it.
+ */
+function appConnections(
+    appId: string,
+    connections: AppConnection[] = [],
+    readable: { id: string; name: string }[],
+    toward: "out" | "in" = "out",
+) {
+    const names = new Map(readable.map(({ id, name }) => [id, name]));
+    return connections.flatMap(({ source, target, variables }) => {
+        const [self, other] = toward === "out" ? [source, target] : [target, source];
+        const name = names.get(other);
+        return self === appId && name !== undefined ? [{ appId: other, name, variables }] : [];
+    });
+}
+
 export const appsRoutes = [
     bind(appsContracts.getApp, async ({ identity: { session }, params: { appId } }) => {
-        const [{ app, variables }, everDeployed, stackMembership] = await Promise.all([
-            appService.getExtendedWithVariables(appId),
+        const [app, everDeployed, stackMembership] = await Promise.all([
+            appService.getExtendedById(appId),
             appDeploymentService.hasAny(appId),
             stackService.getAppMembership(session.organizationId, appId),
         ]);
-        const [names, source] = await Promise.all([
+        const [names, source, connections] = await Promise.all([
             appService.getNamesByProjectId(app.projectId),
             app.previewSourceAppId ? appService.getByIdOrUndefined(app.previewSourceAppId) : null,
+            projectConnectionsService.forEnvironments(session.organizationId, [app.environmentId]),
         ]);
         const projectApps = names.filter((item) => UserGroupUtils.sessionHasReadAccessForApp(session, item.id));
-        const neighbours = projectApps.filter(({ environmentId }) => environmentId === app.environmentId);
         return {
             app: appForViewer(session, app),
             role: UserGroupUtils.sessionHasWriteAccessForApp(session, appId)
@@ -152,7 +175,8 @@ export const appsRoutes = [
                 environmentId: source.environmentId,
                 appId: source.id,
             },
-            connectsTo: getAppConnections(appId, variables, neighbours),
+            connectsTo: appConnections(appId, connections.get(app.environmentId), projectApps),
+            usedBy: appConnections(appId, connections.get(app.environmentId), projectApps, "in"),
         };
     }),
     bind(appsContracts.getAppSettings, ({ identity: { session }, resolved: { app } }) => settingsOf(session, app)),
@@ -187,17 +211,22 @@ export const appsRoutes = [
     bind(appsContracts.getAppResources, ({ resolved: { app } }) =>
         monitoringService.getMonitoringForApp(app.environmentId, app.id),
     ),
-    bind(appsContracts.getAppMetrics, async ({ params: { appId }, query: { range } }) => {
-        const [points, markers] = await Promise.all([
+    bind(appsContracts.getAppMetrics, async ({ identity, params: { appId }, query: { range } }) => {
+        const [points, markers, alertLevels] = await Promise.all([
             metricsHistoryService.appSeries(appId, range),
             metricsHistoryService.deploymentMarkers(appId, range),
+            usageAlertService.appAlertLevels(identity.session.organizationId),
         ]);
-        return { points, markers };
+        return { points, markers, alertLevels };
     }),
     bind(appsContracts.getLiveAppMetrics, async ({ resolved: { app } }) => {
         const compute = await computeEntityService.getComputeForEnvironment(app.environmentId);
         const usage = await usageSamplerService.live(compute.id);
         return (usage && appLivePoint(usage, app.id)) ?? null;
+    }),
+    bind(appsContracts.getLiveReplicaCpu, async ({ resolved: { app } }) => {
+        const compute = await computeEntityService.getComputeForEnvironment(app.environmentId);
+        return usageSamplerService.liveReplicaCpu(compute.id, app.id);
     }),
     bind(appsContracts.deployApp, async ({ identity, params: { appId }, body }) => {
         // Nothing changed since the running Deployment: it runs the same again, and its row says so.

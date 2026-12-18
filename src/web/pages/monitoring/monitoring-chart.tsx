@@ -2,14 +2,26 @@ import { memo } from "react";
 // react-doctor-disable-next-line react-doctor/prefer-dynamic-import -- only monitoring-board.tsx imports this module, and it loads it with React.lazy, so recharts ships as an on-demand chunk
 import { CartesianGrid, Line, LineChart, ReferenceLine, Tooltip, XAxis, YAxis } from "recharts";
 import { formatChartTime } from "@/shared/format/date";
-import { MetricTooltip } from "@/web/components/custom/metric-chart";
+import type { MetricMarker } from "@/shared/model/metrics.model";
+import {
+    LoneDot,
+    MarkerDot,
+    MetricTooltip,
+    ThresholdLabel,
+    TimeTick,
+    ValueTick,
+} from "@/web/components/custom/metric-chart";
 import { ChartContainer } from "@/web/components/ui/chart";
 import { useTimeZoneSetting } from "@/web/lib/hooks/use-date-format";
 import {
+    axisTop,
     type ChartPoint,
+    edgeTicks,
+    GUTTER,
     highestValue,
-    niceCeiling,
-    timeTicks,
+    lonePoints,
+    MARKER_COLOR,
+    PAD_BOTTOM,
     valueAxisWidth,
     valueTicks,
     withGaps,
@@ -17,13 +29,16 @@ import {
 
 export type MonitoringChartSeries = { key: string; label: string; color: string };
 
+/** One empty list, so a chart without Deployments keeps the same props between renders. */
+const NO_MARKERS: MetricMarker[] = [];
+
 export type MonitoringChartProps = {
     rows: ChartPoint[];
     series: MonitoringChartSeries[];
     format: (value: number) => string;
     domain: [number, number];
     stepMs: number;
-    /** 100 for shares; otherwise a round number above the data. */
+    /** 100 for shares, while the data comes near it (`axisTop`); otherwise a round number above the data. */
     maxValue?: number;
     bytes?: boolean;
     /** The Organization's usage Alert level for the measure, a dashed line the lines cross on their way up. */
@@ -33,11 +48,14 @@ export type MonitoringChartProps = {
      * (`lineRows`), so a line joins its own points even where another Server sampled at a different moment.
      */
     joined?: boolean;
+    /** The Deployments in the range, each a dotted upright with its dot on top, coloured by how it ended. */
+    markers?: MetricMarker[];
 };
 
 /**
  * One measure over the range, a thin line per Server (or Out and In for the network), on the quiet grid the design
- * draws (monitoring.html `#main-chart`): no wash under the lines, so four of them stay readable together.
+ * draws (monitoring.html `#main-chart`): no wash under the lines, so four of them stay readable together. Its axes
+ * are the App charts' (MetricChart): value labels flush left in the same gutter, five times from edge to edge.
  */
 function MonitoringChart({
     rows,
@@ -49,32 +67,36 @@ function MonitoringChart({
     bytes = false,
     threshold,
     joined = false,
+    markers = NO_MARKERS,
 }: MonitoringChartProps) {
     const { timeZone } = useTimeZoneSetting();
     const span = domain[1] - domain[0];
-    const top =
-        maxValue ??
-        niceCeiling(Math.max(highestValue(rows, series, "area") * 1.05, bytes ? 1024 : 0), bytes ? 1024 : 10);
+    const data = withGaps(rows, stepMs);
+    const top = axisTop(highestValue(rows, series, "area"), {
+        top: maxValue,
+        floor: bytes ? 1024 : maxValue === undefined ? 0 : 1,
+        base: bytes ? 1024 : 10,
+    });
     const ticks = valueTicks(top);
     return (
         <ChartContainer config={{}} className="monitoring-chart aspect-auto w-full">
-            <LineChart data={withGaps(rows, stepMs)} margin={{ top: 8, right: 4, bottom: 0, left: 0 }}>
-                <CartesianGrid vertical={false} stroke="var(--line)" />
+            <LineChart data={data} margin={{ top: 10, right: 0, bottom: 0, left: 0 }}>
+                <CartesianGrid vertical={false} stroke="var(--chart-grid)" horizontalValues={ticks} />
                 <XAxis
                     dataKey="at"
                     type="number"
                     scale="time"
                     domain={domain}
-                    ticks={timeTicks(domain, timeZone, 5)}
-                    tickFormatter={(value: number) => formatChartTime(value, span, timeZone)}
+                    ticks={edgeTicks(domain)}
+                    interval={0}
+                    height={PAD_BOTTOM}
+                    tick={<TimeTick label={(value) => formatChartTime(value, span, timeZone)} />}
                     tickLine={false}
                     axisLine={false}
-                    minTickGap={24}
-                    tickMargin={8}
                 />
                 <YAxis
-                    width={valueAxisWidth(ticks.map(format))}
-                    tickFormatter={format}
+                    width={Math.max(GUTTER, valueAxisWidth(ticks.map(format)))}
+                    tick={<ValueTick format={format} />}
                     tickLine={false}
                     axisLine={false}
                     ticks={ticks}
@@ -83,7 +105,15 @@ function MonitoringChart({
                 <Tooltip
                     cursor={{ stroke: "var(--ink-3)", strokeWidth: 1 }}
                     isAnimationActive={false}
-                    content={<MetricTooltip format={format} series={series} markers={[]} stepMs={stepMs} />}
+                    content={
+                        <MetricTooltip
+                            format={format}
+                            series={series}
+                            markers={markers}
+                            stepMs={stepMs}
+                            threshold={threshold}
+                        />
+                    }
                 />
                 {threshold && (
                     <ReferenceLine
@@ -92,14 +122,19 @@ function MonitoringChart({
                         strokeDasharray="5 4"
                         strokeOpacity={0.6}
                         ifOverflow="hidden"
-                        label={{
-                            value: threshold.label,
-                            position: "insideTopLeft",
-                            fill: "var(--ink-3)",
-                            className: "threshold-label",
-                        }}
+                        label={<ThresholdLabel value={threshold.label} />}
                     />
                 )}
+                {markers.map((marker) => (
+                    <ReferenceLine
+                        key={`marker-${marker.at}`}
+                        x={marker.at}
+                        stroke="var(--ink-4)"
+                        strokeDasharray="2 3"
+                        ifOverflow="hidden"
+                        label={<MarkerDot color={MARKER_COLOR[marker.result]} />}
+                    />
+                ))}
                 {series.map(({ key, color }) => (
                     <Line
                         key={key}
@@ -107,7 +142,7 @@ function MonitoringChart({
                         type="linear"
                         stroke={color}
                         strokeWidth={1.5}
-                        dot={false}
+                        dot={<LoneDot lone={lonePoints(data, key, joined)} color={color} />}
                         activeDot={{ r: 3, strokeWidth: 2, stroke: "var(--surface)" }}
                         connectNulls={joined}
                         isAnimationActive={false}

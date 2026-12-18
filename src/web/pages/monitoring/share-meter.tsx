@@ -1,3 +1,4 @@
+import { formatPercent } from "@/shared/format/number";
 import { cn } from "@/web/lib/utils/utils";
 import { toneText } from "./monitoring.utils";
 
@@ -8,7 +9,7 @@ export function ShareMeter({ share, tone }: { share: number; tone?: "warn" | "da
             <span className={cn("meter", tone)}>
                 <span style={{ width: `${Math.min(100, share)}%` }} />
             </span>
-            <span className={cn("tnum", toneText(tone))}>{Math.round(share)}%</span>
+            <span className={cn("tnum", toneText(tone))}>{formatPercent(share)}</span>
         </>
     );
 }

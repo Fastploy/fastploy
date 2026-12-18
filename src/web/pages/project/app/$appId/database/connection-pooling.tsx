@@ -48,7 +48,7 @@ export default function ConnectionPooling({ app, readonly }: AppSettingsProps) {
             <SwitchField
                 control={form.control}
                 name="connectionPooling"
-                label="Connection pooling"
+                label="Pool connections"
                 hint="Adds pooled URLs on Connect."
                 file={["connectionPooling"]}
             />

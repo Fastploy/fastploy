@@ -64,6 +64,7 @@ const matches: PaletteMatches = {
         { id: "blog", name: "Blog" },
     ],
     apps: [api, { ...api, id: "app-web", name: "web" }],
+    stacks: [],
     appDomains: [
         { hostname: "api.shop.example", appId: "app-api", appName: "api", projectId: "shop", environmentId: "env-1" },
         // One domain, its paths reaching two Apps.
@@ -74,6 +75,7 @@ const matches: PaletteMatches = {
         {
             sha: "a1b2c3d4e5f6",
             message: "Fix checkout\n\nLong body",
+            deploymentId: "dep-1",
             appId: "app-api",
             appName: "api",
             projectId: "shop",
@@ -87,7 +89,7 @@ const destination = (id: string, shortcut?: string): NavigationCommand => ({
     kind: "navigation",
     id,
     label: id,
-    group: "Go to",
+    group: "Pages",
     icon: IconBox,
     href: `/${id}`,
     shortcut,
@@ -135,7 +137,7 @@ describe("the registry", () => {
                     kind: "action",
                     id: "compute:new",
                     label: "Add Compute",
-                    group: "Create",
+                    group: "Actions",
                     icon: IconBox,
                     href: "/compute?new=1",
                     allowed: ({ can }) => can.manageCompute,
@@ -146,7 +148,7 @@ describe("the registry", () => {
             registry
                 .listCommands({ permissions, pathname: "/", search: "", matches, isDeploying: idle })
                 .flatMap(({ commands }) => commands.map(({ id }) => id));
-        expect(labels(owner)).toEqual(["compute:new", "compute"]);
+        expect(labels(owner)).toEqual(["compute", "compute:new"]);
         expect(labels(member)).toEqual([]);
         expect(registry.shortcutHref("c", owner)).toBe("/compute");
         expect(registry.shortcutHref("C", owner)).toBe("/compute");
@@ -183,53 +185,53 @@ describe("the dashboard's commands", () => {
         });
     });
 
-    it("lists actions, then destinations, then the objects the search route found", () => {
+    it("lists the objects the search route found, then the pages, then the actions", () => {
         expect(listed(owner)).toEqual([
-            "Create: New Project",
-            "Actions: Switch theme",
-            "Go to: Overview",
-            "Go to: Projects",
-            "Go to: Deployments",
-            "Go to: Builds",
-            "Go to: Backups",
-            "Go to: Compute",
-            "Go to: Domains",
-            "Go to: Monitoring",
-            "Go to: Alerts",
-            "Go to: Settings",
-            "Go to: Documentation",
-            "Settings: Account and security",
-            "Settings: API keys",
-            "Settings: CLI",
-            "Settings: General",
-            "Settings: Team",
-            "Settings: Integrations",
-            "Settings: Notifications",
-            "Projects: Shop",
-            "Apps: api",
-            "Apps: web",
+            "Jump to: api",
+            "Jump to: web",
+            "Jump to: Shop",
             "App domains: api.shop.example",
             "App domains: shop.example",
             "App domains: shop.example",
             "Commits: Fix checkout",
             "Domains: shop.example",
+            "Pages: Overview",
+            "Pages: Projects",
+            "Pages: Deployments",
+            "Pages: Builds",
+            "Pages: Backups",
+            "Pages: Compute",
+            "Pages: Domains",
+            "Pages: Monitoring",
+            "Pages: Alerts",
+            "Pages: Settings",
+            "Pages: Documentation",
+            "Pages: Account and security",
+            "Pages: API keys",
+            "Pages: CLI",
+            "Pages: General",
+            "Pages: Team",
+            "Pages: Integrations",
+            "Pages: Notifications",
+            "Actions: New Project",
+            "Actions: Switch theme",
         ]);
     });
 
     it("leaves out for a Member what they may not open or do", () => {
         const lines = listed(member, "", "/shop/env-1/app-api");
         for (const line of [
-            "Create: New Project",
-            "Go to: Compute",
-            "Go to: Backups",
-            "Settings: Team",
-            "Projects: Blog",
+            "Actions: New Project",
+            "Pages: Compute",
+            "Pages: Backups",
+            "Pages: Team",
+            "Jump to: Blog",
             "Domains: shop.example",
             "api: Deploy",
         ])
             expect(lines).not.toContain(line);
         expect(lines).toEqual(
-            expect.arrayContaining(["Projects: Shop", "Apps: api", "api: Open logs", "Settings: Account and security"]),
+            expect.arrayContaining(["Jump to: Shop", "Jump to: api", "api: Open logs", "Pages: Account and security"]),
         );
     });
 
@@ -240,16 +242,16 @@ describe("the dashboard's commands", () => {
             "api: Variables",
             "api: Copy App ID",
         ]);
-        expect(listed(owner).filter((line) => line.startsWith("Deploy:"))).toEqual([]);
-        expect(listed(owner, "web")).toEqual(["Apps: web", "Deploy: Deploy web", "App domains: shop.example"]);
+        expect(listed(owner).filter((line) => line.startsWith("Actions: Deploy"))).toEqual([]);
+        expect(listed(owner, "web")).toEqual(["Jump to: web", "Actions: Deploy web", "App domains: shop.example"]);
     });
 
     it("ranks the best match first and finds a commit by its full SHA", () => {
-        expect(listed(owner, "dep")).toEqual(["Deploy: Deploy api", "Deploy: Deploy web", "Go to: Deployments"]);
+        expect(listed(owner, "dep")).toEqual(["Pages: Deployments", "Actions: Deploy api", "Actions: Deploy web"]);
         expect(listed(owner, "a1b2c3d4e5")).toEqual(["Commits: Fix checkout"]);
-        expect(listed(owner, "settings").slice(0, 2)).toEqual(["Go to: Settings", "Settings: Account and security"]);
-        expect(listed(member, "token")).toEqual(["Settings: API keys"]);
-        expect(listed(member, "install")).toEqual(["Settings: CLI"]);
+        expect(listed(owner, "settings").slice(0, 2)).toEqual(["Pages: Settings", "Pages: Account and security"]);
+        expect(listed(member, "token")).toEqual(["Pages: API keys"]);
+        expect(listed(member, "install")).toEqual(["Pages: CLI"]);
     });
 
     it("gives every command it lists an ID of its own, a domain reaching two Apps included", () => {
@@ -289,7 +291,7 @@ describe("the dashboard's commands", () => {
         expect(deploy({}, (appId) => appId === "app-api")).toBe("Deploying now");
         expect(
             commandsOf(owner, "deploy", "/", (appId) => appId === "app-web")
-                .filter(({ group }) => group === "Deploy")
+                .filter(({ id }) => id.startsWith("deploy:"))
                 .map(({ label, unavailable }) => [label, unavailable]),
         ).toEqual([
             ["Deploy api", undefined],
@@ -313,13 +315,13 @@ describe("the dashboard's commands", () => {
             matches: { ...matches, projects: many, apps: [] },
             isDeploying: idle,
         });
-        expect(groups.find(({ heading }) => heading === "Projects")?.commands).toHaveLength(10);
-        expect(groups.find(({ heading }) => heading === "Go to")?.commands.length).toBeGreaterThan(10);
+        expect(groups.find(({ heading }) => heading === "Jump to")?.commands).toHaveLength(10);
+        expect(groups.find(({ heading }) => heading === "Pages")?.commands.length).toBeGreaterThan(10);
     });
 
     it("shows an operator the platform console", () => {
         const operator = permissionsOf(meOf({ can: { ...none, operator: "reader" } }));
-        expect(listed(operator, "platform")).toEqual(["Go to: Platform console"]);
+        expect(listed(operator, "platform")).toEqual(["Pages: Platform console"]);
         expect(listed(member, "platform")).toEqual([]);
     });
 });

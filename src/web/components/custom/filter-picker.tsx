@@ -1,5 +1,5 @@
 import * as SelectPrimitive from "@radix-ui/react-select";
-import { IconCheck, IconSelector } from "@tabler/icons-react";
+import { IconCheck, IconChevronDown, IconSelector } from "@tabler/icons-react";
 import { useState } from "react";
 import {
     Command,
@@ -31,11 +31,14 @@ export function FilterPicker({
     choices,
     onChange,
     hideLabel = false,
+    chevron = false,
 }: {
     /** What it filters, such as "Project"; with the choice, the trigger's accessible name. */
     label: string;
     /** Shows only the choice, where the row around it already says what it picks. */
     hideLabel?: boolean;
+    /** Draws a chevron for the selector glyph, as the Platform console's list filters do (console.js `list`). */
+    chevron?: boolean;
     value: string;
     choices: readonly (FilterChoice | FilterGroup)[];
     onChange: (value: string) => void;
@@ -54,7 +57,7 @@ export function FilterPicker({
                     </span>
                 )}
                 <span className="picker-value">{chosen?.label}</span>
-                <IconSelector aria-hidden />
+                {chevron ? <IconChevronDown aria-hidden /> : <IconSelector aria-hidden />}
             </SelectPrimitive.Trigger>
             <SelectContent className="min-w-48">
                 {choices.map((entry) =>

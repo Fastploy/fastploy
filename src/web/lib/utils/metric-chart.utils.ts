@@ -1,5 +1,4 @@
-import { zoneOffsetMs } from "@/shared/format/date";
-import { METRIC_RANGES, type MetricRange, RESOLUTION_MS } from "@/shared/model/metrics.model";
+import { METRIC_RANGES, type MetricMarker, type MetricRange, RESOLUTION_MS } from "@/shared/model/metrics.model";
 
 export type ChartPoint = { at: number } & Record<string, number | null>;
 
@@ -51,6 +50,42 @@ export function niceCeiling(value: number, base = 10): number {
     return Number((step * unit).toPrecision(12));
 }
 
+/** Data under this share of the axis's bound gets an axis of its own (`axisTop`). */
+const QUIET_SHARE = 0.2;
+
+/**
+ * The top of the value axis. `top` (100 for a share) or `limit` (such as an App's CPU limit) bound it while the data
+ * reaches a fifth of them; quieter data, such as an idle Server's 0.4% CPU, ends the axis at a round number just above
+ * it instead, since on an axis to 100 its line would lie on the axis itself, unseen. `floor` is the least top: 1% for
+ * a share, 1 KB for bytes, where smaller ticks would all read alike.
+ */
+export function axisTop(
+    highest: number,
+    { top, limit, floor = 0, base = 10 }: { top?: number; limit?: number; floor?: number; base?: number },
+): number {
+    const fitted = niceCeiling(Math.max(highest * 1.05, floor), base);
+    const bound = top ?? limit;
+    if (bound === undefined || highest < bound * QUIET_SHARE) return fitted;
+    return top ?? niceCeiling(Math.max(highest * 1.05, bound, floor), base);
+}
+
+const isValue = (value: number | null | undefined): value is number => typeof value === "number";
+
+/**
+ * The rows where a series has a value that no line reaches: alone between gaps, or, when the chart joins a line across
+ * rows that lack it, the series' only value. A line needs two points, so the chart draws a dot there instead.
+ */
+export function lonePoints(rows: ChartPoint[], key: string, joined = false): Set<number> {
+    const indexes = rows.flatMap((row, index) => (isValue(row[key]) ? [index] : []));
+    if (joined) return new Set(indexes.length === 1 ? indexes : []);
+    return new Set(indexes.filter((index) => !isValue(rows[index - 1]?.[key]) && !isValue(rows[index + 1]?.[key])));
+}
+
+/** Whether any series has a reading to draw: a range can hold rows whose series are all empty. */
+export function hasValue(rows: ChartPoint[], series: { key: string }[]) {
+    return rows.some((row) => series.some(({ key }) => isValue(row[key])));
+}
+
 /** Axis ticks at zero, half and the top: enough to read a value without crowding a small chart. */
 export function valueTicks(top: number) {
     return [0, top / 2, top];
@@ -64,39 +99,19 @@ export function valueAxisWidth(labels: string[]) {
     return Math.ceil(Math.max(0, ...labels.map((label) => label.length)) * 7.5) + 12;
 }
 
-const MINUTE = 60_000;
-const HOUR = 60 * MINUTE;
-const DAY = 24 * HOUR;
-const TIME_STEPS = [
-    MINUTE,
-    2 * MINUTE,
-    5 * MINUTE,
-    10 * MINUTE,
-    15 * MINUTE,
-    30 * MINUTE,
-    HOUR,
-    2 * HOUR,
-    3 * HOUR,
-    6 * HOUR,
-    12 * HOUR,
-    DAY,
-    2 * DAY,
-    7 * DAY,
-];
+/** The left gutter a chart's value labels sit in, at least this wide so charts stacked in a column line up. */
+export const GUTTER = 60;
+/** Room under a chart's plot for its time labels. */
+export const PAD_BOTTOM = 20;
 
-/**
- * Time-axis ticks at round times on the zone's clock, such as every 10 minutes or each midnight, at most `count`
- * of them. None sits at the very edges, where its label would hang off the chart.
- */
-export function timeTicks([start, end]: [number, number], timeZone: string, count = 6) {
-    const span = end - start;
-    const step = TIME_STEPS.find((candidate) => span / candidate <= count) ?? 7 * DAY;
-    const offset = zoneOffsetMs(start, timeZone);
-    const ticks: number[] = [];
-    for (let wall = Math.ceil((start + offset) / step) * step; wall - offset <= end + DAY; wall += step) {
-        // The offset of the tick itself, so ticks stay on the zone's midnights across a daylight-saving change.
-        const at = wall - zoneOffsetMs(wall - offset, timeZone);
-        if (at > start + span * 0.04 && at < end - span * 0.04) ticks.push(at);
-    }
-    return ticks;
+/** A Deployment marker's dot: grey succeeded, red failed, amber still rolling out. Status colours, never a series'. */
+export const MARKER_COLOR: Record<MetricMarker["result"], string> = {
+    succeeded: "var(--ink-3)",
+    failed: "var(--danger)",
+    deploying: "var(--warn)",
+};
+
+/** Five time-axis ticks spread evenly over the span, both ends included, as the design's charts label it. */
+export function edgeTicks([start, end]: [number, number]) {
+    return [0, 0.25, 0.5, 0.75, 1].map((share) => Math.round(start + share * (end - start)));
 }

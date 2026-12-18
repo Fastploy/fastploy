@@ -593,7 +593,7 @@ describe("CreateProjectActions", () => {
         );
         fireEvent.click(screen.getByRole("button", { name: "New" }));
         fireEvent.click(row(/^Database/));
-        expect(row(/^PostgreSQL/).textContent).toContain("1.2K deploys · 98% succeed");
+        expect(row(/^PostgreSQL/).textContent).toContain("1.23K deploys · 98% succeed");
         expect(row(/^Redis/).textContent).not.toContain("deploys");
     });
 

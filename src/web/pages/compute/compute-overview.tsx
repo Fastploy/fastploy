@@ -144,10 +144,12 @@ function Meter({
 }
 
 /**
- * A Server's name, with its address and system on hover. The name sits inside the row's link, which keyboard focus
- * reaches instead, so screen readers also hear them in its text; the details it opens show both.
+ * A Server's name, with the whole name, its address and system on hover: a narrow row cuts the name short, and a
+ * Server can share its Compute's name. The name sits inside the row's link, which keyboard focus reaches instead, so
+ * screen readers also hear the address and system in its text; the details it opens show both.
  */
 function ServerName({ view }: { view: ServerView }) {
+    const about = [view.ip, view.system].filter(Boolean).join(" · ");
     return (
         <Tooltip>
             <TooltipTrigger asChild>
@@ -158,8 +160,8 @@ function ServerName({ view }: { view: ServerView }) {
                 </span>
             </TooltipTrigger>
             <TooltipContent>
-                {view.ip ?? view.name}
-                {view.system && <span className="tip-sub">{view.system}</span>}
+                Server {view.name}
+                {about && <span className="tip-sub">{about}</span>}
             </TooltipContent>
         </Tooltip>
     );

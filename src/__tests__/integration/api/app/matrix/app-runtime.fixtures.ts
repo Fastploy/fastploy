@@ -54,6 +54,7 @@ export function appRuntimeFixtures(ids: OrganizationIds) {
         stopBuild: { params: { buildId: ids.buildName } },
         listDeployments: {},
         getDeploymentsSummary: {},
+        getDeployment: { params: { deploymentId: ids.deploymentId } },
         getStackPage: stack,
         proposeDriftToFile: stack,
         setStackSecret: { ...stack, body: { service: "web", name: "STRIPE_KEY", value: "sk" } },

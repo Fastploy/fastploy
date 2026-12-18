@@ -11,6 +11,7 @@ import {
 import { agentResultZodModel, MAX_RESULT_BYTES } from "@/shared/agent-protocol/v1/work";
 import { CatchUtils } from "@/shared/utils/catch.utils";
 import { mapConcurrent } from "@/shared/utils/concurrency.utils";
+import { serverPath } from "@/shared/utils/dashboard-paths.utils";
 import dataAccess from "../adapters/db.client";
 import alertService, { serverSubjectName } from "../alerts/alert.service";
 import { withLease } from "../utils/lease.utils";
@@ -456,7 +457,7 @@ class AgentWorkService {
                 kind: "SERVER_WORK_FAILED" as const,
                 subjectId: latest.server.id,
                 subjectName: serverSubjectName(latest.server.name, latest.server.compute.name),
-                path: `/compute/${latest.server.computeId}`,
+                path: serverPath(latest.server.computeId, latest.server.name),
                 detail: `Fastploy could not record what the Server did for ${older.length + 1} work item${older.length > 0 ? "s" : ""} in the last day, most recently ${latest.kind}.\n${latest.error ?? ""}`,
                 computeId: latest.server.computeId,
             })),

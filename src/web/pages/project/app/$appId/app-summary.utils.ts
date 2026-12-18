@@ -5,16 +5,7 @@ import { shortImageLabel } from "@/web/lib/utils/app-source.utils";
 
 type SummaryApp = Pick<
     AppExtendedModel,
-    | "appType"
-    | "sourceType"
-    | "gitBranch"
-    | "containerImageSource"
-    | "cpuReservation"
-    | "cpuLimit"
-    | "memoryReservation"
-    | "memoryLimit"
-    | "domains"
-    | "inboundTraffic"
+    "appType" | "sourceType" | "containerImageSource" | "domains" | "inboundTraffic"
 >;
 
 /** The domain the header links to: the first live one, else the first. */
@@ -28,30 +19,9 @@ export function primaryDomain(app: Pick<SummaryApp, "domains">) {
 /** What the running Deployment of a Git App was built from: its commit, the branch it was on, and its page. */
 export type RunningCommit = { hash: string; branch?: string; url?: string };
 
-/**
- * `main@a1b2c3d` for an App built from Git: the branch and short commit of the running Deployment, whose branch the
- * settings may have changed since, else the branch it will build; `postgres:17` for an image, without its registry
- * path or digest and with a commit hash in its tag shortened.
- */
-export function sourceLabel(app: SummaryApp, runningCommit?: RunningCommit) {
-    if (app.appType === "APP" && app.sourceType !== "CONTAINER") {
-        const branch = runningCommit ? runningCommit.branch : app.gitBranch;
-        return [branch, runningCommit?.hash.slice(0, 7)].filter(Boolean).join("@") || undefined;
-    }
+/** `postgres:17` for an image App or a database: without its registry path or digest, a commit hash in its tag shortened. */
+export function imageLabel(app: Pick<SummaryApp, "containerImageSource">) {
     return app.containerImageSource ? shortImageLabel(app.containerImageSource) : undefined;
-}
-
-const trim = (value: number) => String(Number(value.toFixed(2)));
-
-/** `0.5 CPU · 512 MB` from the reservation, else the cap; nothing when neither is set. */
-export function resourceLabel(app: SummaryApp) {
-    const cpu = app.cpuReservation ?? app.cpuLimit;
-    const memory = app.memoryReservation ?? app.memoryLimit;
-    const parts = [
-        cpu ? `${trim(cpu / 1000)} CPU` : undefined,
-        memory ? (memory >= 1024 ? `${trim(memory / 1024)} GB` : `${memory} MB`) : undefined,
-    ].filter(Boolean);
-    return parts.length ? parts.join(" · ") : undefined;
 }
 
 /** Inbound traffic rules that keep the Internet from the App's domains. */
@@ -83,6 +53,7 @@ export function summaryAlert({
     vaultLink,
     undeployed,
     needsBuild,
+    problem,
 }: {
     app: SummaryApp;
     failed: boolean;
@@ -90,11 +61,14 @@ export function summaryAlert({
     undeployed?: string[];
     /** Whether deploying the undeployed changes builds the App; undefined says nothing about it. */
     needsBuild?: boolean;
+    /** Why a deploy would stop; its changes can't be listed then. */
+    problem?: string;
 }): SummaryAlert | undefined {
     // The pending changes carry the last deploy's failure as one more "change".
     const changes = undeployed?.filter((change) => change !== FAILED_DEPLOY_CHANGE) ?? [];
     if (failed || changes.length !== (undeployed?.length ?? 0))
         return { tone: "destructive", text: "Last deploy failed.", action: { label: "View", tab: "deployments" } };
+    if (problem) return { tone: "destructive", text: `Can't deploy: ${problem}` };
     if (domainsBlocked(app))
         return {
             tone: "warning",

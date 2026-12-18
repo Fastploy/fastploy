@@ -119,7 +119,7 @@ describe("Alert opening and resolving", () => {
         });
     });
 
-    it("notifies nobody when the subject already has that Alert open, and updates its detail and name", async () => {
+    it("notifies nobody when the subject already has that Alert open, and updates its detail, name and link", async () => {
         client.alert.createMany.mockResolvedValue({ count: 0 });
         await alertService.open(
             problem("node-1", { detail: "Now worse.", subjectName: "Server edge-2 on Compute edge-1" }),
@@ -128,7 +128,11 @@ describe("Alert opening and resolving", () => {
         expect(client.alertDelivery.createMany).not.toHaveBeenCalled();
         expect(client.alert.updateMany).toHaveBeenCalledWith({
             where: { openKey: "SERVER_OFFLINE:node-1" },
-            data: { detail: "Now worse.", subjectName: "Server edge-2 on Compute edge-1" },
+            data: {
+                detail: "Now worse.",
+                subjectName: "Server edge-2 on Compute edge-1",
+                path: "/compute/compute-1",
+            },
         });
     });
 
@@ -139,14 +143,35 @@ describe("Alert opening and resolving", () => {
                 computeId: "compute-1",
                 detail: problem("node-1").detail,
                 subjectName: "node-1 (Production)",
+                path: problem("node-1").path,
             },
         ] as never);
         client.alert.createMany.mockResolvedValue({ count: 0 });
         await alertService.reconcile("SERVER_OFFLINE", [problem("node-1")]);
         expect(client.alert.updateMany).toHaveBeenCalledWith({
             where: { openKey: "SERVER_OFFLINE:node-1" },
-            data: { detail: problem("node-1").detail, subjectName: "Server node-1" },
+            data: { detail: problem("node-1").detail, subjectName: "Server node-1", path: "/compute/compute-1" },
         });
+    });
+
+    it("moves an open Alert's link to where its subject now opens, though its problem and name are the same", async () => {
+        const moved = problem("node-1", { path: "/compute/compute-1?server=node-1" });
+        client.alert.findMany.mockResolvedValue([
+            {
+                subjectId: "node-1",
+                computeId: "compute-1",
+                detail: moved.detail,
+                subjectName: moved.subjectName,
+                path: "/compute/compute-1",
+            },
+        ] as never);
+        client.alert.createMany.mockResolvedValue({ count: 0 });
+        await alertService.reconcile("SERVER_OFFLINE", [moved]);
+        expect(client.alert.updateMany).toHaveBeenCalledWith({
+            where: { openKey: "SERVER_OFFLINE:node-1" },
+            data: { detail: moved.detail, subjectName: "Server node-1", path: "/compute/compute-1?server=node-1" },
+        });
+        expect(client.alertDelivery.createMany).not.toHaveBeenCalled();
     });
 
     it("emails nobody when the Organization turned Alert emails off or the instance cannot send email", async () => {
@@ -230,12 +255,14 @@ describe("Alert reconciliation", () => {
                 computeId: "compute-1",
                 detail: problem("node-1").detail,
                 subjectName: "Server node-1",
+                path: problem("node-1").path,
             },
             {
                 subjectId: "node-2",
                 computeId: "compute-1",
                 detail: problem("node-2").detail,
                 subjectName: "Server node-2",
+                path: problem("node-2").path,
             },
         ] as never);
 
@@ -243,7 +270,7 @@ describe("Alert reconciliation", () => {
 
         expect(client.alert.findMany).toHaveBeenCalledWith({
             where: { kind: "SERVER_OFFLINE", resolvedAt: null },
-            select: { subjectId: true, computeId: true, detail: true, subjectName: true },
+            select: { subjectId: true, computeId: true, detail: true, subjectName: true, path: true },
         });
         const opened = client.alert.createMany.mock.calls.map(
             ([args]) => (args?.data as { subjectId: string }[] | undefined)?.[0]?.subjectId,
@@ -265,7 +292,7 @@ describe("Alert reconciliation", () => {
         ]);
         expect(client.alert.updateMany).toHaveBeenCalledWith({
             where: { openKey: "VOLUME_FULL:volume-1" },
-            data: { detail: "97% of its 10 GB is used.", subjectName: "Server volume-1" },
+            data: { detail: "97% of its 10 GB is used.", subjectName: "Server volume-1", path: "/compute/compute-1" },
         });
         expect(client.alertDelivery.createMany).not.toHaveBeenCalled();
     });
@@ -305,7 +332,7 @@ describe("App Alerts", () => {
         client.organization.findUniqueOrThrow.mockResolvedValue(organization() as never);
     });
 
-    it("names the App with its Project and Environment and links the tab that shows the problem", async () => {
+    it("names the App with its Project and Environment and links the Deployment that failed", async () => {
         client.app.findUnique.mockResolvedValue({
             name: "web",
             projectId: "p-1",
@@ -313,14 +340,14 @@ describe("App Alerts", () => {
             project: { name: "Shop", organizationId: "org-1" },
             environment: { name: "Production", computeId: "compute-1" },
         } as never);
-        await alertService.openForApp("app-1", "DEPLOYMENT_FAILED", "The build failed.", "deployments");
+        await alertService.openForApp("app-1", "DEPLOYMENT_FAILED", "The build failed.", "dep-1");
         const [[{ data }]] = client.alert.createMany.mock.calls as unknown as [[{ data: Record<string, unknown>[] }]];
         expect(data[0]).toMatchObject({
             organizationId: "org-1",
             kind: "DEPLOYMENT_FAILED",
             subjectId: "app-1",
             subjectName: "web (Shop · Production)",
-            path: "/p-1/env-1/app-1/deployments",
+            path: "/deployments/dep-1",
             detail: "The build failed.",
             appId: "app-1",
             computeId: "compute-1",

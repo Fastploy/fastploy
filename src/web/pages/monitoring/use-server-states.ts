@@ -1,7 +1,7 @@
 import { keepPreviousData, useQueries } from "@tanstack/react-query";
 import type { OutputOf } from "@/shared/api/client";
 import { computeContracts } from "@/shared/contracts/app/compute";
-import { formatMetricBytes } from "@/shared/format/number";
+import { formatBytes, formatCores } from "@/shared/format/number";
 import { useApiContext } from "@/web/lib/api/api-provider";
 import { apiQuery } from "@/web/lib/api/api-queries";
 import { usePermissions } from "@/web/lib/permissions/use-permissions";
@@ -23,7 +23,7 @@ function stateOf(server: ComputeServer): ServerState {
 
 function sizeOf(server: ComputeServer) {
     if (server.cpuMillis === null || server.memoryBytes === null) return undefined;
-    return `${Number((server.cpuMillis / 1000).toFixed(1))} CPU · ${formatMetricBytes(server.memoryBytes)}`;
+    return `${formatCores(server.cpuMillis / 1000)} · ${formatBytes(server.memoryBytes)}`;
 }
 
 /** Every Server the Compute pages list, by Compute and name; a Compute that can't answer lists none. */
@@ -46,19 +46,21 @@ function knownServers(results: { data?: ComputePage; isPending: boolean }[]) {
 /**
  * Each Server's state for an admin, read from the page of each Compute in view, the reads the Compute page makes.
  * Members can't read those pages, so `shown` is false and the table has no Status column. Switching the Compute
- * keeps the last answer until the new one arrives, so the column doesn't blink.
+ * keeps the last answer until the new one arrives, so the column doesn't blink. `computeIds` is unset while the
+ * Compute list loads; `settled` holds until the person's access, that list and the pages it needs have answered.
  */
-export function useServerStates(computeIds: string[]) {
+export function useServerStates(computeIds: string[] | undefined) {
     const { client } = useApiContext();
     const { permissions } = usePermissions();
     const shown = permissions?.can.manageOrganization === true;
     const { known, loaded } = useQueries({
-        queries: (shown ? computeIds : []).map((computeId) => ({
+        queries: (shown ? (computeIds ?? []) : []).map((computeId) => ({
             ...apiQuery(client, computeContracts.getCompute, { params: { computeId } }),
             placeholderData: keepPreviousData,
             refetchInterval: STATES_REFRESH_MS,
         })),
         combine: knownServers,
     });
-    return { shown, known: shown ? known : undefined, loaded };
+    const settled = permissions !== undefined && computeIds !== undefined && (!shown || loaded);
+    return { shown, known: shown ? known : undefined, loaded, settled };
 }

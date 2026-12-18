@@ -422,7 +422,7 @@ describe("fastploy.yaml Stacks", () => {
         const blocked = await fileStackService.planFromGitHub(organizationId, stack.id);
         expect(blocked.services.find(({ service }) => service === "db")).toMatchObject({
             action: "blocked",
-            reason: "The database volume cannot shrink from 20480 MB.",
+            reason: "The database volume cannot shrink from 20 GB.",
         });
         expect(blocked.services.find(({ service }) => service === "worker")).toMatchObject({
             action: "orphaned",

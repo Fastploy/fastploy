@@ -8,6 +8,7 @@ import emailService from "@/server/platform/email.service";
 import { requiredPublicOrigin } from "@/server/utils/public-origin.utils";
 import { authContracts } from "@/shared/contracts/app/auth";
 import type { RegisterFormInputSchema } from "@/shared/model/auth-form";
+import { memberGroupName } from "@/shared/model/role-extended.model";
 import { ApiNotFoundException, ServiceException } from "@/shared/model/service.exception.model";
 import { safeAuthCallback } from "@/shared/utils/auth-redirect.utils";
 
@@ -21,6 +22,14 @@ async function answerExistingAccount(email: string, requiresVerification: boolea
     // Awaited like the verification email a new account gets, so both answers take as long.
     await emailService.sendSignUpAttempt(email, `${requiredPublicOrigin()}/auth`).catch(() => undefined);
     return { next: "verify" as const };
+}
+
+/** What an invitation lets its person do, as Settings → Team names it: Admin, or the group they join. */
+async function invitedRole(role: string, userGroupId: string | null) {
+    if (role === "admin") return "Admin";
+    if (!userGroupId) return memberGroupName;
+    const group = await dataAccess.client.userGroup.findUnique({ where: { id: userGroupId }, select: { name: true } });
+    return group?.name ?? memberGroupName;
 }
 
 async function createAccount(email: string, { name, password, organizationName }: RegisterFormInputSchema) {
@@ -58,13 +67,25 @@ export const authRoutes = [
     bind(authContracts.getInvitation, async ({ query }) => {
         const invitation = await dataAccess.client.invitation.findFirst({
             where: { id: query.id, status: "pending" },
-            select: { email: true, expiresAt: true, organization: { select: { name: true } } },
+            select: {
+                email: true,
+                expiresAt: true,
+                role: true,
+                userGroupId: true,
+                inviter: { select: { name: true } },
+                organization: { select: { name: true, _count: { select: { members: true, projects: true } } } },
+            },
         });
         if (!invitation) throw new ApiNotFoundException();
+        if (!invitation.expiresAt || invitation.expiresAt <= new Date()) return { expired: true as const };
         return {
+            expired: false as const,
             email: invitation.email,
             organizationName: invitation.organization.name,
-            expired: !invitation.expiresAt || invitation.expiresAt <= new Date(),
+            invitedBy: invitation.inviter.name || null,
+            role: await invitedRole(invitation.role, invitation.userGroupId),
+            members: invitation.organization._count.members,
+            projects: invitation.organization._count.projects,
         };
     }),
     bind(authContracts.listOwnInvitations, ({ identity }) => userService.pendingInvitations(identity.session.email)),

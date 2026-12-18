@@ -22,7 +22,7 @@ const actionBadges: Record<ServicePlan["action"], { label: string; tone: Tone }>
     blocked: { label: "Blocked", tone: "destructive" },
 };
 
-/** What applying the latest plan would change. The page header's Apply applies it, from every tab. */
+/** What applying the latest plan would change. The page header's Deploy Stack applies it, from every tab. */
 export default function StackPlan({ stack, canWrite }: { stack: FileStackWorkspaceModel; canWrite: boolean }) {
     const { formatDateTime } = useDateFormat();
     const chosenFor = useOrphanDeletes((state) => state.planId);
@@ -136,7 +136,7 @@ function PlanOverrides({ overrides }: { overrides?: FileOverride[] }) {
     if (!overrides?.length) return null;
     return (
         <div className="text-copy-13 text-warning">
-            <p>Applying puts back the file's values for settings changed in the dashboard:</p>
+            <p>Deploying the Stack puts back the file's values for settings changed in the dashboard:</p>
             <ul>
                 {overrides.map((override) => (
                     <li key={override.key}>{overrideText(override)}</li>

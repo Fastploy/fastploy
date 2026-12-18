@@ -1,6 +1,6 @@
 import type { Control } from "react-hook-form";
+import { formatBytes } from "@/shared/format/number";
 import type { ServerTargetValues } from "@/shared/model/server-target-edit.model";
-import { SizeConverter } from "@/shared/utils/size-converter.utils";
 import { ChoiceSelect } from "@/web/components/custom/choice-select";
 import { LabeledFormField } from "@/web/components/custom/labeled-form-field";
 
@@ -27,7 +27,7 @@ export function ServerTargetField({
                     placeholder="Choose a Server"
                     options={targets.map(({ id, name, roomBytes }) => ({
                         value: id,
-                        label: `${name} · ${SizeConverter.convertBytesToReadableSize(Math.max(roomBytes ?? 0, 0))} free`,
+                        label: `${name} · ${formatBytes(Math.max(roomBytes ?? 0, 0))} free`,
                     }))}
                 />
             )}

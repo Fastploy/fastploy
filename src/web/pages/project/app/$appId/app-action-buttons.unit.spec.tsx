@@ -143,6 +143,10 @@ describe("App lifecycle controls", () => {
     it("says a deploy keeps a stopped App stopped, and deploys only once that is confirmed", async () => {
         useAppStatus.getState().setAppStatus([{ ...status, hasDeployment: true }]);
         renderButtons(<AppActionButtons app={{ ...app, desiredState: "STOPPED" }} />);
+        // Running the same again shows a refresh, not the rocket of a deploy that brings something new.
+        expect(screen.getByRole("button", { name: "Redeploy" }).querySelector("svg")?.getAttribute("class")).toContain(
+            "tabler-icon-refresh",
+        );
         await act(async () => fireEvent.click(screen.getByRole("button", { name: "Redeploy" })));
         expect(useConfirmDialog.getState().data).toMatchObject({
             title: `${app.name} is stopped`,
@@ -376,11 +380,12 @@ describe("App lifecycle controls", () => {
         const database = createTestApp({ appType: "POSTGRES", name: "db" });
         render(<AppDangerZone app={database} />, { wrapper: Providers });
         expect(screen.getByText(DELETE_APP_CONSEQUENCE)).toBeTruthy();
-        await act(async () => fireEvent.click(screen.getByRole("button", { name: "Delete App" })));
+        expect(screen.getByText("Delete db")).toBeTruthy();
+        await act(async () => fireEvent.click(screen.getByRole("button", { name: "Delete database" })));
         expect(useInputDialog.getState().data).toMatchObject({ title: "Delete db?", confirmationValue: "db" });
         await act(async () => useInputDialog.getState().closeDialog("dbx"));
         expect(callsTo(appContracts.deleteApp)).toHaveLength(0);
-        await act(async () => fireEvent.click(screen.getByRole("button", { name: "Delete App" })));
+        await act(async () => fireEvent.click(screen.getByRole("button", { name: "Delete database" })));
         await act(async () => useInputDialog.getState().closeDialog("db"));
         expect(callsTo(appContracts.deleteApp)[0]?.params).toEqual({ appId: database.id });
         expect(routing.navigate).toHaveBeenCalledWith(

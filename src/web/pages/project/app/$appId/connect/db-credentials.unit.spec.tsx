@@ -52,7 +52,7 @@ it("lists private rows with copy, masks secrets until revealed, and hides the pu
     expect(screen.getByRole("button", { name: "Copy Private URL" })).toBeTruthy();
     expect(screen.queryByText("Public URL")).toBeNull();
     expect(screen.queryByText("Transaction pooler")).toBeNull();
-    expect(screen.getByText('fastploy db connect "Demo App"')).toBeTruthy();
+    expect(screen.getByText('fastploy db connect "Demo App" --environment Production')).toBeTruthy();
     expect(screen.getByRole("heading", { name: /^Database tunnel/ })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Copy Database tunnel" })).toBeTruthy();
 });
@@ -63,7 +63,11 @@ it("adds the pooled URLs once pooling is on, and the public URL once access is o
         data: {
             ...credentials,
             pooled: { transaction: "postgresql://transaction", session: "postgresql://session" },
-            public: { hostname: "db.example.test", port: 30432, urls: { direct: "postgresql://public" } },
+            public: {
+                hostname: "db.example.test",
+                port: 30432,
+                urls: { direct: "postgresql://public", pooled: "postgresql://public-pooled" },
+            },
         },
     });
     renderCredentials();
@@ -71,11 +75,14 @@ it("adds the pooled URLs once pooling is on, and the public URL once access is o
     expect(screen.getByText("Session pooler")).toBeTruthy();
     expect(screen.getByRole("button", { name: "About Transaction pooler" })).toBeTruthy();
     expect(screen.getByText("Public URL")).toBeTruthy();
+    expect(screen.getByText("Public pooler")).toBeTruthy();
 });
 
-it("quotes an App name with spaces in the tunnel command", () => {
-    expect(tunnelCommand("db")).toBe("fastploy db connect db");
-    expect(tunnelCommand("Docmost PostgreSQL")).toBe('fastploy db connect "Docmost PostgreSQL"');
+it("names the Environment in the tunnel command, quoting names with spaces", () => {
+    expect(tunnelCommand("db", "Production")).toBe("fastploy db connect db --environment Production");
+    expect(tunnelCommand("Docmost PostgreSQL", "QA env")).toBe(
+        'fastploy db connect "Docmost PostgreSQL" --environment "QA env"',
+    );
 });
 
 it.each([

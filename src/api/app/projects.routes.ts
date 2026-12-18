@@ -4,7 +4,6 @@ import appService from "@/server/apps/app.service";
 import appDeletionService from "@/server/apps/app-deletion.service";
 import appTemplateService from "@/server/apps/app-template.service";
 import { checkDatabaseSize, withVersion } from "@/server/apps/app-template.utils";
-import appVariablesService from "@/server/apps/app-variables.service";
 import { appForViewer } from "@/server/apps/app-view.utils";
 import stagedChangesService from "@/server/apps/staged-changes.service";
 import templateStatsService from "@/server/apps/template-stats.service";
@@ -18,8 +17,9 @@ import projectDeploymentService from "@/server/deployments/project-deployment.se
 import appDomainService from "@/server/domains/app-domain.service";
 import environmentService from "@/server/projects/environment.service";
 import projectService from "@/server/projects/project.service";
+import projectConnectionsService from "@/server/projects/project-connections.service";
 import { projectDeletionProgress, projectHoldsData } from "@/server/projects/project-deletion.utils";
-import { getProjectNetworkDependencies } from "@/server/projects/project-network-dependencies.utils";
+import type { AppConnection } from "@/server/projects/project-network-dependencies.utils";
 import { exposedPort, looksLikeWebService } from "@/server/projects/quick-source.utils";
 import stackService from "@/server/stacks/stack.service";
 import {
@@ -183,6 +183,13 @@ function openingEnvironment<T extends { type: string }>(environments: T[]): T | 
     return environments.find(({ type }) => type === "PRODUCTION") ?? environments[0];
 }
 
+/** The connections whose two Apps are among those shown, as the canvas draws them. */
+function between(shown: ReadonlySet<string>, connections: AppConnection[] = []) {
+    return connections
+        .filter(({ source, target }) => shown.has(source) && shown.has(target))
+        .map(({ source, target }) => ({ source, target }));
+}
+
 /**
  * Each readable Project with the Apps of it the person may read, as its card draws them, and the connections its
  * canvas preview draws between those in the Environment the canvas opens on.
@@ -202,24 +209,28 @@ async function listProjectCards(session: UserSession, projects: ProjectExtendedM
             apps.filter((app) => app.environmentId === openingIds.get(project.id)).map(({ id }) => id),
         ),
     );
-    const { facts, variables } = await projectService.getCardFacts(
-        session.organizationId,
-        readable.flatMap(({ apps }) => apps.map(({ id }) => id)),
-        previewAppIds,
-    );
+    const [facts, connections] = await Promise.all([
+        projectService.getCardFacts(
+            session.organizationId,
+            readable.flatMap(({ apps }) => apps.map(({ id }) => id)),
+        ),
+        projectConnectionsService.forEnvironments(session.organizationId, [
+            ...new Set([...openingIds.values()].filter((id) => id !== undefined)),
+        ]),
+    ]);
     return readable.map(({ project, apps }) => {
         const environmentId = openingIds.get(project.id) ?? null;
-        const shown = apps.filter((app) => previewAppIds.has(app.id) && facts.has(app.id));
-        const shownVariables = new Map(shown.map(({ id }) => [id, variables.get(id) ?? {}]));
+        const shown = new Set(apps.filter((app) => previewAppIds.has(app.id) && facts.has(app.id)).map(({ id }) => id));
         return {
             ...project,
             apps: apps.flatMap(({ id, environmentId: appEnvironment }) => {
                 const drawn = facts.get(id);
                 return drawn ? [{ id, environmentId: appEnvironment, ...drawn }] : [];
             }),
-            // The canvas also draws the connections of imported Stacks; the preview leaves them out, as each would take
-            // a read per Project.
-            canvasPreview: { environmentId, connections: getProjectNetworkDependencies(shownVariables, shown) },
+            canvasPreview: {
+                environmentId,
+                connections: between(shown, environmentId ? connections.get(environmentId) : undefined),
+            },
             deletion: projectDeletionProgress(project),
             holdsData: projectHoldsData(project),
         };
@@ -242,16 +253,17 @@ async function readCanvas(session: UserSession, project: { id: string; name: str
         .map((app) => appForViewer(session, app));
     const ids = readable.map(({ id }) => id);
     const writable = ids.filter((id) => UserGroupUtils.sessionHasWriteAccessForApp(session, id));
-    const [stacks, zeeliVaultLink, pendingChanges, importedConnections, variablesByApp, templates] = selected
+    const databases = readable.filter(({ appType }) => appType !== "APP").map(({ id }) => id);
+    const [stacks, zeeliVaultLink, pendingChanges, connections, templates, backups] = selected
         ? await Promise.all([
               stackService.getAllForProject(organizationId, project.id, selected.id),
               UserGroupUtils.isAdmin(session) ? zeeliVaultLinkService.getView(organizationId, selected.id) : null,
               projectDeploymentService.getPending(organizationId, selected.id, writable),
-              stackService.getImportedConnections(organizationId, selected.id, ids),
-              appVariablesService.getForApps(ids),
+              projectConnectionsService.forEnvironments(organizationId, [selected.id]),
               templateStatsService.withStats(templateOptions),
+              backupPolicyService.getLastBackups(organizationId, databases),
           ])
-        : [[], null, [], [], new Map<string, Record<string, string>>(), []];
+        : [[], null, [], new Map<string, AppConnection[]>(), [], []];
     return {
         environmentId: selected?.id ?? null,
         environments: environments.map((environment) => ({
@@ -259,9 +271,10 @@ async function readCanvas(session: UserSession, project: { id: string; name: str
             appCount: apps.filter((app) => app.environmentId === environment.id).length,
         })),
         apps: readable,
-        connections: [...getProjectNetworkDependencies(variablesByApp, readable), ...importedConnections],
+        connections: between(new Set(ids), selected ? connections.get(selected.id) : undefined),
         stacks,
         pendingChanges,
+        backups,
         githubInstallations,
         zeeliVaultLink,
         computes: computes.map(toComputeOption),

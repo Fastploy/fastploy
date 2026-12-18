@@ -1,6 +1,6 @@
 // Project URLs: `/:project/:environment/:app/:tab`, by stable IDs so a rename never breaks a link. Every link to a
-// Project, an Environment, an App or a Stack, in the dashboard, an email, a GitHub comment, the CLI or an API answer,
-// is built here.
+// Project, an Environment, an App, a Stack or a Deployment, in the dashboard, an email, a GitHub comment, the CLI or an
+// API answer, is built here.
 
 /** An Environment of a Project, as every App and Stack row carries it. */
 export type EnvironmentRef = {
@@ -42,3 +42,9 @@ export function appPath({
 export function stackPath({ stackId, tab, ...environment }: EnvironmentRef & { stackId: string; tab?: string }) {
     return `${environmentPath(environment)}/stacks${segment(stackId)}${tab ? segment(tab) : ""}`;
 }
+
+/** One Deployment's own page: its steps, its log and what it replaced. */
+export const deploymentPath = (deploymentId: string) => `/deployments${segment(deploymentId)}`;
+
+/** One Server of a Compute: the Compute's page with the Server's details open, as `?server=` names it. */
+export const serverPath = (computeId: string, server: string) => `/compute${segment(computeId)}${query({ server })}`;

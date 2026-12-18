@@ -7,7 +7,7 @@ import type { DeploymentActivityModel } from "@/shared/model/deployment-activity
 import type { DeploymentStatus } from "@/shared/model/deployment-info.model";
 import { describeStatus, latestDeploymentObject } from "@/shared/status/registry";
 import { CatchUtils } from "@/shared/utils/catch.utils";
-import { appPath } from "@/shared/utils/dashboard-paths.utils";
+import { deploymentPath } from "@/shared/utils/dashboard-paths.utils";
 import { ProductIcon } from "@/web/components/custom/product-icons";
 import { RelativeTime } from "@/web/components/custom/relative-time";
 import { Link } from "@/web/components/ui/link";
@@ -19,15 +19,14 @@ import { cn } from "@/web/lib/utils/utils";
 
 const activeStatuses = new Set<DeploymentStatus>(["BUILDING", "DEPLOYING", "PENDING"]);
 
-/** Where a deploy is read: its App's panel on the Project canvas, at that deploy's log. */
-const deploymentHref = ({ projectId, environmentId, appId, deploymentId }: DeploymentActivityModel) =>
-    appPath({ projectId, environmentId, appId, tab: "deployments", logs: deploymentId });
+/** Where a deploy is read: its own page, with its steps and its log. */
+const deploymentHref = ({ deploymentId }: DeploymentActivityModel) => deploymentPath(deploymentId);
 
 const HOUR_MS = 60 * 60 * 1000;
 
 /**
  * The design's activity pill in the top bar, while anything deploys: how many, and a list of what is in progress and
- * what finished in the last hour. It holds no logs; each row opens its App's panel on the canvas, where the log lives.
+ * what finished in the last hour. It holds no logs; each row opens the Deployment's page, where the log lives.
  */
 export function DeploymentActivityButton() {
     const activities = useDeploymentActivity((state) => state.activities);

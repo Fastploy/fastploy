@@ -35,7 +35,7 @@ it("shows the pool size only once pooling is on", async () => {
     render(<ConnectionPooling app={postgres} readonly={false} />);
     expect(screen.queryByLabelText("Pool size")).toBeNull();
 
-    fireEvent.click(screen.getByRole("switch", { name: "Connection pooling" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Pool connections" }));
     fireEvent.change(screen.getByLabelText("Pool size"), { target: { value: "25" } });
     fireEvent.click(await screen.findByRole("button", { name: "Save changes" }));
 
@@ -56,7 +56,7 @@ it("keeps pooling fastploy.yaml sets editable and marks both settings", () => {
         ["connectionPooling", "connectionPoolSize"],
         { wrapper: api.wrapper },
     );
-    expect(screen.getByRole("switch", { name: /^Connection pooling/ }).hasAttribute("disabled")).toBe(false);
+    expect(screen.getByRole("switch", { name: /^Pool connections/ }).hasAttribute("disabled")).toBe(false);
     expect(screen.getByLabelText(/^Pool size/).hasAttribute("disabled")).toBe(false);
     expect(screen.getAllByLabelText("In fastploy.yaml")).toHaveLength(2);
 });

@@ -14,7 +14,7 @@ const getVariableRequest = defineContract({
     params: requestParams,
     response: z.object({
         projectName: z.string(),
-        /** Where the values go, such as "Variables of api in Shop / Production". */
+        /** Where the values go, such as "Shop / Production / api". */
         destination: z.string(),
         requestedBy: z.string().nullable(),
         note: z.string().nullable(),

@@ -91,7 +91,7 @@ describe("stagedChanges", () => {
         });
         expect(entries.map(({ change }) => [change.label, change.before, change.after])).toEqual([
             ["Replicas", "1", "3"],
-            ["CPU cap", "0.5 cores", "1 cores"],
+            ["CPU cap", "0.5 CPU", "1 CPU"],
             ["Memory cap", "512 MB", "2 GB"],
             ["Target CPU use", "70%", "80%"],
             ["Availability", "Prefer spreading", "Require spreading"],

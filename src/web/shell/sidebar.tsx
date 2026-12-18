@@ -11,7 +11,7 @@ import {
     IconAdjustmentsHorizontalFilled as Tools,
 } from "@tabler/icons-react";
 import { useLocation } from "@tanstack/react-router";
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import { isPlatformRole } from "@/shared/utils/platform-role.utils";
 import CommandPalette from "@/web/components/custom/command-palette";
 import { FastployGlyph, ProductIcon } from "@/web/components/custom/product-icons";
@@ -227,17 +227,20 @@ export function Sidebar() {
             )}
             {/* The rows scroll between the fixed head and account when the window is too short for all of them. */}
             <div className="sb-scroll">
+                {/* A group's label sits before its rows, outside them, so the rail draws no line between groups. */}
                 {sections.map((section) => (
-                    <div key={section.title ?? "main"} {...groupOf(section.title)} className="nav">
+                    <Fragment key={section.title ?? "main"}>
                         {section.title && (
                             <p className="nav-label" aria-hidden>
                                 {section.title}
                             </p>
                         )}
-                        {section.items.map((item) => (
-                            <NavRow key={item.href} item={item} />
-                        ))}
-                    </div>
+                        <div {...groupOf(section.title)} className="nav">
+                            {section.items.map((item) => (
+                                <NavRow key={item.href} item={item} />
+                            ))}
+                        </div>
+                    </Fragment>
                 ))}
                 <div className="sb-fill" />
                 <div className="nav">

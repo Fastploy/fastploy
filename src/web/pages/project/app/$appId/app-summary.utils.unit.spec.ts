@@ -1,13 +1,6 @@
 import { createTestApp } from "@/__tests__/app-test.utils";
 import type { AppExtendedModel } from "@/shared/model/app-extended.model";
-import {
-    alertForTab,
-    primaryDomain,
-    resourceLabel,
-    type SummaryAlert,
-    sourceLabel,
-    summaryAlert,
-} from "./app-summary.utils";
+import { alertForTab, imageLabel, primaryDomain, type SummaryAlert, summaryAlert } from "./app-summary.utils";
 
 type AppDomain = AppExtendedModel["domains"][number];
 const appDomain = (hostname: string, status: string) =>
@@ -37,46 +30,15 @@ it("links the first live hostname, else the first", () => {
     expect(primaryDomain(createTestApp({ domains: [] }))).toBeUndefined();
 });
 
-it("names the branch of a Git App and the image of an image App or database", () => {
-    expect(sourceLabel(createTestApp({ sourceType: "GITHUB", gitBranch: "main" }))).toBe("main");
-    expect(sourceLabel(createTestApp({ sourceType: "CONTAINER", containerImageSource: "ghcr.io/acme/web:1.2" }))).toBe(
+it("names the image of an image App or database short, without its registry path or digest", () => {
+    expect(imageLabel(createTestApp({ sourceType: "CONTAINER", containerImageSource: "ghcr.io/acme/web:1.2" }))).toBe(
         "web:1.2",
     );
-    expect(sourceLabel(createTestApp({ appType: "POSTGRES", containerImageSource: "postgres:17" }))).toBe(
-        "postgres:17",
-    );
+    expect(imageLabel(createTestApp({ appType: "POSTGRES", containerImageSource: "postgres:17" }))).toBe("postgres:17");
     expect(
-        sourceLabel(createTestApp({ appType: "REDIS", containerImageSource: "redis:8.10.1-alpine@sha256:bd999b5c" })),
+        imageLabel(createTestApp({ appType: "REDIS", containerImageSource: "redis:8.10.1-alpine@sha256:bd999b5c" })),
     ).toBe("redis:8.10.1-alpine");
-    expect(sourceLabel(createTestApp({ sourceType: "GITHUB", gitBranch: null }))).toBeUndefined();
-});
-
-it("adds the running Deployment's short commit to a Git App's branch, never to an image", () => {
-    const sha = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
-    const running = { hash: sha, branch: "main" };
-    expect(sourceLabel(createTestApp({ sourceType: "GITHUB", gitBranch: "main" }), running)).toBe("main@a1b2c3d");
-    expect(sourceLabel(createTestApp({ sourceType: "GIT", gitBranch: null }), { hash: sha })).toBe("a1b2c3d");
-    expect(
-        sourceLabel(createTestApp({ sourceType: "CONTAINER", containerImageSource: "ghcr.io/acme/web:1.2" }), running),
-    ).toBe("web:1.2");
-});
-
-it("names the branch the running Deployment was built from, not one the settings moved to since", () => {
-    const sha = "9f8e7d6c5b4a39281706f5e4d3c2b1a098765432";
-    const app = createTestApp({ sourceType: "GITHUB", gitBranch: "main" });
-    expect(sourceLabel(app, { hash: sha, branch: "feature/search" })).toBe("feature/search@9f8e7d6");
-});
-
-it("shows the reservation, else the cap, in cores and MB or GB", () => {
-    expect(resourceLabel(createTestApp({ cpuReservation: 500, memoryReservation: 512 }))).toBe("0.5 CPU · 512 MB");
-    expect(resourceLabel(createTestApp({ cpuReservation: null, cpuLimit: 2000, memoryLimit: 1536 }))).toBe(
-        "2 CPU · 1.5 GB",
-    );
-    expect(
-        resourceLabel(
-            createTestApp({ cpuReservation: null, cpuLimit: null, memoryReservation: null, memoryLimit: null }),
-        ),
-    ).toBeUndefined();
+    expect(imageLabel(createTestApp({ containerImageSource: null }))).toBeUndefined();
 });
 
 describe("summaryAlert", () => {
@@ -91,6 +53,15 @@ describe("summaryAlert", () => {
         expect(
             summaryAlert({ app, failed: false, vaultLink: null, undeployed: ["Variables", "Last deploy failed"] }),
         ).toMatchObject({ tone: "destructive", action: { tab: "deployments" } });
+    });
+
+    it("then why the App can't deploy, which no saved changes stand for", () => {
+        const problem = "DATABASE_URL references db, which has no password.";
+        expect(summaryAlert({ app: blocked, failed: false, vaultLink: null, undeployed: [], problem })).toEqual({
+            tone: "destructive",
+            text: `Can't deploy: ${problem}`,
+        });
+        expect(summaryAlert({ app, failed: true, vaultLink: null, problem })?.text).toBe("Last deploy failed.");
     });
 
     it("warns when inbound traffic rules block the domains, but not when they let the Internet in", () => {
@@ -164,7 +135,7 @@ describe("alertForTab", () => {
 
 it("shortens a commit hash in an image tag, as the Deployments list does", () => {
     const image = "ghcr.io/zeeli-dev/web:main-be5b342cef62213ac22c93af6aa87e4de3ae70a4";
-    expect(sourceLabel(createTestApp({ sourceType: "CONTAINER", containerImageSource: image }))).toBe(
+    expect(imageLabel(createTestApp({ sourceType: "CONTAINER", containerImageSource: image }))).toBe(
         "web:main-be5b342",
     );
 });

@@ -37,7 +37,7 @@ it("loads stored history, then adds live points every ten seconds on the Live ra
     vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
     const loadSeries = vi.fn().mockResolvedValue({
         points: [point(NOW - 60_000)],
-        markers: [{ at: NOW - 60_000, label: "Deployed", failed: false }],
+        markers: [{ at: NOW - 60_000, label: "Deployed", result: "succeeded" }],
     });
     const loadLive = vi.fn().mockResolvedValue(point(NOW + 5_000));
     const { result } = renderHook(() => useMetricSeries("live", loadSeries, loadLive));

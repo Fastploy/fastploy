@@ -1,11 +1,7 @@
-import {
-    IconSearchFilled as Search,
-    IconSelector as Selector,
-    IconSettingsFilled as Settings,
-} from "@tabler/icons-react";
+import { IconSelector as Selector, IconSettingsFilled as Settings } from "@tabler/icons-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { type KeyboardEvent, useRef, useState } from "react";
+import { useState } from "react";
 import { toast } from "sonner";
 import { FastployGlyph, ProductIcon } from "@/web/components/custom/product-icons";
 import {
@@ -18,11 +14,9 @@ import {
     DropdownMenuTrigger,
 } from "@/web/components/ui/dropdown-menu";
 import { Link } from "@/web/components/ui/link";
+import { MenuFilterField, useMenuFilter } from "@/web/components/ui/menu-filter";
 import { useSingleFlightCallback } from "@/web/lib/hooks/use-single-flight-callback";
 import { RailTip } from "./rail-tip";
-
-/** Past this many Organizations, the menu gets its filter. */
-const FILTER_FROM = 7;
 
 type OrganizationOption = { id: string; name: string };
 
@@ -63,20 +57,11 @@ export function SidebarOrganization({
         }
     });
 
-    const [filter, setFilter] = useState("");
-    const filterInput = useRef<HTMLInputElement>(null);
-    const filtering = organizations.length > FILTER_FROM;
-    const query = filter.trim().toLowerCase();
-    const shown = organizations.filter((organization) => organization.name.toLowerCase().includes(query));
+    const filter = useMenuFilter(organizations.length);
+    const shown = organizations.filter((organization) => filter.matches(organization.name));
 
     return (
-        <DropdownMenu
-            onOpenChange={(open) => {
-                setFilter("");
-                // The filter takes the keys first, once the menu has placed its own focus.
-                if (open && filtering) window.requestAnimationFrame(() => filterInput.current?.focus());
-            }}
-        >
+        <DropdownMenu onOpenChange={filter.onOpenChange}>
             <RailTip label={name}>
                 <DropdownMenuTrigger
                     aria-label={`Switch organization: ${name}`}
@@ -92,25 +77,8 @@ export function SidebarOrganization({
                     <Selector className="sel" aria-hidden />
                 </DropdownMenuTrigger>
             </RailTip>
-            <DropdownMenuContent
-                align="start"
-                className="w-60"
-                onKeyDownCapture={filtering ? (event) => typeIntoFilter(event, filterInput.current) : undefined}
-            >
-                {/* The design's filter appears past seven Organizations. */}
-                {filtering && (
-                    <div className="menu-search">
-                        <Search aria-hidden className="size-3.5" />
-                        <input
-                            ref={filterInput}
-                            value={filter}
-                            onChange={(event) => setFilter(event.target.value)}
-                            onKeyDown={(event) => leaveFilter(event)}
-                            placeholder="Find an Organization"
-                            aria-label="Find an Organization"
-                        />
-                    </div>
-                )}
+            <DropdownMenuContent align="start" sideOffset={6} onKeyDownCapture={filter.onKeyDownCapture}>
+                <MenuFilterField filter={filter} placeholder="Find an Organization" />
                 <DropdownMenuLabel>Organizations</DropdownMenuLabel>
                 {shown.map((organization) => (
                     <DropdownMenuCheckboxItem
@@ -147,19 +115,4 @@ export function SidebarOrganization({
             </DropdownMenuContent>
         </DropdownMenu>
     );
-}
-
-/** A letter typed on a row goes to the filter, so typing keeps filtering while the pointer moves focus around. */
-function typeIntoFilter(event: KeyboardEvent<HTMLDivElement>, input: HTMLInputElement | null) {
-    if (!input || event.target === input || event.key.length !== 1 || event.metaKey || event.ctrlKey) return;
-    input.focus();
-}
-
-/** In the filter, ↓ moves to the first result and Escape closes the menu; every other key stays with the text. */
-function leaveFilter(event: KeyboardEvent<HTMLInputElement>) {
-    if (event.key === "Escape" || event.key === "Tab") return;
-    event.stopPropagation();
-    if (event.key !== "ArrowDown") return;
-    event.preventDefault();
-    event.currentTarget.closest('[role="menu"]')?.querySelector<HTMLElement>('[role^="menuitem"]')?.focus();
 }

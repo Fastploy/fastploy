@@ -770,10 +770,10 @@ describe("Backup schedules", () => {
             />,
         );
         const card = (name: string) => screen.getByRole("button", { name: `${name}, Database` });
-        // The kind leads the facts under the App's name.
-        const badge = (name: string) => card(name).querySelector(".bk-facts > span")?.textContent;
-        expect(badge("Daily")).toBe("Database");
-        expect(badge("Streamed")).toBe("Continuous PostgreSQL");
+        // A plain database Backup goes unnamed; the continuous one leads its facts with its kind.
+        const facts = (name: string) => card(name).querySelector(".bk-facts")?.textContent;
+        expect(facts("Daily")).toMatch(/^Every day at 02:00 UTC/);
+        expect(facts("Streamed")).toMatch(/^Continuous PostgreSQL · /);
         expect(card("Daily").closest("li")?.textContent).toContain("Every day at 02:00 UTC · Keeps 14 Backups");
         expect(card("Streamed").closest("li")?.textContent).toContain(
             "Full Backup every day at 02:00 UTC · Keeps 14 Backups",
@@ -934,16 +934,24 @@ describe("Backup schedules", () => {
         expect(await screen.findByRole("dialog", { name: "Restore Database on another Server" })).toBeTruthy();
     });
 
-    it("counts only live schedules, the way the page's summary does", () => {
+    it("counts only live schedules, the way the page's summary does, and lists deleted Apps' Backups apart", () => {
+        const gone = (id: string) => ({ ...policy, id, appId: undefined, keptUntil: "2026-12-30T00:00:00Z" });
         render(
             <BackupsTable
                 canChange={() => true}
                 databases={databases}
                 environments={environments}
-                data={[policy, { ...policy, id: "gone", keptUntil: "2026-12-30T00:00:00Z" }]}
+                data={[gone("gone-1"), policy, gone("gone-2")]}
             />,
         );
         expect(screen.getByRole("tab", { name: /Schedules/ }).textContent).toBe("Schedules 1");
+        expect(
+            screen.getByLabelText(`Backup schedules of ${policy.projectName}`).querySelectorAll(".bk-item"),
+        ).toHaveLength(1);
+        const kept = screen.getByLabelText("Backup schedules of Kept from deleted Apps");
+        expect(kept.querySelectorAll(".bk-item.deleted")).toHaveLength(2);
+        expect(screen.getByText("Kept from deleted Apps").querySelector(".bk-count")?.textContent).toBe("2");
+        expect(within(kept).getAllByText(`${policy.projectName} · Production`)).toHaveLength(2);
     });
 
     it("lists a schedule that needs someone first, so an Alert's link lands on it, closed until it is opened", () => {

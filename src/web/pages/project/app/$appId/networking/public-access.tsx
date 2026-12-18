@@ -1,9 +1,11 @@
 import { useId, useTransition } from "react";
 import { appContracts } from "@/shared/contracts/app";
 import type { AppExtendedModel } from "@/shared/model/app-extended.model";
-import CopyInputField from "@/web/components/custom/copy-input-field";
+import { appPath } from "@/shared/utils/dashboard-paths.utils";
+import { CopyButton } from "@/web/components/custom/copy-button";
 import RetryNotice from "@/web/components/custom/retry-notice";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/web/components/ui/card";
+import { Button } from "@/web/components/ui/button";
+import { Link } from "@/web/components/ui/link";
 import { SkeletonRows } from "@/web/components/ui/skeleton";
 import { Switch } from "@/web/components/ui/switch";
 import { useApiMutation } from "@/web/lib/api/use-api";
@@ -22,8 +24,8 @@ const ENGINES: Record<string, string> = {
 };
 
 /**
- * Opens a database to clients outside Fastploy, such as a front end on Vercel, over TLS only, and gives
- * the connection strings to paste there.
+ * Opens a database to clients outside Fastploy, such as a front end on Vercel, over TLS only, and gives the address
+ * to paste there. It sits on Connect, under the tunnel it is the fallback for.
  */
 export default function PublicAccess({ app, readonly }: { app: AppExtendedModel; readonly: boolean }) {
     const guarded = useFileGuardedSave(app.id);
@@ -57,65 +59,70 @@ export default function PublicAccess({ app, readonly }: { app: AppExtendedModel;
         });
 
     return (
-        <Card>
-            <CardHeader
-                actions={
-                    <span className="flex items-center gap-2">
-                        <FileMark fields={["publicAccess"]} />
-                        <Switch
-                            id={id}
-                            aria-label="Public access"
-                            checked={enabled}
-                            disabled={readonly || pending}
-                            onCheckedChange={toggle}
-                        />
-                    </span>
-                }
-            >
-                <CardTitle>
+        <section className="sp-section" aria-label="Public access">
+            <div className="flex items-center justify-between gap-4">
+                <div className="stack-2">
                     <label htmlFor={id}>Public access</label>
-                </CardTitle>
-                <CardDescription>
-                    {enabled
-                        ? "Clients outside Fastploy connect over TLS with the password."
-                        : "Lets clients outside Fastploy, such as Vercel, connect over TLS."}
-                </CardDescription>
-            </CardHeader>
+                    <span>
+                        {enabled
+                            ? "On, over TLS, for clients outside Fastploy"
+                            : "Off. Turn on only for tools that can’t use the tunnel"}
+                    </span>
+                </div>
+                <span className="flex items-center gap-2">
+                    <FileMark fields={["publicAccess"]} />
+                    <Switch
+                        id={id}
+                        aria-label="Public access"
+                        checked={enabled}
+                        disabled={readonly || pending}
+                        onCheckedChange={toggle}
+                    />
+                </span>
+            </div>
             {enabled && !readonly && (
-                <CardContent>
-                    {/* A new address or pooler gives new strings, so they are read again. */}
-                    <PublicUrls key={`${app.publicDomain}:${app.connectionPooling}`} appId={app.id} />
-                </CardContent>
+                // A new address gives a new host, so it is read again.
+                <PublicAddress key={app.publicDomain} appId={app.id} />
             )}
-        </Card>
+        </section>
     );
 }
 
-/** The connection strings to paste into another platform, which carry the password. */
-function PublicUrls({ appId }: { appId: string }) {
+/** The host and port to paste into another platform; Connect lists the URLs, which carry the password. */
+function PublicAddress({ appId }: { appId: string }) {
     const { credentials: value, error, refresh } = useDatabaseCredentials(appId);
     if (error) return <RetryNotice message={error} onRetry={refresh} />;
-    if (!value) return <SkeletonRows label="Loading connection strings" />;
+    if (!value) return <SkeletonRows label="Loading the public address" />;
     const connection = value.public;
     if (!connection) return <SkeletonRows label="Opening the database" />;
+    const address = `${connection.hostname}:${connection.port}`;
     return (
-        <div className="grid gap-4 md:grid-cols-2">
-            <CopyInputField label="Host" value={connection.hostname} />
-            <CopyInputField label="Port" value={String(connection.port)} />
-            <div className="space-y-2 md:col-span-2">
-                <CopyInputField label="Connection URL" secret value={connection.urls.direct} />
-                {connection.urls.pooled && (
-                    <p className="text-copy-13 text-muted-foreground">For long-running backends and migrations.</p>
-                )}
+        <div className="copy-field mt-3">
+            <span className="font-mono" title={address}>
+                {address}
+            </span>
+            <CopyButton value={address} label="Public address" />
+        </div>
+    );
+}
+
+/** Settings' Networking says whether the database is open and points to Connect, where it is turned on and off. */
+export function PublicAccessPointer({ app }: { app: AppExtendedModel }) {
+    const connect = appPath({
+        projectId: app.projectId,
+        environmentId: app.environmentId,
+        appId: app.id,
+        tab: "connect",
+    });
+    return (
+        <div className="flex items-center justify-between gap-4">
+            <div className="stack-2">
+                <span>Public access</span>
+                <span>{app.publicDomain ? "On, over TLS" : "Off"} · set on Connect</span>
             </div>
-            {connection.urls.pooled && (
-                <div className="space-y-2 md:col-span-2">
-                    <CopyInputField label="Pooled URL" secret value={connection.urls.pooled} />
-                    <p className="text-copy-13 text-muted-foreground">
-                        For serverless functions. Prisma needs <code>?pgbouncer=true</code>.
-                    </p>
-                </div>
-            )}
+            <Button asChild size="sm" variant="outline">
+                <Link href={connect}>Connect</Link>
+            </Button>
         </div>
     );
 }

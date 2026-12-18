@@ -53,15 +53,19 @@ function appsOfDomains(answer: DomainsAnswer | undefined): string[] {
 
 /**
  * The Apps a list shows the state of. Their changes reach only each App's room, which the list's own key does not
- * name: a Project's canvas shows their status, such as a rollout that ended, and the Domains page their App domains,
- * such as one secured once its App deployed.
+ * name: a Project's canvas shows their status, such as a rollout that ended, the Domains page their App domains,
+ * such as one secured once its App deployed, and a Deployment's page its App's Deployment as it moves on.
  */
 function appsListed(query: Watched): string[] {
-    const [surface, collection, , view] = query.queryKey;
+    const [surface, collection, id, view] = query.queryKey;
     if (surface !== "app") return [];
     if (collection === "projects" && view === "canvas")
         return ((query.state.data as { apps?: { id: string }[] } | undefined)?.apps ?? []).map(({ id }) => id);
     if (collection === "domains") return appsOfDomains(query.state.data as DomainsAnswer | undefined);
+    if (collection === "deployments" && typeof id === "string") {
+        const appId = (query.state.data as { app?: { id?: string } } | undefined)?.app?.id;
+        return appId ? [appId] : [];
+    }
     return [];
 }
 

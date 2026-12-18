@@ -635,6 +635,9 @@
 .palette-list .menu-item {
     height: 38px;
 }
+.palette-list .menu-item .mark.sm {
+    margin-left: -2px;
+}
 .palette-foot {
     display: flex;
     align-items: center;

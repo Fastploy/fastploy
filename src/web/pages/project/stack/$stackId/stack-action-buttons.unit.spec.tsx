@@ -91,7 +91,7 @@ describe("StackActionButtons", () => {
         renderButtons();
         await act(async () => fireEvent.click(button("Plan again")));
         expect(mocks.actions.planStack).toHaveBeenCalledWith("stack-1");
-        await act(async () => fireEvent.click(button("Apply")));
+        await act(async () => fireEvent.click(button("Deploy Stack")));
         expect(mocks.actions.applyStackPlan).toHaveBeenCalledWith(stack.plan?.id, []);
         expect(mocks.confirm).not.toHaveBeenCalled();
         expect(mocks.info).not.toHaveBeenCalled();
@@ -104,12 +104,12 @@ describe("StackActionButtons", () => {
         useOrphanDeletes.setState({ planId: plan.id, names: ["old-db"] });
         mocks.confirm.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
         renderButtons({ plan });
-        await act(async () => fireEvent.click(button("Apply")));
+        await act(async () => fireEvent.click(button("Deploy Stack")));
         expect(mocks.confirm).toHaveBeenCalledWith(
             expect.objectContaining({ title: "Delete old-db?", okButton: "Delete and apply", destructive: true }),
         );
         expect(mocks.actions.applyStackPlan).not.toHaveBeenCalled();
-        await act(async () => fireEvent.click(button("Apply")));
+        await act(async () => fireEvent.click(button("Deploy Stack")));
         expect(mocks.actions.applyStackPlan).toHaveBeenCalledWith(plan.id, ["old-db"]);
         useOrphanDeletes.setState({ planId: undefined, names: [] });
     });
@@ -117,7 +117,7 @@ describe("StackActionButtons", () => {
     it("says to set the missing secrets when the plan applied without deploying", async () => {
         mocks.actions.applyStackPlan.mockResolvedValue({ status: "success", data: { waitingForSecrets: true } });
         renderButtons();
-        await act(async () => fireEvent.click(button("Apply")));
+        await act(async () => fireEvent.click(button("Deploy Stack")));
         expect(mocks.info).toHaveBeenCalledWith("Applied. Set the missing secrets, then apply again to deploy.");
     });
 
@@ -131,7 +131,7 @@ describe("StackActionButtons", () => {
         renderButtons({
             plan: createTestPlan({ services: [{ service: "db", action: "blocked", changes: [], reason: "x" }] }),
         });
-        expect(button("Apply").disabled).toBe(true);
+        expect(button("Deploy Stack").disabled).toBe(true);
         cleanup();
         renderButtons({ plan: undefined });
         expect(button("Redeploy").disabled).toBe(true);
@@ -140,7 +140,7 @@ describe("StackActionButtons", () => {
     it("offers Cancel deployment instead of applying while one runs, and cancels only once confirmed", async () => {
         mocks.confirm.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
         renderButtons({ deployments: [{ status: "DEPLOYING" }] });
-        expect(screen.queryByRole("button", { name: "Apply" })).toBeNull();
+        expect(screen.queryByRole("button", { name: "Deploy Stack" })).toBeNull();
 
         await act(async () => fireEvent.click(button("Cancel deployment")));
         expect(mocks.confirm).toHaveBeenCalledWith(

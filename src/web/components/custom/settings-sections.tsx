@@ -181,6 +181,7 @@ function SettingsSection({
             data-settings-section={section.id}
             data-section-title={section.title}
             data-merge-heading={section.mergeHeading || undefined}
+            data-compact={compact || undefined}
             hidden={hidden}
             aria-labelledby={`${sectionElementId(section.id)}-title`}
             className={cn(

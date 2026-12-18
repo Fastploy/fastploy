@@ -48,7 +48,7 @@ it("shows the value now and the chart over the range", async () => {
         undefined,
     );
     // One series needs no legend: the title names it.
-    expect(screen.queryByRole("list")).toBeNull();
+    expect(document.querySelector(".legend")).toBeNull();
 });
 
 it("keeps its shape while loading, says when there is nothing to draw, and lists several series", () => {
@@ -70,5 +70,26 @@ it("keeps its shape while loading, says when there is nothing to draw, and lists
     );
     expect(screen.getByText("Nothing yet.")).toBeTruthy();
     expect(screen.getByText("—")).toBeTruthy();
-    expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Used", "Out"]);
+    expect([...document.querySelectorAll(".legend > span")].map((item) => item.textContent)).toEqual(["Used", "Out"]);
+});
+
+it("says there is nothing to draw, rather than an empty plot, when the range's rows hold no reading", () => {
+    mocks.chart.mockClear();
+    render(
+        <MetricChartCard
+            title="CPU"
+            range="1h"
+            now={NOW}
+            points={[
+                { at: NOW - 120_000, used: null },
+                { at: NOW - 60_000, used: null },
+            ]}
+            series={series}
+            format={format}
+        />,
+    );
+    expect(
+        screen.getByText("No data for this range yet. Charts fill in a minute after Fastploy starts recording."),
+    ).toBeTruthy();
+    expect(mocks.chart).not.toHaveBeenCalled();
 });

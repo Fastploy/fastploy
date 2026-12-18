@@ -27,10 +27,21 @@ interface CommandDialogProps extends DialogProps {
     shouldFilter?: boolean;
     /** The line under the list, such as the keys that move and open. */
     footer?: React.ReactNode;
+    /** The item the keyboard is on, when the caller decides which one that is. */
+    value?: string;
+    onValueChange?: (value: string) => void;
 }
 
 /** The design's ⌘K palette: a glass panel high on the screen, over the dialogs' scrim. */
-const CommandDialog = ({ children, title, shouldFilter, footer, ...props }: CommandDialogProps) => {
+const CommandDialog = ({
+    children,
+    title,
+    shouldFilter,
+    footer,
+    value,
+    onValueChange,
+    ...props
+}: CommandDialogProps) => {
     return (
         <Dialog {...props}>
             <DialogPortal>
@@ -40,7 +51,7 @@ const CommandDialog = ({ children, title, shouldFilter, footer, ...props }: Comm
                     className="palette fixed left-1/2 top-[12vh] z-dialog -translate-x-1/2 outline-none"
                 >
                     <DialogTitle className="sr-only">{title}</DialogTitle>
-                    <Command label={title} shouldFilter={shouldFilter}>
+                    <Command label={title} shouldFilter={shouldFilter} value={value} onValueChange={onValueChange}>
                         {children}
                     </Command>
                     {footer}

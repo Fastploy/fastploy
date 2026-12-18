@@ -63,19 +63,24 @@ export function SwitchField<TValues extends FieldValues, TName extends FieldPath
     );
 }
 
-/** One part of a settings section with a heading of its own, such as Public networking under Networking. */
+/**
+ * One part of a settings section with a heading of its own, such as Public networking under Networking. `mergeHeading`
+ * says it holds one card named like it, which then drops its own title (globals.css), so the name shows once.
+ */
 export function Subsection({
     title,
     accessory,
+    mergeHeading = false,
     children,
 }: {
     title: string;
     accessory?: ReactNode;
+    mergeHeading?: boolean;
     children: ReactNode;
 }) {
     return (
-        <div className="space-y-4">
-            <h3 className="flex items-center gap-2 text-heading-14">
+        <div className="relative space-y-4" data-merge-heading={mergeHeading || undefined}>
+            <h3 className="flex items-center gap-2 text-heading-14" data-settings-heading={mergeHeading || undefined}>
                 {title}
                 {accessory}
             </h3>

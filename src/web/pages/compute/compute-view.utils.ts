@@ -1,4 +1,4 @@
-import { formatMetricBytes } from "@/shared/format/number";
+import { formatBytes, formatBytesOf, formatCores, formatCoresOf } from "@/shared/format/number";
 import type { ComputeServerModel } from "@/shared/model/compute-management.model";
 import { type ServerRole, serverRolesOf } from "@/shared/model/server-info.model";
 import { computeResilience } from "@/shared/utils/compute-resilience.utils";
@@ -41,17 +41,13 @@ const inline = (measure: Measure) => (measure === "cpu" ? "CPU" : measure);
 
 const share = (used: number, capacity: number) => (capacity > 0 ? Math.round((used / capacity) * 100) : undefined);
 
-const cpus = (cores: number) => `${Number(cores.toFixed(1))} CPU`;
-
 function sizeOf(server: ComputeServerModel) {
     const { resources } = server;
     const cores = resources?.cpuCapacity ?? (server.cpuMillis === null ? undefined : server.cpuMillis / 1000);
     const memory = resources?.ramCapacity ?? server.memoryBytes ?? undefined;
     if (cores === undefined || memory === undefined) return undefined;
     const disk = resources?.diskUsageCapacity;
-    return [cpus(cores), formatMetricBytes(memory), disk ? formatMetricBytes(disk) : undefined]
-        .filter(Boolean)
-        .join(" · ");
+    return [formatCores(cores), formatBytes(memory), disk ? formatBytes(disk) : undefined].filter(Boolean).join(" · ");
 }
 
 /** "Ubuntu 26.04 · arm64", from what the Server's Agent said at its last hello. */
@@ -79,16 +75,15 @@ export function serverView(server: ComputeServerModel): ServerView {
     };
 }
 
-/** "11.2 of 32 GB" beside a measure, from what the Server reports. */
+/** "11.2 of 32 GB" or "0.43 of 8 CPU" beside a measure, from what the Server reports. */
 export function amountOf(server: ComputeServerModel, measure: Measure) {
     const { resources } = server;
     if (!resources) return undefined;
-    if (measure === "cpu") return `${Number(resources.cpuUsage.toFixed(2))} of ${resources.cpuCapacity} cores`;
-    if (measure === "memory")
-        return `${formatMetricBytes(resources.ramUsage)} of ${formatMetricBytes(resources.ramCapacity)}`;
+    if (measure === "cpu") return formatCoresOf(resources.cpuUsage, resources.cpuCapacity);
+    if (measure === "memory") return formatBytesOf(resources.ramUsage, resources.ramCapacity);
     if (!resources.diskUsageCapacity) return undefined;
     const disk = diskUsage(resources);
-    return `${formatMetricBytes(disk.used)} of ${formatMetricBytes(disk.capacity)}`;
+    return formatBytesOf(disk.used, disk.capacity);
 }
 
 /**

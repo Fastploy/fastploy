@@ -1,14 +1,12 @@
 import {
     IconArrowUpRight,
     IconBinaryTreeFilled,
-    IconBoxFilled,
+    IconBrandDocker,
     IconDeviceDesktopFilled,
-    IconDeviceFloppyFilled,
     IconKeyFilled,
-    IconPuzzleFilled,
     IconShieldCheckFilled,
     IconSitemapFilled,
-    IconStack2Filled,
+    IconTrafficLightsFilled,
     IconWorldFilled,
 } from "@tabler/icons-react";
 import type { ReactNode } from "react";
@@ -22,6 +20,7 @@ import { ProductIcon } from "@/web/components/custom/product-icons";
  */
 export function Requirements({ roles, first = false }: { roles: readonly ServerRole[]; first?: boolean }) {
     const web = roles.includes("ingress");
+    const builds = roles.includes("build");
     const ports: [string, string, string, string][] = [
         ...(web
             ? ([
@@ -39,14 +38,15 @@ export function Requirements({ roles, first = false }: { roles: readonly ServerR
                 <Fact icon={<IconDeviceDesktopFilled />} name="OS" value="Ubuntu 24.04 or 26.04 on amd64 or arm64" />
                 <Fact icon={<IconKeyFilled />} name="Access" value="root" />
                 <Fact icon={<ProductIcon.cpu />} name="CPU" value="2 CPUs" />
-                <Fact icon={<IconStack2Filled />} name="Memory" value="4 GB" />
+                <Fact icon={<ProductIcon.memory />} name="Memory" value="4 GB" />
                 <Fact
-                    icon={<IconDeviceFloppyFilled />}
+                    icon={<ProductIcon.disk />}
                     name="Free disk"
                     value={
                         <>
-                            at least {roles.includes("build") ? "60 GiB free" : "40 GiB free"} on an ext4 or XFS root
-                            disk, more on a larger disk
+                            at least {builds ? "60 GiB free" : "40 GiB free"} on an ext4 or XFS root disk,{" "}
+                            {"more on a larger disk"}
+                            {builds && <span className="chip because">with Builds</span>}
                         </>
                     }
                 />
@@ -82,12 +82,12 @@ export function Requirements({ roles, first = false }: { roles: readonly ServerR
                 </div>
                 <Fact icon={<IconShieldCheckFilled />} name="ufw" value="Turned off: Fastploy's firewall replaces it" />
                 <Fact
-                    icon={<IconPuzzleFilled />}
+                    icon={<IconBinaryTreeFilled />}
                     name="Free ports"
                     value={
                         <>
                             TCP <span className="mono">80, 443, 5432, 6379, 6543, 27017</span> · UDP{" "}
-                            <span className="mono">443</span>
+                            <span className="mono">443, 51820</span>
                         </>
                     }
                 />
@@ -102,8 +102,16 @@ export function Requirements({ roles, first = false }: { roles: readonly ServerR
                     }
                 />
                 <Fact icon={<IconArrowUpRight />} name="Outbound" value="HTTPS and WSS on 443 to Fastploy" />
-                <Fact icon={<IconBoxFilled />} name="Docker" value="No Docker needed; one already installed can stay" />
-                <Fact icon={<IconBinaryTreeFilled />} name="Between Servers" value="UDP 51820 open to each other" />
+                <Fact
+                    icon={<IconBrandDocker />}
+                    name="Docker"
+                    value="No Docker needed; one already installed can stay"
+                />
+                <Fact
+                    icon={<IconTrafficLightsFilled />}
+                    name="Also"
+                    value="cgroups v2, kernel modules, a synchronized clock, volume storage"
+                />
             </div>
         </div>
     );

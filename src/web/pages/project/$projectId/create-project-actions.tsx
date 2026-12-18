@@ -21,6 +21,7 @@ import { toast } from "sonner";
 import type { ApiClient, InputOf } from "@/shared/api/client";
 import { appContracts } from "@/shared/contracts/app";
 import { projectsKey } from "@/shared/contracts/app/projects";
+import { formatCount, formatPercent } from "@/shared/format/number";
 import type { TemplateOption } from "@/shared/model/app-template.model";
 import type { ComputeOptionModel } from "@/shared/model/compute-management.model";
 import type { GitHubInstallationViewModel, GitHubRepositoryViewModel } from "@/shared/model/github-app.model";
@@ -1030,12 +1031,9 @@ function RowTrailing({
     );
 }
 
-const compactCount = new Intl.NumberFormat("en", { notation: "compact" });
-const wholePercent = new Intl.NumberFormat("en", { style: "percent", maximumFractionDigits: 0 });
-
 /** "1.2K deploys · 98% succeed", from the counts the server sends once a template has enough deploys. */
 const statsHint = (stats: TemplateOption["stats"]) =>
-    stats && `${compactCount.format(stats.deploys)} deploys · ${wholePercent.format(stats.successRate)} succeed`;
+    stats && `${formatCount(stats.deploys)} deploys · ${formatPercent(stats.successRate * 100)} succeed`;
 
 /** A database, found by its name, what it is for and its versions; it is added as it is picked. */
 function TemplateRow({ template, busy, onSelect }: { template: TemplateOption; busy: boolean; onSelect: () => void }) {

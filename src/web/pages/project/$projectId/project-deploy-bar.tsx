@@ -1,8 +1,16 @@
-import { IconAlertCircleFilled, IconChevronDown, IconCircleCheckFilled, IconX } from "@tabler/icons-react";
-import { useEffect, useEffectEvent, useState } from "react";
+import {
+    IconAlertCircleFilled,
+    IconChevronDown,
+    IconCircleCheckFilled,
+    IconListCheckFilled,
+    IconTrashFilled,
+    IconX,
+} from "@tabler/icons-react";
+import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { appContracts } from "@/shared/contracts/app";
 import type { PendingAppChange } from "@/shared/contracts/app/projects";
+import type { AppExtendedModel } from "@/shared/model/app-extended.model";
 import { describeStatus } from "@/shared/status/registry";
 import { ProductIcon } from "@/web/components/custom/product-icons";
 import { Button } from "@/web/components/ui/button";
@@ -10,16 +18,21 @@ import {
     DropdownMenu,
     DropdownMenuContent,
     DropdownMenuItem,
+    DropdownMenuLabel,
+    DropdownMenuSeparator,
     DropdownMenuTrigger,
 } from "@/web/components/ui/dropdown-menu";
 import { Loader } from "@/web/components/ui/loader";
+import { MenuFilterField, useMenuFilter } from "@/web/components/ui/menu-filter";
 import { useApiMutation } from "@/web/lib/api/use-api";
 import { useAppStatus, useConfirmDialog, useDeploymentActivity } from "@/web/lib/states/zustand.states";
 import { Toast } from "@/web/lib/utils/toast.utils";
 import { cn } from "@/web/lib/utils/utils";
+import { NodeMark } from "./node-mark";
 import {
     appCount,
     cancellable,
+    deployable,
     type EntryState,
     entryState,
     isDeployShortcut,
@@ -211,13 +224,91 @@ function DeployRunStatus({
     );
 }
 
-/** The staged changes in the top bar: how many, which opens their review, and the one orange Deploy. */
+/** What a row of the changes menu says: why its App can't deploy, else what changed. */
+function changeText(change: PendingAppChange) {
+    if (change.problem) return change.problem;
+    if (change.changes.length) return change.changes.join(" · ");
+    return change.isNew ? "New App" : "Changed";
+}
+
+/**
+ * What isn't deployed yet, one row per App that opens it, then Review for choosing which deploy and what each change
+ * was, and Discard for all of them.
+ */
+function ChangesMenu({
+    label,
+    apps,
+    changes,
+    onSelectApp,
+    onReview,
+    onDiscardAll,
+}: {
+    label: string;
+    apps: AppExtendedModel[];
+    changes: PendingAppChange[];
+    onSelectApp: (appId: string) => void;
+    onReview: () => void;
+    onDiscardAll: () => void;
+}) {
+    const byId = new Map(apps.map((app) => [app.id, app]));
+    const discardable = changes.filter(({ isNew }) => !isNew).length;
+    const filter = useMenuFilter(changes.length);
+    const shown = changes.filter((change) => filter.matches(`${change.name} ${changeText(change)}`));
+    return (
+        <DropdownMenu modal={false} onOpenChange={filter.onOpenChange}>
+            <DropdownMenuTrigger asChild>
+                <Button variant="ghost" size="sm" className="tabular-nums" aria-label={`Review ${label}`}>
+                    {label}
+                </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent
+                align="end"
+                sideOffset={8}
+                className="popover w-85"
+                onKeyDownCapture={filter.onKeyDownCapture}
+            >
+                <MenuFilterField filter={filter} placeholder="Find a change" />
+                <DropdownMenuLabel>
+                    Not deployed yet{filter.filtering && <span className="tabular-nums"> · {changes.length}</span>}
+                </DropdownMenuLabel>
+                {shown.map((change) => {
+                    const app = byId.get(change.appId);
+                    return (
+                        <DropdownMenuItem key={change.appId} onSelect={() => onSelectApp(change.appId)}>
+                            {app ? <NodeMark app={app} /> : <ProductIcon.app aria-hidden="true" />}
+                            <span className="stack-2 grow">
+                                <span className="truncate">{change.name}</span>
+                                <span className="truncate">
+                                    <span className={cn(change.problem && "danger-text")}>{changeText(change)}</span>
+                                </span>
+                            </span>
+                        </DropdownMenuItem>
+                    );
+                })}
+                {shown.length === 0 && <p className="menu-empty">Nothing matches “{filter.text.trim()}”</p>}
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onSelect={onReview}>
+                    <IconListCheckFilled aria-hidden="true" />
+                    <span>Review changes</span>
+                </DropdownMenuItem>
+                {discardable > 0 && (
+                    <DropdownMenuItem tone="destructive" onSelect={onDiscardAll}>
+                        <IconTrashFilled aria-hidden="true" />
+                        <span>Discard {discardable > 2 ? `all ${discardable} ` : ""}changes</span>
+                    </DropdownMenuItem>
+                )}
+            </DropdownMenuContent>
+        </DropdownMenu>
+    );
+}
+
+/** The staged changes in the top bar: how many, which opens their menu, and the one orange Deploy. */
 function PendingChangesBar({
     count,
     changeCount,
     pending,
     canDeploy,
-    onDetails,
+    menu,
     onDeploy,
 }: {
     count: number;
@@ -225,22 +316,14 @@ function PendingChangesBar({
     changeCount: number;
     pending: boolean;
     canDeploy: boolean;
-    onDetails: () => void;
+    menu: (label: string) => ReactNode;
     onDeploy: () => void;
 }) {
     const changes = `${changeCount} ${changeCount === 1 ? "change" : "changes"}`;
     return (
         <div role="status" className="flex items-center gap-1 animate-in fade-in-0 duration-base">
             <span className="sr-only">{appCount(count)} to deploy</span>
-            <Button
-                variant="ghost"
-                size="sm"
-                className="tabular-nums"
-                aria-label={`Review ${changes}`}
-                onClick={onDetails}
-            >
-                {changes}
-            </Button>
+            {menu(changes)}
             <Button
                 variant="brand"
                 size="sm"
@@ -297,27 +380,11 @@ function useStartDeploys(project: { projectId: string; projectName: string; envi
 }
 
 /**
- * The Environment's pending changes and the one Deploy for all of them, in the top bar. Once pressed, a pill
- * follows those deploys to the end: which Apps are live, which are still going, which failed.
+ * The deploys a Deploy started, each entry's state, and the run's end: once every App is live, the pill shows that a
+ * moment and goes.
  */
-export default function ProjectDeployBar({
-    projectId,
-    projectName,
-    environmentId,
-    changes,
-    onOpenDeployment,
-}: {
-    projectId: string;
-    projectName: string;
-    environmentId: string;
-    changes: PendingAppChange[];
-    onOpenDeployment: (appId: string, deploymentId?: string) => void;
-}) {
-    const [open, setOpen] = useState(false);
-    const [excluded, setExcluded] = useState<ReadonlySet<string>>(NONE_EXCLUDED);
-    const [pending, setPending] = useState(false);
+function useDeployRun() {
     const [run, setRun] = useState<Run>();
-    const staged = useStagedChanges(projectId, environmentId);
     // Each entry's state, not the statuses behind it: the bar renders again only when one of them moves on.
     const states = useAppStatus(
         useShallow(
@@ -327,15 +394,42 @@ export default function ProjectDeployBar({
                 ) ?? [],
         ),
     );
-    const selected = changes.filter(({ appId }) => !excluded.has(appId));
-
     const allLive = !!run && runProgress(states).allLive;
-
     useEffect(() => {
         if (!allLive) return;
         const timer = window.setTimeout(() => setRun(undefined), DONE_VISIBLE_MS);
         return () => window.clearTimeout(timer);
     }, [allLive]);
+    return { run, setRun, states };
+}
+
+/**
+ * The Environment's pending changes and the one Deploy for all of them, in the top bar. Once pressed, a pill
+ * follows those deploys to the end: which Apps are live, which are still going, which failed.
+ */
+export default function ProjectDeployBar({
+    apps,
+    projectId,
+    projectName,
+    environmentId,
+    changes,
+    onOpenDeployment,
+    onSelectApp,
+}: {
+    apps: AppExtendedModel[];
+    projectId: string;
+    projectName: string;
+    environmentId: string;
+    changes: PendingAppChange[];
+    onOpenDeployment: (appId: string, deploymentId?: string) => void;
+    onSelectApp: (appId: string) => void;
+}) {
+    const [open, setOpen] = useState(false);
+    const [excluded, setExcluded] = useState<ReadonlySet<string>>(NONE_EXCLUDED);
+    const [pending, setPending] = useState(false);
+    const { run, setRun, states } = useDeployRun();
+    const staged = useStagedChanges(projectId, environmentId);
+    const selected = deployable(changes, excluded);
 
     useDeployShortcut(changes.length > 0, () => void deploy());
 
@@ -374,10 +468,19 @@ export default function ProjectDeployBar({
                 changeCount={changes.reduce((total, change) => total + Math.max(1, change.changes.length), 0)}
                 pending={pending}
                 canDeploy={!!selected.length}
-                onDetails={() => {
-                    setOpen(true);
-                    staged.load(changes.map(({ appId }) => appId));
-                }}
+                menu={(label) => (
+                    <ChangesMenu
+                        label={label}
+                        apps={apps}
+                        changes={changes}
+                        onSelectApp={onSelectApp}
+                        onReview={() => {
+                            setOpen(true);
+                            staged.load(changes.map(({ appId }) => appId));
+                        }}
+                        onDiscardAll={() => void staged.discardAll(changes)}
+                    />
+                )}
                 onDeploy={() => void deploy()}
             />
             <ReviewChangesDialog

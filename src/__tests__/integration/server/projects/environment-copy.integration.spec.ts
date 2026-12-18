@@ -6,6 +6,7 @@ import {
 } from "@/__tests__/prisma-test.utils";
 import appDeploymentService from "@/server/deployments/app-deployment.service";
 import environmentCopyService from "@/server/projects/environment-copy.service";
+import projectConnectionsService from "@/server/projects/project-connections.service";
 import stackService from "@/server/stacks/stack.service";
 import { EnvVarUtils } from "@/server/utils/env-var.utils";
 
@@ -240,10 +241,9 @@ describe("duplicating an Environment", () => {
         ]);
         const web = await client.app.findFirstOrThrow({ where: { environmentId: copy.id, name: "web" } });
         const db = await client.app.findFirstOrThrow({ where: { environmentId: copy.id, name: "db" } });
-        const appIds = stack.members.map(({ appId }) => appId);
         // The dependency comes from the copied draft's depends_on.
-        expect(await stackService.getImportedConnections(organization.id, copy.id, appIds)).toEqual([
-            { source: web.id, target: db.id },
+        expect((await projectConnectionsService.forEnvironments(organization.id, [copy.id])).get(copy.id)).toEqual([
+            { source: web.id, target: db.id, variables: [] },
         ]);
 
         const deployment = await stackService.createReleaseAndDeploy(organization.id, stack.id);

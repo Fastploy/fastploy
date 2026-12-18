@@ -3,15 +3,16 @@ import {
     IconChevronDown as ChevronDown,
     IconPlayerPlayFilled as Play,
 } from "@tabler/icons-react";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { appContracts } from "@/shared/contracts/app";
+import { formatBytesOf, formatMegabytes } from "@/shared/format/number";
 import { splitDetail } from "@/shared/model/alert.model";
 import { databaseEngineLabel } from "@/shared/model/database-engine.model";
 import { planHasChanges } from "@/shared/model/fastploy-plan.model";
 import type { FileStackWorkspaceModel, StackDeploymentModel } from "@/shared/model/file-stack.model";
-import { describeStatus } from "@/shared/status/registry";
 import { appPath, type EnvironmentRef, stackPath } from "@/shared/utils/dashboard-paths.utils";
 import { enumLabel } from "@/shared/utils/enum-label.utils";
+import AppStatusIndicator from "@/web/components/custom/app-status-indicator";
 import { ComposeEditor } from "@/web/components/custom/compose-editor";
 import EmptyState from "@/web/components/custom/empty-state";
 import { LearnMore } from "@/web/components/custom/learn-more";
@@ -19,22 +20,26 @@ import { useLoadMore, useShowAll } from "@/web/components/custom/list-limit";
 import { ProductIcon } from "@/web/components/custom/product-icons";
 import { RelativeTime } from "@/web/components/custom/relative-time";
 import { StatusWord } from "@/web/components/custom/status-word";
-import { statusWordTone } from "@/web/components/custom/status-word.utils";
 import { TechnicalDetails } from "@/web/components/custom/technical-details";
 import { Alert, AlertDescription, AlertTitle } from "@/web/components/ui/alert";
 import { Button } from "@/web/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/web/components/ui/card";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/web/components/ui/collapsible";
+import { HelpHint } from "@/web/components/ui/help-hint";
 import { Link } from "@/web/components/ui/link";
 import { ListRow, ListRowGroup } from "@/web/components/ui/list-row";
 import { ScrollArea, ScrollBar } from "@/web/components/ui/scroll-area";
 import { StatusBadge } from "@/web/components/ui/status-badge";
 import { Switch } from "@/web/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/web/components/ui/tabs";
-import { useApiMutation } from "@/web/lib/api/use-api";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/web/components/ui/tooltip";
+import { useApiMutation, useApiQuery } from "@/web/lib/api/use-api";
 import { useTabNavigation } from "@/web/lib/hooks/use-tab-navigation";
+import { useAppStatus } from "@/web/lib/states/zustand.states";
+import { isServing, liveAppState } from "@/web/lib/utils/app-state.utils";
 import { Toast } from "@/web/lib/utils/toast.utils";
 import { cn } from "@/web/lib/utils/utils";
+import { databaseVersion } from "@/web/pages/project/$projectId/canvas-node.utils";
 import StackDrift from "./stack-drift";
 import StackPlan from "./stack-plan";
 import { isStackBusy } from "./stack-status";
@@ -53,49 +58,119 @@ const TRIGGER_LABELS: Record<string, string> = {
 const changedServices = (stack: FileStackWorkspaceModel) =>
     stack.plan?.services.filter(({ action }) => action !== "unchanged").length ?? 0;
 
-/** An App's kind: "App", or its database engine. */
-const memberKind = (appType: string) => (appType === "APP" ? "App" : databaseEngineLabel(appType));
+type StackMember = FileStackWorkspaceModel["members"][number];
 
-/** Each App the file declares and how its last deployment went. */
+/** How many Replicas run: "2 of 3 Replicas ready" while it rolls out, "3 Replicas" once it runs. */
+function ReplicaFact({ appId }: { appId: string }) {
+    const live = useAppStatus((state) => state.appStatus.get(appId));
+    if (!live?.replicas) return null;
+    const { readyReplicas = 0, replicas } = live;
+    const noun = replicas === 1 ? "Replica" : "Replicas";
+    return <>{readyReplicas < replicas ? `${readyReplicas} of ${replicas} ${noun} ready` : `${replicas} ${noun}`} · </>;
+}
+
+/** A database's engine and version, then each of its Volumes with how full the Compute last found that one. */
+function DatabaseFacts({ member }: { member: StackMember }) {
+    const { data } = useApiQuery(appContracts.getVolumeUsage, { query: {} });
+    const version = member.image ? databaseVersion({ containerImageSource: member.image }) : undefined;
+    const engine = databaseEngineLabel(member.appType);
+    return (
+        <>
+            {version ? `${engine} ${version.split(".")[0]}` : engine}
+            {member.volumes.map((volume) => {
+                const fill = data?.find(({ volumeId }) => volumeId === volume.id);
+                return (
+                    <Fragment key={volume.id}>
+                        {" · Volume "}
+                        <span className="mono">{volume.name}</span>
+                        {` (${fill ? formatBytesOf(fill.usedBytes, fill.capacityBytes) : formatMegabytes(volume.size)})`}
+                    </Fragment>
+                );
+            })}
+        </>
+    );
+}
+
+/** What a row says under an App's name: its Replicas, where it answers, and the commit it runs. */
+function MemberFacts({ member }: { member: StackMember }) {
+    if (member.appType !== "APP") return <DatabaseFacts member={member} />;
+    return (
+        <>
+            <ReplicaFact appId={member.appId} />
+            {member.hostname ?? "private"}
+            {member.runningCommit && (
+                <>
+                    {" · "}
+                    <span className="mono">{member.runningCommit.slice(0, 7)}</span>
+                </>
+            )}
+        </>
+    );
+}
+
+/** The App's state at the row's end: that its last deploy failed while the previous one serves, else its live state. */
+function MemberState({ appId }: { appId: string }) {
+    const lastDeployFailed = useAppStatus((state) => {
+        const live = state.appStatus.get(appId);
+        return liveAppState(live?.deploymentStatus, isServing(live)).lastDeployFailed;
+    });
+    if (lastDeployFailed) return <StatusWord tone="danger">Last deploy failed</StatusWord>;
+    return <AppStatusIndicator appId={appId} showLabel appearance="word" />;
+}
+
+/** Saved in the dashboard since the file last applied: which keys, with both values on hover. */
+function DriftChip({ member }: { member: StackMember }) {
+    if (!member.overriddenFields?.length) return null;
+    const changes = (member.overrides ?? []).map(({ key, dashboard, file }) =>
+        dashboard !== undefined && file !== undefined ? `${key}: ${file} → ${dashboard}` : key,
+    );
+    return (
+        <Tooltip>
+            <TooltipTrigger asChild>
+                <span className="chip chip-warn">Drifted</span>
+            </TooltipTrigger>
+            <TooltipContent>
+                Changed in dashboard
+                {changes.length > 0 && <span className="tip-sub">{changes.join(" · ")}</span>}
+            </TooltipContent>
+        </Tooltip>
+    );
+}
+
+/** Each App the file declares: its mark and name, what it runs, whether it drifted, and its state. */
 function StackServices({ stack }: { stack: FileStackWorkspaceModel }) {
-    const latest = stack.deployments[0];
     const members = useShowAll(stack.members, { limit: 5, noun: "Apps" });
     if (stack.members.length === 0)
-        return <EmptyState title="Nothing applied yet" description="Apply the plan to create the Apps." />;
+        return <EmptyState title="Nothing deployed yet" description="Deploy the Stack to create its Apps." />;
     return (
         <section aria-labelledby="stack-apps" className="space-y-3">
-            <h2 id="stack-apps" className="flex items-baseline gap-2 text-heading-14">
+            <h2 id="stack-apps" className="flex items-center gap-2 text-heading-14">
                 Apps in this Stack
                 <span className="text-copy-13 tabular-nums text-muted-foreground">{stack.members.length}</span>
+                <HelpHint>Changing one opens a pull request to fastploy.yaml or keeps an override.</HelpHint>
             </h2>
-            <p className="text-copy-13 text-muted-foreground">
-                Changing one opens a pull request to fastploy.yaml or keeps an override.
-            </p>
-            <ListRowGroup>
-                {members.items.map((member) => {
-                    const deployed = latest?.apps.find(({ serviceName }) => serviceName === member.serviceName);
-                    return (
-                        <ListRow key={member.id} asChild interactive density="comfortable">
-                            <Link href={appPath({ ...stack, appId: member.appId })}>
-                                <span className="mark" aria-hidden="true">
-                                    {member.appType === "APP" ? <ProductIcon.app /> : <ProductIcon.database />}
+            <ListRowGroup className="st-apps">
+                {members.items.map((member) => (
+                    <ListRow key={member.id} asChild interactive density="comfortable">
+                        <Link href={appPath({ ...stack, appId: member.appId })}>
+                            <span className="mark" aria-hidden="true">
+                                {member.appType === "APP" ? <ProductIcon.app /> : <ProductIcon.database />}
+                            </span>
+                            <span className="stack-2 grow">
+                                <span className={cn("truncate", member.appType === "APP" && "font-mono")}>
+                                    {member.serviceName}
                                 </span>
-                                <div className="min-w-0 flex-1">
-                                    <p className="truncate font-mono text-copy-13">{member.serviceName}</p>
-                                    <p className="text-copy-13 text-muted-foreground">
-                                        {memberKind(member.appType)}
-                                        {member.appName !== member.serviceName ? ` · ${member.appName}` : ""}
-                                    </p>
-                                </div>
-                                {deployed && (
-                                    <StatusWord tone={statusWordTone(deployed.status)}>
-                                        {describeStatus("deployment", deployed.status).label}
-                                    </StatusWord>
-                                )}
-                            </Link>
-                        </ListRow>
-                    );
-                })}
+                                <span className="truncate">
+                                    <MemberFacts member={member} />
+                                </span>
+                            </span>
+                            <DriftChip member={member} />
+                            <span className="st-state">
+                                <MemberState appId={member.appId} />
+                            </span>
+                        </Link>
+                    </ListRow>
+                ))}
                 {members.more}
             </ListRowGroup>
         </section>
@@ -344,7 +419,10 @@ export default function StackTabs({ stack, canWrite }: { stack: FileStackWorkspa
                 <Card>
                     <CardContent>
                         {stack.deployments.length === 0 && (
-                            <EmptyState title="No deployments yet" description="Apply a plan to deploy." />
+                            <EmptyState
+                                title="No deployments yet"
+                                description="Deploy the Stack to see its deployments here."
+                            />
                         )}
                         <div className="space-y-2">
                             {deployments.items.map((deployment) => (

@@ -1,5 +1,5 @@
 import type { GitHubAppInstallation } from "@prisma/client";
-import { appPath, stackPath } from "@/shared/utils/dashboard-paths.utils";
+import { appPath, deploymentPath, stackPath } from "@/shared/utils/dashboard-paths.utils";
 import dataAccess from "../adapters/db.client";
 import githubAppAdapter from "../adapters/github-app.adapter";
 import environmentPreviewCommentService from "../stacks/file/environment-preview-comment.service";
@@ -202,7 +202,7 @@ class GitHubDeploymentService {
             saveGitHubDeploymentId: (githubDeploymentId) =>
                 dataAccess.client.appDeployment.update({ where: { id: deploymentId }, data: { githubDeploymentId } }),
             environmentUrl: appDomainUrl(app.domains[0]) ?? dashboardUrl(appPath({ ...app, appId: app.id })),
-            logUrl: dashboardUrl(appPath({ ...app, appId: app.id, tab: "deployments", logs: deploymentId })),
+            logUrl: dashboardUrl(deploymentPath(deploymentId)),
         };
     }
 

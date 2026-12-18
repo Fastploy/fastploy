@@ -1,9 +1,9 @@
 import type { MetricResolution } from "@prisma/client";
+import { BYTES_PER_MEGABYTE } from "@/shared/format/number";
 import type { AppMetricsResponse, MetricDeployment } from "@/shared/model/app-metrics-api.model";
 import { type AppMetricPoint, METRIC_RANGES, type MetricRange, RESOLUTION_MS } from "@/shared/model/metrics.model";
 import { ApiNotFoundException, ServiceException } from "@/shared/model/service.exception.model";
 import { MIN_REQUESTS } from "@/shared/model/usage-alert.model";
-import { SizeConverter } from "@/shared/utils/size-converter.utils";
 import dataAccess from "../adapters/db.client";
 import usageAlertService from "../alerts/usage-alert.service";
 import metricsHistoryService, { retentionMs } from "./metrics-history.service";
@@ -88,7 +88,7 @@ class AppMetricsReportService {
         const step = RESOLUTION_MS[resolution];
         const limits: ReplicaLimits = {
             cpuCores: app.cpuLimit ? app.cpuLimit / 1000 : null,
-            memoryBytes: app.memoryLimit ? SizeConverter.fromMegabytesToBytes(app.memoryLimit) : null,
+            memoryBytes: app.memoryLimit ? app.memoryLimit * BYTES_PER_MEGABYTE : null,
         };
         const web = app.appType === "APP";
         const [points, deployments, levels] = await Promise.all([

@@ -52,7 +52,19 @@ export const monitoringRoutes = [
     bind(contracts.getServerSeries, async ({ identity: { session }, query }) => {
         const computes = await readyComputes(session.organizationId, query.computeId);
         const ids = computes.map(({ id }) => id);
-        return { points: await metricsHistoryService.serverSeries(ids, query.range, query.serverName), markers: [] };
+        // One Server's charts draw no Deployments: they belong to the Compute, not to the Server a Replica ran on.
+        const [points, deployments] = await Promise.all([
+            metricsHistoryService.serverSeries(ids, query.range, query.serverName),
+            query.serverName
+                ? []
+                : metricsHistoryService.computeDeploymentMarkers(ids, query.range, {
+                      appIds: UserGroupUtils.readableAppIds(session),
+                  }),
+        ]);
+        const markers = deployments
+            .filter(({ appId }) => UserGroupUtils.sessionHasReadAccessForApp(session, appId))
+            .map(({ at, label, result }) => ({ at, label, result }));
+        return { points, markers };
     }),
     bind(contracts.getLiveServerUsage, async ({ identity: { session }, query }) => {
         const computes = await readyComputes(session.organizationId, query.computeId);

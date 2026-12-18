@@ -1,18 +1,34 @@
-const mocks = vi.hoisted(() => ({ apps: vi.fn(), deployments: vi.fn(), count: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+    apps: vi.fn(),
+    deployments: vi.fn(),
+    count: vi.fn(),
+    findDeployment: vi.fn(),
+    appAccess: vi.fn(),
+    page: vi.fn(),
+}));
 vi.mock("@/api/resolvers", () => ({ resolve: async () => ({ rows: {}, subject: {} }) }));
 vi.mock("@/api/authorize", () => ({ authorize: vi.fn(), requireOperator: vi.fn() }));
+vi.mock("@/api/v1/app/app-access", () => ({ requireApiAppAccess: mocks.appAccess }));
+vi.mock("@/server/deployments/deployment-page.service", () => ({ default: { get: mocks.page } }));
 vi.mock("@/server/adapters/db.client", () => ({
     default: {
-        client: { app: { findMany: mocks.apps }, appDeployment: { findMany: mocks.deployments, count: mocks.count } },
+        client: {
+            app: { findMany: mocks.apps },
+            appDeployment: { findMany: mocks.deployments, count: mocks.count, findFirst: mocks.findDeployment },
+        },
     },
 }));
 
+import { ApiNotFoundException } from "@/shared/model/service.exception.model";
 import type { UserSession } from "@/shared/model/sim-session.model";
 import { appRoutesUnderTest, TEST_SESSION } from "./app-routes-test.utils";
 import { deploymentsRoutes } from "./deployments.routes";
 
-const row = (id: string) => ({
+const NO_BUILD = { buildStartedAt: null, buildFinishedAt: null };
+
+const row = (id: string, build: { buildStartedAt: Date | null; buildFinishedAt: Date | null } = NO_BUILD) => ({
     id,
+    ...build,
     appId: "web",
     status: "APPLIED",
     forceBuild: false,
@@ -52,6 +68,7 @@ const whereOf = () => mocks.deployments.mock.lastCall?.[0].where;
 beforeEach(() => {
     vi.clearAllMocks();
     mocks.deployments.mockResolvedValue([row("3"), row("2"), row("1")]);
+    mocks.appAccess.mockResolvedValue({ id: "web" });
 });
 
 describe("the Organization's Deployments", () => {
@@ -69,6 +86,18 @@ describe("the Organization's Deployments", () => {
         });
         expect(page.nextCursor).toEqual(expect.any(String));
         expect(mocks.apps).not.toHaveBeenCalled();
+    });
+
+    it("says how long a finished Build took, and nothing for one that built nothing or is still building", async () => {
+        mocks.deployments.mockResolvedValue([
+            row("3", { buildStartedAt: new Date(10_000), buildFinishedAt: new Date(81_400) }),
+            row("2", { buildStartedAt: new Date(10_000), buildFinishedAt: null }),
+            row("1"),
+        ]);
+        const { body } = await appRoutesUnderTest(deploymentsRoutes)("GET", "/deployments");
+        const { items } = body as { items: { buildSeconds: number | null; buildStartedAt?: unknown }[] };
+        expect(items.map(({ buildSeconds }) => buildSeconds)).toEqual([71, null, null]);
+        expect(items[0]).not.toHaveProperty("buildStartedAt");
     });
 
     it("keeps a member to the Apps they may read, however the list is filtered", async () => {
@@ -116,5 +145,71 @@ describe("the Deployments summary", () => {
         expect(stillRunning.app).toEqual({
             AND: [readable, { deployments: { some: { status: "APPLIED" } } }],
         });
+    });
+});
+
+describe("one Deployment", () => {
+    const DEPLOYMENT = "0b6f4c1e-4d2a-4c7b-9a3e-2f1d5c6b7a80";
+    const page = {
+        app: {
+            id: "web",
+            name: "web",
+            projectId: "shop",
+            projectName: "Shop",
+            environmentId: "production",
+            environmentName: "Production",
+        },
+        deployment: { deploymentId: DEPLOYMENT, createdAt: new Date(1_000), status: "DEPLOYED" },
+        times: {
+            requestedAt: new Date(1_000),
+            buildStartedAt: null,
+            buildFinishedAt: null,
+            rolloutStartedAt: new Date(2_000),
+            liveAt: new Date(9_000),
+            rolloutEndedAt: null,
+        },
+        replicas: [{ server: "fsn-1", replicas: 2, ready: 2 }],
+        previous: { deploymentId: "older", createdAt: new Date("2026-12-10T22:00:00Z"), gitCommit: "58be3a0f" },
+        serving: null,
+    };
+
+    it("finds it in the person's Organization, authorizes reading its App, and answers its page", async () => {
+        mocks.findDeployment.mockResolvedValue({ appId: "web" });
+        mocks.page.mockResolvedValue(page);
+        const { status, body } = await appRoutesUnderTest(deploymentsRoutes, member)(
+            "GET",
+            `/deployments/${DEPLOYMENT}`,
+        );
+        expect(status).toBe(200);
+        expect(body).toMatchObject({ app: { name: "web" }, replicas: [{ server: "fsn-1", ready: 2 }] });
+        expect(mocks.findDeployment).toHaveBeenCalledWith({
+            where: { id: DEPLOYMENT, app: { project: { organizationId: "org-1" } } },
+            select: { appId: true },
+        });
+        expect(mocks.appAccess).toHaveBeenCalledWith(expect.objectContaining({ session: member }), "web", "read");
+        expect(mocks.page).toHaveBeenCalledWith("web", DEPLOYMENT);
+    });
+
+    it("is not found outside the Organization, and reads nothing more", async () => {
+        mocks.findDeployment.mockResolvedValue(null);
+        const { status } = await appRoutesUnderTest(deploymentsRoutes)("GET", `/deployments/${DEPLOYMENT}`);
+        expect(status).toBe(404);
+        expect(mocks.appAccess).not.toHaveBeenCalled();
+        expect(mocks.page).not.toHaveBeenCalled();
+    });
+
+    it("is not found for someone who may not read its App", async () => {
+        mocks.findDeployment.mockResolvedValue({ appId: "api" });
+        mocks.appAccess.mockRejectedValue(new ApiNotFoundException());
+        const { status } = await appRoutesUnderTest(deploymentsRoutes, member)("GET", `/deployments/${DEPLOYMENT}`);
+        expect(status).toBe(404);
+        expect(mocks.page).not.toHaveBeenCalled();
+    });
+
+    it("refuses an ID that is not one, and leaves the summary its own route", async () => {
+        expect((await appRoutesUnderTest(deploymentsRoutes)("GET", "/deployments/d-1")).status).toBe(422);
+        mocks.count.mockResolvedValue(0);
+        expect((await appRoutesUnderTest(deploymentsRoutes)("GET", "/deployments/summary")).status).toBe(200);
+        expect(mocks.findDeployment).not.toHaveBeenCalled();
     });
 });

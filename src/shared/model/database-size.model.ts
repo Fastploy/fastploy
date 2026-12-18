@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { formatMegabytes, formatMillicores } from "@/shared/format/number";
 
 /**
  * The bounds a new database's size may take: CPU in millicores, memory and Volume in MB, as an App and its Volume
@@ -17,20 +18,20 @@ export const databaseSizeZodModel = z.object({
     cpuReservation: z
         .number()
         .int()
-        .min(cpuReservation.min, "Reserve at least 0.1 CPU, or none.")
-        .max(cpuReservation.max, "Reserve at most 64 CPU.")
+        .min(cpuReservation.min, `Reserve at least ${formatMillicores(cpuReservation.min)}, or none.`)
+        .max(cpuReservation.max, `Reserve at most ${formatMillicores(cpuReservation.max)}.`)
         .nullable(),
     memoryReservation: z
         .number()
         .int()
-        .min(memoryReservation.min, "Reserve at least 128 MB of memory, or none.")
-        .max(memoryReservation.max, "Reserve at most 256 GB of memory.")
+        .min(memoryReservation.min, `Reserve at least ${formatMegabytes(memoryReservation.min)} of memory, or none.`)
+        .max(memoryReservation.max, `Reserve at most ${formatMegabytes(memoryReservation.max)} of memory.`)
         .nullable(),
     volumeSize: z
         .number()
         .int()
-        .min(volumeSize.min, "A Volume needs at least 1 GB.")
-        .max(volumeSize.max, "A Volume holds at most 16 TB."),
+        .min(volumeSize.min, `A Volume needs at least ${formatMegabytes(volumeSize.min)}.`)
+        .max(volumeSize.max, `A Volume holds at most ${formatMegabytes(volumeSize.max)}.`),
 });
 
 export type DatabaseSize = z.infer<typeof databaseSizeZodModel>;

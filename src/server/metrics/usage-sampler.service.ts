@@ -64,6 +64,22 @@ class UsageSamplerService {
         return usage;
     }
 
+    /** The CPU each of the App's own Replicas uses now; a Replica the live sample could not compare is left out. */
+    async liveReplicaCpu(computeId: string, appId: string): Promise<{ replicaId: string; cpuCores: number }[]> {
+        const [usage, replicas] = await Promise.all([
+            this.live(computeId),
+            dataAccess.client.replica.findMany({
+                where: { appId, role: "APP", phase: { notIn: ["LOST", "STOPPED"] } },
+                select: { id: true },
+            }),
+        ]);
+        if (!usage) return [];
+        return replicas.flatMap(({ id }) => {
+            const cpuCores = usage.replicaCpuCores.get(id);
+            return cpuCores === undefined ? [] : [{ replicaId: id, cpuCores }];
+        });
+    }
+
     /**
      * Live watching compares with the history sample when this process keeps one. With nothing recent, as in a
      * process that samples no history, it reads the Compute twice a moment apart: the Agents' figures are current.

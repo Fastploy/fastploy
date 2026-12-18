@@ -1,18 +1,11 @@
 import type { ComponentType, ReactNode } from "react";
-import {
-    PublicBrand,
-    PublicCard,
-    PublicFooter,
-    PublicMark,
-    PublicPage,
-    PublicTitle,
-} from "@/web/components/custom/public-page";
+import { PublicBrand, PublicCard, PublicMark, PublicPage, PublicTitle } from "@/web/components/custom/public-page";
 import { Skeleton } from "@/web/components/ui/skeleton";
 
 /**
  * A console page that stands alone (claiming the platform, joining its team): the same card on the dot grid as
  * sign-in and the other public pages, with a mark, the title and what follows. Only a signed-in account reaches
- * these pages, so the footer has no sign-in link.
+ * these pages, so the footer has the docs alone (operator-claim.html's sign-in link would lead nowhere).
  */
 export function OperatorAuthCard({
     icon,
@@ -31,7 +24,7 @@ export function OperatorAuthCard({
     loading?: boolean;
 }) {
     return (
-        <PublicPage title={title} footer={<PublicFooter />}>
+        <PublicPage title={title} footer={<a href="/docs">Docs</a>}>
             <PublicCard>
                 <PublicBrand />
                 {loading ? (

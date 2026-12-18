@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
     deployStack: vi.fn(),
     decode: vi.fn(),
     pendingChanges: vi.fn(),
+    changedVariables: vi.fn(() => [] as string[]),
     runningRevision: vi.fn(),
 }));
 vi.mock("../adapters/db.client", () => ({
@@ -32,6 +33,7 @@ vi.mock("./app-deployment.service", () => ({
 vi.mock("@/server/deployments/app-pending-changes.utils", async (importOriginal) => ({
     ...(await importOriginal<typeof import("@/server/deployments/app-pending-changes.utils")>()),
     appPendingChanges: mocks.pendingChanges,
+    changedVariableNames: mocks.changedVariables,
 }));
 
 import { DeploymentFailedException } from "@/shared/model/service.exception.model";
@@ -53,7 +55,7 @@ describe("ProjectDeploymentService.deploy", () => {
         vi.clearAllMocks();
         mocks.requestDeploy.mockImplementation(async (id: string) => `deployment-${id}`);
         // Nothing pending unless a test says so.
-        mocks.snapshots.mockResolvedValue([]);
+        mocks.snapshots.mockResolvedValue({ snapshots: [], problems: new Map() });
         mocks.findReservations.mockResolvedValue([]);
         mocks.findDeployments.mockResolvedValue([]);
     });
@@ -224,7 +226,10 @@ function storedDeployments(rows: DeploymentRow[]) {
 describe("ProjectDeploymentService.getPending", () => {
     beforeEach(() => {
         vi.clearAllMocks();
-        mocks.snapshots.mockImplementation(async (_environmentId: string, ids: string[]) => ids.map((id) => ({ id })));
+        mocks.snapshots.mockImplementation(async (_environmentId: string, ids: string[]) => ({
+            snapshots: ids.map((id) => ({ id })),
+            problems: new Map(),
+        }));
         mocks.decode.mockImplementation((encrypted: string) => ({ encrypted }));
     });
 
@@ -257,6 +262,46 @@ describe("ProjectDeploymentService.getPending", () => {
         expect(mocks.findReservations).toHaveBeenCalledOnce();
         expect(mocks.findDeployments).toHaveBeenCalledTimes(3);
         expect(mocks.findDeployments).toHaveBeenLastCalledWith({ where: { id: { in: ["same-live", "web-live"] } } });
+    });
+
+    it("names the variables a deploy changes when Variables changed", async () => {
+        mocks.findApps.mockResolvedValue([{ id: "web", name: "Web" }]);
+        mocks.findReservations.mockResolvedValue([]);
+        storedDeployments([{ id: "web-live", appId: "web", sequence: 1, status: "APPLIED" }]);
+        mocks.changedVariables.mockReturnValueOnce(["DATABASE_URL"]);
+        mocks.pendingChanges.mockImplementation(() => ["Variables"]);
+
+        await expect(projectDeploymentService.getPending("organization-1", "environment-1", ["web"])).resolves.toEqual([
+            {
+                appId: "web",
+                name: "Web",
+                changes: ["Variables"],
+                isNew: false,
+                needsBuild: false,
+                variables: ["DATABASE_URL"],
+            },
+        ]);
+        expect(mocks.changedVariables).toHaveBeenCalledWith({ id: "web" }, { encrypted: "snapshot-web-live" });
+    });
+
+    it("lists an App whose snapshot can't be made with its problem, and keeps listing the others", async () => {
+        mocks.findApps.mockResolvedValue([
+            { id: "web", name: "Web" },
+            { id: "reports", name: "Reports" },
+        ]);
+        mocks.findReservations.mockResolvedValue([]);
+        storedDeployments([{ id: "reports-live", appId: "reports", sequence: 1, status: "APPLIED" }]);
+        const problem = "olddb.DATABASE_URL can't be read: Configure the database TCP port in App ports.";
+        mocks.snapshots.mockResolvedValue({ snapshots: [{ id: "web" }], problems: new Map([["reports", problem]]) });
+        mocks.pendingChanges.mockReturnValue(["New App"]);
+
+        await expect(
+            projectDeploymentService.getPending("organization-1", "environment-1", ["web", "reports"]),
+        ).resolves.toEqual([
+            { appId: "web", name: "Web", changes: ["New App"], isNew: true, needsBuild: false },
+            { appId: "reports", name: "Reports", changes: [], isNew: false, problem },
+        ]);
+        expect(mocks.pendingChanges).toHaveBeenCalledOnce();
     });
 
     it("offers to deploy again an App whose latest deploy failed, even with nothing changed since", async () => {
@@ -355,7 +400,7 @@ describe("ProjectDeploymentService.getPending", () => {
         mocks.findApps.mockResolvedValue([{ id: "web", name: "Web" }]);
         mocks.findReservations.mockResolvedValue([]);
         storedDeployments([]);
-        mocks.snapshots.mockResolvedValue([]);
+        mocks.snapshots.mockResolvedValue({ snapshots: [], problems: new Map() });
 
         await expect(projectDeploymentService.getPending("organization-1", "environment-1", ["web"])).resolves.toEqual(
             [],

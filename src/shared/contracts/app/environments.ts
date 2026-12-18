@@ -92,7 +92,8 @@ export const environmentsContracts = {
         maxBodyBytes: VARIABLE_CHANGE_MAX_BODY_BYTES,
         response: z.undefined(),
         access: manageEnvironment,
-        invalidates: () => [projectsKey()],
+        // Every App of the Environment delivers them, so its panel's pending changes and connections change too.
+        invalidates: () => [projectsKey(), ["app", "apps"]],
     }),
     connectZeeliVault: defineContract({
         surface: "app",

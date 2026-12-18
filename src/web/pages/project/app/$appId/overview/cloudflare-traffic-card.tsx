@@ -1,8 +1,7 @@
 import { appContracts } from "@/shared/contracts/app";
-import { formatNumber } from "@/shared/format/number";
+import { formatNumber, formatPercent } from "@/shared/format/number";
 import { type CloudflareTraffic, METRIC_RANGES, type MetricRange } from "@/shared/model/metrics.model";
 import { MetricChartCard } from "@/web/components/custom/metric-chart-card";
-import { Card, CardContent, CardTitle } from "@/web/components/ui/card";
 import { useApiQuery } from "@/web/lib/api/use-api";
 import { ReconnectCloudflare } from "@/web/pages/settings/integrations/reconnect-cloudflare";
 
@@ -34,12 +33,12 @@ export function CloudflareTrafficCard({ appId, range }: { appId: string; range: 
 
 function TrafficNote({ children }: { children: React.ReactNode }) {
     return (
-        <Card className="min-w-0">
-            <CardContent className="space-y-3 pt-6">
-                <CardTitle variant="muted">Cloudflare traffic</CardTitle>
-                <div className="text-copy-13 text-muted-foreground">{children}</div>
-            </CardContent>
-        </Card>
+        <section className="sp-section min-w-0" aria-label="Cloudflare traffic">
+            <div className="sp-heading">
+                <h3>Cloudflare traffic</h3>
+            </div>
+            <div className="text-copy-13 text-muted-foreground">{children}</div>
+        </section>
     );
 }
 
@@ -69,6 +68,7 @@ function TrafficChart({
             kind="stacked-bar"
             format={(value) => formatNumber(Math.round(value))}
             emptyText="Cloudflare saw no requests to these hostnames in this range."
+            height={120}
         />
     );
 }
@@ -77,7 +77,7 @@ function TrafficChart({
 function trafficDetail(traffic: Extract<CloudflareTraffic, { state: "ready" }>, range: MetricRange, now: number) {
     const parts = [
         traffic.requests > 0
-            ? `${Math.round((traffic.cachedRequests / traffic.requests) * 100)}% from Cloudflare's cache`
+            ? `${formatPercent((traffic.cachedRequests / traffic.requests) * 100)} from Cloudflare's cache`
             : "Nothing cached",
     ];
     if (traffic.mitigatedRequests !== null)

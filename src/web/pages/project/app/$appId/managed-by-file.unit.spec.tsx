@@ -381,7 +381,7 @@ describe("saving a field fastploy.yaml sets", () => {
     /** Changes the pre-deploy command of an App whose file sets it, saves, and answers the dialog. */
     async function saveCommand(answer?: string) {
         renderManaged(<PreDeployStep app={webApp} readonly={false} />, ["preDeployCommand", "preDeployBackup"]);
-        fireEvent.change(screen.getByLabelText("Command"), { target: { value: "yarn migrate:deploy" } });
+        fireEvent.change(screen.getByLabelText("Pre-deploy command"), { target: { value: "yarn migrate:deploy" } });
         fireEvent.click(await screen.findByRole("button", { name: "Save changes" }));
         const dialog = await screen.findByRole("dialog", { name: "This setting is in fastploy.yaml" });
         if (answer) fireEvent.click(within(dialog).getByText(answer));
@@ -487,7 +487,7 @@ describe("saving a field fastploy.yaml sets", () => {
     });
 });
 
-it("says in the header chip that fields the file sets stay editable here, and how many differ", async () => {
+it("says in the header chip that fields the file sets stay editable here, how many differ, and opens the Stack", async () => {
     renderManaged(<FileChip />, ["replicas"], { overriddenFields: ["replicas", "domains"] });
     fireEvent.click(screen.getByRole("button", { name: /fastploy.yaml · Shop/ }));
     expect(await screen.findByText(/Change them here, then open a pull request/)).toBeTruthy();
@@ -497,6 +497,9 @@ it("says in the header chip that fields the file sets stay editable here, and ho
     );
     expect(screen.getByRole("link", { name: "Open plan" }).getAttribute("href")).toBe(
         "/demo-project/demo-environment/stacks/stack-1/plan",
+    );
+    expect(screen.getByRole("link", { name: "Open Stack" }).getAttribute("href")).toBe(
+        "/demo-project/demo-environment/stacks/stack-1",
     );
     expect(screen.queryByText(/read-only/)).toBeNull();
 });

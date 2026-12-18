@@ -1,9 +1,12 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { createTestApi } from "@/__tests__/api-test-client";
 import { createTestApp } from "@/__tests__/app-test.utils";
+import { appContracts } from "@/shared/contracts/app";
+import type { CanvasBackup } from "@/shared/contracts/app/projects";
 import type { AppExtendedModel } from "@/shared/model/app-extended.model";
 import type { AppLiveStatusModel } from "@/shared/model/app-live-status.model";
-import { TooltipProvider } from "@/web/components/ui/tooltip";
 import { useAppStatus } from "@/web/lib/states/zustand.states";
+import { CanvasBackupsProvider } from "./canvas-facts";
 import { AppNode, type AppNodeData } from "./project-network-app-node";
 
 vi.mock("@xyflow/react", () => ({ Handle: () => null, Position: { Left: "left", Right: "right" } }));
@@ -24,15 +27,47 @@ function setStatus(status: Partial<AppLiveStatusModel> = {}) {
     );
 }
 
-function renderNode(data: Partial<AppNodeData> & { app?: AppExtendedModel } = {}, selected = false) {
+type Usage = { volumes?: unknown[]; ramBytes?: number };
+
+function renderNode(
+    data: Partial<AppNodeData> & { app?: AppExtendedModel } = {},
+    { backups = [], usage = {} }: { backups?: CanvasBackup[]; usage?: Usage } = {},
+) {
     const nodeData: AppNodeData = { app: createTestApp(), onOpenDeployment: vi.fn(), ...data };
+    const api = createTestApi();
+    api.answer(appContracts.getVolumeUsage, usage.volumes ?? []);
+    api.answer(appContracts.getAppResources, {
+        cpuPercent: 0,
+        cpuAbsolutCores: 0,
+        ramPercent: 0,
+        ramAbsolutBytes: usage.ramBytes ?? 0,
+    });
     const view = render(
-        <TooltipProvider>
-            <AppNode data={nodeData} selected={selected} />
-        </TooltipProvider>,
+        <api.wrapper>
+            <CanvasBackupsProvider value={backups}>
+                <AppNode data={nodeData} />
+            </CanvasBackupsProvider>
+        </api.wrapper>,
     );
     return { ...view, card: view.container.firstElementChild as HTMLElement, data: nodeData };
 }
+
+const backup = (patch: Partial<CanvasBackup> = {}): CanvasBackup => ({
+    appId: "demo-app",
+    volumeId: null,
+    kind: "DATABASE_LOGICAL",
+    schedule: "0 3 * * *",
+    retentionMode: "COUNT",
+    retentionCount: 7,
+    retentionDays: null,
+    keepHourly: null,
+    keepDaily: null,
+    keepWeekly: null,
+    keepMonthly: null,
+    keepYearly: null,
+    lastBackupAt: null,
+    ...patch,
+});
 
 afterEach(() => {
     cleanup();
@@ -91,7 +126,7 @@ describe("AppNode", () => {
 
     it("says Private without a hostname, and names a database's engine beside a name of its own", () => {
         setStatus();
-        renderNode({ app: createTestApp({ name: "Container image" }) });
+        renderNode({ app: createTestApp({ name: "Container image", appType: "APP" }) });
         expect(screen.getByText("Private")).toBeTruthy();
         expect(document.querySelector(".kind")).toBeNull();
         cleanup();
@@ -115,7 +150,7 @@ describe("AppNode", () => {
         expect(document.querySelector(".changed")).toBeNull();
     });
 
-    it("tells a new App whether it is ready to deploy", () => {
+    it("says a new App is not deployed, or that it needs a source first, as the phone's list does", () => {
         setStatus({ deploymentStatus: "SHUTDOWN", hasDeployment: false });
         const change = { appId: "demo-app", name: "Demo App", changes: ["New App"], isNew: true };
         renderNode({ change });
@@ -123,8 +158,19 @@ describe("AppNode", () => {
         expect(screen.getByText("Choose a source")).toBeTruthy();
         cleanup();
         const ready = renderNode({ change, app: createTestApp({ containerImageSource: "nginx:alpine" }) });
-        expect(screen.getByText("Ready to deploy")).toBeTruthy();
+        expect(screen.getByText("Not deployed")).toBeTruthy();
+        expect(screen.queryByText("Unknown")).toBeNull();
         expect(ready.card.className).not.toContain("stopped");
+    });
+
+    it("names why an App can't deploy as it is on its card", async () => {
+        setStatus({ deploymentStatus: "SHUTDOWN", hasDeployment: false });
+        const problem = "olddb.DATABASE_URL can't be read: Configure the database TCP port in App ports.";
+        renderNode({ change: { appId: "demo-app", name: "Demo App", changes: [], isNew: true, problem } });
+        const line = screen.getByText(problem).closest(".node-alert") as HTMLElement;
+        expect(line).toBeTruthy();
+        act(() => line.focus());
+        expect((await screen.findByRole("tooltip")).textContent).toContain("Can't deploy");
     });
 
     it("shows deletion progress and failure, with its reason, before any deploy state", () => {
@@ -198,7 +244,7 @@ describe("AppNode", () => {
         setStatus({ deploymentStatus: "ERROR", deploymentId: "broken", readyReplicas: 0 });
         const { card, data } = renderNode();
         expect(card.className).toContain("failed");
-        fireEvent.click(screen.getByRole("button", { name: /Failed · View logs/ }));
+        fireEvent.click(screen.getByRole("button", { name: "Failed" }));
         expect(data.onOpenDeployment).toHaveBeenCalledWith("demo-app", "broken");
     });
 
@@ -221,6 +267,85 @@ describe("AppNode", () => {
 
         setStatus({ deploymentStatus: "DEPLOYING", deploymentId: "next", errorMessage: reason });
         expect(screen.queryByText(reason)).toBeNull();
+    });
+
+    it("shows a database's Volume sizes, stored in MB, in the unit people read them in", () => {
+        setStatus();
+        renderNode({
+            app: createTestApp({
+                appType: "POSTGRES",
+                appVolumes: [
+                    { id: "data", containerMountPath: "/var/lib/postgresql/data", size: 10_240, stackVolumeName: null },
+                    { id: "wal", containerMountPath: "/wal", size: 200, stackVolumeName: null },
+                ] as AppExtendedModel["appVolumes"],
+            }),
+        });
+        const sizeOf = (path: string) =>
+            screen.getByText(path).closest(".attached")?.querySelector(".end")?.textContent;
+        expect(sizeOf("/var/lib/postgresql/data")).toBe("10 GB");
+        expect(sizeOf("/wal")).toBe("200 MB");
+    });
+
+    it("measures a database's disk, says when it was last backed up, and ends with its version", async () => {
+        vi.useFakeTimers({ now: new Date("2026-12-07T10:00:00Z"), shouldAdvanceTime: true });
+        setStatus();
+        const GB = 1024 ** 3;
+        const volume = { appId: "demo-app", volumeId: "data", isBaseVolume: true, usedBytes: 4.2 * GB };
+        renderNode(
+            {
+                app: createTestApp({
+                    appType: "POSTGRES",
+                    containerImageSource: "postgres:18.1",
+                    appVolumes: [
+                        { id: "data", containerMountPath: "/var/lib/postgresql/data", size: 20_480 },
+                    ] as AppExtendedModel["appVolumes"],
+                }),
+            },
+            {
+                backups: [backup({ lastBackupAt: new Date("2026-12-07T09:46:00Z") }), backup()],
+                usage: {
+                    volumes: [
+                        {
+                            ...volume,
+                            computeId: "c",
+                            computeName: "c",
+                            projectId: "p",
+                            projectName: "p",
+                            environmentId: "e",
+                            environmentName: "e",
+                            appName: "pg",
+                            mountPath: "/var/lib/postgresql/data",
+                            capacityBytes: 20 * GB,
+                        },
+                    ],
+                },
+            },
+        );
+        expect(await screen.findByText("4.2 of 20 GB")).toBeTruthy();
+        expect(screen.getByRole("progressbar", { name: "Disk used" })).toBeTruthy();
+        expect(screen.getByText("Backed up 14m ago")).toBeTruthy();
+        expect(document.querySelector(".node-foot .end")?.textContent).toBe("18.1");
+        expect(screen.queryByText("Private")).toBeNull();
+    });
+
+    it("says a database without a schedule has no Backups, and one with a schedule but none yet", () => {
+        setStatus();
+        const app = createTestApp({ appType: "POSTGRES" });
+        renderNode({ app });
+        expect(screen.getByText("No Backups")).toBeTruthy();
+        cleanup();
+        renderNode({ app }, { backups: [backup()] });
+        expect(screen.getByText("Not backed up yet")).toBeTruthy();
+    });
+
+    it("measures an in-memory database's memory of its limit while it runs", async () => {
+        setStatus({ readyReplicas: 1 });
+        renderNode(
+            { app: createTestApp({ appType: "REDIS", memoryLimit: 512 }) },
+            { usage: { ramBytes: 182 * 1024 * 1024 } },
+        );
+        expect(await screen.findByText("182 MB of 512 MB")).toBeTruthy();
+        expect(screen.getByRole("progressbar", { name: "Memory used" })).toBeTruthy();
     });
 });
 
@@ -245,7 +370,6 @@ describe("AppNode hints", () => {
         hinted();
         expect(screen.getByRole("button", { name: "Demo App" }).tabIndex).toBe(-1);
         for (const [trigger, hint] of [
-            ["+2 more", "2 more domains"],
             ["Changed", "Not deployed yet"],
             ["/var/lib/postgresql/data", "Volume mounted at /var/lib/postgresql/data"],
         ] as const) {
@@ -265,6 +389,7 @@ describe("AppNode hints", () => {
         document.addEventListener("click", onNodeClick);
         renderNode({
             app: createTestApp({
+                appType: "APP",
                 domains: ["a.example.com", "b.example.com", "c.example.com"].map((hostname) => ({
                     hostname,
                     pathPrefix: "/",

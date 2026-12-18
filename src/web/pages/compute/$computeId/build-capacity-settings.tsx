@@ -3,12 +3,13 @@ import { type UseFormReturn, useForm } from "react-hook-form";
 import type { z } from "zod";
 import type { OutputOf } from "@/shared/api/client";
 import { computeContracts } from "@/shared/contracts/app/compute";
+import { formatMegabytes } from "@/shared/format/number";
 import { BUILD_RESOURCE_DEFAULTS, buildSettingsZodModel } from "@/shared/model/build-settings.model";
 import type { ServerInfoModel } from "@/shared/model/server-info.model";
 import { Constants } from "@/shared/utils/constants";
 import { LabeledFormField } from "@/web/components/custom/labeled-form-field";
 import { CoresInput, MegabytesInput } from "@/web/components/custom/resource-inputs";
-import { formatCores, formatMegabytes } from "@/web/components/custom/resource-inputs.utils";
+import { decimal } from "@/web/components/custom/resource-inputs.utils";
 import { SettingsFormCard } from "@/web/components/custom/settings-form-card";
 import { FormControl } from "@/web/components/ui/form";
 import { HelpHint } from "@/web/components/ui/help-hint";
@@ -133,7 +134,7 @@ type BuildResource = keyof typeof BUILD_RESOURCE_DEFAULTS;
 /** A blank field saves the default, so it shows the default. */
 function placeholder(name: BuildResource) {
     const value = BUILD_RESOURCE_DEFAULTS[name];
-    return name.startsWith("memory") ? formatMegabytes(value) : formatCores(value);
+    return name.startsWith("memory") ? formatMegabytes(value) : decimal(value / 1_000);
 }
 
 const buildResourceFields: { name: BuildResource; label: string; Field: typeof MegabytesInput | typeof CoresInput }[] =

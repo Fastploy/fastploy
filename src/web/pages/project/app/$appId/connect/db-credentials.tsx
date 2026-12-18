@@ -21,7 +21,7 @@ import { tunnelCommand } from "./db-credentials.utils";
 export default function DbCredentials({ app }: { app: AppExtendedModel }) {
     const { credentials, error, refresh } = useDatabaseCredentials(app.id);
     const reference = referenceVariable(referenceName(app), app.appType === "REDIS" ? "URL" : "DATABASE_URL");
-    const tunnel = tunnelCommand(app.name);
+    const tunnel = tunnelCommand(app.name, app.environment.name);
 
     return (
         <>
@@ -100,6 +100,18 @@ function ConnectionRows({ credentials }: { credentials: Credentials }) {
                     value={credentials.public.urls.direct}
                     secret
                     hint="From outside Fastploy, over TLS."
+                />
+            )}
+            {credentials.public?.urls.pooled && (
+                <ConnectionRow
+                    label="Public pooler"
+                    value={credentials.public.urls.pooled}
+                    secret
+                    hint={
+                        <>
+                            For serverless functions outside Fastploy. Prisma needs <code>?pgbouncer=true</code>.
+                        </>
+                    }
                 />
             )}
         </div>

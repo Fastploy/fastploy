@@ -26,10 +26,12 @@ vi.mock("./monitoring-chart", () => ({
     default: ({
         series,
         threshold,
+        markers = [],
         stepMs,
     }: {
         series: { label: string }[];
         threshold?: { label: string };
+        markers?: { at: number; label: string }[];
         stepMs: number;
     }) => (
         <ul aria-label="Chart lines" data-step={stepMs}>
@@ -37,6 +39,9 @@ vi.mock("./monitoring-chart", () => ({
                 <li key={label}>{label}</li>
             ))}
             {threshold && <li>{threshold.label}</li>}
+            {markers.map(({ at, label }) => (
+                <li key={at}>{label}</li>
+            ))}
         </ul>
     ),
 }));
@@ -48,10 +53,14 @@ const points = [testPoint(NOW - 120_000), testPoint(NOW - 60_000)];
 
 type Answers = {
     admin?: boolean;
+    /** What `/me` answers; by default `testMe({ admin })`. */
+    me?: unknown;
     servers?: unknown;
     computes?: unknown;
     apps?: unknown;
     volumes?: unknown;
+    /** The Deployments the summed series marks; none by default. */
+    markers?: unknown[];
     /** What each Compute page lists; by default each Server in `servers`, online. */
     computePages?: (computeId: string) => unknown;
 };
@@ -69,17 +78,22 @@ function renderDashboard({
     apps = [testApp("web", { cpuUsagePercent: 1 }), testApp("api", { cpuUsagePercent: 9 })],
     volumes = [testVolume("v1"), testVolume("v2", { isBaseVolume: false })],
     computePages,
+    me,
+    markers = [],
 }: Answers = {}) {
     const api = createTestApi();
     const routing = createTestRouter("/monitoring");
-    const series = vi.fn((_received: { query: { range: string } }) => ({ points, markers: [] }));
+    const series = vi.fn(({ query }: { query: { range: string; serverName?: string } }) => ({
+        points,
+        markers: query.serverName ? [] : markers,
+    }));
     // Each Compute answers for its own Servers, as the API does.
     const serverUsage = vi.fn(({ query }: { query: { computeId?: string } }) =>
         Array.isArray(servers) && query.computeId
             ? servers.filter((server: { computeId: string }) => server.computeId === query.computeId)
             : servers,
     );
-    api.answer(appContracts.getMe, testMe({ admin }));
+    api.answer(appContracts.getMe, me ?? testMe({ admin }));
     api.answer(monitoringContracts.listMonitoringComputes, computes);
     api.answer(monitoringContracts.getServerUsage, serverUsage);
     api.answer(monitoringContracts.getAppUsage, apps);
@@ -129,11 +143,11 @@ describe("MonitoringDashboard", () => {
         const cpu = screen.getByRole("tab", { name: /^CPU/ });
         expect(cpu.getAttribute("aria-selected")).toBe("true");
         expect(within(cpu).getByText("fsn-2")).toBeTruthy();
-        expect(within(cpu).getByText("Average 60% · 16 cores")).toBeTruthy();
+        expect(within(cpu).getByText("Average 60% · 16 CPU")).toBeTruthy();
         // The busiest App first, and only the Volumes Apps own.
         const apps = screen.getAllByRole("link", { name: /^app-/ }).map((link) => link.textContent);
         expect(apps[0]).toContain("app-api");
-        expect(screen.getByText("4 GB of 20 GB · 1 Volume")).toBeTruthy();
+        expect(screen.getByText("4 of 20 GB · 1 Volume")).toBeTruthy();
         expect(screen.getByRole("table", { name: "Servers" }).classList.contains("one-compute")).toBe(false);
     });
 
@@ -167,6 +181,17 @@ describe("MonitoringDashboard", () => {
         fireEvent.mouseDown(screen.getByRole("tab", { name: /^Disk/ }));
         expect(await screen.findByText(/Servers by disk, fullest first/)).toBeTruthy();
         expect(screen.getAllByRole("link", { name: /fsn-/ }).length).toBeGreaterThan(0);
+    });
+
+    it("marks the Compute's Deployments over a day or less, and none over a week, where they would crowd", async () => {
+        renderDashboard({ markers: [{ at: NOW - 90_000, label: "web deployed a3f9c21", result: "failed" }] });
+        const lines = await screen.findByRole("list", { name: "Chart lines" });
+        expect(await within(lines).findByText("web deployed a3f9c21")).toBeTruthy();
+        expect(screen.getByText("Deployments")).toBeTruthy();
+        fireEvent.click(screen.getByRole("radio", { name: "7d" }));
+        await screen.findByText("Hourly averages");
+        expect(screen.queryByText("web deployed a3f9c21")).toBeNull();
+        expect(screen.queryByText("Deployments")).toBeNull();
     });
 
     it("reads every series again for a range that is picked", async () => {
@@ -215,6 +240,39 @@ describe("MonitoringDashboard", () => {
         expect(screen.getByText("No Servers yet")).toBeTruthy();
     });
 
+    it("keeps the loading board until access and the Compute list answer, then says there is nothing", async () => {
+        const held = () => {
+            let release = () => {};
+            const answered = new Promise<void>((resolve) => {
+                release = resolve;
+            });
+            return { answered, release };
+        };
+        const me = held();
+        const computes = held();
+        const { serverUsage } = renderDashboard({
+            servers: [],
+            me: async () => {
+                await me.answered;
+                return testMe({ admin: true });
+            },
+            computes: async () => {
+                await computes.answered;
+                return [];
+            },
+        });
+        await vi.waitFor(() => expect(serverUsage).toHaveBeenCalled());
+        await act(() => Promise.resolve());
+        expect(screen.queryByText("No Servers yet")).toBeNull();
+        expect(screen.getByRole("region", { name: "Usage" })).toBeTruthy();
+        me.release();
+        await act(() => Promise.resolve());
+        expect(screen.queryByText("No Servers yet")).toBeNull();
+        computes.release();
+        expect(await screen.findByRole("heading", { name: "Nothing to monitor yet" })).toBeTruthy();
+        expect(screen.getByText("No Servers yet")).toBeTruthy();
+    });
+
     it("says which Compute it can't reach instead of claiming there is nothing", async () => {
         renderDashboard({ servers: [], computes: [{ id: "compute-1", name: "Falkenstein", status: "ERROR" }] });
         expect(await screen.findByRole("heading", { name: "Can't reach Falkenstein" })).toBeTruthy();
@@ -230,7 +288,9 @@ describe("MonitoringDashboard", () => {
         renderDashboard({
             servers: [testServer("fsn-1", { diskUsageCapacity: undefined, diskUsageAbsolut: undefined })],
         });
-        const row = (await screen.findByRole("link", { name: "fsn-1, open its Compute" })).closest("tr") as HTMLElement;
+        const link = await screen.findByRole("link", { name: "Open Server fsn-1" });
+        expect(link.getAttribute("href")).toBe("/compute/compute-1?server=fsn-1");
+        const row = link.closest("tr") as HTMLElement;
         expect(within(row).getByText("No data")).toBeTruthy();
         expect(screen.getByText("8 CPU · 32 GB")).toBeTruthy();
         expect(screen.getByRole("table", { name: "Servers" }).classList.contains("one-compute")).toBe(true);
@@ -239,7 +299,7 @@ describe("MonitoringDashboard", () => {
     it("lists an App with no usage yet at zero rather than dropping it", async () => {
         renderDashboard({ apps: [testApp("idle", { cpuUsage: 0, cpuUsagePercent: 0, ramUsageBytes: 0 })] });
         const row = (await screen.findByRole("link", { name: /app-idle/ })).closest("tr") as HTMLElement;
-        expect(within(row).getAllByText("0.0%").length).toBeGreaterThan(0);
+        expect(within(row).getAllByText("0%").length).toBeGreaterThan(0);
         expect(within(row).getByText("2 of 2")).toBeTruthy();
     });
 
@@ -281,7 +341,7 @@ describe("MonitoringDashboard", () => {
         await screen.findByRole("combobox", { name: "Compute: Office" });
         await act(() => Promise.resolve());
         expect(screen.getByRole("heading", { name: "Servers" })).toBeTruthy();
-        expect(screen.getByRole("link", { name: "fsn-1, open its Compute" })).toBeTruthy();
+        expect(screen.getByRole("link", { name: "Open Server fsn-1" })).toBeTruthy();
         await act(async () => answer([testServer("fsn-2", { computeId: "compute-2", computeName: "Office" })]));
         expect(await screen.findByText("1 Server")).toBeTruthy();
     });
@@ -320,6 +380,9 @@ describe("MonitoringDashboard", () => {
         expect(within(rows.at(-1) as HTMLElement).getByText("Lost")).toBeTruthy();
         expect(within(rows.at(-1) as HTMLElement).getAllByText("No data")).toHaveLength(3);
         expect(within(rows[0]).getByText("Online")).toBeTruthy();
+        // fsn-2 is online but past its CPU level, which its Status names instead.
+        const busy = rows.find((row) => within(row).queryByText("fsn-2")) as HTMLElement;
+        expect(within(busy).getByTitle("Online").textContent).toBe("CPU 95%");
         expect(screen.getByText("3")).toBeTruthy();
     });
 
@@ -337,14 +400,14 @@ describe("MonitoringDashboard", () => {
         const names = within(table)
             .getAllByRole("link")
             .map((link) => link.getAttribute("aria-label"));
-        expect(names).toEqual(["a, open its Compute", "b, open its Compute"]);
+        expect(names).toEqual(["Open Server a", "Open Server b"]);
         cleanup();
         renderDashboard({
             servers: Array.from({ length: 11 }, (_, index) => testServer(`srv-${index}`, { cpuUsage: index / 2 })),
         });
         expect(await screen.findByText("11 · busiest CPU first")).toBeTruthy();
         const first = within(await screen.findByRole("table", { name: "Servers" })).getAllByRole("link")[0];
-        expect(first.getAttribute("aria-label")).toBe("srv-10, open its Compute");
+        expect(first.getAttribute("aria-label")).toBe("Open Server srv-10");
     });
 
     it("keeps the numbers on screen and says so when a refresh fails", async () => {

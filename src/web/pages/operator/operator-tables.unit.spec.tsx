@@ -243,7 +243,6 @@ describe("PlatformTeamTable", () => {
         banned: false,
         twoFactorEnabled,
         createdAt: created,
-        sessions: 1,
     });
 
     it("lets owners change a role or remove platform access", async () => {

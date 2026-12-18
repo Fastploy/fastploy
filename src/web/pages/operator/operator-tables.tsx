@@ -1,11 +1,5 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import {
-    IconChartAreaFilled,
-    IconHistory,
-    IconServerFilled,
-    IconSitemapFilled,
-    IconCirclePlusFilled as Plus,
-} from "@tabler/icons-react";
+import { IconChartAreaFilled, IconHistory, IconSitemapFilled, IconCirclePlusFilled as Plus } from "@tabler/icons-react";
 import { type ReactNode, useState } from "react";
 import { useForm } from "react-hook-form";
 import type * as z from "zod";
@@ -378,7 +372,6 @@ interface PlatformTeamRow {
     banned: boolean;
     twoFactorEnabled: boolean | null;
     createdAt: Date;
-    sessions: number;
 }
 
 export function PlatformTeamTable({
@@ -476,15 +469,6 @@ export function PlatformTeamTable({
                                 <span className="chip chip-warn">Required</span>
                             </Tip>
                         ),
-                },
-                {
-                    key: "sessions",
-                    head: "Active sessions",
-                    optional: true,
-                    hidden: true,
-                    num: true,
-                    sort: (item) => item.sessions,
-                    cell: (item) => fmt(item.sessions),
                 },
                 {
                     key: "joined",
@@ -747,7 +731,7 @@ export function ComputesTable({ data }: { data: ComputeRow[] }) {
             rowKey={(item) => item.id}
             label="Compute"
             search="Search Compute or Organization…"
-            empty={{ title: "No Compute connected", icon: IconServerFilled }}
+            empty={{ title: "No Compute connected", icon: ProductIcon.compute }}
             text={(item) => `${item.name} ${item.organizationName}`}
             filters={filters}
             columns={[
@@ -760,7 +744,7 @@ export function ComputesTable({ data }: { data: ComputeRow[] }) {
                     cell: (item) => (
                         <div className="op-idcell">
                             <span className="mark sm">
-                                <IconServerFilled aria-hidden />
+                                <ProductIcon.compute aria-hidden />
                             </span>
                             <span className="op-name" title={item.name}>
                                 {item.name}

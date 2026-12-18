@@ -51,5 +51,13 @@ it("frames everything it draws with room to spare, and draws a lone App no large
             { source: "c", target: "d" },
         ],
     );
-    expect(wide?.viewBox.split(" ").map(Number)).toEqual([-50, -165, 4 * 252 + 3 * 120 + 100, 480]);
+    // The canvas lays Apps of one kind out together, so the four fit the least the preview shows, framed with room.
+    const [x, y, width, height] = wide?.viewBox.split(" ").map(Number) ?? [];
+    expect([width, height]).toEqual([1000, 480]);
+    for (const node of wide?.nodes ?? []) {
+        expect(node.x).toBeGreaterThan(x);
+        expect(node.y).toBeGreaterThan(y);
+        expect(node.x + node.width).toBeLessThan(x + width);
+        expect(node.y + node.height).toBeLessThan(y + height);
+    }
 });

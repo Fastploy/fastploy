@@ -112,7 +112,7 @@ describe("Reporting Deployments to GitHub", () => {
             state: "in_progress",
             description: "Building",
             environmentUrl: "https://web.acme.fastploy.app",
-            logUrl: "https://fastploy.example/p-1/env-prod/app-1/deployments?logs=dep-1",
+            logUrl: "https://fastploy.example/deployments/dep-1",
         });
 
         mocks.appDeployment.findUnique.mockResolvedValueOnce(

@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import type { PendingAppChange } from "@/shared/contracts/app/projects";
 import type { StagedChange } from "@/shared/model/staged-change.model";
 import { useAppStatus, useConfirmDialog, useDeploymentActivity } from "@/web/lib/states/zustand.states";
 import ProjectDeployBar from "./project-deploy-bar";
@@ -55,6 +56,20 @@ const api = vi.hoisted(() => ({
 vi.mock("@/web/lib/api/api-provider", () => ({ useApiContext: () => api }));
 afterEach(cleanup);
 
+/** "N changes" opens the menu of what isn't deployed yet; its Review opens the dialog. */
+function openChangesMenu() {
+    fireEvent.keyDown(screen.getByRole("button", { name: /^Review \d+ changes?$/ }), { key: "ArrowDown" });
+}
+function openReviewDialog() {
+    openChangesMenu();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Review changes" }));
+}
+/** As openReviewDialog, waiting for the staged changes the dialog loads. */
+async function openReviewDialogAndLoad() {
+    openChangesMenu();
+    await act(async () => fireEvent.click(screen.getByRole("menuitem", { name: "Review changes" })));
+}
+
 it("keeps the terminal status when a build finishes before the deploy request returns", async () => {
     const finish = Promise.withResolvers<unknown>();
     mocks.deploy.mockReturnValue(finish.promise);
@@ -62,11 +77,13 @@ it("keeps the terminal status when a build finishes before the deploy request re
     useDeploymentActivity.setState({ activities: [] });
     render(
         <ProjectDeployBar
+            apps={[]}
             projectId="project"
             projectName="Project"
             environmentId="env"
             changes={[{ appId: "app", name: "API", changes: ["New App"], isNew: true }]}
             onOpenDeployment={vi.fn()}
+            onSelectApp={vi.fn()}
         />,
     );
     fireEvent.click(screen.getByRole("button", { name: /Deploy/ }));
@@ -101,22 +118,25 @@ const liveStatus = (appId: string, deploymentStatus: "BUILDING" | "DEPLOYED", de
 });
 
 function renderBar(
-    changes = [
+    changes: PendingAppChange[] = [
         { appId: "api", name: "API", changes: ["Image"], isNew: false },
         { appId: "web", name: "Web", changes: ["Replicas", "Port"], isNew: false },
     ],
 ) {
     const onOpenDeployment = vi.fn();
+    const onSelectApp = vi.fn();
     const view = render(
         <ProjectDeployBar
+            apps={[]}
             projectId="project"
             projectName="Project"
             environmentId="env"
             changes={changes}
             onOpenDeployment={onOpenDeployment}
+            onSelectApp={onSelectApp}
         />,
     );
-    return { ...view, onOpenDeployment };
+    return { ...view, onOpenDeployment, onSelectApp };
 }
 
 describe("Project deploy bar", () => {
@@ -143,7 +163,7 @@ describe("Project deploy bar", () => {
         });
         const { onOpenDeployment } = renderBar();
         expect(screen.getByText((_, element) => element?.textContent === "2 Apps to deploy")).toBeTruthy();
-        fireEvent.click(screen.getByRole("button", { name: /^Review \d+ changes?$/ }));
+        openReviewDialog();
         expect(screen.getByRole("dialog", { name: "Deploy changes" })).toBeTruthy();
         expect(screen.getByText("Replicas · Port")).toBeTruthy();
         fireEvent.click(screen.getByRole("checkbox", { name: /API/ }));
@@ -223,6 +243,80 @@ describe("Project deploy bar", () => {
         expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
     });
 
+    it("lists what isn't deployed yet, one row per App that opens it", () => {
+        const { onSelectApp } = renderBar();
+        openChangesMenu();
+        expect(screen.getByText("Not deployed yet")).toBeTruthy();
+        fireEvent.click(screen.getByRole("menuitem", { name: /^Web\s*Replicas · Port$/ }));
+        expect(onSelectApp).toHaveBeenCalledWith("web");
+    });
+
+    it("finds a change past seven, as the design's menus do, and counts them all", () => {
+        renderBar(
+            Array.from({ length: 8 }, (_, index) => ({
+                appId: `app-${index}`,
+                name: `App ${index}`,
+                changes: [index === 5 ? "Memory limit" : "Image"],
+                isNew: false,
+            })),
+        );
+        openChangesMenu();
+        expect(screen.getByText("Not deployed yet").textContent).toBe("Not deployed yet · 8");
+        fireEvent.change(screen.getByRole("textbox", { name: "Find a change" }), { target: { value: "memory" } });
+        expect(screen.getAllByRole("menuitem").map(({ textContent }) => textContent)).toEqual([
+            "App 5Memory limit",
+            "Review changes",
+            "Discard all 8 changes",
+        ]);
+        fireEvent.change(screen.getByRole("textbox", { name: "Find a change" }), { target: { value: "nothing" } });
+        expect(screen.getByText("Nothing matches “nothing”")).toBeTruthy();
+    });
+
+    it("has no filter for seven changes or fewer", () => {
+        renderBar();
+        openChangesMenu();
+        expect(screen.queryByRole("textbox", { name: "Find a change" })).toBeNull();
+        expect(screen.getByText("Not deployed yet").textContent).toBe("Not deployed yet");
+    });
+
+    it("never deploys an App that can't deploy as it is, and names its problem", async () => {
+        mocks.deploy.mockResolvedValue({ status: "success", data: [{ appId: "web", name: "Web" }] });
+        const problem = "olddb.DATABASE_URL can't be read: Configure the database TCP port in App ports.";
+        renderBar([
+            { appId: "reports", name: "Reports", changes: [], isNew: true, problem },
+            { appId: "web", name: "Web", changes: ["Port"], isNew: false },
+        ]);
+        openChangesMenu();
+        expect(screen.getByRole("menuitem", { name: `Reports${problem}` })).toBeTruthy();
+        fireEvent.click(screen.getByRole("menuitem", { name: "Review changes" }));
+        expect(screen.getByText(`Can't deploy: ${problem}`)).toBeTruthy();
+        const reports = screen.getByRole("checkbox", { name: /Reports/ });
+        expect(reports.getAttribute("data-state")).toBe("unchecked");
+        expect(reports.hasAttribute("disabled")).toBe(true);
+        await act(async () => fireEvent.click(screen.getByRole("button", { name: "Deploy 1 App" })));
+        expect(mocks.deploy).toHaveBeenCalledWith("project", "env", ["web"]);
+    });
+
+    it("discards every deployed App's changes from the menu, after asking", async () => {
+        const confirm = vi.fn().mockResolvedValue(true);
+        useConfirmDialog.setState({ openConfirmDialog: confirm });
+        mocks.discard.mockReset().mockResolvedValue({ status: "success", data: [] });
+        renderBar([
+            { appId: "api", name: "API", changes: ["Image"], isNew: false },
+            { appId: "web", name: "Web", changes: ["Port"], isNew: false },
+            { appId: "new", name: "New", changes: ["New App"], isNew: true },
+        ]);
+        openChangesMenu();
+        await act(async () => fireEvent.click(screen.getByRole("menuitem", { name: "Discard changes" })));
+        expect(confirm).toHaveBeenCalledWith(
+            expect.objectContaining({ title: "Discard the changes to 2 Apps?", destructive: true }),
+        );
+        expect(mocks.discard.mock.calls).toEqual([
+            ["api", undefined],
+            ["web", undefined],
+        ]);
+    });
+
     it("stays on the bar when the deploy request fails", async () => {
         mocks.deploy.mockResolvedValue({ status: "error", message: "No" });
         renderBar();
@@ -241,7 +335,7 @@ const change = (key: string, label: string, extra: Partial<StagedChange> = {}): 
 });
 
 describe("Review", () => {
-    const cpu = change("setting:cpuLimit", "CPU cap", { before: "0.5 cores", after: "1 cores" });
+    const cpu = change("setting:cpuLimit", "CPU cap", { before: "0.5 cores", after: "1 core" });
     const variable = change("variable:API_KEY", "Variable API_KEY");
     const volume = change("volume:v1", "Volume /data", { kind: "added", after: "/data · 10 GB", destructive: true });
     const shared = change("shared:REGION", "Shared variable REGION", { discardable: false });
@@ -257,21 +351,21 @@ describe("Review", () => {
             { appId: "api", name: "API", changes: ["Scale", "Variables"], isNew: false },
             { appId: "web", name: "Web", changes: ["New App"], isNew: true },
         ]);
-        await act(async () => fireEvent.click(screen.getByRole("button", { name: /^Review \d+ changes?$/ })));
+        await openReviewDialogAndLoad();
     };
 
     it("shows each App's changes old → new, variables by name only, and new Apps as new", async () => {
         const loading = Promise.withResolvers<unknown>();
         mocks.staged.mockReturnValue(loading.promise);
         renderBar([{ appId: "api", name: "API", changes: ["Scale"], isNew: false }]);
-        fireEvent.click(screen.getByRole("button", { name: /^Review \d+ changes?$/ }));
+        openReviewDialog();
         expect(screen.getByText("Loading changes…")).toBeTruthy();
         expect(mocks.staged).toHaveBeenCalledWith("project", "env", ["api"]);
         await act(async () => loading.resolve({ status: "success", data: { api: [cpu, variable, shared] } }));
 
         expect(screen.getByText("CPU cap")).toBeTruthy();
         expect(screen.getByText("0.5 cores").className).toContain("line-through");
-        expect(screen.getByText("1 cores")).toBeTruthy();
+        expect(screen.getByText("1 core")).toBeTruthy();
         expect(screen.getByText("Variable API_KEY").nextElementSibling?.textContent).toBe("Changed");
         expect(screen.getByRole("button", { name: "Discard CPU cap" })).toBeTruthy();
         expect(screen.queryByRole("button", { name: "Discard Shared variable REGION" })).toBeNull();
@@ -323,7 +417,7 @@ describe("Review", () => {
         cleanup();
         mocks.staged.mockRejectedValue(new Error("offline"));
         renderBar([{ appId: "api", name: "API", changes: ["Scale"], isNew: false }]);
-        await act(async () => fireEvent.click(screen.getByRole("button", { name: /^Review \d+ changes?$/ })));
+        await openReviewDialogAndLoad();
         expect(screen.getByText("Scale")).toBeTruthy();
         expect(screen.queryByText("Loading changes…")).toBeNull();
     });

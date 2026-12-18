@@ -1,18 +1,21 @@
-import { IconLockFilled, IconStack2Filled, IconWorldFilled } from "@tabler/icons-react";
+import {
+    IconChevronRight,
+    IconLockFilled,
+    IconPlusFilled,
+    IconStack2Filled,
+    IconWorldFilled,
+} from "@tabler/icons-react";
 import {
     Background,
     BackgroundVariant,
-    BaseEdge,
     type Edge,
     type EdgeProps,
-    getSmoothStepPath,
     MiniMap,
     type Node,
     Position,
     ReactFlow,
     type ReactFlowInstance,
     SelectionMode,
-    useInternalNode,
     useNodesState,
 } from "@xyflow/react";
 import {
@@ -20,16 +23,23 @@ import {
     type KeyboardEvent as ReactKeyboardEvent,
     type MouseEvent as ReactMouseEvent,
     type ReactNode,
+    type RefObject,
     useCallback,
     useEffect,
     useMemo,
     useRef,
     useState,
 } from "react";
+import { useShallow } from "zustand/react/shallow";
 import { publicPort } from "@/shared/model/public-database.model";
+import { describeStatus } from "@/shared/status/registry";
 import { GraphControls } from "@/web/components/custom/graph-controls";
 import { Link } from "@/web/components/ui/link";
-import { CanvasFocus, FirstFit } from "./canvas-viewport";
+import { usePhoneScreen } from "@/web/lib/hooks/use-project-route";
+import { useAppStatus } from "@/web/lib/states/zustand.states";
+import { isServing } from "@/web/lib/utils/app-state.utils";
+import { cachedRouteEdges, type Route, type RouteCache } from "./canvas-edge-routing.utils";
+import { CanvasFocus, FirstFit, FitToCanvas, useAutoFit } from "./canvas-viewport";
 import "@xyflow/react/dist/style.css";
 
 import type { PendingAppChange } from "@/shared/contracts/app/projects";
@@ -40,22 +50,25 @@ import { cn } from "@/web/lib/utils/utils";
 import { NodeHint } from "./node-hint";
 import { AppNode, type AppNodeData } from "./project-network-app-node";
 import {
+    ATTACHED_SPACE,
     type CanvasStack,
-    INTERNET_HEADER,
-    INTERNET_ROW,
+    canvasFit,
+    fitCanvas,
+    type InternetLine,
     internetCard,
+    keepMeasured,
     layoutBlock,
     layoutStacks,
     NODE_HEIGHT,
     NODE_WIDTH,
     placeWithoutOverlap,
-    rectOf,
+    routeLinks,
+    routeNode,
     STACK_PADDING,
     stackFrame,
     type TrafficEdgeData,
     type TrafficLink,
     trafficEdges,
-    trafficEnds,
     trafficPath,
 } from "./project-network-graph.utils";
 import { StackFrameActions } from "./stack-frame-actions";
@@ -81,7 +94,20 @@ interface ProjectNetworkGraphProps {
     children?: ReactNode;
 }
 
-type InternetRow = { appId: string; appName: string; addresses: string[]; dimmed: boolean };
+/** One row of the Internet card: a public address and the App it reaches, or the rest folded into one row. */
+type InternetRow = {
+    key: string;
+    appId: string;
+    appName: string;
+    address: string;
+    /** An App domain's state; a public database's address has none. */
+    status?: string;
+    /** A hostname under the Compute's own domain, which Fastploy gives every App. */
+    builtIn?: boolean;
+    dimmed: boolean;
+    /** The addresses folded into a last "N more domains" row. */
+    more?: string[];
+};
 type InternetData = {
     rows: InternetRow[];
     domainCount: number;
@@ -102,18 +128,23 @@ function internetSummary({ domainCount, databaseCount }: Pick<InternetData, "dom
         .join(" · ");
 }
 
+type PublicAddress = { address: string; status?: string; builtIn?: boolean };
+
 /** What the Internet reaches of an App: its domains, and a public database's address and port. */
-function publicAddresses(app: AppExtendedModel): string[] {
-    const domains = app.domains.map(({ hostname, pathPrefix }) =>
-        pathPrefix === "/" ? hostname : `${hostname}${pathPrefix}`,
-    );
+function publicAddresses(app: AppExtendedModel): PublicAddress[] {
+    // A hostname without a Domain of the Organization's is built in, as the Domains page lists it.
+    const domains = app.domains.map(({ hostname, pathPrefix, status, domainId }) => ({
+        address: pathPrefix === "/" ? hostname : `${hostname}${pathPrefix}`,
+        status,
+        builtIn: !domainId,
+    }));
     const port = app.publicDomain ? publicPort(app) : undefined;
-    return port === undefined ? domains : [...domains, `${app.publicDomain}:${port}`];
+    return port === undefined ? domains : [...domains, { address: `${app.publicDomain}:${port}` }];
 }
 
 /**
- * Where the Internet reaches the Environment: its label above, then every public address, one row per App, each row
- * the start of that App's line. It follows the public Apps, so it is never dragged on its own.
+ * Where the Internet reaches the Environment: its label above, then every public address as a row, the start of its
+ * line to the App. It follows the public Apps, so it is never dragged on its own.
  */
 const InternetNode = memo(function InternetNode({ data }: { data: InternetData }) {
     return (
@@ -124,48 +155,64 @@ const InternetNode = memo(function InternetNode({ data }: { data: InternetData }
             </div>
             <ul className="node-card" aria-label="Public domains">
                 {data.rows.map((row) => (
-                    <InternetRowItem key={row.appId} row={row} />
+                    <InternetRowItem key={row.key} row={row} />
                 ))}
             </ul>
         </div>
     );
 });
 
+/** A domain is live once it answers over HTTPS; its lock is green then, as the design draws a valid certificate. */
 function InternetRowItem({ row }: { row: InternetRow }) {
+    if (row.more)
+        return (
+            <NodeHint side="left" label={`${row.more.length} more domains`} sub={listed(row.more)}>
+                <li className={cn("dom-row dom-more", row.dimmed && "dimmed")}>
+                    <Link href="/domains" className="nodrag">
+                        <IconPlusFilled aria-hidden="true" />
+                        <span>{row.more.length} more domains</span>
+                        <IconChevronRight aria-hidden="true" className="end" />
+                    </Link>
+                </li>
+            </NodeHint>
+        );
     return (
-        <NodeHint side="left" label={row.addresses.join(", ")} sub={`Reaches ${row.appName}`}>
-            <li className={cn("dom-row", row.dimmed && "dimmed")}>
+        <NodeHint side="left" label={addressState(row)} sub={`Reaches ${row.appName}`}>
+            <li
+                className={cn(
+                    "dom-row",
+                    row.status !== "ACTIVE" && "pending",
+                    row.builtIn && "builtin",
+                    row.dimmed && "dimmed",
+                )}
+            >
                 <IconLockFilled aria-hidden="true" />
-                <span>{row.addresses[0]}</span>
-                {row.addresses.length > 1 && <span className="more tabular-nums">+{row.addresses.length - 1}</span>}
+                <span>{row.address}</span>
             </li>
         </NodeHint>
     );
 }
 
-/**
- * A request path: a quiet line, and short pulses that run along it toward the service being called.
- * Every pulse shares one CSS animation, so a busy canvas stays smooth.
- */
-function TrafficEdge({ id, source, target, markerEnd, data }: EdgeProps<Edge<TrafficEdgeData>>) {
-    const sourceNode = useInternalNode(source);
-    const targetNode = useInternalNode(target);
-    if (!sourceNode || !targetNode) return null;
-    const { sx, sy, sp, tx, ty, tp } = trafficEnds(rectOf(sourceNode), rectOf(targetNode), data?.row);
-    // Square runs with rounded corners, as the design draws traffic.
-    const [path] = getSmoothStepPath({
-        sourceX: sx,
-        sourceY: sy,
-        sourcePosition: sp,
-        targetX: tx,
-        targetY: ty,
-        targetPosition: tp,
-        borderRadius: 10,
-    });
+/** An address's hint: a live built-in domain is just that, any other domain says its state. */
+function addressState(row: InternetRow) {
+    if (!row.status) return "Public database";
+    if (row.builtIn && row.status === "ACTIVE") return "Built-in domain";
+    return describeStatus("appDomain", row.status).label;
+}
+
+/** A hint names the first eight, then how many more. */
+function listed(names: string[]) {
+    return `${names.slice(0, 8).join(", ")}${names.length > 8 ? `, and ${names.length - 8} more` : ""}`;
+}
+
+/** A request path: a quiet line, short pulses that run along it toward the service being called, and its head. */
+function TrafficEdge({ data }: EdgeProps<Edge<TrafficEdgeData>>) {
+    if (!data?.route) return null;
     return (
         <>
-            <BaseEdge id={id} path={path} markerEnd={markerEnd} className="fastploy-traffic-line" />
-            <path d={path} fill="none" className="fastploy-traffic-pulse" />
+            <path d={data.route.d} className="fastploy-traffic-line" />
+            <path d={data.route.d} className="fastploy-traffic-pulse" />
+            <path d={data.route.head} className="fastploy-traffic-head" />
         </>
     );
 }
@@ -208,19 +255,33 @@ const nodeTypes = { appNode: AppNode, internetNode: InternetNode, stackFrame: St
  */
 const FIT_VIEW_OPTIONS = { padding: "8.33%", maxZoom: 1 } as const;
 const MULTI_SELECTION_KEYS = ["Meta", "Control", "Shift"];
+/** How long Fit everything and Tidy take to move the canvas. */
+const FIT_MS = 400;
 const PRO_OPTIONS = { hideAttribution: true };
 const MINIMAP_SIZE = { width: 152, height: 96 };
-/** The map draws Apps as quiet blocks; a Stack's frame is only its outline and the Internet is left out. */
-const minimapNodeClass = (node: Node) =>
-    node.type === "stackFrame" ? "frame" : node.type === "internetNode" ? "internet" : "";
+/**
+ * How the map draws each node: every card a quiet block, the Internet's too, a Stack's frame only its outline, and a
+ * failed App in red, fainter while its previous version still serves.
+ */
+function useMinimapNodeClass() {
+    const failures = useAppStatus(
+        useShallow((state) =>
+            [...state.appStatus.values()]
+                .filter(({ deploymentStatus }) => deploymentStatus === "ERROR")
+                .map((status) => `${status.appId}:${isServing(status) ? "attn" : "failed"}`),
+        ),
+    );
+    return useMemo(() => {
+        const failed = new Map(failures.map((entry) => entry.split(":") as [string, string]));
+        return (node: Node) => (node.type === "stackFrame" ? "frame" : (failed.get(node.id) ?? ""));
+    }, [failures]);
+}
 
-/** Room between columns for a line to curve and its pulses to read. */
-const COLUMN_GAP = 120;
+/** Room between columns for every line's own lane, as the design spaces them. */
+const COLUMN_GAP = 150;
 /** Room under each card for a failed deploy's line, so the next App's name never touches it. */
 const ROW_GAP = 72;
-/** A database's Volume hangs under its card as a row this tall. */
-const ATTACHED_ROW = 30;
-const INTERNET_GAP = 136;
+const INTERNET_GAP = 150;
 
 /** One empty list, so a canvas without Stacks does not lay itself out again on every render. */
 const NO_STACKS: NonNullable<ProjectNetworkGraphProps["stacks"]> = [];
@@ -241,19 +302,15 @@ export default function ProjectNetworkGraph({
     children,
 }: ProjectNetworkGraphProps) {
     const { flowRef, handlers, openOnEnter } = useCanvasHandlers(onSelectApp, onAppContextMenu);
-    const [fitted, setFitted] = useState(false);
-    const markFitted = useCallback(() => setFitted(true), []);
-    const fitPadding = useMemo(
-        () => ({ top: "72px", bottom: "48px", left: "72px", right: `${rightInset + 48}px` }) as const,
-        [rightInset],
-    );
+    const minimapNodeClass = useMinimapNodeClass();
+    const { frameRef, fitted, markFitted, autoFit, fit, fitAll } = useCanvasFit(flowRef, rightInset);
     const { canvasNodes, edges, onNodesChange, persistLayout, tidyLayout } = useCanvasGraph(
         { apps, stacks, connections, pendingChanges, projectId, environmentId, selectedAppId, onOpenDeployment },
-        () => void flowRef.current?.fitView({ padding: fitPadding, maxZoom: 1, duration: 400 }),
+        fitAll,
     );
 
     return (
-        <div className="relative size-full min-h-0 overflow-hidden" onKeyDownCapture={openOnEnter}>
+        <div ref={frameRef} className="relative size-full min-h-0 overflow-hidden" onKeyDownCapture={openOnEnter}>
             <TooltipProvider delayDuration={300}>
                 <ReactFlow<Node, Edge>
                     nodes={canvasNodes}
@@ -277,11 +334,13 @@ export default function ProjectNetworkGraph({
                     className={cn("fastploy-canvas", !fitted && "fastploy-canvas-prefit")}
                     proOptions={PRO_OPTIONS}
                     onNodeDragStop={persistLayout}
+                    onMoveStart={autoFit.onMoveStart}
                     {...handlers}
                     deleteKeyCode={null}
                 >
                     <CanvasFocus appId={selectedAppId} rightInset={rightInset} shown={fitted} />
                     <FirstFit onFitted={markFitted} />
+                    <FitToCanvas fit={fit} autoFit={autoFit} appOpen={selectedAppId !== undefined} />
                     <Background variant={BackgroundVariant.Dots} gap={20} size={2} color="var(--canvas-dot)" />
                     <MiniMap
                         className="hud hud-map"
@@ -292,12 +351,36 @@ export default function ProjectNetworkGraph({
                         ariaLabel="Map of the canvas"
                         pannable
                     />
-                    <GraphControls fitPadding={fitPadding} onTidy={tidyLayout} dock={dock} />
+                    <GraphControls fitCanvas={fitAll} onTidy={tidyLayout} onZoom={autoFit.hold} dock={dock} />
                 </ReactFlow>
             </TooltipProvider>
             {children}
         </div>
     );
+}
+
+/**
+ * The room a fit leaves around the Apps, whether the first fit has landed, whether the canvas still fits itself, and
+ * the fit Fit everything and Tidy end with, which hands the canvas back to fitting itself. The frame's size is the
+ * canvas's.
+ */
+function useCanvasFit(flowRef: RefObject<ReactFlowInstance<Node, Edge> | null>, rightInset: number) {
+    const phone = usePhoneScreen();
+    const autoFit = useAutoFit();
+    const frameRef = useRef<HTMLDivElement>(null);
+    const [fitted, setFitted] = useState(false);
+    const markFitted = useCallback(() => setFitted(true), []);
+    const fit = useMemo(() => canvasFit(rightInset, phone), [rightInset, phone]);
+    const fitAll = useCallback(
+        (duration = FIT_MS) => {
+            autoFit.release();
+            const flow = flowRef.current;
+            const frame = frameRef.current;
+            if (flow && frame) fitCanvas(flow, { width: frame.clientWidth, height: frame.clientHeight }, fit, duration);
+        },
+        [autoFit, fit, flowRef],
+    );
+    return { frameRef, fitted, markFitted, autoFit, fit, fitAll };
 }
 
 type CanvasGraphInput = Pick<
@@ -320,7 +403,7 @@ function useCanvasGraph(
         selectedAppId,
         onOpenDeployment,
     }: CanvasGraphInput,
-    fit: () => void,
+    fitAll: () => void,
 ) {
     const {
         nodes: generatedNodes,
@@ -335,14 +418,14 @@ function useCanvasGraph(
         `fastploy:project-canvas:${projectId}:${environmentId}`,
         generatedNodes,
         sizes,
-        fit,
+        fitAll,
     );
-    const drawn = useRef(new WeakMap<Node, Node>());
+    const cache = useRef({ drawn: new WeakMap<Node, Node>(), routes: { key: "", routes: new Map<string, Route>() } });
     const view = useMemo(
         () =>
             trafficView(
                 { apps, nodes, canvasStacks, links, sizes, projectId, environmentId, selectedAppId },
-                drawn.current,
+                cache.current,
             ),
         [apps, nodes, canvasStacks, links, sizes, projectId, environmentId, selectedAppId],
     );
@@ -396,7 +479,7 @@ function useSavedLayout(
     storageKey: string,
     generatedNodes: Node[],
     sizes: Map<string, { width: number; height: number }>,
-    fit: () => void,
+    fitAll: () => void,
 ) {
     const [nodes, setNodes, onNodesChange] = useNodesState(generatedNodes);
 
@@ -404,13 +487,12 @@ function useSavedLayout(
         const savedPositions = readSavedPositions(storageKey);
         const merged = generatedNodes.map((node) => ({ ...node, position: savedPositions[node.id] ?? node.position }));
         const dragged = new Set(generatedNodes.map(({ id }) => id).filter((id) => savedPositions[id]));
-        setNodes(
-            placeWithoutOverlap(
-                merged,
-                dragged,
-                ({ id }) => sizes.get(id) ?? { width: NODE_WIDTH, height: NODE_HEIGHT },
-            ),
+        const placed = placeWithoutOverlap(
+            merged,
+            dragged,
+            ({ id }) => sizes.get(id) ?? { width: NODE_WIDTH, height: NODE_HEIGHT },
         );
+        setNodes((current) => keepMeasured(placed, current));
     }, [generatedNodes, sizes, setNodes, storageKey]);
 
     // Only dragged nodes are remembered, so the others keep following the layout as Apps come and go.
@@ -425,9 +507,9 @@ function useSavedLayout(
 
     const tidyLayout = useCallback(() => {
         window.localStorage.removeItem(storageKey);
-        setNodes(generatedNodes);
-        window.requestAnimationFrame(fit);
-    }, [generatedNodes, setNodes, storageKey, fit]);
+        setNodes((current) => keepMeasured(generatedNodes, current));
+        window.requestAnimationFrame(() => fitAll());
+    }, [generatedNodes, setNodes, storageKey, fitAll]);
 
     return { nodes, onNodesChange, persistLayout, tidyLayout };
 }
@@ -477,7 +559,7 @@ function canvasLayout(
 }
 
 /**
- * Everything drawn around the Apps where they are now: the frames, the Internet card and every line,
+ * Everything drawn around the Apps where they are now: the frames, the Internet card and every line on its route,
  * and, with an App open, what stays in focus.
  */
 function trafficView(
@@ -500,7 +582,7 @@ function trafficView(
         environmentId: string;
         selectedAppId: string | undefined;
     },
-    drawn: WeakMap<Node, Node>,
+    cache: { drawn: WeakMap<Node, Node>; routes: RouteCache },
 ) {
     const frames = frameNodes(canvasStacks, nodes, sizes, { projectId, environmentId });
     const reachedFromInternet = apps.some((app) => app.id === selectedAppId && publicAddresses(app).length > 0);
@@ -513,13 +595,38 @@ function trafficView(
                 selected: node.id === selectedAppId,
                 className: focus && !focus.has(node.id) ? "fastploy-dimmed" : undefined,
             },
-            drawn,
+            cache.drawn,
         ),
     );
+    const lines = internet?.data.lines ?? [];
+    const routes = cachedRoutes(cache.routes, apps, nodes, internet, lines, links);
     return {
         canvasNodes: [...frames, ...(internet ? [internet] : []), ...appNodes],
-        edges: trafficEdges(internet?.data.rows.map(({ appId }) => appId) ?? [], links, selectedAppId),
+        edges: trafficEdges(lines, links, selectedAppId, routes),
     };
+}
+
+/** The cards and lines as the routes see them, routed quickly while a card is dragged. */
+function cachedRoutes(
+    cache: RouteCache,
+    apps: AppExtendedModel[],
+    nodes: Node[],
+    internet: Node<InternetData> | undefined,
+    lines: InternetLine[],
+    links: TrafficLink[],
+) {
+    const attached = new Map(apps.map((app) => [app.id, app.appType === "APP" ? 0 : app.appVolumes.length]));
+    const placed = [
+        ...(internet ? [routeNode(internet)] : []),
+        ...nodes.map((node) => routeNode(node, attached.get(node.id))),
+    ];
+    const toRoute = routeLinks(internet?.position, lines, links);
+    return cachedRouteEdges(
+        cache,
+        placed,
+        toRoute,
+        nodes.some((node) => node.dragging),
+    );
 }
 
 /**
@@ -534,6 +641,45 @@ function withFocus(node: Node, focus: { selected: boolean; className?: string },
     return next;
 }
 
+/** The Internet card lists this many rows; past that, its last row folds the rest into "N more domains". */
+const INTERNET_ROWS = 6;
+
+/** Every public address in the order its App sits, so the lines fan out without crossing, folded past six rows. */
+function internetRows(
+    apps: AppExtendedModel[],
+    order: string[],
+    dimmed: (appId: string) => boolean,
+): { rows: InternetRow[]; lines: InternetLine[] } {
+    const appsById = new Map(apps.map((app) => [app.id, app]));
+    const all = order.flatMap((appId) => {
+        const app = appsById.get(appId) as AppExtendedModel;
+        return publicAddresses(app).map(({ address, status, builtIn }) => ({
+            key: `${appId}:${address}`,
+            appId,
+            appName: app.name,
+            address,
+            status,
+            builtIn,
+            dimmed: dimmed(appId),
+        }));
+    });
+    const cut = all.length > INTERNET_ROWS ? INTERNET_ROWS - 1 : all.length;
+    const shown: InternetRow[] = all.slice(0, cut);
+    const rest = all.slice(cut);
+    const lines = [
+        ...shown.map(({ appId }, row) => ({ appId, row })),
+        ...[...new Set(rest.map(({ appId }) => appId))].map((appId) => ({ appId, row: cut })),
+    ];
+    if (rest.length)
+        shown.push({
+            ...rest[0],
+            key: "more",
+            more: rest.map(({ address }) => address),
+            dimmed: rest.every(({ dimmed }) => dimmed),
+        });
+    return { rows: shown, lines };
+}
+
 /** The Internet card beside the public Apps, or nothing when no App has a domain. */
 function internetNode(
     apps: AppExtendedModel[],
@@ -542,46 +688,45 @@ function internetNode(
     sizes: Map<string, { width: number; height: number }>,
     focus: Set<string> | undefined,
     selectedAppId: string | undefined,
-): Node<InternetData> | undefined {
-    const placed = new Map(nodes.map((node) => [node.id, node.position]));
+): Node<InternetData & { lines: InternetLine[] }> | undefined {
+    const placed = new Map(nodes.map((node) => [node.id, node]));
     const publicApps = apps.filter((app) => publicAddresses(app).length > 0 && placed.has(app.id));
     const left = Math.min(...[...nodes, ...frames].map(({ position }) => position.x));
+    const addressCount = publicApps.reduce((sum, app) => sum + publicAddresses(app).length, 0);
     const card = internetCard(
-        publicApps.map(({ id }) => ({
-            id,
-            position: placed.get(id) as { x: number; y: number },
-            height: sizes.get(id)?.height ?? NODE_HEIGHT,
-        })),
+        publicApps.map(({ id }) => {
+            const node = placed.get(id) as Node;
+            return {
+                id,
+                position: node.position,
+                height: node.measured?.height ?? sizes.get(id)?.height ?? NODE_HEIGHT,
+            };
+        }),
         left,
         INTERNET_GAP,
+        Math.min(addressCount, INTERNET_ROWS),
     );
     if (!card) return undefined;
+    const { rows, lines } = internetRows(apps, card.rows, (appId) => Boolean(focus) && appId !== selectedAppId);
     const appsById = new Map(apps.map((app) => [app.id, app]));
     const databaseCount = card.rows.filter((appId) => {
         const app = appsById.get(appId);
         return app?.publicDomain && publicPort(app) !== undefined;
     }).length;
-    const rows = card.rows.map((appId) => {
-        const app = appsById.get(appId) as AppExtendedModel;
-        return {
-            appId,
-            appName: app.name,
-            addresses: publicAddresses(app),
-            dimmed: Boolean(focus) && appId !== selectedAppId,
-        };
-    });
     return {
         id: "INTERNET",
         type: "internetNode",
         position: { x: card.x, y: card.y },
         data: {
             rows,
-            domainCount: rows.reduce((sum, { addresses }) => sum + addresses.length, 0) - databaseCount,
+            lines,
+            domainCount: addressCount - databaseCount,
             databaseCount,
             width: card.width,
             height: card.height,
         },
-        // Rebuilt from the Apps on every render, so React Flow never measures it; its size and handle are given.
+        // Rebuilt from the Apps on every render, so React Flow never measures it; its size and the handle React Flow
+        // needs to draw its lines are given.
         width: card.width,
         height: card.height,
         measured: { width: card.width, height: card.height },
@@ -596,7 +741,7 @@ function internetNode(
 /** A card's height with the Volumes a database hangs under it. */
 function nodeHeight(app: AppExtendedModel | undefined) {
     const volumes = app && app.appType !== "APP" ? app.appVolumes.length : 0;
-    return NODE_HEIGHT + volumes * ATTACHED_ROW;
+    return NODE_HEIGHT + volumes * ATTACHED_SPACE;
 }
 
 /** Stacks with at least one App on this canvas, as the layout helpers take them. */
@@ -622,7 +767,14 @@ function frameNodes(
     sizes: Map<string, { width: number; height: number }>,
     environment: EnvironmentRef,
 ): Node<StackFrameData>[] {
-    const sizeOf = (id: string) => sizes.get(id) ?? { width: NODE_WIDTH, height: NODE_HEIGHT };
+    // The size React Flow measured, so a card taller than the layout's guess (a failed deploy's line, two domains)
+    // still sits inside its frame.
+    const measured = new Map(nodes.flatMap(({ id, measured }) => (measured?.height ? [[id, measured] as const] : [])));
+    const sizeOf = (id: string) => {
+        const size = sizes.get(id) ?? { width: NODE_WIDTH, height: NODE_HEIGHT };
+        const seen = measured.get(id);
+        return seen ? { width: seen.width ?? size.width, height: seen.height ?? size.height } : size;
+    };
     return stacks.flatMap((stack) => {
         const rect = stackFrame(stack, nodes, sizeOf);
         if (!rect) return [];

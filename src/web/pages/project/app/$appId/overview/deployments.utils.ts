@@ -109,7 +109,7 @@ export function deploymentTitle(
 }
 
 /** What tells deploys apart next to the title: the short digest an image ran, or the short commit a build used. */
-export function deploymentSourceId(item: DeploymentInfoModel) {
+export function deploymentSourceId(item: Pick<DeploymentInfoModel, "image" | "imageDigest" | "gitCommit">) {
     if (item.image) return imageDeploymentSource(item.image, item.imageDigest).digest;
     return item.gitCommit?.slice(0, 7);
 }

@@ -77,7 +77,7 @@ const alert = (id: string, overrides: Partial<AlertRow> = {}): AlertRow => ({
     id,
     kind: "SERVER_OFFLINE",
     subjectName: `Server node-${id} on Compute Production`,
-    path: "/compute/compute-1",
+    path: `/compute/compute-1?server=node-${id}`,
     detail: "Fastploy has not heard from this Server since 25 Sep 2026, 11:50 UTC.",
     appId: null,
     openedAt: new Date("2026-09-25T11:55:00Z"),
@@ -99,13 +99,13 @@ describe("AlertsWorkspace", () => {
         render([alert("1"), alert("2", { resolvedAt: new Date("2026-09-25T12:10:00Z") })]);
         const item = await screen.findByRole("button", { name: /Server offline · node-1/ });
         expect(item.getAttribute("aria-current")).toBe("true");
-        expect(within(item).getByText("Production")).toBeTruthy();
+        expect(within(item).getByText("Compute Production")).toBeTruthy();
         expect(within(item).getByRole("img", { name: "Unread" })).toBeTruthy();
         expect(screen.getByRole("tab", { name: "Open 1" })).toBeTruthy();
         expect(screen.getByRole("tab", { name: "Resolved 1" })).toBeTruthy();
         expect(detail().getByRole("heading", { name: "Server offline · node-1" })).toBeTruthy();
-        expect(detail().getByRole("link", { name: "Open Compute Production" }).getAttribute("href")).toBe(
-            "/compute/compute-1",
+        expect(detail().getByRole("link", { name: "Open Server node-1" }).getAttribute("href")).toBe(
+            "/compute/compute-1?server=node-1",
         );
         expect(detail().getByText("Not resolved yet")).toBeTruthy();
         expect(screen.getByText("1 unread")).toBeTruthy();

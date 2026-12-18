@@ -77,10 +77,10 @@ describe("DeploymentActivityButton", () => {
         expect(screen.getByText("Last hour")).toBeTruthy();
         const links = screen.getAllByRole("link");
         expect(links.map((link) => link.getAttribute("href"))).toEqual([
-            "/p1/env-1/app-1/deployments?logs=d1",
-            "/p1/env-1/app-1/deployments?logs=d2",
-            "/p1/env/app-1/deployments?logs=d3",
-            "/p1/env-1/app-1/deployments?logs=d4",
+            "/deployments/d1",
+            "/deployments/d2",
+            "/deployments/d3",
+            "/deployments/d4",
             "/deployments",
         ]);
         expect(links[0].textContent).toContain("Building · 1:05");
@@ -118,9 +118,7 @@ describe("DeploymentActivityWatcher", () => {
             action: { label: "View logs", onClick: expect.any(Function) },
         });
         mocks.error.mock.calls[0][1].action.onClick();
-        expect(routing.navigate).toHaveBeenCalledWith(
-            expect.objectContaining({ href: "/p1/env-1/app-1/deployments?logs=d1" }),
-        );
+        expect(routing.navigate).toHaveBeenCalledWith(expect.objectContaining({ href: "/deployments/d1" }));
 
         act(() => useDeploymentActivity.setState({ activities: [activity({ status: "ERROR" })] }));
         expect(mocks.error).toHaveBeenCalledOnce();

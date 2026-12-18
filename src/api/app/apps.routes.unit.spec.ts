@@ -32,16 +32,15 @@ const mocks = vi.hoisted(() => ({
     series: vi.fn(),
     markers: vi.fn(),
     live: vi.fn(),
+    replicaCpu: vi.fn(),
+    alertLevels: vi.fn(),
+    connections: vi.fn(),
 }));
 vi.mock("@/api/resolvers", () => ({ resolve: mocks.resolve }));
 vi.mock("@/api/authorize", () => ({ authorize: vi.fn(), requireOperator: vi.fn() }));
 vi.mock("@/server/apps/app.service", () => ({
     default: {
         getExtendedById: mocks.extended,
-        getExtendedWithVariables: async (appId: string) => ({
-            app: await mocks.extended(appId),
-            variables: { PLAIN: "value" },
-        }),
         getById: mocks.stored,
         getNamesByProjectId: mocks.siblings,
         getByIdOrUndefined: vi.fn(),
@@ -99,7 +98,10 @@ vi.mock("@/server/metrics/metrics-history.service", () => ({
     default: { appSeries: mocks.series, deploymentMarkers: mocks.markers },
     appLivePoint: (usage: { points: Record<string, object> }, appId: string) => usage.points[appId],
 }));
-vi.mock("@/server/metrics/usage-sampler.service", () => ({ default: { live: mocks.live } }));
+vi.mock("@/server/metrics/usage-sampler.service", () => ({
+    default: { live: mocks.live, liveReplicaCpu: mocks.replicaCpu },
+}));
+vi.mock("@/server/alerts/usage-alert.service", () => ({ default: { appAlertLevels: mocks.alertLevels } }));
 /** A Compute with this many Servers, as the Environments of the App's Project carry it. */
 const servers = (nodes: number) => ({ _count: { nodes } });
 vi.mock("@/server/projects/environment.service", () => ({
@@ -113,6 +115,9 @@ vi.mock("@/server/projects/environment.service", () => ({
     },
 }));
 vi.mock("@/server/stacks/stack.service", () => ({ default: { getAppMembership: mocks.membership } }));
+vi.mock("@/server/projects/project-connections.service", () => ({
+    default: { forEnvironments: mocks.connections },
+}));
 vi.mock("@/server/signals/rollout.signal", () => ({ rolloutSignal: { publish: vi.fn() } }));
 
 import { createTestApp } from "@/__tests__/app-test.utils";
@@ -179,14 +184,27 @@ beforeEach(() => {
             updatedAt: new Date(0),
         },
     ]);
-    mocks.pending.mockResolvedValue([{ appId: APP, name: "Demo App", changes: ["Variables"], isNew: false }]);
+    mocks.pending.mockResolvedValue([
+        { appId: APP, name: "Demo App", changes: ["Variables"], isNew: false, variables: ["DATABASE_URL"] },
+    ]);
     mocks.hasAny.mockResolvedValue(true);
     mocks.vaultLink.mockResolvedValue(null);
     mocks.membership.mockResolvedValue(undefined);
     mocks.siblings.mockResolvedValue([
-        { id: APP, name: "Demo App", environmentId: "demo-environment", appType: "APP" },
-        { id: "secret-app", name: "Secret", environmentId: "demo-environment", appType: "POSTGRES" },
+        { id: APP, name: "Demo App", environmentId: "demo-environment", appType: "APP", iconSource: null },
+        { id: "secret-app", name: "Secret", environmentId: "demo-environment", appType: "POSTGRES", iconSource: null },
     ]);
+    mocks.connections.mockResolvedValue(
+        new Map([
+            [
+                "demo-environment",
+                [
+                    { source: APP, target: "secret-app", variables: ["DATABASE_URL", "DB_HOST"] },
+                    { source: "secret-app", target: APP, variables: [] },
+                ],
+            ],
+        ]),
+    );
     mocks.variables.mockImplementation(async (_appId: string, editable: boolean) => {
         const view = (name: string) =>
             editable ? { names: [name], form: { variables: `${name}=secret`, revision: "r1" } } : { names: [name] };
@@ -208,13 +226,16 @@ describe("the App page", () => {
                 stackMembership: unknown;
                 previewSource: unknown;
                 connectsTo: unknown[];
+                usedBy: unknown[];
             };
             expect(answer.role).toBe(permission);
+            // The database is drawn only for those who may read it.
             expect(answer.connectsTo).toEqual([]);
+            expect(answer.usedBy).toEqual([]);
             expect(answer.stackMembership).toBeNull();
             expect(answer.previewSource).toBeNull();
             expect(answer.projectApps).toEqual([
-                { id: APP, name: "Demo App", environmentId: "demo-environment", appType: "APP" },
+                { id: APP, name: "Demo App", environmentId: "demo-environment", appType: "APP", iconSource: null },
             ]);
             const app = JSON.stringify(answer.app);
             expect(app).not.toContain("deployHookIdHash");
@@ -223,6 +244,15 @@ describe("the App page", () => {
             expect(app).toContain("Authorization");
         },
     );
+
+    it("lists the Apps this App reaches and those that reach it, as the canvas draws them, with the variables", async () => {
+        const { body } = await call("GET", `/apps/${APP}`);
+        expect(body).toMatchObject({
+            connectsTo: [{ appId: "secret-app", name: "Secret", variables: ["DATABASE_URL", "DB_HOST"] }],
+            usedBy: [{ appId: "secret-app", name: "Secret", variables: [] }],
+        });
+        expect(mocks.connections).toHaveBeenCalledWith(TEST_SESSION.organizationId, ["demo-environment"]);
+    });
 
     it.each(["READ", "READWRITE"] as const)(
         "gates file contents, the Webhook, variable values and pending changes for a %s developer",
@@ -251,6 +281,7 @@ describe("the App page", () => {
             expect(answer.pushDeploySiblings).toBe(2);
             expect(mocks.vaultLink).toHaveBeenCalledWith("org-1", "demo-environment");
             expect(answer.undeployed).toEqual(writer ? ["Variables"] : undefined);
+            expect(answer.undeployedVariables).toEqual(writer ? ["DATABASE_URL"] : undefined);
             expect(mocks.pending).toHaveBeenCalledTimes(writer ? 1 : 0);
         },
     );
@@ -361,6 +392,16 @@ describe("the App page", () => {
         mocks.hasAny.mockResolvedValue(false);
         const { body } = await call("GET", `/apps/${APP}/settings`);
         expect((body as { undeployed?: string[] }).undeployed).toBeUndefined();
+    });
+
+    it("says why the App can't deploy, whether or not it ever deployed", async () => {
+        const problem = "DATABASE_URL references db, which has no password.";
+        mocks.pending.mockResolvedValue([{ appId: APP, name: "Demo App", changes: [], isNew: false, problem }]);
+        const deployed = (await call("GET", `/apps/${APP}/settings`)).body as Record<string, unknown>;
+        expect(deployed).toMatchObject({ undeployed: [], undeployedProblem: problem });
+        mocks.hasAny.mockResolvedValue(false);
+        const fresh = (await call("GET", `/apps/${APP}/settings`)).body as Record<string, unknown>;
+        expect(fresh.undeployedProblem).toBe(problem);
     });
 });
 
@@ -562,10 +603,13 @@ describe("running the App", () => {
 
     it("charts the App's history over a known range, and its usage now when the Compute reports it", async () => {
         mocks.series.mockResolvedValue([]);
-        mocks.markers.mockResolvedValue([{ at: 1, label: "Deploy", failed: false }]);
+        mocks.markers.mockResolvedValue([{ at: 1, label: "Deploy", result: "succeeded" }]);
+        const alertLevels = { cpuPercent: 90, memoryPercent: null, serverErrorsPercent: 5 };
+        mocks.alertLevels.mockResolvedValue(alertLevels);
         expect((await call("GET", `/apps/${APP}/metrics?range=24h`)).body).toEqual({
             points: [],
-            markers: [{ at: 1, label: "Deploy", failed: false }],
+            markers: [{ at: 1, label: "Deploy", result: "succeeded" }],
+            alertLevels,
         });
         expect(mocks.series).toHaveBeenCalledWith(APP, "24h");
         expect((await call("GET", `/apps/${APP}/metrics?range=1y`)).status).toBe(422);
@@ -573,5 +617,11 @@ describe("running the App", () => {
         mocks.live.mockResolvedValueOnce(undefined);
         expect((await call("GET", `/apps/${APP}/metrics/live`)).body).toBeNull();
         expect(mocks.live).toHaveBeenCalledWith("compute-1");
+
+        mocks.replicaCpu.mockResolvedValueOnce([{ replicaId: "r1", cpuCores: 0.12 }]);
+        expect((await call("GET", `/apps/${APP}/metrics/live/replicas`)).body).toEqual([
+            { replicaId: "r1", cpuCores: 0.12 },
+        ]);
+        expect(mocks.replicaCpu).toHaveBeenCalledWith("compute-1", APP);
     });
 });

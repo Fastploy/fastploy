@@ -25,7 +25,7 @@ const series = [
 ];
 const format = (value: number) => `${value} u`;
 
-it("draws a line per series with a limit and Deployment markers", () => {
+it("draws a line per series with an Alert level and a Deployment marker per result", () => {
     const { container } = render(
         <MetricChart
             points={points}
@@ -33,16 +33,18 @@ it("draws a line per series with a limit and Deployment markers", () => {
             format={format}
             domain={[AT, AT + 3 * MINUTE]}
             stepMs={MINUTE}
-            limit={{ value: 4, label: "Limit" }}
+            threshold={{ value: 4, label: "Alert at 90%" }}
             markers={[
-                { at: AT + MINUTE, label: "Deployed abc1234", failed: false },
-                { at: AT + 2 * MINUTE, label: "Deployed def5678", failed: true },
+                { at: AT + MINUTE, label: "Deployed abc1234", result: "succeeded" },
+                { at: AT + 2 * MINUTE, label: "Deployed def5678", result: "failed" },
             ]}
         />,
     );
     expect(container.querySelectorAll(".recharts-area")).toHaveLength(2);
     expect(container.querySelectorAll(".recharts-reference-line")).toHaveLength(3);
-    expect(screen.getByText("Limit")).toBeTruthy();
+    expect(screen.getByText("Alert at 90%")).toBeTruthy();
+    const dots = [...container.querySelectorAll(".recharts-reference-line circle")];
+    expect(dots.map((dot) => dot.getAttribute("fill"))).toEqual(["var(--ink-3)", "var(--danger)"]);
 });
 
 it("stacks columns for counts per interval, rounding the top of the stack", () => {
@@ -75,16 +77,77 @@ it("labels the time axis in the zone times show in, and the value axis at zero, 
         </TimeZoneContext>,
     );
     const ticks = [...container.querySelectorAll(".recharts-xAxis-tick-labels text")];
-    // 10:00 UTC is 15:30 in Kolkata.
-    expect(ticks.map((tick) => tick.textContent)).toContain("15:30");
+    // The range starts at 09:00 UTC, which is 14:30 in Kolkata.
+    expect(ticks[0]?.textContent).toBe("14:30");
     const values = [...container.querySelectorAll(".recharts-yAxis-tick-labels text")];
     expect(values.map((tick) => tick.textContent)).toEqual(["0 cores", "2 cores", "4 cores"]);
+});
+
+it("fits the value axis to a quiet series under its Alert level, which it then leaves out", () => {
+    const { container } = render(
+        <MetricChart
+            points={points.map(({ at }) => ({ at, cpu: 0.002 }))}
+            series={[{ key: "cpu", label: "CPU", color: "var(--chart-1)" }]}
+            format={(value) => `${value} cores`}
+            domain={[AT, AT + 3 * MINUTE]}
+            stepMs={MINUTE}
+            threshold={{ value: 2, label: "Alert at 90%" }}
+        />,
+    );
+    const values = [...container.querySelectorAll(".recharts-yAxis-tick-labels text")];
+    expect(values.map((tick) => tick.textContent)).toEqual(["0 cores", "0.0015 cores", "0.003 cores"]);
+    expect(screen.queryByText("Alert at 90%")).toBeNull();
+});
+
+it("turns the part of a line past the Alert level the warn colour", () => {
+    const { container } = render(
+        <MetricChart
+            points={points}
+            series={[series[1]]}
+            format={format}
+            domain={[AT, AT + 3 * MINUTE]}
+            stepMs={MINUTE}
+            maxValue={4}
+            threshold={{ value: 2.5, label: "Alert at 90%" }}
+        />,
+    );
+    const stops = [...container.querySelectorAll("linearGradient stop")];
+    expect(stops.map((stop) => (stop as SVGStopElement).style.stopColor)).toEqual(["var(--warn)", "var(--chart-1)"]);
+    expect(container.querySelector(".recharts-area-curve")?.getAttribute("stroke")).toMatch(/^url\(#over/);
+});
+
+it("puts five times under the plot, the first and last flush with its edges", () => {
+    const { container } = render(
+        <MetricChart points={points} series={series} format={format} domain={[AT, AT + 4 * MINUTE]} stepMs={MINUTE} />,
+    );
+    const ticks = [...container.querySelectorAll(".recharts-xAxis-tick-labels text")];
+    expect(ticks).toHaveLength(5);
+    expect(ticks.map((tick) => tick.getAttribute("text-anchor"))).toEqual([
+        "start",
+        "middle",
+        "middle",
+        "middle",
+        "end",
+    ]);
+});
+
+it("draws a dot for a reading no line reaches, such as the only one of the range", () => {
+    const { container } = render(
+        <MetricChart
+            points={[{ at: AT, used: 1 }]}
+            series={[series[0]]}
+            format={(value) => `${value} used`}
+            domain={[AT - MINUTE, AT + MINUTE]}
+            stepMs={MINUTE}
+        />,
+    );
+    expect(container.querySelectorAll(".recharts-area-dots circle")).toHaveLength(1);
 });
 
 describe("MetricTooltip", () => {
     const props = { format, series, stepMs: MINUTE };
 
-    it("shows the time, each series' value, and Deployments that started in the interval", () => {
+    it("shows the time, each series' value from the highest, and Deployments that started in the interval", () => {
         render(
             <MetricTooltip
                 {...props}
@@ -95,8 +158,8 @@ describe("MetricTooltip", () => {
                     { dataKey: "peak", value: null },
                 ]}
                 markers={[
-                    { at: AT + 30_000, label: "Deployed abc1234", failed: true },
-                    { at: AT + MINUTE, label: "Deployed later", failed: false },
+                    { at: AT + 30_000, label: "Deployed abc1234", result: "failed" },
+                    { at: AT + MINUTE, label: "Deployed later", result: "succeeded" },
                 ]}
             />,
         );
@@ -104,8 +167,27 @@ describe("MetricTooltip", () => {
         expect(screen.getByText("Used")).toBeTruthy();
         expect(screen.getByText("1 u")).toBeTruthy();
         expect(screen.queryByText("Peak")).toBeNull();
-        expect(screen.getByText("Deployed abc1234, failed")).toBeTruthy();
+        expect(screen.getByText("Deployed abc1234")).toBeTruthy();
+        expect(screen.getByText("Failed")).toBeTruthy();
         expect(screen.queryByText("Deployed later")).toBeNull();
+    });
+
+    it("says a value is past the Alert rule", () => {
+        render(
+            <MetricTooltip
+                {...props}
+                active
+                label={AT}
+                payload={[
+                    { dataKey: "used", value: 1 },
+                    { dataKey: "peak", value: 3 },
+                ]}
+                markers={[]}
+                threshold={{ value: 2.5, label: "Alert at 90%" }}
+            />,
+        );
+        expect(screen.getAllByText(/ u$/).map((value) => value.textContent)).toEqual(["3 u", "1 u"]);
+        expect(screen.getByText("Past the rule: 90%")).toBeTruthy();
     });
 
     it("shows nothing while not hovering", () => {

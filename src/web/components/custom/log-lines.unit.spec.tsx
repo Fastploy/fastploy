@@ -2,11 +2,22 @@ import { cleanup, render, screen } from "@testing-library/react";
 import { AppLogParser } from "@/shared/utils/app-log.utils";
 import { fastployNotice } from "@/shared/utils/technical-details.utils";
 import { TimeZoneContext } from "@/web/lib/hooks/use-date-format";
-import { LogLines } from "./log-lines";
+import { LogGridLines, LogLines } from "./log-lines";
 
 afterEach(cleanup);
 
 describe("LogLines", () => {
+    it("names the Replica of each line when one log holds several, with its Server on hover", () => {
+        const [first, second] = new AppLogParser().push("one\ntwo\n");
+        const lines = [
+            { ...first, source: { name: "Replica 1", detail: "fsn-1" } },
+            { ...second, id: "1:0", source: { name: "Replica 2", detail: "fsn-2" } },
+        ];
+        render(<LogLines lines={lines} placeholder="No logs" />);
+        expect(screen.getByText("Replica 2").getAttribute("title")).toBe("Replica 2 · fsn-2");
+        expect(screen.getByText("Replica 1")).toBeTruthy();
+    });
+
     it("shows a notice's first line plainly and folds its raw text under Technical details", () => {
         const lines = new AppLogParser().push(
             fastployNotice("The Server couldn't download the image shop:1.\nfailed to resolve reference"),
@@ -39,5 +50,22 @@ describe("LogLines", () => {
         expect(screen.getByText("08:21:07").getAttribute("title")).toBe("23 Oct 2026, 08:21:07 GMT+2");
         expect(screen.getByText("21 Oct 08:21:07")).toBeTruthy();
         vi.useRealTimers();
+    });
+});
+
+describe("LogGridLines", () => {
+    it("says each line's level in words to a screen reader, which sees no dot or tint, and nothing for an ordinary line", () => {
+        const line = { timestamp: null, rawTimestamp: null };
+        const lines = [
+            { ...line, id: "1", message: "npm ci", level: "info" as const },
+            { ...line, id: "2", message: "2 tests failed", level: "error" as const },
+            { ...line, id: "3", message: "deprecated flag", level: "warning" as const },
+        ];
+        const { container } = render(<LogGridLines lines={lines} placeholder="No log" />);
+        const [info, error, warning] = [...container.querySelectorAll(".msg")];
+        expect(info?.textContent).toBe("npm ci");
+        expect(error?.textContent).toBe("Error: 2 tests failed");
+        expect(warning?.textContent).toBe("Warning: deprecated flag");
+        expect(screen.getByText("Error:", { exact: false, selector: ".sr-only" })).toBeTruthy();
     });
 });

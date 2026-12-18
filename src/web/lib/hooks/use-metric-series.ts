@@ -36,12 +36,12 @@ export function mergeHistory<P extends Point>(history: P[], shown: P[]): P[] {
  * screen and marks them stale.
  * Both loaders must be stable; render the user of this hook with `key={range}` so a new range starts empty.
  */
-export function useMetricSeries<P extends Point>(
+export function useMetricSeries<P extends Point, S extends MetricSeries<P> = MetricSeries<P>>(
     range: MetricRange,
-    loadSeries: (range: MetricRange) => Promise<MetricSeries<P> | undefined>,
+    loadSeries: (range: MetricRange) => Promise<S | undefined>,
     loadLive: () => Promise<P | undefined | null>,
 ) {
-    const [series, setSeries] = useState<MetricSeries<P>>();
+    const [series, setSeries] = useState<S>();
     const [stale, setStale] = useState(false);
     // When the points were last refreshed: charts end there, so a render never reads the clock.
     const [now, setNow] = useState(0);
@@ -52,12 +52,11 @@ export function useMetricSeries<P extends Point>(
             setStale(true);
             return;
         }
-        const { points, markers } = result;
         setStale(false);
         setNow(Date.now());
         setSeries((shown) => ({
-            markers,
-            points: range === "live" ? mergeHistory(points, shown?.points ?? []) : points,
+            ...result,
+            points: range === "live" ? mergeHistory(result.points, shown?.points ?? []) : result.points,
         }));
     }, [loadSeries, range]);
 

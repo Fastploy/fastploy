@@ -1,26 +1,4 @@
-import {
-    IconArrowsMinimize,
-    IconBinaryTreeFilled,
-    IconBulbFilled,
-    IconChartPieFilled,
-    IconClipboardTextFilled,
-    IconClockFilled,
-    IconExternalLinkFilled,
-    IconFileCodeFilled,
-    IconIdBadgeFilled,
-    IconLayoutRowsFilled,
-    IconLockFilled,
-    IconMapRouteFilled,
-    IconMessageLanguageFilled,
-    IconPuzzleFilled,
-    IconRefresh,
-    IconSearchFilled,
-    IconSparklesFilled,
-    IconSquareLetterAFilled,
-    IconWandFilled,
-    IconWorldFilled,
-    IconZoomScanFilled,
-} from "@tabler/icons-react";
+import { IconArrowUpRight, IconPackageFilled, IconRefresh, IconSearchFilled } from "@tabler/icons-react";
 import { useMemo, useState } from "react";
 import { appContracts } from "@/shared/contracts/app";
 import type { AppExtendedModel } from "@/shared/model/app-extended.model";
@@ -44,26 +22,6 @@ import { useConfirmDialog } from "@/web/lib/states/zustand.states";
 import { Toast } from "@/web/lib/utils/toast.utils";
 import { cn } from "@/web/lib/utils/utils";
 import { FileMark, useFileGuardedSave } from "../managed-by-file";
-
-const ICONS: Record<string, typeof IconPuzzleFilled> = {
-    vector: IconSparklesFilled,
-    postgis: IconWorldFilled,
-    pgrouting: IconMapRouteFilled,
-    pg_trgm: IconZoomScanFilled,
-    "uuid-ossp": IconIdBadgeFilled,
-    pgcrypto: IconLockFilled,
-    citext: IconSquareLetterAFilled,
-    hstore: IconFileCodeFilled,
-    pg_cron: IconClockFilled,
-    pg_stat_statements: IconChartPieFilled,
-    pg_partman: IconLayoutRowsFilled,
-    hypopg: IconBulbFilled,
-    pg_repack: IconArrowsMinimize,
-    pgaudit: IconClipboardTextFilled,
-    unaccent: IconMessageLanguageFilled,
-    fuzzystrmatch: IconWandFilled,
-    ltree: IconBinaryTreeFilled,
-};
 
 /** Installed first, then the ones people reach for, then the rest by name. */
 function rank(extension: PostgresExtensionModel) {
@@ -144,16 +102,18 @@ export default function PostgresExtensions({ app, readonly }: { app: AppExtended
                         onChange={(event) => setQuery(event.target.value)}
                     />
                 </div>
-                <MajorLine major={app.postgresMajor} />
-                <Button
-                    variant="ghost"
-                    size="icon"
-                    aria-label="Refresh extensions"
-                    disabled={extensions.isFetching}
-                    onClick={() => void refresh()}
-                >
-                    <IconRefresh />
-                </Button>
+                <span className="ms-auto flex min-w-0 items-center gap-2">
+                    <MajorLine major={app.postgresMajor} />
+                    <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label="Refresh extensions"
+                        disabled={extensions.isFetching}
+                        onClick={() => void refresh()}
+                    >
+                        <IconRefresh />
+                    </Button>
+                </span>
             </div>
             {loadError ? (
                 <RetryNotice message={loadError} onRetry={refresh} />
@@ -181,7 +141,7 @@ export default function PostgresExtensions({ app, readonly }: { app: AppExtended
 function MajorLine({ major }: { major?: number | null }) {
     if (!isPostgresMajor(major)) return null;
     return (
-        <p className="ms-auto text-copy-13 text-muted-foreground">
+        <p className="min-w-0 text-copy-12 text-muted-foreground">
             PostgreSQL {major}: each deploy runs its newest release, {postgresVersion(major)}.
         </p>
     );
@@ -235,10 +195,9 @@ function ExtensionRow({
     const details = POSTGRES_EXTENSION_DETAILS[extension.name];
     const label = postgresExtensionLabel(extension.name);
     const installed = Boolean(extension.installedVersion);
-    const Icon = ICONS[extension.name] ?? IconPuzzleFilled;
     return (
         <ListRow className="gap-3">
-            <Icon
+            <IconPackageFilled
                 className={cn("size-4 shrink-0", installed ? "text-success" : "text-muted-foreground")}
                 aria-hidden="true"
             />
@@ -255,9 +214,9 @@ function ExtensionRow({
                 </p>
             </div>
             {details?.docs && (
-                <Button variant="ghost" size="sm" className="shrink-0" asChild>
+                <Button variant="ghost" size="xs" className="shrink-0" asChild>
                     <a href={details.docs} target="_blank" rel="noreferrer" aria-label={`${label} documentation`}>
-                        Docs <IconExternalLinkFilled />
+                        Docs <IconArrowUpRight />
                     </a>
                 </Button>
             )}

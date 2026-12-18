@@ -105,6 +105,21 @@ const domainAddress = (appDomain: AppDomainRow) => ({
         (appDomain.status === "PENDING_DNS" && appDomain.domainId === null),
 });
 
+/** What the Stack page's rows say of each App: where it answers, what it runs, and its Volumes. */
+const memberAppSelect = {
+    name: true,
+    appType: true,
+    containerImageSource: true,
+    domains: { select: { hostname: true }, orderBy: { createdAt: "asc" }, take: 1 },
+    appVolumes: { select: { id: true, containerMountPath: true, stackVolumeName: true, size: true } },
+    deployments: {
+        where: { status: "APPLIED" },
+        orderBy: { sequence: "desc" },
+        take: 1,
+        select: { gitCommitHash: true },
+    },
+} satisfies Prisma.AppSelect;
+
 type LinkFileInput = GitHubRepositorySelection & {
     projectId: string;
     environmentId: string;
@@ -757,7 +772,7 @@ class FileStackService {
             }),
             dataAccess.client.stackMember.findMany({
                 where: { stackId },
-                include: { app: { select: { name: true, appType: true } } },
+                include: { app: { select: memberAppSelect } },
                 orderBy: { sortOrder: "asc" },
             }),
             dataAccess.client.stackDeployment.findMany({
@@ -801,6 +816,14 @@ class FileStackService {
                 appId: member.appId,
                 appName: member.app.name,
                 appType: member.app.appType,
+                hostname: member.app.domains[0]?.hostname ?? null,
+                image: member.app.containerImageSource ?? null,
+                runningCommit: member.app.deployments[0]?.gitCommitHash ?? null,
+                volumes: member.app.appVolumes.map(({ id, containerMountPath, stackVolumeName, size }) => ({
+                    id,
+                    name: stackVolumeName || containerMountPath,
+                    size,
+                })),
                 managedFields: JSON.parse(member.managedFields) as string[],
                 overriddenFields: JSON.parse(member.overriddenFields) as string[],
                 overrides: overrides.get(member.serviceName),

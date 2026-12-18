@@ -1,11 +1,11 @@
 import { v1Contracts } from "@/shared/contracts/v1";
 import { dateFormat } from "@/shared/format/date";
 import {
-    formatMetricBytes,
-    formatMetricCores,
-    formatMetricPercent,
-    formatMetricRate,
+    formatByteRate,
+    formatBytes,
+    formatCores,
     formatNumber,
+    formatPercent,
     formatRequestRate,
     formatResponseTime,
 } from "@/shared/format/number";
@@ -27,9 +27,7 @@ function orDash<T>(value: T | null, format: (value: T) => string) {
 }
 
 function ofLimit(percent: number | null, limit: number | null, format: (value: number) => string) {
-    return percent === null || limit === null
-        ? ""
-        : ` (${formatMetricPercent(percent)} of ${format(limit)} per Replica)`;
+    return percent === null || limit === null ? "" : ` (${formatPercent(percent)} of ${format(limit)} per Replica)`;
 }
 
 /** Coarser points average them, so 1.5 can show. */
@@ -43,19 +41,19 @@ function summaryLines(
     limits: AppMetricsResponse["limits"],
 ) {
     const lines = [
-        `CPU        now ${orDash(cpu.nowCores, formatMetricCores)} · avg ${orDash(cpu.avgCores, formatMetricCores)} · peak ${orDash(cpu.peakCores, formatMetricCores)}${ofLimit(cpu.peakPercentOfLimit, limits.cpuCores, formatMetricCores)}`,
-        `Memory     now ${orDash(memory.nowBytes, formatMetricBytes)} · avg ${orDash(memory.avgBytes, formatMetricBytes)} · peak ${orDash(memory.peakBytes, formatMetricBytes)}${ofLimit(memory.peakPercentOfLimit, limits.memoryBytes, formatMetricBytes)}`,
-        `Network    in ${orDash(network.inAvgBytesPerSecond, formatMetricRate)} · out ${orDash(network.outAvgBytesPerSecond, formatMetricRate)} on average`,
+        `CPU        now ${orDash(cpu.nowCores, formatCores)} · avg ${orDash(cpu.avgCores, formatCores)} · peak ${orDash(cpu.peakCores, formatCores)}${ofLimit(cpu.peakPercentOfLimit, limits.cpuCores, formatCores)}`,
+        `Memory     now ${orDash(memory.nowBytes, formatBytes)} · avg ${orDash(memory.avgBytes, formatBytes)} · peak ${orDash(memory.peakBytes, formatBytes)}${ofLimit(memory.peakPercentOfLimit, limits.memoryBytes, formatBytes)}`,
+        `Network    in ${orDash(network.inAvgBytesPerSecond, formatByteRate)} · out ${orDash(network.outAvgBytesPerSecond, formatByteRate)} on average`,
         `Replicas   ${replicaText(replicas)} · ${restarts} ${restarts === 1 ? "restart" : "restarts"}`,
     ];
     if (requests?.total === 0) lines.push("Requests   none in the range");
     else if (requests)
         lines.push(
-            `Requests   ${formatRequestRate(requests.perMinute / 60)} · ${formatNumber(requests.total)} in all · ${formatMetricPercent(requests.serverErrorPercent)} 5xx · ${formatMetricPercent(requests.clientErrorPercent)} 4xx`,
+            `Requests   ${formatRequestRate(requests.perMinute / 60)} · ${formatNumber(requests.total)} in all · ${formatPercent(requests.serverErrorPercent)} 5xx · ${formatPercent(requests.clientErrorPercent)} 4xx`,
             `Responses  95th percentile ${orDash(requests.responseP95Seconds, formatResponseTime)} (slowest ${orDash(requests.responseP95MaxSeconds, formatResponseTime)}) · average ${orDash(requests.responseAvgSeconds, formatResponseTime)}`,
         );
     lines.push(...refusedLine(requests));
-    if (volumeUsedBytes !== null) lines.push(`Volume     ${formatMetricBytes(volumeUsedBytes)} used`);
+    if (volumeUsedBytes !== null) lines.push(`Volume     ${formatBytes(volumeUsedBytes)} used`);
     return lines;
 }
 

@@ -7,10 +7,10 @@ import maintenanceTasksService from "@/server/platform/maintenance-tasks.service
 import paramService, { ParamService } from "@/server/platform/param.service";
 import platformAuditService from "@/server/platform/platform-audit.service";
 import type { OperatorConfirmation } from "@/server/platform/platform-step-up.service";
+import { formatBytes } from "@/shared/format/number";
 import type { PlatformSession } from "@/shared/model/platform-session.model";
 import { isPlatformWideTask, type PlatformTask } from "@/shared/model/platform-task.model";
 import { ServiceException } from "@/shared/model/service.exception.model";
-import { SizeConverter } from "@/shared/utils/size-converter.utils";
 
 type Change = { action: PlatformTask | "setOpenApiSpecEnabled"; organizationId?: string; reason: string };
 
@@ -69,7 +69,7 @@ async function purgeImages(organizationId: string) {
     const computes = await computeEntityService.getAllForOrganization(organizationId);
     const deleted = await Promise.all(computes.map((compute) => registryService.purgeRegistryImages(compute.id)));
     const size = deleted.reduce((sum, bytes) => sum + bytes, 0);
-    return `${SizeConverter.convertBytesToReadableSize(size)} of images deleted`;
+    return `${formatBytes(size)} of images deleted`;
 }
 
 const TASKS: Record<PlatformTask, (organizationId: string) => Promise<string>> = {

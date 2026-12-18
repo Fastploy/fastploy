@@ -1,4 +1,4 @@
-import { IconMenu2 as Menu, IconSelector as Selector } from "@tabler/icons-react";
+import { IconLayoutSidebarLeftExpandFilled as Expand, IconSelector as Selector } from "@tabler/icons-react";
 import { Fragment, useEffect } from "react";
 import { DeploymentActivityButton } from "@/web/components/custom/deployment-activity-panel";
 import {
@@ -77,7 +77,7 @@ export function BreadcrumbsGenerator() {
                 className="icon-btn sm menu-toggle focus-visible:focus-ring"
                 onClick={toggleSidebar}
             >
-                <Menu aria-hidden />
+                <Expand aria-hidden />
             </button>
             <nav className="crumbs" aria-label="Breadcrumb">
                 {breadcrumbs?.map((crumb, index) => (

@@ -215,10 +215,8 @@ describe("client-facing reads", () => {
             environments: await environmentService.getAllForProject(organizationId, projectId),
             computes: await computeService.getAllForOrganization(organizationId),
             projects: await projectService.getAll(organizationId),
-            // What the Projects' cards send; the preview's variables stay on the server.
-            projectCards: Object.fromEntries(
-                (await projectService.getCardFacts(organizationId, [appId], new Set())).facts,
-            ),
+            // What the Projects' cards send.
+            projectCards: Object.fromEntries(await projectService.getCardFacts(organizationId, [appId])),
             app: await appService.getExtendedById(appId),
             cachedApp: await appService.getExtendedById(appId),
             ownedApp: await appService.getExtendedByIdForOrganization(organizationId, appId),

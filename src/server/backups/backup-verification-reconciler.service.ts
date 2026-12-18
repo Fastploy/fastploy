@@ -1,5 +1,5 @@
+import { formatBytes } from "@/shared/format/number";
 import { mapConcurrent } from "@/shared/utils/concurrency.utils";
-import { SizeConverter } from "@/shared/utils/size-converter.utils";
 import dataAccess from "../adapters/db.client";
 import taskService from "../runtime/task.service";
 import volumeService from "../runtime/volume.service";
@@ -319,7 +319,7 @@ class BackupVerificationReconcilerService {
             return `This Backup has ${current.tableCount} ${tables(current.tableCount)}; the one before it had ${previous.tableCount}.`;
         const before = previous.restoredSizeBytes === null ? undefined : Number(previous.restoredSizeBytes);
         if (current.restoredSizeBytes !== undefined && before !== undefined && current.restoredSizeBytes < before / 2)
-            return `This Backup restores ${size(current.restoredSizeBytes)} of data; the one before it restored ${size(before)}.`;
+            return `This Backup restores ${formatBytes(current.restoredSizeBytes)} of data; the one before it restored ${formatBytes(before)}.`;
         return undefined;
     }
 
@@ -341,12 +341,11 @@ function unlikeTheBackup(
     if (artifact.fileCount === null || artifact.fileBytes === null) return undefined;
     const restored = { files: result.fileCount ?? 0, bytes: result.restoredSizeBytes ?? 0 };
     if (restored.files === artifact.fileCount && restored.bytes === Number(artifact.fileBytes)) return undefined;
-    return `The test restore wrote ${files(restored.files)} (${size(restored.bytes)}); the Backup listed ${files(artifact.fileCount)} (${size(Number(artifact.fileBytes))}).`;
+    return `The test restore wrote ${files(restored.files)} (${formatBytes(restored.bytes)}); the Backup listed ${files(artifact.fileCount)} (${formatBytes(Number(artifact.fileBytes))}).`;
 }
 
 const tables = (count: number) => (count === 1 ? "table" : "tables");
 const files = (count: number) => `${count} ${count === 1 ? "file" : "files"}`;
-const size = (bytes: number) => SizeConverter.convertBytesToReadableSize(bytes);
 
 const backupVerificationReconcilerService = new BackupVerificationReconcilerService();
 export default backupVerificationReconcilerService;

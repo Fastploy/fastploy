@@ -48,7 +48,7 @@ vi.mock("./advanced/health-check-settings", () => stub("Health check"));
 vi.mock("./networking/traffic-rules", () => stub("Traffic rules"));
 vi.mock("./networking/protection-settings", () => stub("Protection"));
 vi.mock("./networking/traffic-protection-settings", () => stub("Traffic protection"));
-vi.mock("./overview/app-status", () => stub("Status summary"));
+vi.mock("./overview/app-status", () => ({ ...stub("Status summary"), UsedBy: stub("Used by").default }));
 vi.mock("./app-summary", () => stub("Summary"));
 vi.mock("./app-action-buttons", () => ({ AppDangerZone: stub("Danger zone").default }));
 vi.mock("./connect/db-credentials", () => stub("Credentials"));
@@ -81,7 +81,10 @@ vi.mock("./general/git-automation", () => stub("Git automation"));
 vi.mock("./general/previews", () => ({ ...stub("Previews"), PreviewVariables: stub("Preview variables").default }));
 vi.mock("./jobs/jobs-tab", () => stub("Cron jobs list"));
 vi.mock("./networking/public-ports", () => stub("TCP/UDP ports list"));
-vi.mock("./networking/public-access", () => stub("Public access"));
+vi.mock("./networking/public-access", () => ({
+    ...stub("Public access"),
+    PublicAccessPointer: () => <p>Public access on Connect</p>,
+}));
 vi.mock("./networking/private-networking", () => ({
     ...stub("Private ports"),
     PrivateDomain: stub("Private domain").default,
@@ -156,6 +159,7 @@ function renderTabs(
             environmentCount={1}
             previewSource={null}
             connectsTo={[]}
+            usedBy={[]}
         />,
         { wrapper: Providers },
     );
@@ -191,13 +195,16 @@ it("shows the facts and usage on the overview, and the logs on their own tab", (
     expect(screen.getAllByText("Logs").length).toBeGreaterThan(1);
 });
 
-it("gives a database's overview its Backups, with what restores them, and an App's none", () => {
+it("gives a database's overview its Backups, with what restores them, then the Apps that use it; an App's neither", () => {
     const volume = { id: "v", containerMountPath: "/data" } as AppExtendedModel["appVolumes"][number];
     renderTabs("overview", createTestApp({ appType: "POSTGRES", appVolumes: [volume] }));
-    expect(screen.getByRole("region", { name: "Backups" }).textContent).toBe("Backups (editable)");
+    const backups = screen.getByRole("region", { name: "Backups" });
+    expect(backups.textContent).toBe("Backups (editable)");
+    expect(backups.nextElementSibling?.textContent).toBe("Used by");
     cleanup();
     renderTabs("overview", createTestApp({ appType: "APP", appVolumes: [volume] }));
     expect(screen.queryByRole("region", { name: "Backups" })).toBeNull();
+    expect(screen.queryByText(/^Used by/)).toBeNull();
 });
 
 it("opens an App that never deployed on its settings, and a deployed one on its overview", () => {
@@ -231,6 +238,8 @@ it("has Overview, Deployments, Logs, Variables and Settings, and opens the overv
 it("connects to databases with credentials only for writers", () => {
     renderTabs("connect", createTestApp({ appType: "POSTGRES" }));
     expect(text("Credentials")).toBeTruthy();
+    // Public access sits under the tunnel it is the fallback for.
+    expect(text("Public access (editable)")).toBeTruthy();
     cleanup();
     renderTabs("connect", createTestApp({ appType: "POSTGRES" }), { role: RolePermissionEnum.READ });
     expect(text("Credentials")).toBeNull();
@@ -348,7 +357,7 @@ it("gives a database its version, networking, access, scale, health check, stora
         "Storage",
         "Danger zone",
     ]);
-    expect(text("Public access (editable)")).toBeTruthy();
+    expect(text("Public access on Connect")).toBeTruthy();
     expect(text("Private domain")).toBeTruthy();
     expect(text("Private ports (editable)")).toBeNull();
     // A database's allowed addresses limit its public access.
@@ -381,7 +390,7 @@ it.each([
     expect(text(content)).toBeTruthy();
 });
 
-it("shows variables and Zeeli Vault on the Variables tab, and a database only its variables", () => {
+it("shows variables and Zeeli Vault on the Variables tab, and a database its variables and references", () => {
     renderTabs("variables", createTestApp());
     expect(text("Variables (editable)")).toBeTruthy();
     expect(screen.getByRole("region", { name: "Zeeli Vault" })).toBeTruthy();
@@ -390,6 +399,7 @@ it("shows variables and Zeeli Vault on the Variables tab, and a database only it
     expect(text("Variables (editable)")).toBeTruthy();
     expect(screen.queryByRole("heading", { name: "Variables" })).toBeNull();
     expect(screen.queryByRole("region", { name: "Zeeli Vault" })).toBeNull();
+    expect(screen.getByRole("region", { name: /^Other Apps read/ })).toBeTruthy();
 });
 
 it("marks the collections fastploy.yaml sets beside their titles", () => {

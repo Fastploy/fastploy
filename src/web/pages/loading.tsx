@@ -1,5 +1,5 @@
-import { PageSkeleton } from "@/web/components/custom/page-header";
+import { RouteSkeleton } from "@/web/components/custom/route-skeleton";
 
 export default function Loading() {
-    return <PageSkeleton />;
+    return <RouteSkeleton />;
 }

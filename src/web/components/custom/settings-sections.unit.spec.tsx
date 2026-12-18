@@ -143,3 +143,13 @@ it("lists grouped sections under their label, and scrolls the index itself to th
     fireEvent.scroll(scroller);
     expect(scrolled).toBe(0);
 });
+
+it("marks the App panel's denser sections, where a merged card's description rises less under the title", () => {
+    const merged = [{ ...scale, mergeHeading: true }];
+    const { unmount } = render(<SettingsSections sections={merged} compact />);
+    expect(screen.getByRole("region", { name: "Scale" }).hasAttribute("data-compact")).toBe(true);
+    unmount();
+
+    render(<SettingsSections sections={merged} />);
+    expect(screen.getByRole("region", { name: "Scale" }).hasAttribute("data-compact")).toBe(false);
+});

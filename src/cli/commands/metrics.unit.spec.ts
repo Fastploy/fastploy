@@ -86,7 +86,7 @@ describe("metrics", () => {
             [
                 "web, the last 1h (1 of 60 points, 1 min each)",
                 "",
-                "CPU        now 0.1 cores · avg 0.1 cores · peak 0.2 cores (40% of 0.5 cores per Replica)",
+                "CPU        now 0.1 CPU · avg 0.1 CPU · peak 0.2 CPU (40% of 0.5 CPU per Replica)",
                 "Memory     now 200 MB · avg 200 MB · peak 480 MB (94% of 512 MB per Replica)",
                 "Network    in 1 KB/s · out 2 KB/s on average",
                 "Replicas   1 ready · 1 restart",
@@ -146,7 +146,7 @@ describe("metrics", () => {
             [
                 "Around abc1234, deployed 23 Oct 2026, 11:30 UTC",
                 "Before (23 Oct 2026, 10:30 UTC to 23 Oct 2026, 11:30 UTC):",
-                "  CPU        now 0.1 cores · avg 0.1 cores · peak 0.2 cores (40% of 0.5 cores per Replica)",
+                "  CPU        now 0.1 CPU · avg 0.1 CPU · peak 0.2 CPU (40% of 0.5 CPU per Replica)",
             ].join("\n"),
         );
         expect(result.text).toContain("After (23 Oct 2026, 11:30 UTC to 23 Oct 2026, 12:30 UTC):\n  CPU");
@@ -193,7 +193,7 @@ describe("metrics", () => {
             [
                 "web, the last 15 minutes (1 of 15 points, 1 min each)",
                 "",
-                "CPU        now 0.1 cores · avg 0.1 cores · peak 0.2 cores",
+                "CPU        now 0.1 CPU · avg 0.1 CPU · peak 0.2 CPU",
                 "Memory     now 200 MB · avg 200 MB · peak 480 MB",
                 "Network    in 1 KB/s · out 2 KB/s on average",
                 "Replicas   1 ready · 1 restart",

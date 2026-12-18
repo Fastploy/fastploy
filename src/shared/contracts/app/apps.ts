@@ -4,10 +4,12 @@ import { AppExtendedZodModel } from "@/shared/model/app-extended.model";
 import { deploymentInfoZodModel } from "@/shared/model/deployment-info.model";
 import { appVariablesFormZodModel } from "@/shared/model/env-edit.model";
 import {
+    appAlertLevelsZodModel,
     appMetricPointZodModel,
     METRIC_RANGE_KEYS,
     type MetricRange,
     metricMarkerZodModel,
+    replicaCpuZodModel,
 } from "@/shared/model/metrics.model";
 import { AppFileMountModel } from "@/shared/model/prisma.model";
 import { replicaInfoZodModel } from "@/shared/model/replica-info.model";
@@ -120,6 +122,9 @@ const stackMembership = z.object({
     previews: z.boolean().optional(),
 });
 
+/** Another App of the Environment and the variables that join the two; a Compose `depends_on` names none. */
+const appConnection = z.object({ appId: z.string(), name: z.string(), variables: z.array(z.string()) });
+
 const getApp = defineContract({
     surface: "app",
     method: "GET",
@@ -131,14 +136,22 @@ const getApp = defineContract({
         role: z.enum(RolePermissionEnum),
         everDeployed: z.boolean(),
         stackMembership: stackMembership.nullable(),
-        /** For the breadcrumb's switcher and the databases to connect to. */
+        /** For the breadcrumb's switcher, the databases to connect to and the marks of the Apps it connects with. */
         projectApps: z.array(
-            z.object({ id: z.string(), name: z.string(), environmentId: z.string(), appType: z.string() }),
+            z.object({
+                id: z.string(),
+                name: z.string(),
+                environmentId: z.string(),
+                appType: z.string(),
+                iconSource: z.string().nullable(),
+            }),
         ),
         /** It lives in another Environment. */
         previewSource: z.object({ projectId: z.string(), environmentId: z.string(), appId: z.string() }).nullable(),
         /** Only those the person may read. */
-        connectsTo: z.array(z.object({ appId: z.string(), name: z.string(), variables: z.array(z.string()) })),
+        connectsTo: z.array(appConnection),
+        /** The Apps whose variables reach this one, such as a database's: only those the person may read. */
+        usedBy: z.array(appConnection),
     }),
     access: readApp,
 });
@@ -170,6 +183,10 @@ const getAppSettings = defineContract({
         /** For people who can deploy. */
         undeployed: z.array(z.string()).optional(),
         undeployedNeedsBuild: z.boolean().optional(),
+        /** Why a deploy would stop, such as a reference to a database without a port or password. */
+        undeployedProblem: z.string().optional(),
+        /** The App's variables a deploy changes, marked in its list. */
+        undeployedVariables: z.array(z.string()).optional(),
         /** What the running Deployment of a Git App was built from. */
         runningCommit: z
             .object({ hash: z.string(), branch: z.string().optional(), url: z.string().optional() })
@@ -270,10 +287,15 @@ export const appsContracts = {
         surface: "app",
         method: "GET",
         path: "/apps/:appId/metrics",
-        summary: "The App's usage history over a range, with its Deployments as markers",
+        summary:
+            "The App's usage history over a range, with its Deployments as markers and the usage Alert levels drawn on it",
         params: appParams,
         query: z.object({ range: z.enum(METRIC_RANGE_KEYS as [MetricRange, ...MetricRange[]]) }),
-        response: z.object({ points: z.array(appMetricPointZodModel), markers: z.array(metricMarkerZodModel) }),
+        response: z.object({
+            points: z.array(appMetricPointZodModel),
+            markers: z.array(metricMarkerZodModel),
+            alertLevels: appAlertLevelsZodModel,
+        }),
         access: readApp,
     }),
     getLiveAppMetrics: defineContract({
@@ -283,6 +305,15 @@ export const appsContracts = {
         summary: "The App's usage now, for the Live range",
         params: appParams,
         response: appMetricPointZodModel.nullable(),
+        access: readApp,
+    }),
+    getLiveReplicaCpu: defineContract({
+        surface: "app",
+        method: "GET",
+        path: "/apps/:appId/metrics/live/replicas",
+        summary: "Each of the App's Replicas' CPU now, for the Overview's Replica cards",
+        params: appParams,
+        response: z.array(replicaCpuZodModel),
         access: readApp,
     }),
     deployApp: defineContract({

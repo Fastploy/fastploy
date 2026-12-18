@@ -264,6 +264,22 @@ describe("ProjectsTable", () => {
         expect(screen.getByRole("list", { name: "Projects" }).className).toContain("as-list");
     });
 
+    it("names each App beside its cell in a row of the list, and only by its glyph on a card", () => {
+        statuses = [live("web", "shop", "prod"), live("api", "shop", "prod")];
+        const shop = {
+            ...project("shop", "Shop", [{ id: "prod", name: "Production", protected: false }]),
+            apps: [cardApp("web"), cardApp("api")],
+        };
+        renderTable([shop]);
+        const cells = () => within(screen.getByRole("list", { name: "Apps" }));
+        expect(cells().getByRole("link", { name: /^web in Production/ }).textContent).toBe("");
+        fireEvent.click(screen.getByRole("radio", { name: "List" }));
+        expect(cells().getByRole("link", { name: /^web in Production/ }).textContent).toBe("web");
+        expect(cells().getByRole("link", { name: /^api in Production/ }).textContent).toBe("api");
+        expect(screen.getByRole("link", { name: "Open Shop" })).toBeTruthy();
+        expect(screen.getByText("2 Apps · 1 Environment")).toBeTruthy();
+    });
+
     it("hides menus from people who are not admins", () => {
         renderTable([project("p0", "Project 0")], false);
         expect(screen.queryByRole("button", { name: /menu$/ })).toBeNull();

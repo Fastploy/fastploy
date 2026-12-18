@@ -9,7 +9,6 @@ const mocks = vi.hoisted(() => ({ search: "", overview: vi.fn() }));
 let routing = createTestRouter();
 vi.mock("@/web/components/breadcrumbs-setter", () => ({ default: () => null }));
 vi.mock("./project-overview", () => ({
-    CanvasSkeleton: () => <p>Loading the canvas</p>,
     default: (props: { environmentName: string; createActions: unknown; appContent: unknown }) => {
         mocks.overview(props);
         return (
@@ -47,6 +46,7 @@ const canvas = (patch: object = {}) => ({
     connections: [],
     stacks: [],
     pendingChanges: [],
+    backups: [],
     githubInstallations: [],
     zeeliVaultLink: null,
     computes: [],

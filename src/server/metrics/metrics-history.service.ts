@@ -18,6 +18,13 @@ const MINUTE = 60_000;
 const COMPUTE_CONCURRENCY = 8;
 /** Deployments that ran or tried to: queued and cancelled ones changed nothing on the charts. */
 const MARKED_STATUSES = ["BUILDING", "DEPLOYING", "APPLIED", "SUPERSEDED", "ERROR"];
+/** Deployments the Servers' charts mark at most: a busy Compute deploys thousands in 30 days. */
+const MAX_COMPUTE_MARKERS = 100;
+
+function markerResult(status: string): MetricMarker["result"] {
+    if (status === "ERROR") return "failed";
+    return status === "BUILDING" || status === "DEPLOYING" ? "deploying" : "succeeded";
+}
 const ROLL_UPS: [MetricResolution, MetricResolution][] = [
     ["MINUTE", "FIVE_MINUTES"],
     ["FIVE_MINUTES", "FIFTEEN_MINUTES"],
@@ -336,7 +343,42 @@ class MetricsHistoryService {
         return deployments.map(({ createdAt, status, gitCommitHash, trigger }) => ({
             at: createdAt.getTime(),
             label: gitCommitHash ? `Deployed ${gitCommitHash.slice(0, 7)}` : `Deployed (${trigger})`,
-            failed: status === "ERROR",
+            result: markerResult(status),
+        }));
+    }
+
+    /**
+     * The newest Deployments on these Compute in the range, oldest first, for the Servers' charts, each named with its
+     * App. Given `appIds`, only those Apps' Deployments count, so the cap never spends itself on Apps the person may not read.
+     */
+    async computeDeploymentMarkers(
+        computeIds: string[],
+        range: MetricRange,
+        { appIds, now = Date.now() }: { appIds?: string[]; now?: number } = {},
+    ) {
+        if (computeIds.length === 0 || appIds?.length === 0) return [];
+        const deployments = await dataAccess.client.appDeployment.findMany({
+            where: {
+                app: { environment: { computeId: { in: computeIds } } },
+                ...(appIds ? { appId: { in: appIds } } : {}),
+                createdAt: { gte: new Date(now - METRIC_RANGES[range].ms) },
+                status: { in: MARKED_STATUSES },
+            },
+            select: {
+                appId: true,
+                createdAt: true,
+                status: true,
+                gitCommitHash: true,
+                app: { select: { name: true } },
+            },
+            orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+            take: MAX_COMPUTE_MARKERS,
+        });
+        return deployments.toReversed().map(({ appId, createdAt, status, gitCommitHash, app }) => ({
+            appId,
+            at: createdAt.getTime(),
+            label: gitCommitHash ? `${app.name} deployed ${gitCommitHash.slice(0, 7)}` : `${app.name} deployed`,
+            result: markerResult(status),
         }));
     }
 

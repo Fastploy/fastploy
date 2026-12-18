@@ -1,5 +1,5 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { IconAlertCircleFilled, IconClockFilled, IconDeviceSdCardFilled, IconDiscFilled } from "@tabler/icons-react";
+import { IconAlertCircleFilled, IconClockFilled } from "@tabler/icons-react";
 import type { ComponentType } from "react";
 import { type Control, useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
@@ -23,10 +23,10 @@ import { SetFormSection, SetTableHead } from "../settings-parts";
 
 const METRIC_ICON: Record<UsageAlertKind, ComponentType<{ "aria-hidden"?: boolean }>> = {
     SERVER_CPU_HIGH: ProductIcon.cpu,
-    SERVER_MEMORY_HIGH: IconDeviceSdCardFilled,
-    SERVER_DISK_HIGH: IconDiscFilled,
+    SERVER_MEMORY_HIGH: ProductIcon.memory,
+    SERVER_DISK_HIGH: ProductIcon.disk,
     APP_CPU_HIGH: ProductIcon.cpu,
-    APP_MEMORY_HIGH: IconDeviceSdCardFilled,
+    APP_MEMORY_HIGH: ProductIcon.memory,
     APP_SERVER_ERRORS: IconAlertCircleFilled,
     APP_SLOW_RESPONSES: IconClockFilled,
 };

@@ -64,9 +64,21 @@ const api = {
 const worker = { ...api, id: "app-2", name: "worker" };
 /** What a domain or commit names of the App it belongs to. */
 const apiRef = { appId: "app-1", appName: "api", projectId: "p1", environmentId: "env-1" };
+const shopStack = {
+    id: "stack-1",
+    name: "shop",
+    projectId: "p1",
+    projectName: "Shop",
+    environmentId: "env-1",
+    environmentName: "production",
+    imported: false,
+    path: "deploy/fastploy.yaml",
+};
+const composeStack = { ...shopStack, id: "stack-2", name: "legacy", imported: true, path: "compose.yaml" };
 const resting = {
     projects: [{ id: "p1", name: "Shop" }],
     apps: [api, worker],
+    stacks: [shopStack, composeStack],
     appDomains: [],
     commits: [],
     domains: [],
@@ -128,10 +140,18 @@ it("opens with ⌘K as a named dialog with the search focused, and jumps to a Pr
     act(() => void fireEvent.keyDown(document, { key: "k", metaKey: true }));
     expect(await screen.findByRole("dialog", { name: "Search or jump" })).toBeTruthy();
     await waitFor(() => expect(document.activeElement).toBe(input()));
-    fireEvent.click(await screen.findByRole("option", { name: "Shop" }));
+    fireEvent.click(await screen.findByRole("option", { name: "Shop Project" }));
     expect(mocks.push).toHaveBeenCalledExactlyOnceWith("/p1");
     expect(useCommandPalette.getState().isOpen).toBe(false);
     expect(testApi.calls.filter(({ contract }) => contract === appContracts.searchPalette)).toHaveLength(1);
+});
+
+it("lists the Apps and Projects to jump to first, the keyboard on the first of them once they arrive", async () => {
+    renderPalette();
+    await open();
+    const first = await screen.findByRole("option", { name: "api Shop · Production" });
+    await waitFor(() => expect(first.getAttribute("aria-selected")).toBe("true"));
+    expect(screen.getAllByRole("option")[0]).toBe(first);
 });
 
 it("runs the highlighted command with Enter, and says each destination's shortcut", async () => {
@@ -165,7 +185,15 @@ it("offers an owner every destination and New Project", async () => {
     fireEvent.click(await screen.findByRole("option", { name: "New Project" }));
     expect(mocks.push).toHaveBeenCalledExactlyOnceWith("/projects?new=project");
     await open();
-    for (const name of ["Backups", "Compute", "Domains", "Alerts", "Team", "Integrations", "Documentation"])
+    for (const name of [
+        "Backups",
+        "Compute",
+        "Domains",
+        "Alerts",
+        "Team Settings",
+        "Integrations Settings",
+        "Documentation",
+    ])
         expect(screen.getByRole("option", { name })).toBeTruthy();
 });
 
@@ -202,8 +230,9 @@ it("searches App domains, commits and Domains once typing pauses, and opens what
             ? {
                   projects: [],
                   apps: [],
+                  stacks: [],
                   appDomains: [{ hostname: "shop.example.com", ...apiRef }],
-                  commits: [{ sha: "5ab1e2c3d4", message: "Fix the cart", ...apiRef }],
+                  commits: [{ sha: "5ab1e2c3d4", message: "Fix the cart", deploymentId: "dep-9", ...apiRef }],
                   domains: [{ id: "d1", name: "shop.example.com" }],
               }
             : resting;
@@ -212,7 +241,7 @@ it("searches App domains, commits and Domains once typing pauses, and opens what
     type("s");
     type("sh");
     type("shop");
-    fireEvent.click(await screen.findByRole("option", { name: "shop.example.com, api" }));
+    fireEvent.click(await screen.findByRole("option", { name: "shop.example.com api" }));
     expect(mocks.push).toHaveBeenCalledExactlyOnceWith("/p1/env-1/app-1/settings#networking");
     // The Projects and Apps came once; the search went out once typing paused.
     expect(searched).toEqual([undefined, "shop"]);
@@ -220,13 +249,34 @@ it("searches App domains, commits and Domains once typing pauses, and opens what
     await open();
     type("5ab1e2");
     fireEvent.click(await screen.findByRole("option", { name: /Fix the cart/ }));
-    expect(mocks.push).toHaveBeenLastCalledWith("/p1/env-1/app-1/deployments");
+    expect(mocks.push).toHaveBeenLastCalledWith("/deployments/dep-9");
 
     await open();
     type("shop.example");
     const domain = await screen.findAllByRole("option", { name: /shop\.example\.com/ });
     fireEvent.click(domain.at(-1) as HTMLElement);
     expect(mocks.push).toHaveBeenLastCalledWith("/domains?domain=d1");
+});
+
+it("opens a fastploy.yaml Stack's page, and an imported Compose Stack on its Environment's canvas", async () => {
+    renderPalette(member);
+    await open();
+    type("stack");
+    fireEvent.click(await screen.findByRole("option", { name: /shop.*Shop · Production · deploy\/fastploy\.yaml/ }));
+    expect(mocks.push).toHaveBeenCalledExactlyOnceWith("/p1/env-1/stacks/stack-1");
+
+    await open();
+    type("legacy");
+    fireEvent.click(await screen.findByRole("option", { name: /legacy.*Compose/ }));
+    expect(mocks.push).toHaveBeenLastCalledWith("/p1/env-1");
+});
+
+it("lists no Stack of a Project the person may not read", async () => {
+    renderPalette({ ...member, projects: {} });
+    await open();
+    type("stack");
+    await waitFor(() => expect(screen.queryByRole("option", { name: /shop/ })).toBeNull());
+    expect(screen.queryByRole("option", { name: /legacy/ })).toBeNull();
 });
 
 it("lists deployable Apps only once the person types, and clears the search on close", async () => {
@@ -256,7 +306,7 @@ it("lists the App on screen's Deploy disabled, with the reason, while it is bein
     mocks.pathname = "/p1/env-1/app-1";
     renderPalette(member, () => ({ ...resting, apps: [{ ...api, deleting: true }, worker] }));
     await open();
-    const deploy = await screen.findByRole("option", { name: "Deploy, Being deleted" });
+    const deploy = await screen.findByRole("option", { name: "Deploy Being deleted" });
     expect(deploy.getAttribute("aria-disabled")).toBe("true");
     fireEvent.click(deploy);
     expect(mocks.deploy).not.toHaveBeenCalled();
@@ -267,9 +317,21 @@ it("lists the App on screen's Deploy disabled, with the reason, while it is bein
     });
     renderPalette(member);
     await open();
-    expect((await screen.findByRole("option", { name: "Deploy, Deploying now" })).getAttribute("aria-disabled")).toBe(
+    expect((await screen.findByRole("option", { name: "Deploy Deploying now" })).getAttribute("aria-disabled")).toBe(
         "true",
     );
+});
+
+it("starts the keyboard on the first command that can run when the App on screen cannot deploy", async () => {
+    mocks.pathname = "/p1/env-1/app-1";
+    renderPalette(member, () => ({ ...resting, apps: [{ ...api, sourceConfigured: false }, worker] }));
+    await open();
+    await screen.findByRole("option", { name: "Deploy Choose a source first" });
+    const logs = screen.getByRole("option", { name: "Open logs" });
+    await waitFor(() => expect(logs.getAttribute("aria-selected")).toBe("true"));
+    fireEvent.keyDown(input(), { key: "Enter" });
+    expect(mocks.push).toHaveBeenCalledExactlyOnceWith("/p1/env-1/app-1/overview");
+    expect(mocks.deploy).not.toHaveBeenCalled();
 });
 
 describe("G then a letter", () => {

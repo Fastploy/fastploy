@@ -187,7 +187,10 @@ export default function StackActionButtons({
     );
 }
 
-/** The Stack's main button: Cancel deployment while one runs, Start when stopped, else Apply or Redeploy. */
+/**
+ * The Stack's main button: Cancel deployment while one runs, Start when stopped, else Deploy Stack, which applies the
+ * plan, or Redeploy.
+ */
 function PrimaryAction({
     stack,
     running,
@@ -221,7 +224,7 @@ function PrimaryAction({
     return (
         <Button variant="brand" disabled={!plan || !canApply(plan) || running} onClick={() => plan && onApply(plan.id)}>
             <ProductIcon.deployment />
-            {plan?.services.some(({ action }) => action !== "unchanged") ? "Apply" : "Redeploy"}
+            {plan?.services.some(({ action }) => action !== "unchanged") ? "Deploy Stack" : "Redeploy"}
         </Button>
     );
 }

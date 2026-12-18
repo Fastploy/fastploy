@@ -227,7 +227,7 @@ function AppPanel() {
                         </span>
                     </Fact>
                     <Fact label="Connects to">postgres and redis, by DATABASE_URL and REDIS_URL</Fact>
-                    <Fact label="Last hour">940 requests/min · 41 ms median · 0.21 of 2 cores · 312 MB of 1 GB</Fact>
+                    <Fact label="Last hour">940 requests/min · 41 ms median · 0.21 of 2 CPU · 312 MB of 1 GB</Fact>
                 </dl>
                 <div className="space-y-2">
                     <h3 className="text-heading-14">Latest logs</h3>

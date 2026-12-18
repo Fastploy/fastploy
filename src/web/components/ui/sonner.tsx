@@ -18,6 +18,14 @@ const Toaster = ({ ...props }: ToasterProps) => {
     return (
         <Sonner
             className="toaster"
+            // The design's stack: 20px in from the corner at every width, each toast with its own Dismiss button.
+            offset={20}
+            mobileOffset={20}
+            // Listed one above the other, 8px apart, never collapsed behind the newest: each toast is as wide as its
+            // words, so a wider one behind a narrower one would stick out with its text squeezed.
+            expand
+            gap={8}
+            closeButton
             icons={{
                 success: <IconCircleCheckFilled />,
                 info: <IconInfoCircleFilled />,
@@ -28,6 +36,7 @@ const Toaster = ({ ...props }: ToasterProps) => {
             }}
             toastOptions={{
                 unstyled: true,
+                closeButtonAriaLabel: "Dismiss",
                 classNames: {
                     toast: "toast",
                     description: "toast-description",

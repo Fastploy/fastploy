@@ -1,6 +1,6 @@
 import type { OutputOf } from "@/shared/api/client";
 import type { monitoringContracts } from "@/shared/contracts/app/monitoring";
-import { formatMetricBytes } from "@/shared/format/number";
+import { formatBytesOf } from "@/shared/format/number";
 import type { AppMonitoringUsageModel } from "@/shared/model/app-monitoring-usage.model";
 import { foldsAt } from "@/web/lib/utils/list-limit.utils";
 
@@ -27,7 +27,7 @@ export function volumesCount(volumes: VolumeUsage[]) {
     const used = volumes.reduce((sum, { usedBytes }) => sum + usedBytes, 0);
     const capacity = volumes.reduce((sum, { capacityBytes }) => sum + capacityBytes, 0);
     const noun = volumes.length === 1 ? "Volume" : "Volumes";
-    return `${formatMetricBytes(used)} of ${formatMetricBytes(capacity)} · ${volumes.length} ${noun}`;
+    return `${formatBytesOf(used, capacity)} · ${volumes.length} ${noun}`;
 }
 
 export type RowLimit = { total: number; shown: number; folds: boolean; open: boolean; toggle: () => void };

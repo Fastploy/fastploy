@@ -148,6 +148,10 @@
     flex: 1;
     min-width: 0;
 }
+/* A name beside its tile sits level with the section's title and description, as the design centres it */
+.settings .set-body:has(.st-name-line) {
+    align-content: center;
+}
 
 /* Account: two-factor authentication's state and its actions */
 .settings .st-twofa {

@@ -3,7 +3,7 @@ import type { ApiClient } from "@/shared/api/client";
 import { ApiProblem } from "@/shared/api/problem";
 import { appContracts } from "@/shared/contracts/app";
 import { DOWNLOAD_OFFER_MS } from "@/shared/contracts/app/app-storage";
-import { SizeConverter } from "@/shared/utils/size-converter.utils";
+import { formatBytes } from "@/shared/format/number";
 import { useApiContext } from "@/web/lib/api/api-provider";
 import { Actions } from "@/web/lib/utils/actions.utils";
 import { Toast } from "@/web/lib/utils/toast.utils";
@@ -67,7 +67,7 @@ export function usePreparedDownload(request: () => Promise<{ ticket: string }>, 
         prepare,
         preparing,
         /** What arrived so far, such as "85 MB"; none before the first bytes. */
-        received: receivedBytes > 0 ? SizeConverter.convertBytesToReadableSize(receivedBytes, 0) : undefined,
+        received: receivedBytes > 0 ? formatBytes(receivedBytes) : undefined,
         href: ticket && hrefOf(ticket),
     };
 }

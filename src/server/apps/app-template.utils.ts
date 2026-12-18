@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type * as z from "zod";
+import { formatMegabytes } from "@/shared/format/number";
 import {
     type AppExecutionModel,
     type AppExtendedSaveModel,
@@ -31,7 +32,6 @@ import { postgresTemplateImage } from "@/shared/templates/databases/postgres.tem
 import { commandWords } from "@/shared/utils/command-words.utils";
 import { referenceName, referenceVariable, SELF_SERVICE } from "@/shared/utils/reference-variable.utils";
 import { ResourceNameUtils } from "@/shared/utils/resource-name.utils";
-import { SizeConverter } from "@/shared/utils/size-converter.utils";
 import { postgresBaseImage } from "./postgres-images";
 
 const SELF_REFERENCE = new RegExp(String.raw`\$\{\{\s*${SELF_SERVICE}\.([A-Za-z_][A-Za-z0-9_]*)\s*\}\}`, "g");
@@ -74,9 +74,7 @@ export function withVersion(template: AppTemplateModel, version: string | undefi
 export function checkDatabaseSize<Size extends Partial<DatabaseSize>>(template: AppTemplateModel, size: Size) {
     const minimum = minimumVolumeSizeOf(template);
     if (size.volumeSize !== undefined && size.volumeSize < minimum)
-        throw new ServiceException(
-            `A ${template.name} Volume needs at least ${SizeConverter.convertBytesToReadableSize(SizeConverter.fromMegabytesToBytes(minimum))}.`,
-        );
+        throw new ServiceException(`A ${template.name} Volume needs at least ${formatMegabytes(minimum)}.`);
     return size;
 }
 

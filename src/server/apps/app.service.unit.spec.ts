@@ -242,7 +242,6 @@ describe("app.service", () => {
         dataAccessMocks.appFindFirstOrThrow.mockRejectedValue(new Error("No record was found for a query."));
 
         await expect(appService.getExtendedById("demo-app")).rejects.toBeInstanceOf(ApiNotFoundException);
-        await expect(appService.getExtendedWithVariables("demo-app")).rejects.toBeInstanceOf(ApiNotFoundException);
     });
 
     it("loads credentials, but never the agent credential hash, for execution reads", async () => {
@@ -596,7 +595,9 @@ it("takes the snapshots of several Apps in one Environment with one read of each
             },
         );
 
-        const [web, preview] = await appService.getSnapshotsForEnvironment("demo-environment", ["web", "preview"]);
+        const {
+            snapshots: [web, preview],
+        } = await appService.getSnapshotsForEnvironment("demo-environment", ["web", "preview"]);
 
         expect(web.variables).toEqual({ DB: dbHost });
         expect(web.environment).toMatchObject({
@@ -608,6 +609,53 @@ it("takes the snapshots of several Apps in one Environment with one read of each
         expect(preview.environment.serviceEndpoints).toEqual(["svc-db:5432"]);
         expect(dataAccessMocks.appFindMany).toHaveBeenCalledTimes(3);
         expect(dataAccessMocks.environmentVariablesFindUnique).toHaveBeenCalledOnce();
+    } finally {
+        vi.unstubAllEnvs();
+    }
+});
+
+it("names the problem of an App whose reference to a database without a port can't resolve, beside the others' snapshots", async () => {
+    vi.stubEnv("FP_ENCRYPTION_KEY", "test-snapshot-key");
+    try {
+        const reference = ["$", "{{", "olddb.DATABASE_URL", "}}"].join("");
+        const { variables: _reports, ...reportsRow } = createApp({ id: "reports", name: "Reports" });
+        const { variables: _web, ...webRow } = createApp({ id: "web", name: "Web" });
+        dataAccessMocks.environmentVariablesFindUnique.mockResolvedValueOnce(null);
+        dataAccessMocks.appFindMany.mockImplementation(async (args: { include?: unknown }) => {
+            if (args.include)
+                return [
+                    { ...reportsRow, encryptedVariables: EnvVarUtils.encrypt({ DATABASE_URL: reference }) },
+                    { ...webRow, encryptedVariables: null },
+                ];
+            return [
+                {
+                    id: "olddb",
+                    name: "olddb",
+                    appType: "POSTGRES",
+                    connectionPooling: false,
+                    startCommand: null,
+                    encryptedVariables: null,
+                    appPorts: [],
+                    domains: [],
+                    stackMemberships: [],
+                },
+            ];
+        });
+
+        const { snapshots, problems } = await appService.getSnapshotsForEnvironment("demo-environment", [
+            "reports",
+            "web",
+        ]);
+
+        expect(snapshots.map(({ id }) => id)).toEqual(["web"]);
+        expect(problems).toEqual(
+            new Map([
+                [
+                    "reports",
+                    "olddb.DATABASE_URL can't be read: Configure the database TCP port in App ports. Expected 5432, or one unambiguous custom TCP port.",
+                ],
+            ]),
+        );
     } finally {
         vi.unstubAllEnvs();
     }

@@ -5,7 +5,7 @@ import type { FileStackWorkspaceModel } from "@/shared/model/file-stack.model";
 /** The services removed from the file that someone chose on the Plan tab to delete with that plan. */
 export const useOrphanDeletes = create<{ planId?: string; names: string[] }>(() => ({ names: [] }));
 
-/** The removed services the header's Apply deletes with `planId`: only what was chosen for that plan. */
+/** The removed services the header's Deploy Stack deletes with `planId`: only what was chosen for that plan. */
 export function orphansToDelete(planId: string) {
     const chosen = useOrphanDeletes.getState();
     return chosen.planId === planId ? chosen.names : [];

@@ -360,7 +360,7 @@ describe("Deployment notifications", () => {
         } finally {
             vi.unstubAllEnvs();
         }
-        const logsUrl = "https://fastploy.example/project-1/env-prod/app-1/deployments?logs=dep-1";
+        const logsUrl = "https://fastploy.example/deployments/dep-1";
         expect(sentBody()).toMatchObject({
             event: "deployment.succeeded",
             text: `Deployed web (Shop · Production) · abcdef1\n${logsUrl}`,

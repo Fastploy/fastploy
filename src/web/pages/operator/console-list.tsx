@@ -297,6 +297,7 @@ function ListTools<T>({
                     value={picked[f.id] || ALL}
                     choices={choicesOf(f)}
                     onChange={(value) => onFilter(f.id, value)}
+                    chevron
                 />
             ))}
             <div className="op-end">

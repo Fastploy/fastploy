@@ -1,4 +1,4 @@
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { createTestApi, testMe } from "@/__tests__/api-test-client";
 import { createTestRouter } from "@/__tests__/router-test.utils";
@@ -114,6 +114,15 @@ describe("the Compute page", () => {
         expect(row?.getAttribute("href")).toBe("/compute/fsn?server=fsn-2");
         expect(screen.getByRole("link", { name: "Add Server" }).getAttribute("href")).toBe("/compute/add");
         expect(screen.getByText("3 Servers · 13 Apps", { selector: ".sub span" })).toBeTruthy();
+    });
+
+    it("names a Server in full on hover, as a Server, so one cut short or named like its Compute reads apart", async () => {
+        renderPage({ pages: [computePage("fsn", "Falkenstein", [server("Falkenstein")])] });
+        const section = await screen.findByRole("region", { name: "Falkenstein" });
+        fireEvent.focus(await within(section).findByText("Falkenstein", { selector: ".mono" }));
+        expect((await screen.findByRole("tooltip")).textContent).toBe(
+            "Server Falkenstein203.0.113.10 · Ubuntu 26.04 · amd64",
+        );
     });
 
     it("shows a lost Server without meters, and lets it be forgotten once it may be", async () => {

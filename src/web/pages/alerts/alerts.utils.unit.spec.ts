@@ -10,13 +10,13 @@ import {
     unreadLine,
 } from "./alerts.utils";
 
-const alert = (kind: AlertKind, subjectName: string, appId: string | null = null) =>
+const alert = (kind: AlertKind, subjectName: string, appId: string | null = null, path = "/") =>
     ({
         id: "a",
         kind,
         subjectName,
         appId,
-        path: "/",
+        path,
         detail: "",
         openedAt: new Date(),
         resolvedAt: null,
@@ -43,32 +43,37 @@ describe("splitSubject", () => {
             "Nightly",
             "Parcelwise · Production",
         ],
-        ["a Server's", alert("SERVER_OFFLINE", "Server fsn-3 on Compute Falkenstein"), "fsn-3", "Falkenstein"],
+        ["a Server's", alert("SERVER_OFFLINE", "Server fsn-3 on Compute Falkenstein"), "fsn-3", "Compute Falkenstein"],
         [
             "a Server's, brackets in the Compute",
             alert("SERVER_DISK_HIGH", "Server fsn-3 on Compute Hetzner (EU)"),
             "fsn-3",
-            "Hetzner (EU)",
+            "Compute Hetzner (EU)",
         ],
         [
             "an unnamed Server's",
             alert("SYSTEM_UPDATE_FAILED", "A Server on Compute Falkenstein"),
             "A Server",
-            "Falkenstein",
+            "Compute Falkenstein",
         ],
         ["a Compute's", alert("COMPUTE_CREDENTIALS_EXPIRING", "Compute Office (rack 2)"), "Office (rack 2)", "Compute"],
         [
             "a Server's unknown Volume image",
             alert("VOLUME_UNHEALTHY", "Server fsn-3 on Compute Falkenstein"),
             "fsn-3",
-            "Falkenstein",
+            "Compute Falkenstein",
         ],
-        ["a Server's stored the older way", alert("SERVER_OFFLINE", "fsn-3 (Falkenstein)"), "fsn-3", "Falkenstein"],
+        [
+            "a Server's stored the older way",
+            alert("SERVER_OFFLINE", "fsn-3 (Falkenstein)"),
+            "fsn-3",
+            "Compute Falkenstein",
+        ],
         [
             "a Server's stored the older way, brackets in the Compute",
             alert("VOLUME_UNHEALTHY", "fsn-3 (Hetzner (EU))"),
             "fsn-3",
-            "Hetzner (EU)",
+            "Compute Hetzner (EU)",
         ],
     ])("splits %s subject", (_, row, name, where) => {
         expect(splitSubject(row)).toEqual({ name, where });
@@ -92,6 +97,22 @@ describe("openLabel", () => {
         expect(openLabel(alert("BACKUP_OVERDUE", "Nightly (Parcelwise · Production)", "app"))).toBe("Open Backups");
         expect(openLabel(alert("DEPLOYMENT_FAILED", "api (Parcelwise · Production)", "app"))).toBe("Open api");
         expect(openLabel(alert("CERTIFICATE_EXPIRING", "parcelwise.io"))).toBe("Open parcelwise.io");
+    });
+
+    it("opens the Server the title names, not its Compute of the same family of names", () => {
+        const offline = alert(
+            "SERVER_OFFLINE",
+            "Server eu-server-2 on Compute eu-server-1",
+            null,
+            "/compute/c-1?server=eu-server-2",
+        );
+        expect(splitSubject(offline)).toEqual({ name: "eu-server-2", where: "Compute eu-server-1" });
+        expect(openLabel(offline)).toBe("Open Server eu-server-2");
+    });
+
+    it("names the Compute when the link opens the whole Compute", () => {
+        const offline = alert("SERVER_OFFLINE", "Server eu-server-2 on Compute eu-server-1", null, "/compute/c-1");
+        expect(openLabel(offline)).toBe("Open Compute eu-server-1");
     });
 });
 

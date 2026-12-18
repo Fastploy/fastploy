@@ -91,4 +91,33 @@ describe("Backup schedule rows", () => {
             { name: "Paused", lastRun: null, nextRunAt: null },
         ]);
     });
+
+    it("gives the canvas each database's enabled schedules and when each last finished a Backup", async () => {
+        const { organizationId, appId } = await schedules();
+        const nightly = await db().backupPolicy.findFirstOrThrow({ where: { appId, name: "Nightly" } });
+        await db().backupRun.createMany({
+            data: [
+                { createdAt: new Date("2026-12-11T02:00:00Z"), finishedAt: new Date("2026-12-11T02:04:00Z") },
+                { createdAt: new Date("2026-12-10T02:00:00Z"), finishedAt: new Date("2026-12-10T02:03:00Z") },
+            ].map((run) => ({
+                ...run,
+                status: "COMPLETED" as const,
+                organizationId,
+                computeId: nightly.computeId,
+                policyId: nightly.id,
+            })),
+        });
+        const backups = await backupPolicyService.getLastBackups(organizationId, [appId]);
+
+        // The completed run of the 12th never says when it finished: the 11th's is the last finished Backup.
+        expect(backups).toEqual([
+            expect.objectContaining({
+                appId,
+                kind: "DATABASE_LOGICAL",
+                schedule: "0 2 * * *",
+                lastBackupAt: new Date("2026-12-11T02:04:00Z"),
+            }),
+        ]);
+        expect(await backupPolicyService.getLastBackups(organizationId, [])).toEqual([]);
+    });
 });

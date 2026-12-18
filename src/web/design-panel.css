@@ -10,7 +10,6 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    min-height: 28px;
     margin-bottom: 10px;
     font-size: var(--t-13);
     font-weight: 600;
@@ -29,7 +28,6 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    min-height: 28px;
     margin-bottom: 10px;
 }
 .sp-heading > :is(h3, h4) {
@@ -49,10 +47,11 @@
     gap: 6px;
 }
 
-/* Replicas placed on Servers */
+/* Replicas placed on Servers: as many cards a row as fit a Server's name such as "eu-server-1" beside its
+   state, three in a wide panel, one on a phone; a longer name still cuts, with the whole of it on hover */
 .replicas {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(196px, 1fr));
     gap: 8px;
 }
 .replica {
@@ -159,7 +158,7 @@
 .pdep {
     position: relative;
     display: grid;
-    grid-template-columns: 18px minmax(0, 1fr) 58px minmax(0, 108px) 48px 44px 28px;
+    grid-template-columns: 18px minmax(0, 1fr) 58px 22px minmax(0, 108px) 48px 44px 28px;
     gap: 10px;
     align-items: center;
     min-height: 48px;
@@ -302,7 +301,7 @@
 /* Variables: key, value or the reference it reads, then the row's tools */
 .var-row {
     display: grid;
-    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr) auto;
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr) 64px;
     gap: 12px;
     align-items: center;
     min-height: 44px;
@@ -399,9 +398,6 @@
         grid-column: 2;
         grid-row: 1 / 3;
     }
-    .replicas {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
     .facts {
         grid-template-columns: 110px minmax(0, 1fr);
     }
@@ -413,7 +409,7 @@
         grid-row: 1;
         grid-column: 4;
     }
-    .pdep :is(.sha, .trig, .dur) {
+    .pdep :is(.sha, .who, .trig, .dur) {
         display: none;
     }
     .pdep .row-actions {
@@ -489,4 +485,141 @@ button.stat[aria-pressed="true"] .stat-label {
     border-radius: 0;
     background: transparent;
     box-shadow: none;
+}
+
+/* Charts as charts.js draws them: 11px labels in ink-3, a glass tooltip with the time on top and every series' value
+   from the highest, and a legend of short strokes, Deployment dots and the Alert level's dashes. */
+.metric-chart .chart-axis {
+    fill: var(--ink-3);
+    font-family: var(--font);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+}
+.chart-tip {
+    display: grid;
+    gap: 3px;
+    min-width: 132px;
+    max-width: 280px;
+    padding: 8px 10px;
+    border-radius: var(--r-md);
+    background: var(--glass);
+    -webkit-backdrop-filter: var(--glass-blur);
+    backdrop-filter: var(--glass-blur);
+    box-shadow: var(--shadow-menu);
+    font-size: var(--t-12);
+    line-height: 1.4;
+    color: var(--ink);
+}
+.chart-tip .ct-time {
+    margin-bottom: 2px;
+    color: var(--ink-3);
+    font-variant-numeric: tabular-nums;
+}
+.chart-tip .ct-row {
+    display: grid;
+    grid-template-columns: 10px minmax(0, 1fr) auto;
+    gap: 8px;
+    align-items: center;
+    color: var(--ink-2);
+}
+.chart-tip .ct-row i {
+    width: 10px;
+    height: 2px;
+    border-radius: 2px;
+}
+.chart-tip .ct-row span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.chart-tip .ct-row b {
+    font-weight: 600;
+    color: var(--ink);
+    font-variant-numeric: tabular-nums;
+}
+.chart-tip .ct-note {
+    color: var(--ink-3);
+}
+.chart-tip .ct-note.warn-text {
+    color: var(--warn-text);
+}
+.chart-tip .ct-extra {
+    display: grid;
+    grid-template-columns: 10px minmax(0, 1fr);
+    gap: 8px;
+    margin-top: 4px;
+    padding-top: 6px;
+    border-top: 1px solid var(--line-strong);
+}
+.chart-tip .ct-extra .dot {
+    margin-top: 5px;
+}
+.chart-tip .ct-extra > div {
+    display: grid;
+    gap: 1px;
+}
+.chart-tip .ct-extra b {
+    font-weight: 500;
+}
+.chart-tip .ct-extra span {
+    color: var(--ink-3);
+}
+.legend i.mk {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--ink-3);
+}
+.legend .lg-marks {
+    gap: 10px;
+}
+.legend .lg-marks > span {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+}
+.legend .lg-total {
+    font-weight: 500;
+    color: var(--ink-2);
+    font-variant-numeric: tabular-nums;
+}
+
+/* A Replica card's CPU line, washed underneath in its own colour */
+.spark path.area {
+    fill: color-mix(in srgb, var(--ink-3) 12%, transparent);
+}
+.spark.warn path.area {
+    fill: color-mix(in srgb, var(--warn) 12%, transparent);
+}
+.spark.danger path.area {
+    fill: color-mix(in srgb, var(--danger) 12%, transparent);
+}
+
+/* A row of chips in the facts: the first few, then one chip counting the rest */
+.chip-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+.chip-row > .chip {
+    max-width: 200px;
+}
+.facts .chip-row > .font-mono {
+    max-width: 100%;
+}
+
+/* A Zeeli Vault key the App receives: one line, a little shorter than a list's two-line rows. */
+.vault-row {
+    min-height: 40px;
+}
+.vault-row .chip {
+    flex: none;
+}
+
+/* A variable changed since the running Deployment: the deploy colour along its edge until it ships. */
+.var-row.staged {
+    background: color-mix(in srgb, var(--deploy) 6%, transparent);
+    box-shadow: inset 2px 0 0 var(--deploy);
 }

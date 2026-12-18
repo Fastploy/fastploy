@@ -85,10 +85,10 @@ function RequestedBy({ by, status }: { by: string | null; status: VariableReques
             <span>
                 {by ? (
                     <>
-                        <strong>{by}</strong> asks for these values.
+                        <strong>{by}</strong> asks for these values
                     </>
                 ) : (
-                    "Someone asks for these values."
+                    "Someone asks for these values"
                 )}
             </span>
             {open && (

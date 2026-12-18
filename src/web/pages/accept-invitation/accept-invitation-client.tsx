@@ -4,9 +4,13 @@ import { Loader } from "@/web/components/ui/loader";
 import { authClient } from "@/web/lib/auth-client";
 
 const FAILED = "Couldn't accept the invitation. Try again.";
+const DECLINE_FAILED = "Couldn't decline the invitation. Try again.";
 
+type Outcome = { error?: string; left?: boolean };
+
+/** Accepts the invitation and opens its Organization, or declines it and leaves for the dashboard. */
 export default function AcceptInvitationClient({ invitationId }: { invitationId: string }) {
-    const [state, accept, pending] = useActionState(async (): Promise<{ error?: string; joined?: boolean }> => {
+    const [state, accept, accepting] = useActionState(async (): Promise<Outcome> => {
         try {
             const { data, error } = await authClient.organization.acceptInvitation({ invitationId });
             if (error) return { error: error.message ?? FAILED };
@@ -20,21 +24,38 @@ export default function AcceptInvitationClient({ invitationId }: { invitationId:
             return { error: FAILED };
         }
         window.location.assign("/");
-        return { joined: true };
+        return { left: true };
     }, {});
-    // After joining, the button stays disabled while the browser leaves the page.
-    const busy = pending || state.joined;
+    const [declined, decline, declining] = useActionState(async (): Promise<Outcome> => {
+        try {
+            const { error } = await authClient.organization.rejectInvitation({ invitationId });
+            if (error) return { error: error.message ?? DECLINE_FAILED };
+        } catch {
+            return { error: DECLINE_FAILED };
+        }
+        window.location.assign("/");
+        return { left: true };
+    }, {});
+    // After either, both buttons stay disabled while the browser leaves the page.
+    const busy = accepting || declining || state.left || declined.left;
+    const error = state.error ?? declined.error;
     return (
         <div className="pb-stack">
-            {state.error && (
+            {error && (
                 <p className="pb-error" role="alert">
-                    {state.error}
+                    {error}
                 </p>
             )}
-            <Button size="lg" disabled={busy} onClick={() => startTransition(accept)}>
-                {busy && <Loader tone="ink" />}
-                {busy ? "Joining…" : "Accept invitation"}
-            </Button>
+            <div className="pb-two-btn">
+                <Button variant="outline" disabled={busy} onClick={() => startTransition(decline)}>
+                    {(declining || declined.left) && <Loader />}
+                    Decline
+                </Button>
+                <Button disabled={busy} onClick={() => startTransition(accept)}>
+                    {(accepting || state.left) && <Loader tone="ink" />}
+                    {accepting || state.left ? "Joining…" : "Accept invitation"}
+                </Button>
+            </div>
         </div>
     );
 }

@@ -423,7 +423,7 @@ function RequirementsColumn({
                 Requirements{" "}
                 <span className="for">
                     for {roles.map((role) => ROLE_NAMES[role]).join(" · ") || "no role"}
-                    {computeName ? ` on ${computeName}` : ""}
+                    {computeName ? ` on Compute ${computeName}` : ""}
                 </span>
             </h2>
             <Requirements roles={roles} first={first} />
@@ -563,7 +563,7 @@ function InstalledStep({
                     <h1>
                         <span className="mono">{serverName ?? "The Server"}</span> is installed
                     </h1>
-                    <p className="lead">It is part of {computeName} now, and takes Apps as its roles allow.</p>
+                    <p className="lead">It is part of Compute {computeName} now, and takes Apps as its roles allow.</p>
                 </div>
             </div>
             <div className="cp-foot">
@@ -572,7 +572,7 @@ function InstalledStep({
                         Add another Server
                     </Button>
                     <Button asChild>
-                        <Link href={href}>Open {computeName || "Compute"}</Link>
+                        <Link href={href}>{computeName ? `Open Compute ${computeName}` : "Open Compute"}</Link>
                     </Button>
                 </div>
             </div>
@@ -678,7 +678,7 @@ function RunStep({
                 <p className="lead">
                     {failed
                         ? "A check failed, so nothing more was installed. Fix what it names, then run the command again with a new setup code."
-                        : `As root. Joins ${computeName} as ${serverRolesLabel(roles)}.`}
+                        : `As root. Joins Compute ${computeName} as ${serverRolesLabel(roles)}.`}
                 </p>
             </div>
             <div className="cp-cols even">
@@ -698,9 +698,9 @@ function RunStep({
                                 <b>You can close this page.</b> The install continues on the Server, and the new Server
                                 appears under{" "}
                                 <Link className="link" href={computeHref}>
-                                    {computeName || "its Compute"}
-                                </Link>{" "}
-                                on Compute.
+                                    {computeName ? `Compute ${computeName}` : "its Compute"}
+                                </Link>
+                                .
                             </span>
                         </div>
                     </div>

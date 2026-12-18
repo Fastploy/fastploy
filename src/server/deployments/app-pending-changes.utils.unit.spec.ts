@@ -1,7 +1,12 @@
 import { createTestApp } from "@/__tests__/app-test.utils";
 import { ZEELI_VAULT_PENDING_CHANGE } from "@/shared/model/zeeli-vault.model";
 import { EnvVarUtils } from "../utils/env-var.utils";
-import { appPendingChanges, pendingChangesNeedBuild, zeeliVaultValuesChanged } from "./app-pending-changes.utils";
+import {
+    appPendingChanges,
+    changedVariableNames,
+    pendingChangesNeedBuild,
+    zeeliVaultValuesChanged,
+} from "./app-pending-changes.utils";
 import serviceVariablesService from "./service-variables.service";
 
 const { findApps } = vi.hoisted(() => ({ findApps: vi.fn() }));
@@ -142,6 +147,21 @@ describe("values other Apps supply", () => {
         // A removed or renamed value fails the next Deployment, which says which reference broke.
         const removed = await consumer(variables, { peer: { variables: { OTHER: "a" } } });
         expect(appPendingChanges(removed, delivered)).toEqual(["Variables"]);
+    });
+
+    it("names the App's variables whose value a deploy changes, references read", async () => {
+        const variables = { CONFIG_VALUE: ref("peer.VALUE"), MODE: "a", NODE_ENV: ref("environment.NODE_ENV") };
+        const delivered = await consumer(variables, { peer: { variables: { VALUE: "version-1" } } });
+        const referenced = await consumer(
+            { ...variables, MODE: "b", ADDED: "1" },
+            { peer: { variables: { VALUE: "version-2" } } },
+        );
+        expect(changedVariableNames(referenced, delivered)).toEqual(["CONFIG_VALUE", "MODE", "ADDED"]);
+        const shared = { ...delivered, environment: { ...delivered.environment, sharedVariables: { NODE_ENV: "x" } } };
+        expect(changedVariableNames(shared, delivered)).toEqual(["NODE_ENV"]);
+        expect(changedVariableNames(delivered, delivered)).toEqual([]);
+        // A new App has nothing running to compare with.
+        expect(changedVariableNames(delivered)).toEqual([]);
     });
 
     it("reports a database's connection URL or port the App references", async () => {

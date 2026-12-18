@@ -46,6 +46,7 @@ vi.mock("./app-variables.service", () => ({
 import service from "./staged-changes.service";
 
 const now = new Date(0);
+const snapshots = (...apps: unknown[]) => ({ snapshots: apps, problems: new Map() });
 const running = createTestApp({
     cpuLimit: 500,
     replicas: 1,
@@ -100,7 +101,7 @@ beforeEach(() => {
     vi.clearAllMocks();
     mocks.findApps.mockResolvedValue([{ id: "demo-app" }]);
     mocks.findApp.mockResolvedValue({ environmentId: "env-1" });
-    mocks.snapshots.mockResolvedValue([saved]);
+    mocks.snapshots.mockResolvedValue(snapshots(saved));
     mocks.findDeployment.mockResolvedValue({ encryptedApp: "v1:snapshot" });
     mocks.decode.mockReturnValue(running);
     mocks.runningRollouts.mockResolvedValue(new Map());
@@ -145,7 +146,7 @@ describe("list", () => {
     });
 
     it("lists Vault values that changed since the running Deployment read them, which only a deploy brings", async () => {
-        mocks.snapshots.mockResolvedValue([running]);
+        mocks.snapshots.mockResolvedValue(snapshots(running));
         mocks.findApps.mockResolvedValue([{ id: "demo-app", vaultDigest: "digest-2" }]);
         mocks.findDeployment.mockResolvedValue({
             encryptedApp: "v1:snapshot",
@@ -189,7 +190,7 @@ describe("the running Deployment", () => {
             where.id === "dep-b" ? { encryptedApp: "v1:b" } : { encryptedApp: "v1:a" },
         );
         mocks.decode.mockImplementation((encrypted: string) => (encrypted === "v1:b" ? superseded : running));
-        mocks.snapshots.mockResolvedValueOnce([saved]).mockResolvedValueOnce([superseded]);
+        mocks.snapshots.mockResolvedValueOnce(snapshots(saved)).mockResolvedValueOnce(snapshots(superseded));
 
         await service.discard("org-1", "demo-app", ["setting:cpuLimit", "variable:API_URL"]);
 
@@ -225,7 +226,7 @@ describe("the running Deployment", () => {
 
 describe("discard", () => {
     it("puts every change back through the services that save it by hand", async () => {
-        mocks.snapshots.mockResolvedValueOnce([saved]).mockResolvedValueOnce([running]);
+        mocks.snapshots.mockResolvedValueOnce(snapshots(saved)).mockResolvedValueOnce(snapshots(running));
 
         await expect(service.discard("org-1", "demo-app")).resolves.toEqual([]);
 

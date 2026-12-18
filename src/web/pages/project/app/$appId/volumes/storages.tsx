@@ -12,12 +12,11 @@ import {
 } from "@tabler/icons-react";
 import React from "react";
 import { appContracts } from "@/shared/contracts/app";
+import { BYTES_PER_MEGABYTE, formatBytes, formatMegabytes, formatPercent } from "@/shared/format/number";
 import { splitDetail } from "@/shared/model/alert.model";
 import type { AppExtendedModel } from "@/shared/model/app-extended.model";
 import { required } from "@/shared/utils/required.utils";
-import { SizeConverter } from "@/shared/utils/size-converter.utils";
 import { CollectionCard } from "@/web/components/custom/collection-card";
-import { formatMegabytes } from "@/web/components/custom/resource-inputs.utils";
 import { TechnicalDetails } from "@/web/components/custom/technical-details";
 import { Button } from "@/web/components/ui/button";
 import { ListRow, ListRowGroup } from "@/web/components/ui/list-row";
@@ -146,8 +145,8 @@ function useVolumeUsage(appId: string) {
 
 function withUsage(volume: AppVolume, usedBytes: number | undefined): AppVolumeWithCapacity {
     if (usedBytes === undefined) return volume;
-    const capacityBytes = SizeConverter.fromMegabytesToBytes(Math.max(volume.size, volume.imageSize ?? 0));
-    return { ...volume, usedBytes, capacityBytes, usedPercentage: Math.round((usedBytes / capacityBytes) * 100) };
+    const capacityBytes = Math.max(volume.size, volume.imageSize ?? 0) * BYTES_PER_MEGABYTE;
+    return { ...volume, usedBytes, capacityBytes, usedPercentage: (usedBytes / capacityBytes) * 100 };
 }
 
 /** A restore that needs more room than the Volume has leaves it larger than its size. */
@@ -194,7 +193,7 @@ function VolumeRow({ volume, children }: { volume: AppVolumeWithCapacity; childr
 }
 
 function usedWords({ usedBytes, usedPercentage }: AppVolumeWithCapacity) {
-    return `${SizeConverter.convertBytesToReadableSize(required(usedBytes))} used (${usedPercentage}%)`;
+    return `${formatBytes(required(usedBytes))} used (${formatPercent(required(usedPercentage))})`;
 }
 
 /** In a narrow panel the row's second line says it instead. */
