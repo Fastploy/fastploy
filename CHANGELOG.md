@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.90.2](https://github.com/Fastploy/fastploy/compare/v0.90.1...v0.90.2) (2026-12-18)
+
+### Bug Fixes
+
+* **ui:** QA v0.90.1 defects: Stacks in ⌘K, log reconnect, Server names, page switches, Backups kept past retention ([#174](https://github.com/Fastploy/fastploy/issues/174)) ([7b5f3be](https://github.com/Fastploy/fastploy/commit/7b5f3bee588da489656aee76450fdb41007f7a95))
+
 ## [0.90.1](https://github.com/Fastploy/fastploy/compare/v0.90.0...v0.90.1) (2026-12-18)
 
 ### Bug Fixes
