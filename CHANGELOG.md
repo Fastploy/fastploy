@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.90.1](https://github.com/Fastploy/fastploy/compare/v0.90.0...v0.90.1) (2026-12-18)
+
+### Bug Fixes
+
+* **ui:** QA v0.90.0 defects and the redesign's App panel, canvas and Deployment page ([#173](https://github.com/Fastploy/fastploy/issues/173)) ([a7bdbea](https://github.com/Fastploy/fastploy/commit/a7bdbea263c620445cb9f94c7ea0ad5264f9206e))
+
 ## [0.90.0](https://github.com/Fastploy/fastploy/compare/v0.89.1...v0.90.0) (2026-12-17)
 
 ### Features
