@@ -1,13 +1,21 @@
-import { isSweepable, parseRunObject, type SweepState } from "./fastploy-backups-sweep.utils";
+import {
+    isRegistrySweepable,
+    isSweepable,
+    parseRegistryObject,
+    parseRunObject,
+    type SweepState,
+} from "./fastploy-backups-sweep.utils";
 
 const policy = "11111111-1111-4111-8111-111111111111";
 const run = "22222222-2222-4222-8222-222222222222";
+const compute = "33333333-3333-4333-8333-333333333333";
 const now = new Date("2026-10-15T00:00:00Z");
 const daysAgo = (days: number) => new Date(now.getTime() - days * 24 * 3600 * 1000);
 const object = (lastModified = daysAgo(1)) =>
     parseRunObject(`organizations/org-1/backup-policies/${policy}/runs/${run}/artifact.data.parts`, lastModified);
 const state = (overrides: Partial<SweepState> = {}): SweepState => ({
     organizations: new Set(["org-1"]),
+    computes: new Set([compute]),
     policies: new Map([[policy, { deletedAt: null }]]),
     runs: new Map([[run, { status: "COMPLETED", artifactDeleted: false }]]),
     ...overrides,
@@ -46,4 +54,26 @@ it("gives deleted schedules and databases a week before their backups go", () =>
     expect(sweepable({ policies: new Map([[policy, { deletedAt: daysAgo(8) }]]) }, daysAgo(300))).toBe(true);
     expect(sweepable({ policies: new Map() }, daysAgo(6))).toBe(false);
     expect(sweepable({ policies: new Map() }, daysAgo(8))).toBe(true);
+});
+
+it("removes a deleted Compute's registry a week after its last write, and keeps a live one's", () => {
+    const image = (computeId: string, lastModified: Date) =>
+        parseRegistryObject(
+            `organizations/org-1/computes/${computeId}/registry/docker/registry/v2/blobs/x`,
+            lastModified,
+        );
+    const gone = "44444444-4444-4444-8444-444444444444";
+    expect(image(gone, daysAgo(1))).toMatchObject({ organizationId: "org-1", computeId: gone });
+    expect(parseRegistryObject(`organizations/org-1/computes/${gone}/notes.txt`, now)).toBeUndefined();
+
+    const sweepImage = (computeId: string, lastModified: Date, overrides: Partial<SweepState> = {}) =>
+        isRegistrySweepable(
+            image(computeId, lastModified) as NonNullable<ReturnType<typeof image>>,
+            state(overrides),
+            now,
+        );
+    expect(sweepImage(gone, daysAgo(8))).toBe(true);
+    expect(sweepImage(gone, daysAgo(6))).toBe(false);
+    expect(sweepImage(compute, daysAgo(400))).toBe(false);
+    expect(sweepImage(gone, daysAgo(400), { organizations: new Set() })).toBe(false);
 });

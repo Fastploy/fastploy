@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
     countNodes: vi.fn(),
     send: vi.fn(),
     organizations: vi.fn(),
+    computes: vi.fn(),
     policies: vi.fn(),
     runs: vi.fn(),
     markDeleted: vi.fn(),
@@ -39,6 +40,7 @@ vi.mock("../adapters/db.client", () => ({
             computeNode: { count: mocks.countNodes },
             computeStorageUsage: { findMany: mocks.usageRows },
             organization: { findMany: mocks.organizations },
+            compute: { findMany: mocks.computes },
             backupPolicy: { findMany: mocks.policies },
             backupRun: { findMany: mocks.runs },
         },
@@ -181,12 +183,15 @@ const deletedKeys = () =>
         .filter(({ name }) => name === "delete")
         .flatMap(({ input }) => input.Delete.Objects.map(({ Key }: { Key: string }) => Key));
 
-it("sweeps only what no backup needs, and marks backups of schedules deleted a week ago", async () => {
-    const [failed, kept, unknown] = [
+it("sweeps only what no backup or Compute needs, and marks backups of schedules deleted a week ago", async () => {
+    const [failed, kept, unknown, deletedCompute, liveCompute] = [
         "33333333-3333-4333-8333-333333333333",
         "44444444-4444-4444-8444-444444444444",
         "55555555-5555-4555-8555-555555555555",
+        "66666666-6666-4666-8666-666666666666",
+        "77777777-7777-4777-8777-777777777777",
     ];
+    const image = (compute: string) => `organizations/org-1/computes/${compute}/registry/docker/registry/v2/blobs/x`;
     mocks.send.mockImplementation(async ({ name }) =>
         name === "delete"
             ? {}
@@ -196,17 +201,20 @@ it("sweeps only what no backup needs, and marks backups of schedules deleted a w
                   runKey(unknown),
                   runKey(kept, "artifact.data.part000001", "other-org"),
                   "organizations/org-1/notes.txt",
+                  image(deletedCompute),
+                  image(liveCompute),
               ]),
     );
     mocks.organizations.mockResolvedValue([{ id: "org-1" }]);
+    mocks.computes.mockResolvedValue([{ id: liveCompute }]);
     mocks.policies.mockResolvedValue([{ id: policy, deletedAt: null }]);
     mocks.runs.mockResolvedValue([
         { id: failed, status: "FAILED", artifact: { deletedAt: null } },
         { id: kept, status: "COMPLETED", artifact: { deletedAt: null } },
     ]);
     const now = new Date("2026-10-01T05:30:00Z");
-    await expect(fastployBackupsService.sweep(now)).resolves.toBe(1);
-    expect(deletedKeys()).toEqual([runKey(failed)]);
+    await expect(fastployBackupsService.sweep(now)).resolves.toBe(2);
+    expect(deletedKeys()).toEqual([runKey(failed), image(deletedCompute)]);
     expect(mocks.markDeleted).toHaveBeenCalledWith({
         where: {
             deletedAt: null,
