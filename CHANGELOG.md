@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.90.7](https://github.com/Fastploy/fastploy/compare/v0.90.6...v0.90.7) (2026-12-19)
+
+### Bug Fixes
+
+* **security:** a port that keeps the client's address is expected only where its App runs ([#179](https://github.com/Fastploy/fastploy/issues/179)) ([266760b](https://github.com/Fastploy/fastploy/commit/266760be9d497656a43a927dc247aab99a0cd380))
+* **backups:** a test restore of a public MariaDB runs the image's own command ([#180](https://github.com/Fastploy/fastploy/issues/180)) ([eb051ed](https://github.com/Fastploy/fastploy/commit/eb051ed7923827f0e50c01832df75c9ca91d4285))
+
 ## [0.90.6](https://github.com/Fastploy/fastploy/compare/v0.90.5...v0.90.6) (2026-12-19)
 
 ### Bug Fixes
