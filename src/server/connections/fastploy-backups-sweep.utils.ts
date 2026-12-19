@@ -2,6 +2,7 @@ import { DELETED_BACKUPS_KEPT_MS } from "../backups/backup-policy.utils";
 
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 const RUN_OBJECT = new RegExp(`^organizations/([A-Za-z0-9_-]+)/backup-policies/(${UUID})/runs/(${UUID})/`);
+const REGISTRY_OBJECT = new RegExp(`^organizations/([A-Za-z0-9_-]+)/computes/(${UUID})/registry/`);
 const FINISHED_WITHOUT_BACKUP = new Set(["FAILED", "CANCELLED"]);
 
 export type RunObject = {
@@ -12,8 +13,12 @@ export type RunObject = {
     lastModified: Date;
 };
 
+/** An image a Compute's registry keeps in Fastploy Backups' bucket. */
+export type RegistryObject = { key: string; organizationId: string; computeId: string; lastModified: Date };
+
 export type SweepState = {
     organizations: Set<string>;
+    computes: Set<string>;
     policies: Map<string, { deletedAt: Date | null }>;
     runs: Map<string, { status: string; artifactDeleted: boolean }>;
 };
@@ -24,6 +29,22 @@ export function parseRunObject(key: string, lastModified: Date): RunObject | und
     if (!match) return undefined;
     const [, organizationId, policyId, runId] = match;
     return { key, organizationId, policyId, runId, lastModified };
+}
+
+export function parseRegistryObject(key: string, lastModified: Date): RegistryObject | undefined {
+    const match = REGISTRY_OBJECT.exec(key);
+    if (!match) return undefined;
+    const [, organizationId, computeId] = match;
+    return { key, organizationId, computeId, lastModified };
+}
+
+/** A deleted Compute's registry, a week after its last write, as a schedule the database does not know. */
+export function isRegistrySweepable(object: RegistryObject, state: SweepState, now: Date): boolean {
+    return (
+        state.organizations.has(object.organizationId) &&
+        !state.computes.has(object.computeId) &&
+        now.getTime() - object.lastModified.getTime() > DELETED_BACKUPS_KEPT_MS
+    );
 }
 
 /**

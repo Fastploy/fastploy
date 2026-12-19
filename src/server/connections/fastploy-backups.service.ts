@@ -7,7 +7,14 @@ import dataAccess from "../adapters/db.client";
 import { DELETED_BACKUPS_KEPT_MS } from "../backups/backup-policy.utils";
 import { latestRows, totalsOf } from "../compute/compute-storage.utils";
 import { liveChanges } from "../utils/live-changes.utils";
-import { isSweepable, parseRunObject, type RunObject } from "./fastploy-backups-sweep.utils";
+import {
+    isRegistrySweepable,
+    isSweepable,
+    parseRegistryObject,
+    parseRunObject,
+    type RegistryObject,
+    type RunObject,
+} from "./fastploy-backups-sweep.utils";
 import { mintR2Credentials, type R2Action, type R2ParentKey } from "./r2-temporary-credentials.utils";
 
 export const FASTPLOY_BACKUPS_NAME = "Fastploy Backups";
@@ -112,14 +119,17 @@ async function deleteObjects({ client, bucket }: ReturnType<typeof platformStora
 
 const runObjectOf = ({ Key, LastModified }: _Object) =>
     Key && LastModified ? parseRunObject(Key, LastModified) : undefined;
+const registryObjectOf = ({ Key, LastModified }: _Object) =>
+    Key && LastModified ? parseRegistryObject(Key, LastModified) : undefined;
 
-async function sweepState(objects: RunObject[]) {
-    const ids = (field: "organizationId" | "policyId" | "runId") => [
-        ...new Set(objects.map((object) => object[field])),
-    ];
+async function sweepState(objects: RunObject[], registries: RegistryObject[]) {
+    const ids = (field: "policyId" | "runId") => [...new Set(objects.map((object) => object[field]))];
+    const organizationIds = [...new Set([...objects, ...registries].map((object) => object.organizationId))];
+    const computeIds = [...new Set(registries.map((object) => object.computeId))];
     const client = dataAccess.client;
-    const [organizations, policies, runs] = await Promise.all([
-        client.organization.findMany({ where: { id: { in: ids("organizationId") } }, select: { id: true } }),
+    const [organizations, computes, policies, runs] = await Promise.all([
+        client.organization.findMany({ where: { id: { in: organizationIds } }, select: { id: true } }),
+        client.compute.findMany({ where: { id: { in: computeIds } }, select: { id: true } }),
         client.backupPolicy.findMany({
             where: { id: { in: ids("policyId") } },
             select: { id: true, deletedAt: true },
@@ -131,6 +141,7 @@ async function sweepState(objects: RunObject[]) {
     ]);
     return {
         organizations: new Set(organizations.map(({ id }) => id)),
+        computes: new Set(computes.map(({ id }) => id)),
         policies: new Map(policies.map(({ id, deletedAt }) => [id, { deletedAt }])),
         runs: new Map(
             runs.map(({ id, status, artifact }) => [id, { status, artifactDeleted: Boolean(artifact?.deletedAt) }]),
@@ -231,12 +242,18 @@ class FastployBackupsService {
         if (!this.available()) return 0;
         const storage = platformStorage();
         const objects: RunObject[] = [];
+        const registries: RegistryObject[] = [];
         for await (const listed of listObjects(storage, "organizations/")) {
             const object = runObjectOf(listed);
+            const image = object ? undefined : registryObjectOf(listed);
             if (object) objects.push(object);
+            if (image) registries.push(image);
         }
-        const state = await sweepState(objects);
-        const expired = objects.filter((object) => isSweepable(object, state, now));
+        const state = await sweepState(objects, registries);
+        const expired = [
+            ...objects.filter((object) => isSweepable(object, state, now)),
+            ...registries.filter((object) => isRegistrySweepable(object, state, now)),
+        ];
         await deleteObjects(
             storage,
             expired.map(({ key }) => key),
