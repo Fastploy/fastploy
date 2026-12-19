@@ -282,8 +282,8 @@ class FileApplyService {
     }
 
     /**
-     * A schedule keeps its storage, so another storage starts a new schedule and then deletes the old one, whose
-     * Backups stay restorable for a week.
+     * A schedule keeps its storage, so another storage starts a new schedule and then turns the old one off: its Backups
+     * stay restorable until a person deletes it.
      */
     private async reconcileBackup(stack: FileStack, appId: string, service: DesiredService) {
         const backup = service.backup;
@@ -319,7 +319,7 @@ class FileApplyService {
             retentionDays: backup.retentionDays,
         });
         // Only once the new schedule runs, so a database is never left without one.
-        if (existing && !kept) await backupPolicyService.delete(stack.organizationId, existing.id);
+        if (existing && !kept) await backupPolicyService.setEnabled(stack.organizationId, existing.id, false);
     }
 
     private async turnBackupsOff(organizationId: string, appId: string) {

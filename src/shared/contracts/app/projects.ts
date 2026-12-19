@@ -16,7 +16,6 @@ const projectDeletion = z.object({
     deleted: z.number().int(),
     error: z.string().nullable(),
     stopped: z.boolean(),
-    lastBackupFailed: z.boolean(),
 });
 
 /** What a Project's card draws of one of its Apps beside its live status. */
@@ -399,16 +398,9 @@ export const projectsContracts = {
         surface: "app",
         method: "DELETE",
         path: "/projects/:projectId",
-        summary:
-            "Delete a Project: its Apps go in the background, then the Project; withoutLastBackup skips their last Backups",
+        summary: "Delete a Project: its Apps go in the background, then the Project",
         params: z.object({ projectId: z.string() }),
-        query: z.object({
-            confirmationName: z.string().min(1),
-            withoutLastBackup: z
-                .enum(["true", "false"])
-                .default("false")
-                .transform((value) => value === "true"),
-        }),
+        query: z.object({ confirmationName: z.string().min(1) }),
         response: z.undefined(),
         access: { kind: "resource", resource: "project", param: "projectId", level: "delete" },
         destructive: true,

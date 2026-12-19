@@ -589,9 +589,9 @@ function managedBackup(desired: DesiredBackup, service: CurrentService) {
 function scheduleChange(desired: DesiredBackup, { enabled, ...stored }: BackupSpec & { enabled: boolean }) {
     // A file that names no storage leaves the schedule where it is.
     const wanted = { ...desired, storage: desired.storage ?? stored.storage };
-    // A schedule keeps its storage, so a new one starts and the old one's Backups stay restorable.
+    // A schedule keeps its storage, so a new one starts and the old one is turned off with its Backups.
     if (wanted.storage !== stored.storage)
-        return [`backups move: ${backupSummary(wanted)}; earlier Backups stay restorable for 7 days`];
+        return [`backups move: ${backupSummary(wanted)}; the old schedule is turned off and keeps its Backups`];
     const timing = ({ schedule, retentionCount, retentionDays }: BackupSpec) => ({
         schedule,
         retentionCount,

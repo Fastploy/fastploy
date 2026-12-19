@@ -101,8 +101,6 @@ export const backupPolicyRowZodModel = z.object({
     serverLost: z.boolean().optional(),
     projectName: z.string(),
     databaseEngine: z.string().optional(),
-    /** A deleted schedule's Backups are restorable until then; live schedules have none. */
-    keptUntil: z.string().optional(),
     /** A Continuous PostgreSQL schedule: the time until which its latest passed Test restore held every write. */
     restorableUpTo: z.string().optional(),
     storageName: z.string(),

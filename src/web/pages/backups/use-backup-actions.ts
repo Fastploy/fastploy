@@ -189,8 +189,8 @@ export function useBackupActions() {
         const confirmed = await openConfirmDialog({
             title: `Delete ${policy.name}?`,
             description: policy.fileStack
-                ? `No new Backups will run. Existing Backups stay restorable for 7 days. fastploy.yaml in Stack ${policy.fileStack} sets this schedule, so its next apply creates it again; set backup: false in the file to stop it for good.`
-                : "No new Backups will run. Existing Backups stay restorable for 7 days.",
+                ? `No new Backups will run, and its Backups are deleted. fastploy.yaml in Stack ${policy.fileStack} sets this schedule, so its next apply creates it again; set backup: false in the file to stop it for good.`
+                : "No new Backups will run, and its Backups are deleted. This can't be undone.",
             okButton: "Delete schedule",
             destructive: true,
         });

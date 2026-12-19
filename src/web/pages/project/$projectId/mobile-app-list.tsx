@@ -18,7 +18,6 @@ import { Link } from "@/web/components/ui/link";
 import { StatusBadge } from "@/web/components/ui/status-badge";
 import { useAppStatus } from "@/web/lib/states/zustand.states";
 import { isServing, liveAppState } from "@/web/lib/utils/app-state.utils";
-import { deletingLabel } from "./app-deletion.utils";
 import { appSource, domainNames } from "./canvas-node.utils";
 import { CardStateWord } from "./card-state-word";
 import { DatabaseUsed } from "./database-field";
@@ -53,7 +52,7 @@ function CardState({ app, isNew }: { app: AppExtendedModel; isNew: boolean }) {
     if (isDeleting(app))
         return (
             <span className="status">
-                <DeletingIcon moving /> {deletingLabel(app)}
+                <DeletingIcon moving /> Deleting…
             </span>
         );
     return <CardStateWord app={app} isNew={isNew} />;

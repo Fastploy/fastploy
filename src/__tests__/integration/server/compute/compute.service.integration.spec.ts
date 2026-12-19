@@ -41,7 +41,6 @@ describe("compute service", () => {
         expect(await computeDecommissionService.getRemovalContext(organization.id, compute.id)).toEqual({
             kind: "DRAFT",
             environmentCount: 0,
-            backupsKeptUntil: null,
         });
         expect(
             await computeDecommissionService.requestCompute(

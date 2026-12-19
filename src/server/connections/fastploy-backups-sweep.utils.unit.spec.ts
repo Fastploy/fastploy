@@ -20,14 +20,19 @@ const state = (overrides: Partial<SweepState> = {}): SweepState => ({
     runs: new Map([[run, { status: "COMPLETED", artifactDeleted: false }]]),
     ...overrides,
 });
+const wal = (lastModified = daysAgo(1)) =>
+    parseRunObject(`organizations/org-1/backup-policies/${policy}/runs/wal/1/000000010000000000000001`, lastModified);
 const sweepable = (overrides: Partial<SweepState>, lastModified?: Date) =>
     isSweepable(object(lastModified) as NonNullable<ReturnType<typeof object>>, state(overrides), now);
+const walSweepable = (overrides: Partial<SweepState>, lastModified?: Date) =>
+    isSweepable(wal(lastModified) as NonNullable<ReturnType<typeof wal>>, state(overrides), now);
 
-it("reads the Organization, schedule and run from a run's object, and nothing from other keys", () => {
+it("reads the Organization, schedule and run from a run's object, a WAL file without a run, and nothing from other keys", () => {
     expect(object()).toMatchObject({ organizationId: "org-1", policyId: policy, runId: run });
+    expect(wal()).toMatchObject({ organizationId: "org-1", policyId: policy, runId: undefined });
     for (const key of [
         "organizations/org-1/notes.txt",
-        `organizations/org-1/backup-policies/${policy}/runs/wal/000000010000000000000001`,
+        `organizations/org-1/backup-policies/${policy}/runs/walnut/x`,
         `organizations/../backup-policies/${policy}/runs/${run}/x`,
         `other/org-1/backup-policies/${policy}/runs/${run}/x`,
     ])
@@ -49,11 +54,19 @@ it("keeps a run of a live schedule the database does not know, as after restorin
     expect(sweepable({ runs: new Map() }, daysAgo(400))).toBe(false);
 });
 
-it("gives deleted schedules and databases a week before their backups go", () => {
-    expect(sweepable({ policies: new Map([[policy, { deletedAt: daysAgo(6) }]]) }, daysAgo(300))).toBe(false);
-    expect(sweepable({ policies: new Map([[policy, { deletedAt: daysAgo(8) }]]) }, daysAgo(300))).toBe(true);
+it("removes a deleted schedule's backups and WAL at once, and those of an unknown schedule a week after their last write", () => {
+    const deleted = { policies: new Map([[policy, { deletedAt: now }]]) };
+    expect(sweepable(deleted, now)).toBe(true);
+    expect(walSweepable(deleted, now)).toBe(true);
     expect(sweepable({ policies: new Map() }, daysAgo(6))).toBe(false);
     expect(sweepable({ policies: new Map() }, daysAgo(8))).toBe(true);
+    expect(walSweepable({ policies: new Map() }, daysAgo(6))).toBe(false);
+    expect(walSweepable({ policies: new Map() }, daysAgo(8))).toBe(true);
+});
+
+it("leaves a live schedule's WAL to its retention, and a deleted schedule of an unknown Organization alone", () => {
+    expect(walSweepable({}, daysAgo(400))).toBe(false);
+    expect(walSweepable({ organizations: new Set(), policies: new Map([[policy, { deletedAt: now }]]) })).toBe(false);
 });
 
 it("removes a deleted Compute's registry a week after its last write, and keeps a live one's", () => {

@@ -1,9 +1,7 @@
 import type { ComputeNodeCleanupTask, Prisma } from "@prisma/client";
-import { dateFormat } from "@/shared/format/date";
 import { ServiceException } from "@/shared/model/service.exception.model";
 import { mapConcurrent } from "@/shared/utils/concurrency.utils";
 import dataAccess from "../adapters/db.client";
-import { DELETED_BACKUPS_KEPT_MS, keptUntil } from "../backups/backup-policy.utils";
 import cloudflareDomainService from "../domains/cloudflare-domain.service";
 import generatedDomainService from "../domains/generated-domain.service";
 import drainService from "../runtime/drain.service";
@@ -67,28 +65,6 @@ class ComputeDecommissionService {
         if (environmentCount > 0) {
             throw new ServiceException("Move or remove this Compute's Environments before removing the Compute.");
         }
-        const kept = await this.backupsKeptUntil(organizationId, computeId);
-        if (kept) {
-            throw new ServiceException(
-                `Backups of databases deleted from this Compute stay restorable until ${dateFormat("UTC").formatDate(kept)}. Remove the Compute after that.`,
-            );
-        }
-    }
-
-    /** Removing the Compute removes its schedules' records, and with them the keys the Backups decrypt with. */
-    private async backupsKeptUntil(organizationId: string, computeId: string): Promise<Date | null> {
-        const kept = await dataAccess.client.backupPolicy.findFirst({
-            where: {
-                organizationId,
-                computeId,
-                kind: { not: "VOLUME" },
-                deletedAt: { gt: new Date(Date.now() - DELETED_BACKUPS_KEPT_MS) },
-                runs: { some: { artifact: { deletedAt: null, completedAt: { not: null } } } },
-            },
-            orderBy: { deletedAt: "desc" },
-            select: { deletedAt: true },
-        });
-        return kept?.deletedAt ? keptUntil(kept.deletedAt) : null;
     }
 
     private async removalCompute(organizationId: string, computeId: string) {
@@ -117,16 +93,11 @@ class ComputeDecommissionService {
     }
 
     async getRemovalContext(organizationId: string, computeId: string) {
-        const [compute, environmentCount, backupsKeptUntil] = await Promise.all([
+        const [compute, environmentCount] = await Promise.all([
             this.removalCompute(organizationId, computeId),
             dataAccess.client.environment.count({ where: { organizationId, computeId } }),
-            this.backupsKeptUntil(organizationId, computeId),
         ]);
-        return {
-            kind: this.removalKind(compute),
-            environmentCount,
-            backupsKeptUntil: backupsKeptUntil?.toISOString() ?? null,
-        };
+        return { kind: this.removalKind(compute), environmentCount };
     }
 
     async requestCompute(

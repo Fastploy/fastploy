@@ -1,0 +1,94 @@
+import type { Prisma } from "@prisma/client";
+import { ServiceException } from "@/shared/model/service.exception.model";
+import { mapConcurrent } from "@/shared/utils/concurrency.utils";
+import dataAccess from "../adapters/db.client";
+import taskService from "../runtime/task.service";
+import { ACTIVE_RESTORE_STATUSES } from "./backup-artifact-fence.utils";
+import { backupRunChanged } from "./backup-live.utils";
+import backupStorageService from "./backup-storage.service";
+
+const OPEN_RUNS = ["PENDING", "RUNNING"];
+
+export const RESTORE_STILL_NEEDS_BACKUPS =
+    "A restore still needs these Backups. Delete them once it ends, or once its database holds new data.";
+
+/**
+ * A restore from the schedules' Backups, or one they saved a copy for, that runs, or that left its database empty so
+ * Undo restore needs them. A database being deleted, as `deletingAppId` is about to be, needs no Undo.
+ */
+export const restoresUsing = (policy: Prisma.BackupPolicyWhereInput, deletingAppId?: string) =>
+    ({
+        OR: [
+            { artifact: { run: { policy } } },
+            { preRestoreArtifact: { run: { policy } } },
+            { preRestoreBackupRun: { policy } },
+        ],
+        AND: {
+            OR: [
+                { status: { in: ACTIVE_RESTORE_STATUSES } },
+                {
+                    databaseEmptied: true,
+                    targetApp: { deletionStatus: null, ...(deletingAppId ? { id: { not: deletingAppId } } : {}) },
+                },
+            ],
+        },
+    }) satisfies Prisma.RestoreRunWhereInput;
+
+/**
+ * A deleted schedule's row stays, so a database whose schedule a person deleted gets no new default one and the
+ * Fastploy Backups sweep knows its objects are no one's. Its Backups go at once; what its storage keeps after a failed
+ * deletion, or a task writes after it, Fastploy Backups' daily sweep deletes (`fastploy-backups-sweep.utils.ts`).
+ */
+class BackupPolicyRemovalService {
+    /** How many schedules it deleted. */
+    async remove(where: Prisma.BackupPolicyWhereInput): Promise<number> {
+        const policies = await dataAccess.client.backupPolicy.findMany({
+            where: { ...where, deletedAt: null },
+            select: { id: true, organizationId: true, storageConnectionId: true },
+        });
+        if (policies.length === 0) return 0;
+        const policyId = { in: policies.map(({ id }) => id) };
+        const now = new Date();
+        const stopped = await dataAccess.client.$transaction(async (tx) => {
+            await tx.backupPolicy.updateMany({ where: { id: policyId }, data: { deletedAt: now, enabled: false } });
+            // Marking them waits for a restore admitted meanwhile, which locks its Backup's row, so the check sees it.
+            await tx.backupArtifact.updateMany({
+                where: { deletedAt: null, run: { policyId } },
+                data: { deletedAt: now, deletionStatus: "COMPLETED", deletionError: null },
+            });
+            if (await tx.restoreRun.findFirst({ where: restoresUsing({ id: policyId }), select: { id: true } }))
+                throw new ServiceException(RESTORE_STILL_NEEDS_BACKUPS);
+            const open = await tx.backupRun.findMany({
+                where: { policyId, status: { in: OPEN_RUNS } },
+                select: { id: true, taskId: true },
+            });
+            await tx.backupRun.updateMany({
+                where: { id: { in: open.map(({ id }) => id) }, status: { in: OPEN_RUNS } },
+                data: {
+                    status: "CANCELLED",
+                    activeKey: null,
+                    errorCode: "CANCELLED_BY_USER",
+                    errorMessage: "Its schedule was deleted.",
+                    finishedAt: now,
+                },
+            });
+            return open;
+        });
+        // Once their tasks ended, the run reconciler deletes what they wrote.
+        for (const run of stopped) {
+            if (run.taskId) await taskService.cancel(run.taskId);
+            backupRunChanged(run.id);
+        }
+        await mapConcurrent(policies, 4, (policy) =>
+            backupStorageService
+                .removePolicy(policy)
+                .catch((error) =>
+                    console.error("[Backups] A deleted schedule's Backups could not be deleted.", policy.id, error),
+                ),
+        );
+        return policies.length;
+    }
+}
+
+const backupPolicyRemovalService = new BackupPolicyRemovalService();
+export default backupPolicyRemovalService;

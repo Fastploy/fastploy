@@ -41,6 +41,7 @@ vi.mock("../domains/acme-delegation.service", () => ({
 
 import type { AlertKind } from "@prisma/client";
 import dataAccess from "@/server/adapters/db.client";
+import { SCHEDULE_HOLDS_DATA } from "../backups/backup-policy.utils";
 import type { AlertInput } from "./alert.service";
 import alertDetectionService from "./alert-detection.service";
 
@@ -148,14 +149,30 @@ describe("Backup and Fastploy OS checks", () => {
             { ...subject, id: "fine", name: "Users", schedule: "0 3 * * *", runs: [run("2026-09-25T03:00:00Z")] },
             { ...subject, id: "stopped", name: "Shop", schedule: "0 3 * * *", runs: [run("2026-09-24T03:00:00Z")] },
             { ...subject, id: "never", name: "New", schedule: "0 3 * * *", runs: [] },
+            // Its database was added long ago and first ran just now: none was due since.
+            {
+                ...subject,
+                id: "first-ran",
+                name: "Staged",
+                schedule: "0 3 * * *",
+                runs: [],
+                app: { deployments: [{ createdAt: new Date(now) }] },
+            },
             // Still running: the stuck check judges it.
             { ...subject, id: "busy", name: "Busy", schedule: "0 3 * * *", runs: [], _count: { runs: 1 } },
         ] as never);
 
         await alertDetectionService.checkBackups(new Date(now));
 
+        // One whose App never ran holds nothing to back up yet.
         expect(client.backupPolicy.findMany).toHaveBeenCalledWith(
-            expect.objectContaining({ where: { deletedAt: null, enabled: true } }),
+            expect.objectContaining({
+                where: {
+                    deletedAt: null,
+                    enabled: true,
+                    ...SCHEDULE_HOLDS_DATA,
+                },
+            }),
         );
         // A newer Backup still waiting for its restore test does not clear the failed test of an older one.
         expect(client.backupRun.findMany).toHaveBeenLastCalledWith(

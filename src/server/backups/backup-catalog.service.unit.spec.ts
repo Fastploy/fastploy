@@ -274,53 +274,15 @@ describe("Backup catalog restore availability", () => {
         expect(row.runs[4]).toMatchObject({ finishedAt: undefined, durationMs: undefined, artifact: undefined });
     });
 
-    it("lists a deleted database's schedule while its Backups are restorable, and until when", async () => {
-        const deletedAt = new Date("2026-09-27T10:00:00Z");
-        mocks.findPolicies.mockResolvedValue([
-            {
-                id: "policy-1",
-                kind: "DATABASE_LOGICAL",
-                databaseEngine: "POSTGRESQL",
-                deletedAt,
-                app: null,
-                volume: null,
-                storageConnection: { name: "Fastploy Backups" },
-                runs: [],
-            },
-        ]);
+    it("lists only the live schedules of Apps, as deleting one deletes its Backups", async () => {
+        mocks.findPolicies.mockResolvedValue([]);
 
-        await expect(backupCatalogService.getRows("organization-1")).resolves.toEqual([
-            expect.objectContaining({
-                appName: "Deleted database",
-                projectName: "Deleted Project",
-                databaseEngine: "POSTGRESQL",
-                keptUntil: "2026-10-04T10:00:00.000Z",
-            }),
-        ]);
-        mocks.findPolicies.mockResolvedValue([
-            {
-                id: "policy-2",
-                kind: "VOLUME",
-                databaseEngine: null,
-                deletedAt,
-                app: null,
-                volume: null,
-                environment: { project: { name: "Shop" } },
-                storageConnection: { name: "Fastploy Backups" },
-                runs: [],
-            },
-        ]);
-        await expect(backupCatalogService.getRows("organization-1")).resolves.toEqual([
-            expect.objectContaining({ appName: "Deleted App", projectName: "Shop" }),
-        ]);
-        const now = new Date("2026-09-28T00:00:00Z");
-        await backupCatalogService.getAll("organization-1", now);
+        await backupCatalogService.getAll("organization-1");
+
         expect(mocks.findPolicies).toHaveBeenLastCalledWith(
             expect.objectContaining({
-                where: {
-                    organizationId: "organization-1",
-                    OR: [{ deletedAt: null }, { deletedAt: { gt: new Date("2026-09-21T00:00:00Z") } }],
-                },
+                where: { organizationId: "organization-1", deletedAt: null, appId: { not: null } },
+                orderBy: [{ enabled: "desc" }, { createdAt: "desc" }],
             }),
         );
     });

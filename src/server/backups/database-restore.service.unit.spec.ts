@@ -156,7 +156,7 @@ describe("DatabaseRestoreService", () => {
         else process.env.FP_BACKUP_RUNNER_IMAGE = originalImage;
     });
 
-    it("restores a deleted schedule's Backup only within its week, and never into an older server", async () => {
+    it("restores only a live schedule's Backup, and never into an older server", async () => {
         mocks.findArtifact.mockResolvedValue({
             ...artifact,
             run: { ...artifact.run, policy: { ...artifact.run.policy, databaseVersion: "18" } },
@@ -173,7 +173,7 @@ describe("DatabaseRestoreService", () => {
                     run: {
                         organizationId: "organization-1",
                         status: "COMPLETED",
-                        policy: { OR: [{ deletedAt: null }, { deletedAt: expect.anything() }] },
+                        policy: { deletedAt: null },
                     },
                 }),
             }),

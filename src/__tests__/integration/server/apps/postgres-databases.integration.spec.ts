@@ -315,7 +315,9 @@ describe("PostgreSQL databases on the runtime", () => {
             select: { environmentId: true, project: { select: { organizationId: true } } },
         });
         await backupPolicyService.backUpNewApps(project.organizationId, [appId]);
-        expect(await db().backupPolicy.findMany({ where: { appId }, select: { kind: true } })).toHaveLength(2);
+        expect(await db().backupPolicy.findMany({ where: { appId }, select: { kind: true } })).toEqual([
+            { kind: "DATABASE_LOGICAL" },
+        ]);
         const pending = () => projectDeploymentService.getPending(project.organizationId, environmentId, [appId]);
         expect(await pending()).toMatchObject([{ appId, changes: ["New App"], isNew: true }]);
 

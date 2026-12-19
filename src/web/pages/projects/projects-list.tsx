@@ -73,10 +73,7 @@ export default function ProjectsList({
     /** A Project needs a Compute to run on; without one, the empty list offers to connect it. */
     computes: { id: string; name: string }[];
 }) {
-    const [projectToDelete, setProjectToDelete] = useState<{
-        project: ProjectSummaryModel;
-        withoutLastBackup: boolean;
-    }>();
+    const [projectToDelete, setProjectToDelete] = useState<ProjectSummaryModel>();
     const [projectToEdit, setProjectToEdit] = useState<ProjectSummaryModel>();
     const [search, setSearch] = useState("");
     const [view, setView] = useState<ProjectsView>(() => readProjectsView(documentCookies()));
@@ -88,7 +85,7 @@ export default function ProjectsList({
             <ProjectMenu
                 project={item}
                 onEdit={() => setProjectToEdit(item)}
-                onDelete={() => setProjectToDelete({ project: item, withoutLastBackup: false })}
+                onDelete={() => setProjectToDelete(item)}
             />
         );
 
@@ -128,8 +125,6 @@ export default function ProjectsList({
                         search={search}
                         onClearSearch={() => setSearch("")}
                         menu={projectMenu}
-                        canDelete={isAdmin}
-                        onDeleteWithoutBackup={(project) => setProjectToDelete({ project, withoutLastBackup: true })}
                     />
                 </>
             )}
@@ -145,8 +140,8 @@ export default function ProjectsList({
             )}
             {projectToDelete && (
                 <DeleteProjectDialog
-                    key={projectToDelete.project.id}
-                    {...projectToDelete}
+                    key={projectToDelete.id}
+                    project={projectToDelete}
                     onClose={() => setProjectToDelete(undefined)}
                 />
             )}
@@ -267,8 +262,6 @@ function ProjectMenu({
     );
 }
 
-type DeleteWithoutBackup = (project: ProjectSummaryModel) => void;
-
 function ProjectCards({
     projects,
     apps,
@@ -276,8 +269,6 @@ function ProjectCards({
     search,
     onClearSearch,
     menu,
-    canDelete,
-    onDeleteWithoutBackup,
 }: {
     projects: ProjectSummaryModel[];
     apps: (project: ProjectSummaryModel) => ProjectApp[];
@@ -285,8 +276,6 @@ function ProjectCards({
     search: string;
     onClearSearch: () => void;
     menu: (project: ProjectSummaryModel) => React.ReactNode;
-    canDelete: boolean;
-    onDeleteWithoutBackup: DeleteWithoutBackup;
 }) {
     const paged = useLoadMore(projects, { step: view === "cards" ? LOAD_MORE_GRID_STEP : LOAD_MORE_STEP });
     if (projects.length === 0)
@@ -309,7 +298,6 @@ function ProjectCards({
                             apps={apps(project)}
                             menu={menu(project)}
                             asRow={view === "list"}
-                            onDeleteWithoutBackup={canDelete ? () => onDeleteWithoutBackup(project) : undefined}
                         />
                     </li>
                 ))}
@@ -420,10 +408,8 @@ function ProtectedEnvironmentList({
 }
 
 /** What deleting it removes, in the dialog's own words. */
-function deletionDescription(project: ProjectSummaryModel, withoutLastBackup: boolean) {
-    if (withoutLastBackup)
-        return "Its Apps go without the last Backup that failed. Whatever they stored since their latest Backup is gone for good. This can't be undone.";
-    if (project.holdsData) return "Deletes all its Apps and their data. This can't be undone.";
+function deletionDescription(project: ProjectSummaryModel) {
+    if (project.holdsData) return "Deletes all its Apps, their data and their Backups. This can't be undone.";
     // A Project whose Apps were all deleted deployed once, so it says what is true now: nothing is left to lose.
     if (project.apps.length === 0) return "It has no Apps, so no data is lost.";
     return "Nothing has deployed in it yet, so no data is lost.";
@@ -435,18 +421,8 @@ function deletionDescription(project: ProjectSummaryModel, withoutLastBackup: bo
  * page. The name is asked for only once nothing blocks, and only when the Project holds data: an empty
  * one is deleted with a plain confirm.
  */
-function DeleteProjectDialog({
-    project,
-    withoutLastBackup,
-    onClose,
-}: {
-    project: ProjectSummaryModel;
-    /** Deletes the Apps without the last Backup an App's failed one stopped them at. */
-    withoutLastBackup: boolean;
-    onClose: () => void;
-}) {
-    // A deletion without a last Backup is only offered for Apps that hold data.
-    const askName = withoutLastBackup || project.holdsData;
+function DeleteProjectDialog({ project, onClose }: { project: ProjectSummaryModel; onClose: () => void }) {
+    const askName = project.holdsData;
     const [typedName, setConfirmationName] = useState("");
     const confirmationName = askName ? typedName : project.name;
     const [pending, setPending] = useState(false);
@@ -463,7 +439,7 @@ function DeleteProjectDialog({
         try {
             await deletion.mutateAsync({
                 params: { projectId: project.id },
-                query: { confirmationName, withoutLastBackup: withoutLastBackup ? "true" : "false" },
+                query: { confirmationName },
             });
             toast.success("Deletion started");
             onClose();
@@ -480,10 +456,8 @@ function DeleteProjectDialog({
         <Dialog open onOpenChange={(open) => !open && onClose()}>
             <DialogContent>
                 <DialogHeader>
-                    <DialogTitle>
-                        {`Delete ${project.name}${withoutLastBackup ? " without a last Backup" : ""}?`}
-                    </DialogTitle>
-                    <DialogDescription>{deletionDescription(project, withoutLastBackup)}</DialogDescription>
+                    <DialogTitle>{`Delete ${project.name}?`}</DialogTitle>
+                    <DialogDescription>{deletionDescription(project)}</DialogDescription>
                 </DialogHeader>
                 <form onSubmit={Actions.handler(remove)} className="contents">
                     {(everProtected.length > 0 || askName || failure) && (
@@ -519,7 +493,7 @@ function DeleteProjectDialog({
                             variant="destructive"
                             disabled={pending || protectedEnvironments.length > 0 || confirmationName !== project.name}
                         >
-                            {withoutLastBackup ? "Delete without a last Backup" : "Delete Project"}
+                            Delete Project
                         </Button>
                     </DialogFooter>
                 </form>

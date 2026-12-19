@@ -192,14 +192,9 @@ export const computeContracts = {
         surface: "app",
         method: "GET",
         path: "/computes/:computeId/removal",
-        summary:
-            "How the Compute can be removed, how many Environments still run on it, and until when Backups of databases deleted from it keep it",
+        summary: "How the Compute can be removed, and how many Environments still run on it",
         params: computeParams,
-        response: z.object({
-            kind: z.enum(["DRAFT", "MANAGED", "UNMANAGED"]),
-            environmentCount: z.number(),
-            backupsKeptUntil: z.string().nullable(),
-        }),
+        response: z.object({ kind: z.enum(["DRAFT", "MANAGED", "UNMANAGED"]), environmentCount: z.number() }),
         access: computeRead,
     }),
     getComputeDecommission: defineContract({

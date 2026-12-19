@@ -16,7 +16,7 @@ describe("Default Volume Backups of databases", () => {
     const ctx = createPrismaTestContext("default-volume-backups");
     const db = () => ctx.getDataAccess().client;
 
-    /** A database with its data Volume, PostgreSQL 16 unless asked for, which gets no Continuous Backups. */
+    /** A database with its data Volume, PostgreSQL 16 unless asked for. */
     async function database(
         type: "PRODUCTION" | "STAGING",
         source = { appType: "POSTGRES", containerImageSource: "postgres:16-alpine" },
@@ -147,7 +147,7 @@ describe("Default Volume Backups of databases", () => {
 
     it.each([
         ["PostgreSQL 16", undefined, ["DATABASE_LOGICAL"]],
-        ["PostgreSQL 18", POSTGRES_18, ["DATABASE_LOGICAL", "POSTGRES_PHYSICAL"]],
+        ["PostgreSQL 18", POSTGRES_18, ["DATABASE_LOGICAL"]],
         ["Redis", REDIS, ["VOLUME"]],
     ] as const)(
         "gives a %s database no schedule again after a person deleted its own",
@@ -179,23 +179,15 @@ describe("Default Volume Backups of databases", () => {
         expect(await schedules(app.id)).toEqual(made.map((schedule) => ({ ...schedule, enabled: false })));
     });
 
-    it("adds Continuous Backups to a database that is backed up, not to one whose only schedule was deleted", async () => {
+    it("adds no Continuous Backups by default, also to a database upgraded to a version that has them", async () => {
         const upgraded = await database("PRODUCTION");
         await backupPolicyService.backUpMissingDefaults();
-        const declined = await database("PRODUCTION");
-        await backupPolicyService.backUpMissingDefaults();
-        for (const { id } of await schedules(declined.app.id))
-            await backupPolicyService.delete(declined.organizationId, id);
         // A major upgrade to a version that has them.
         await db().app.updateMany({ data: POSTGRES_18 });
 
         await backupPolicyService.backUpMissingDefaults();
 
-        expect((await schedules(upgraded.app.id)).map(({ kind }) => kind)).toEqual([
-            "DATABASE_LOGICAL",
-            "POSTGRES_PHYSICAL",
-        ]);
-        expect(await schedules(declined.app.id)).toEqual([]);
+        expect((await schedules(upgraded.app.id)).map(({ kind }) => kind)).toEqual(["DATABASE_LOGICAL"]);
     });
 
     it("removes, on its maintenance pass, the default Volume Backups that a database Backup schedule covers", async () => {

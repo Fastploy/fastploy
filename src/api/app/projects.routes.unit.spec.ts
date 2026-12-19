@@ -444,9 +444,9 @@ describe("the Projects list", () => {
         expect(projects.flatMap(({ apps }) => apps).some((app) => "variables" in app)).toBe(false);
     });
 
-    it("deletes a Project by its name, without the last Backups when asked", async () => {
-        const { status } = await call("DELETE", `/projects/${PROJECT}?confirmationName=Shop&withoutLastBackup=true`);
+    it("deletes a Project by its name", async () => {
+        const { status } = await call("DELETE", `/projects/${PROJECT}?confirmationName=Shop`);
         expect(status).toBe(200);
-        expect(mocks.deleteProject).toHaveBeenCalledWith("org-1", PROJECT, "Shop", true);
+        expect(mocks.deleteProject).toHaveBeenCalledWith("org-1", PROJECT, "Shop");
     });
 });

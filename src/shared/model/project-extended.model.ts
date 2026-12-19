@@ -27,6 +27,4 @@ export type ProjectDeletionModel = {
     error: string | null;
     /** An App ran out of tries: nothing moves until someone deletes the Project again. */
     stopped: boolean;
-    /** The error is an App's failed last Backup, which deleting without a last Backup gets past. */
-    lastBackupFailed: boolean;
 };

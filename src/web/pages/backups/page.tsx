@@ -55,9 +55,9 @@ function BackupsContent({
     permissions?: Permissions;
 }) {
     const isAdmin = permissions?.can.manageOrganization ?? false;
-    /** Backups change with their App; those of a deleted one only by an admin. */
+    /** Backups change with their App. */
     const canChange = ({ appId, projectId }: BackupPolicyRow) =>
-        appId ? (permissions?.canWriteApp(appId, projectId) ?? false) : isAdmin;
+        appId !== undefined && (permissions?.canWriteApp(appId, projectId) ?? false);
     const newSchedule = <NewBackupSchedule apps={apps} storageConnections={storageConnections} isAdmin={isAdmin} />;
     const appsById = useMemo(() => Object.fromEntries(apps.map((app) => [app.id, app])), [apps]);
     if (rows.length === 0)
@@ -104,10 +104,7 @@ function BackupsHead({ title, description, actions }: { title: string; descripti
     );
 }
 
-/**
- * The line under the title: when the last Backup was, how many schedules run and how many are kept from deleted Apps,
- * as the list groups them, and the failures among those listed.
- */
+/** The line under the title: when the last Backup was, how many schedules run, and the failures among those listed. */
 function BackupsSummary({ rows }: { rows: BackupPolicyRow[] }) {
     const { formatDateTime } = useDateFormat();
     const latest = rows
@@ -115,8 +112,6 @@ function BackupsSummary({ rows }: { rows: BackupPolicyRow[] }) {
         .map(({ finishedAt, createdAt }) => finishedAt ?? createdAt)
         .sort()
         .at(-1);
-    const live = rows.filter(({ keptUntil }) => !keptUntil).length;
-    const kept = rows.length - live;
     const { failed, total } = recentFailures(rows);
     const newest = failed[0];
     return (
@@ -130,8 +125,7 @@ function BackupsSummary({ rows }: { rows: BackupPolicyRow[] }) {
                     "No Backup yet"
                 )}
             </span>
-            <span>{live === 1 ? "1 schedule" : `${live} schedules`}</span>
-            {kept > 0 && <span>{kept} kept from deleted Apps</span>}
+            <span>{rows.length === 1 ? "1 schedule" : `${rows.length} schedules`}</span>
             {newest && (
                 <Tooltip>
                     <TooltipTrigger asChild>

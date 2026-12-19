@@ -395,12 +395,7 @@ export const projectsRoutes = [
         return { id: body.projectId };
     }),
     bind(projectsContracts.deleteProject, async ({ identity: { session }, params, query }) => {
-        await projectService.deleteById(
-            session.organizationId,
-            params.projectId,
-            query.confirmationName,
-            query.withoutLastBackup,
-        );
+        await projectService.deleteById(session.organizationId, params.projectId, query.confirmationName);
         return undefined;
     }),
 ];

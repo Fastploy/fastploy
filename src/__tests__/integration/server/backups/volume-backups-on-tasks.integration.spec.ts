@@ -501,8 +501,8 @@ describe("Volume Backups on tasks of the backup runner", () => {
         expect(deleted.payload).toEqual({ snapshot: snapshot.snapshot });
     }, 600_000);
 
-    it("deletes an App only once its last Volume Backup completed: its Replicas leave the Server, then its image", async () => {
-        const { server, volume, policy, app } = await seed();
+    it("deletes an App at once with its Backups: no last Backup, its Replicas leave the Server, then its image", async () => {
+        const { organizationId, server, volume, policy, app } = await seed();
         const deployment = await db().appDeployment.create({
             data: {
                 id: `deployment-${app.id}`,
@@ -526,40 +526,37 @@ describe("Volume Backups on tasks of the backup runner", () => {
         sqlite.close();
         await putVolume(folder, ["app.sqlite"]);
         const seen = new Set<string>();
+        const { run, exitCode, output } = await backUp(server, seen, organizationId, policy.id);
+        expect(exitCode, output).toBe(0);
+        expect(run.status).toBe("COMPLETED");
+        const snapshots = server.operations("volume.snapshot").length;
+        const prefix = `organizations/${organizationId}/backup-policies/${policy.id}/`;
+        const stored = () =>
+            objectStorageClient(minio, endpoint).send(new ListObjectsV2Command({ Bucket: BUCKET, Prefix: prefix }));
+        expect((await stored()).Contents ?? []).not.toEqual([]);
 
         await appDeletionService.deleteById(app.id);
 
-        // The last Volume Backup reads a snapshot of the image while the App, its Replica and its image stay.
-        const snapshot = await snapshotTaken(server, seen);
-        expect(snapshot.volume).toBe(volume.handle);
-        const task = await next(server, "task.run", seen);
-        expect(await db().app.findUniqueOrThrow({ where: { id: app.id } })).toMatchObject({
-            deletionStatus: "PENDING",
-        });
-        expect(await db().replica.count({ where: { appId: app.id } })).toBe(1);
-        expect(server.operations("volume.delete")).toEqual([]);
-        const { exitCode, output } = await runTask(server, task, "true");
-        expect(exitCode, output).toBe(0);
-        await appDeletionService.reconcile(app.id);
-        expect(server.operations("volume.delete")).toEqual([]);
-
-        // The Backup completed: the App goes, and only then its image.
-        expect(await db().backupRun.findFirstOrThrow({ where: { policyId: policy.id } })).toMatchObject({
-            status: "COMPLETED",
-        });
-        await appDeletionService.reconcile(app.id);
-
+        // Gone at once, with no last Backup of its Volume.
+        expect(server.operations("volume.snapshot")).toHaveLength(snapshots);
+        expect(await db().backupRun.count({ where: { policyId: policy.id } })).toBe(1);
         expect(await db().app.findUnique({ where: { id: app.id } })).toBeNull();
         expect(await db().replica.count({ where: { appId: app.id } })).toBe(0);
         const deleted = await next(server, "volume.delete", seen);
         expect(deleted.payload).toEqual({ volume: volume.handle });
         expect(JSON.stringify(server.latest("workloads.desired")?.payload ?? null)).not.toContain(app.id);
-        // The Backup outlives the App, restorable from its kept schedule.
+        // Its schedule and its Backups go with it.
         expect(await db().backupPolicy.findUniqueOrThrow({ where: { id: policy.id } })).toMatchObject({
             appId: null,
             volumeId: null,
             enabled: false,
+            deletedAt: expect.any(Date),
         });
+        expect(await db().backupArtifact.findUniqueOrThrow({ where: { runId: run.id } })).toMatchObject({
+            deletedAt: expect.any(Date),
+            deletionStatus: "COMPLETED",
+        });
+        expect((await stored()).Contents ?? []).toEqual([]);
     }, 600_000);
 
     it("runs a Volume Backup's task on the Server holding the Volume, never on another", async () => {

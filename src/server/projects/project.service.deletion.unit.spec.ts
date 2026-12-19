@@ -69,14 +69,6 @@ describe("ProjectService.deleteById", () => {
         expect(mocks.deleteProject).not.toHaveBeenCalled();
     });
 
-    it("deletes the Apps without a last Backup when asked, as after one failed", async () => {
-        mocks.countApps.mockResolvedValue(1);
-
-        await projectService.deleteById("org-1", "project-1", "Shop", true);
-
-        expect(mocks.markApps.mock.calls[0][0].data).toMatchObject({ deletionSkipsLastBackup: true });
-    });
-
     it("keeps counting from the first request when deletion is asked for again", async () => {
         mocks.findProject.mockResolvedValue({ id: "project-1", name: "Shop", deletionAppCount: 20 });
         mocks.countApps.mockResolvedValue(12);

@@ -59,7 +59,7 @@ export default function VolumeBackupList({
     const asyncDeleteBackupPolicy = async (backup: VolumeBackupExtendedModel) => {
         const confirm = await openDialog({
             title: `Delete ${backup.name}?`,
-            description: "Its Backups stay restorable on the Backups page for 7 days.",
+            description: "Its Backups are deleted with it. This can't be undone.",
             okButton: "Delete backup schedule",
             destructive: true,
         });

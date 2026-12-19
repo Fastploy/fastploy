@@ -1344,7 +1344,7 @@ paths:
                   - status
                 additionalProperties: false
     delete:
-      summary: "Delete project: its apps are deleted in the background, then the project; withoutLastBackup=true skips their last Backups"
+      summary: "Delete project: its apps are deleted in the background, then the project"
       security:
         - bearerAuth: []
       parameters:
@@ -1359,15 +1359,6 @@ paths:
           schema:
             type: string
             minLength: 1
-        - name: withoutLastBackup
-          in: query
-          required: false
-          schema:
-            default: "false"
-            type: string
-            enum:
-              - "true"
-              - "false"
       responses:
         "200":
           description: OK
@@ -6397,7 +6388,7 @@ paths:
                   - status
                 additionalProperties: false
     delete:
-      summary: Delete app; withoutLastBackup=true skips the last Backup its schedules take first, such as after it failed
+      summary: "Delete app: its Volumes, backup schedules and Backups go with it"
       security:
         - bearerAuth: []
       parameters:
@@ -6406,15 +6397,6 @@ paths:
           required: true
           schema:
             type: string
-        - name: withoutLastBackup
-          in: query
-          required: false
-          schema:
-            default: "false"
-            type: string
-            enum:
-              - "true"
-              - "false"
       responses:
         "200":
           description: OK

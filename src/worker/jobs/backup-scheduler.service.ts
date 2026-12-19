@@ -1,6 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import dataAccess from "@/server/adapters/db.client";
 import backupExecutionService from "@/server/backups/backup-execution.service";
+import { SCHEDULE_HOLDS_DATA } from "@/server/backups/backup-policy.utils";
 import backupVerificationService from "@/server/backups/backup-verification.service";
 import volumeBackupService from "@/server/backups/volume-backup.service";
 import fastployBackupsService from "@/server/connections/fastploy-backups.service";
@@ -65,10 +66,12 @@ class BackupSchedulerService {
 
     private async replaceJobs(): Promise<void> {
         const policies = await dataAccess.client.backupPolicy.findMany({
+            // One with nothing to back up yet is scheduled once its App first ran.
             where: {
                 enabled: true,
                 deletedAt: null,
                 kind: { in: ["DATABASE_LOGICAL", "POSTGRES_PHYSICAL", "VOLUME"] },
+                ...SCHEDULE_HOLDS_DATA,
             },
             select: scheduledPolicySelect,
         });

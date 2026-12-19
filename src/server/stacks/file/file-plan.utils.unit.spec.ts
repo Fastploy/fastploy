@@ -425,10 +425,12 @@ describe("planService", () => {
         expect(plan({ schedule: "0 3 * * *", retentionCount: 7, storage: "r2" })).toMatchObject({
             action: "update",
             live: true,
-            changes: ["backups move: backups 0 3 * * * UTC, keep 7, to r2; earlier Backups stay restorable for 7 days"],
+            changes: [
+                "backups move: backups 0 3 * * * UTC, keep 7, to r2; the old schedule is turned off and keeps its Backups",
+            ],
         });
         expect(plan({ schedule: "0 * * * *", retentionDays: 7, storage: "r2", continuous: true }).changes).toEqual([
-            "backups move: backups 0 * * * * UTC, keep 7 days, continuous, to r2; earlier Backups stay restorable for 7 days",
+            "backups move: backups 0 * * * * UTC, keep 7 days, continuous, to r2; the old schedule is turned off and keeps its Backups",
         ]);
         expect(plan({ schedule: "0 * * * *", retentionCount: 7, continuous: true }).changes).toEqual([
             "backups change: backups 0 * * * * UTC, keep 7, continuous, to Fastploy Backups",

@@ -1,3 +1,4 @@
+import type { Prisma } from "@prisma/client";
 import {
     BACKUP_ENGINE_BY_APP_TYPE,
     type BackupDatabaseEngine,
@@ -6,6 +7,7 @@ import {
 import { databaseEngineLabel } from "@/shared/model/database-engine.model";
 import { ServiceException } from "@/shared/model/service.exception.model";
 import { scopingOf } from "@/shared/utils/storage-scoping.utils";
+import { APP_HOLDS_DATA } from "../apps/app-data.utils";
 import { mayHoldBucketKey } from "../compute/compute-storage.utils";
 
 export const DEFAULT_DATABASE_BACKUP = { schedule: "0 3 * * *", retentionCount: 7 };
@@ -15,22 +17,23 @@ export const DEFAULT_VOLUME_BACKUP = {
     testRestoreSchedule: DEFAULT_VOLUME_TEST_RESTORE_SCHEDULE,
 };
 
-/** Afterwards Fastploy Backups deletes them; an own bucket keeps its files, which Fastploy no longer lists. */
-export const DELETED_BACKUPS_KEPT_MS = 7 * 24 * 3600 * 1000;
+/**
+ * Schedules with something to back up: a database that never reached a Server, as one added on the canvas and not
+ * deployed yet, holds nothing, nor does a Volume never placed on one.
+ */
+export const SCHEDULE_HOLDS_DATA = {
+    OR: [
+        { kind: { not: "VOLUME" }, app: APP_HOLDS_DATA },
+        { kind: "VOLUME", volume: { serverId: { not: null } } },
+    ],
+} satisfies Prisma.BackupPolicyWhereInput;
+
+export const NOTHING_TO_BACK_UP = "This database has not run yet, so it holds nothing to back up. Deploy it first.";
 
 /** A new WAL generation started since, and only that one's Backups restore to the latest data. */
 export const OLDER_GENERATION =
     "The database's data was replaced, or some of its WAL was lost, after this Backup, so it can't restore the latest data.";
 export const PAUSED_BACKUPS = "Continuous backups of this database are paused, so its latest data isn't in them.";
-
-export function restorableSchedules(now = new Date()) {
-    const deletedSince = new Date(now.getTime() - DELETED_BACKUPS_KEPT_MS);
-    return { OR: [{ deletedAt: null }, { deletedAt: { gt: deletedSince } }] };
-}
-
-export function keptUntil(deletedAt: Date): Date {
-    return new Date(deletedAt.getTime() + DELETED_BACKUPS_KEPT_MS);
-}
 
 type BackupPolicyKind = "DATABASE_LOGICAL" | "POSTGRES_PHYSICAL" | "VOLUME";
 

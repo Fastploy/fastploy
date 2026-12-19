@@ -235,6 +235,12 @@ class BackupStorageService {
         await this.deleteAll(client, bucket, await this.list(client, bucket, runPrefix(policy, runId)));
     }
 
+    /** Every Backup and WAL file the schedule stored. */
+    async removePolicy(policy: Policy): Promise<void> {
+        const { client, bucket } = this.client(await this.connection(policy));
+        await this.deleteAll(client, bucket, await this.list(client, bucket, policyPrefix(policy)));
+    }
+
     /** The WAL a restore of a Backup to its schedule's latest data replays. */
     async walBytesAfter(
         policy: Policy,

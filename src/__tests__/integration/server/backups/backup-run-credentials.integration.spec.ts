@@ -78,6 +78,10 @@ describe("a bucket's own key in the runs of the backup runner", () => {
                         POSTGRES_PASSWORD: "app-password",
                     }),
                     appPorts: { create: [{ port: 5432 }] },
+                    // It ran, so it holds data to back up.
+                    deployments: {
+                        create: [{ id: crypto.randomUUID(), status: "APPLIED", forceBuild: false, trigger: "MANUAL" }],
+                    },
                 },
             });
         const schedule = (appId: string) => ({

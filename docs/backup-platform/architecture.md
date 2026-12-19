@@ -367,7 +367,8 @@ run's prefix; a restore or restore test may read and list the policy's prefix. O
 control plane deletes: the worker's retention removes an expired run's prefix and, for
 Continuous PostgreSQL, the WAL no kept Backup needs, in Fastploy Backups and in an own
 Storage Connection alike, and a sweep at 05:30 UTC
-removes failed or canceled runs, runs retention deleted, the backups of schedules deleted
-more than 7 days before, and objects over 7 days old whose schedule record is gone. Each
+removes failed or canceled runs, runs retention deleted, what deleted schedules still store
+(their backups and WAL, which deleting a schedule or its App already removed unless the storage
+failed), and objects over 7 days old whose schedule record is gone. Each
 Organization may store 10 GB per connected Server, at least 10 GB; a full allowance refuses
 new Backups except the one a Restore takes first.

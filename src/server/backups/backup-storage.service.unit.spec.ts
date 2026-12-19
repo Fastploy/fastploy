@@ -418,6 +418,18 @@ describe("BackupStorageService", () => {
         expect([...mocks.objects.keys()].every((key) => key.startsWith(`${runPrefix}/run-10/`))).toBe(true);
     });
 
+    it("deletes every Backup and WAL file of a schedule, and nothing of another schedule", async () => {
+        storeBackup("run-1", [{ key: `${runPrefix}/run-1/artifact.data.part-0`, size: 10 }], 10);
+        mocks.objects.set(`${runPrefix}/wal/1/000000010000000000000001.part000001`, "wal");
+        const other = "organizations/organization-1/backup-policies/policy-10/runs/run-2/metadata.json";
+        mocks.objects.set(other, "{}");
+
+        await backupStorageService.removePolicy(policy);
+
+        expect([...mocks.objects.keys()]).toEqual([other]);
+        expect(mocks.deleted).toContain(`${runPrefix}/wal/1/000000010000000000000001.part000001`);
+    });
+
     describe("WAL no kept Backup needs", () => {
         it("deletes signed segments that end before the oldest kept Backup on their timeline", async () => {
             const old = walRecord({ fileName: "000000010000000000000003", endLsn: "0/04000000" });
