@@ -247,7 +247,9 @@ case "${1:-}" in
   scheduled)
     backup
     restic forget --quiet --host "$host" --group-by host --keep-last 10 --keep-daily 14 --keep-weekly 8 --prune
-    wal delete --min-age "$wal_keep" wal:
+    # The upload time R2 lists is the segment's archive time; rclone's own modtime costs a request per segment, an hour
+    # under the deploy lock for a week of segments.
+    wal delete --use-server-modtime --min-age "$wal_keep" wal:
     restic check --quiet --read-data-subset=5%
     test_restore
     test_point_in_time
