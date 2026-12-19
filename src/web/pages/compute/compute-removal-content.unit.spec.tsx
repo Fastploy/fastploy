@@ -44,7 +44,7 @@ function render(ui: ReactElement) {
 describe("Compute removal confirmations", () => {
     beforeEach(() => {
         vi.clearAllMocks();
-        mocks.context.mockResolvedValue({ kind: "MANAGED", environmentCount: 0 });
+        mocks.context.mockResolvedValue({ kind: "MANAGED", environmentCount: 0, backupsKeptUntil: null });
         mocks.progress.mockResolvedValue(noProgress);
         vi.stubGlobal(
             "ResizeObserver",
@@ -61,7 +61,7 @@ describe("Compute removal confirmations", () => {
     });
 
     it("offers only removal for an unused setup and never requests data erasure", async () => {
-        mocks.context.mockResolvedValue({ kind: "DRAFT", environmentCount: 0 });
+        mocks.context.mockResolvedValue({ kind: "DRAFT", environmentCount: 0, backupsKeptUntil: null });
         mocks.deleteCompute.mockResolvedValue({ deleted: true });
         render(
             <DisconnectComputeDialog computeId="draft" computeName="Draft" environmentCount={0}>
@@ -79,8 +79,26 @@ describe("Compute removal confirmations", () => {
         await waitFor(() => expect(mocks.deleteCompute).toHaveBeenCalledWith("draft", "Draft", "CANCEL_SETUP", false));
     });
 
+    it("says up front until when Backups of deleted databases keep a Compute, and offers no removal before then", async () => {
+        mocks.context.mockResolvedValue({
+            kind: "UNMANAGED",
+            environmentCount: 0,
+            backupsKeptUntil: "2026-12-19T20:03:53.676Z",
+        });
+        render(
+            <DisconnectComputeDialog computeId="spare" computeName="Spare" environmentCount={0}>
+                <button type="button">Remove</button>
+            </DisconnectComputeDialog>,
+        );
+        fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+        await waitFor(() => expect(screen.getByText(/stay restorable until/)).toBeTruthy());
+        expect(screen.getByText(/no Server of this Compute on record/)).toBeTruthy();
+        expect(screen.queryByRole("textbox")).toBeNull();
+        expect((screen.getByRole("button", { name: "Forget Compute" }) as HTMLButtonElement).disabled).toBe(true);
+    });
+
     it("keeps the dialog open on failure and prevents duplicate removal requests", async () => {
-        mocks.context.mockResolvedValue({ kind: "DRAFT", environmentCount: 0 });
+        mocks.context.mockResolvedValue({ kind: "DRAFT", environmentCount: 0, backupsKeptUntil: null });
         const request = Promise.withResolvers<unknown>();
         mocks.deleteCompute.mockReturnValue(request.promise);
         render(

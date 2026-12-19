@@ -298,7 +298,11 @@ describe("the Compute page", () => {
 
 describe("removing Compute and Servers", () => {
     it("reads how the Compute can be removed and how far its cleanup is", async () => {
-        mocks.decommission.getRemovalContext.mockResolvedValue({ kind: "MANAGED", environmentCount: 0 });
+        mocks.decommission.getRemovalContext.mockResolvedValue({
+            kind: "MANAGED",
+            environmentCount: 0,
+            backupsKeptUntil: null,
+        });
         const cleanup = {
             status: "RUNNING",
             totalNodes: 1,
@@ -311,6 +315,7 @@ describe("removing Compute and Servers", () => {
         expect((await call("GET", "/computes/compute-1/removal")).body).toEqual({
             kind: "MANAGED",
             environmentCount: 0,
+            backupsKeptUntil: null,
         });
         expect((await call("GET", "/computes/compute-1/decommission")).body).toEqual(cleanup);
         expect(mocks.decommission.getState).toHaveBeenCalledWith("org-1", "compute-1");
