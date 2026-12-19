@@ -15,7 +15,9 @@ import { queuedStep } from "@/web/pages/deployments/deployment-history.utils";
 /** A Build this long without finishing is worth a look. */
 const QUIET_BUILD_MINUTES = 10;
 export const ACTIVE = new Set<DeploymentStatus>(["BUILDING", "DEPLOYING", "PENDING"]);
-const FINISHED = new Set<DeploymentStatus>(["DEPLOYED", "SHUTDOWN", "SHUTTING_DOWN"]);
+/** Its rollout ended, and what runs since says its last step: stopped, or held stopped by work on its Volume. */
+const HELD = new Set<DeploymentStatus>(["SHUTDOWN", "SHUTTING_DOWN", "UPGRADING", "RESTORING", "MOVING"]);
+const FINISHED = new Set<DeploymentStatus>(["DEPLOYED", ...HELD]);
 
 type StepState = "done" | "current" | "failed" | "cancelled" | "todo";
 export type DeployStep = {
@@ -40,7 +42,7 @@ export function getDeploySteps(
     elapsed?: number,
     deployNote?: string,
 ): DeployStep[] {
-    const stopped = item.status === "SHUTDOWN" || item.status === "SHUTTING_DOWN";
+    const stopped = HELD.has(item.status);
     const steps = [
         { id: "queued", label: queuedStep(item.imageCopy) },
         ...(withBuild ? [{ id: "build", label: item.reusedImage ? "Reuse image" : "Build" }] : []),
@@ -54,6 +56,9 @@ export function getDeploySteps(
         DEPLOYED: "live",
         SHUTDOWN: "live",
         SHUTTING_DOWN: "live",
+        UPGRADING: "live",
+        RESTORING: "live",
+        MOVING: "live",
         UNKNOWN: "queued",
         // A failed deploy failed at its Build when the Build never finished, otherwise at rollout.
         ERROR: withBuild && !item.reusedImage && item.buildSeconds === undefined ? "build" : "deploy",

@@ -11,6 +11,10 @@ const deploymentStatusEnumZod = z.union([
     z.literal("SHUTTING_DOWN"),
     z.literal("PENDING"),
     z.literal("CANCELLED"),
+    // An App's, while work on its Volume stopped it: a PostgreSQL upgrade, a Volume restore or move.
+    z.literal("UPGRADING"),
+    z.literal("RESTORING"),
+    z.literal("MOVING"),
 ]);
 
 /**

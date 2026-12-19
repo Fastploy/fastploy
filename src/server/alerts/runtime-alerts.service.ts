@@ -8,6 +8,7 @@ import { startupSeconds } from "../runtime/runtime-spec.utils";
 import serverLeaseService from "../runtime/server-lease.service";
 import type { FenceableKind, LossEvidence } from "../runtime/server-loss.utils";
 import { OPEN_PHASES } from "../runtime/volume-relocation.utils";
+import { volumeWorkHolds } from "../runtime/volume-work-holds.utils";
 import workloadDesiredService from "../runtime/workload-desired.service";
 import { eachApart } from "../utils/pass.utils";
 import alertService, { type AlertInput, appSubjectName } from "./alert.service";
@@ -353,12 +354,13 @@ class RuntimeAlertsService {
     }
 
     /**
-     * Two minutes after the Replica was made, in the words a rollout fails with. A stopped, deleted or preview App is
-     * not expected to run, and an App mid-rollout is its Deployment's to judge. Apps on an unreachable Compute keep
+     * Two minutes after the Replica was made, in the words a rollout fails with. A stopped, deleted or preview App, or
+     * one that work on its Volume holds stopped, is not expected to run, and an App mid-rollout is its Deployment's to
+     * judge. Apps on an unreachable Compute keep
      * their Alerts as they are.
      */
     async checkReplicas(now = new Date()): Promise<void> {
-        const [apps, reachable, open] = await Promise.all([
+        const [running, reachable, open] = await Promise.all([
             dataAccess.client.app.findMany({
                 where: {
                     desiredState: "RUNNING",
@@ -375,6 +377,8 @@ class RuntimeAlertsService {
                 select: { subjectId: true, openedAt: true },
             }),
         ]);
+        const held = await volumeWorkHolds(running.map(({ id }) => id));
+        const apps = running.filter(({ id }) => !held.has(id));
         const covered = new Set(reachable.map(({ id }) => id));
         const problems = new Map<string, ReplicaProblem[]>();
         await eachApart(

@@ -1,6 +1,7 @@
 import type { AppLiveStatusModel } from "@/shared/model/app-live-status.model";
 import type { ReplicaPlacement, ServerReach } from "@/shared/model/replica-info.model";
 import { clearsAsItStarts, START_GRACE_MS } from "../runtime/rollout-decide.utils";
+import type { HoldingWork } from "../runtime/volume-work-holds.utils";
 
 type AppIdentity = Pick<AppLiveStatusModel, "appId" | "appName" | "projectId" | "projectName" | "environmentId">;
 
@@ -56,6 +57,8 @@ export type AppLiveFacts = {
     /** The last accepted rollout, when the newest one failed: the Replicas that serve are its. */
     serving?: { id: string; replicas: number };
     replicas: LiveReplica[];
+    /** Work on its Volume that stopped it and starts it again once it ends. */
+    holdingWork?: HoldingWork;
     now: Date;
 };
 
@@ -95,8 +98,13 @@ export function appLiveStatus(facts: AppLiveFacts): AppLiveStatusModel {
     const status =
         facts.computeStatus === "UNREACHABLE"
             ? { ...running, deploymentStatus: "UNKNOWN" as const, errorMessage: null }
-            : withRequest(running, facts);
+            : held(withRequest(running, facts), facts.holdingWork);
     return { ...status, stoppedAt: stoppedTime(status, facts.app) };
+}
+
+/** Its Replicas stop on purpose for the work, so none ready is no failure: it reads as the work until it starts again. */
+function held(status: AppLiveStatusModel, work: HoldingWork | undefined): AppLiveStatusModel {
+    return work ? { ...status, deploymentStatus: work, errorMessage: null, notReadyReason: null } : status;
 }
 
 const STOPPED_WORDS = new Set(["SHUTDOWN", "SHUTTING_DOWN"]);

@@ -4,6 +4,7 @@ import type { AppLiveStatusModel } from "@/shared/model/app-live-status.model";
 import type { UserSession } from "@/shared/model/sim-session.model";
 import { UserGroupUtils } from "@/shared/utils/role.utils";
 import { SERVER_REACH, serverReach } from "../compute/server-connection.utils";
+import { volumeWorkHolds } from "../runtime/volume-work-holds.utils";
 import { appLiveStatus } from "./app-live-status.utils";
 
 export interface AppLookupInfo {
@@ -93,9 +94,10 @@ class DeploymentLiveStatusService {
     async statusOf(appIds: string[], now = new Date()): Promise<AppLiveStatusModel[]> {
         if (appIds.length === 0) return [];
         const apps = await dataAccess.client.app.findMany({ where: { id: { in: appIds } }, select: LIVE_APP });
-        const serving = await servingRollouts(
-            apps.flatMap(({ id, rollouts: [rollout] }) => (failed(rollout) ? [id] : [])),
-        );
+        const [serving, holding] = await Promise.all([
+            servingRollouts(apps.flatMap(({ id, rollouts: [rollout] }) => (failed(rollout) ? [id] : []))),
+            volumeWorkHolds(appIds),
+        ]);
         return apps.map((app) =>
             appLiveStatus({
                 app: {
@@ -113,6 +115,7 @@ class DeploymentLiveStatusService {
                 latest: app.deployments[0],
                 rollout: app.rollouts[0],
                 serving: serving.get(app.id),
+                holdingWork: holding.get(app.id),
                 replicas: app.replicaRows.map(({ server, ...replica }) => ({
                     ...replica,
                     server: {
