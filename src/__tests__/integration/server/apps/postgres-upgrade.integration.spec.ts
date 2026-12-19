@@ -492,6 +492,37 @@ describe("PostgreSQL major upgrades", () => {
         await expect(postgresUpgradeService.undo(appId, null)).rejects.toThrow("can't be undone");
     }, 90_000);
 
+    it("waits while the Compute's image storage frees space, then upgrades, never failing for it", async () => {
+        const { appId, server } = await seed();
+        const seen = new Set<string>();
+        const { computeId } = await db().environment.findFirstOrThrow({
+            where: { apps: { some: { id: appId } } },
+            select: { computeId: true },
+        });
+        const upgrade = await postgresUpgradeService.start(appId, 19, null);
+        await agentApplies(server);
+        await postgresUpgradeService.reconcile(upgrade.id);
+        const saving = await db().postgresUpgrade.findUniqueOrThrow({ where: { id: upgrade.id } });
+        const save = await next(server, "volume.snapshot", seen);
+        await succeed(server, save, { sizeBytes: 1024 ** 3, blockedMicroseconds: 1200 });
+        await db().compute.update({ where: { id: computeId }, data: { registryCollectRequestedAt: new Date() } });
+        await succeed(server, await next(server, "volume.clone", seen));
+        const { handle } = await db().appVolume.findUniqueOrThrow({ where: { id: upgrade.volumeId } });
+        await serverStorageService.recordReport(server.id, storageReport([handle, upgrade.replacementHandle]));
+        await postgresUpgradeService.reconcile(upgrade.id);
+        expect(saving.snapshotId).not.toBeNull();
+        expect(await db().postgresUpgrade.findUniqueOrThrow({ where: { id: upgrade.id } })).toMatchObject({
+            status: "RUNNING",
+            phase: "UPGRADING",
+            taskId: null,
+            error: null,
+        });
+
+        await db().compute.update({ where: { id: computeId }, data: { registryCollectRequestedAt: null } });
+        await postgresUpgradeService.reconcile(upgrade.id);
+        expect((await next(server, "task.run", seen)).kind).toBe("task.run");
+    }, 90_000);
+
     it("leaves a database whose upgrade failed on 18, on its own image, running again", async () => {
         const { appId, server, volume } = await seed();
         const seen = new Set<string>();

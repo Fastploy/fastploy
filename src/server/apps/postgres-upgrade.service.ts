@@ -14,6 +14,7 @@ import dataAccess from "../adapters/db.client";
 import backupPolicyUtils from "../backups/backup-policy.utils";
 import { forgetEmptied } from "../backups/restore-execution.utils";
 import { startWalGeneration } from "../backups/wal-generation.utils";
+import { ImageStorageBusyException } from "../builds/registry.service";
 import { signalNodeWork } from "../compute/node-work-signal.utils";
 import appDeploymentService from "../deployments/app-deployment.service";
 import rolloutService from "../runtime/rollout.service";
@@ -414,12 +415,14 @@ class PostgresUpgradeService {
         const task = upgrade.taskId ? await dataAccess.client.task.findUnique({ where: { id: upgrade.taskId } }) : null;
         if (!task) {
             await this.startTask(upgrade).catch((error: unknown) =>
-                this.fail(
-                    upgrade,
-                    error instanceof ServiceException
-                        ? `Couldn't start the upgrade: ${error.message}`
-                        : "Couldn't start the upgrade on your Compute.",
-                ),
+                error instanceof ImageStorageBusyException
+                    ? this.reconcileWaiting(upgrade, "The Compute's image storage stayed busy for an hour.")
+                    : this.fail(
+                          upgrade,
+                          error instanceof ServiceException
+                              ? `Couldn't start the upgrade: ${error.message}`
+                              : "Couldn't start the upgrade on your Compute.",
+                      ),
             );
             return;
         }

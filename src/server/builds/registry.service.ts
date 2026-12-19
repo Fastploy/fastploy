@@ -321,13 +321,17 @@ class RegistryService {
     /**
      * An image the repository holds already is skipped. It ends only once a layer stands still, so it holds no turn,
      * which builds would wait for. Never while the registry collects garbage, which would delete
-     * blobs uploaded before the manifest that names them.
+     * blobs uploaded before the manifest that names them; images it holds already need no upload, and a collection
+     * keeps every tagged one.
      */
     async mirror(computeId: string, images: string[], repository: string) {
         if (!repository.startsWith(`${COMPUTE_REGISTRY_SHARED}/`))
             throw new Error(`${repository} is not a shared repository.`);
         await computeRegistryService.whileCopying(computeId, async (lost) => {
-            if (await computeRegistryService.collecting(computeId)) throw new ImageStorageBusyException();
+            if (await computeRegistryService.collecting(computeId)) {
+                if (await this.holds(computeId, images, repository)) return;
+                throw new ImageStorageBusyException();
+            }
             const registry = await this.requireRegistry(computeId);
             for (const image of images) {
                 lost.throwIfAborted();

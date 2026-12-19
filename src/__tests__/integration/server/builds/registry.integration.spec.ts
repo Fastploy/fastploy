@@ -400,9 +400,11 @@ describe("the Compute's registry on Distribution and MinIO", () => {
         await registryService.pruneImages(computeId);
         await registryService.purgeRegistryImages(computeId);
         expect((await tags("fastploy/postgres")).sort()).toEqual(digests.map(copyTag).sort());
-        // While the registry collects, nothing is copied: the collection would delete what a copy uploads.
+        // While the registry collects, nothing is copied: the collection would delete what a copy uploads. An image
+        // held already needs no copy, as a PostgreSQL upgrade's are.
+        await postgresImageMirrorService.ensure(computeId, [`ghcr.io/fastploy/postgres:18-postgis@${digests[1]}`]);
         await expect(
-            postgresImageMirrorService.ensure(computeId, [`ghcr.io/fastploy/postgres:18-postgis@${digests[1]}`]),
+            postgresImageMirrorService.ensure(computeId, [`ghcr.io/fastploy/postgres:18@sha256:${"0".repeat(64)}`]),
         ).rejects.toThrow(/freeing space/);
         expect(refused).toEqual([]);
     });
