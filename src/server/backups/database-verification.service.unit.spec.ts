@@ -203,7 +203,8 @@ describe("Test restores of database Backups", () => {
 
     it.each([
         ["MYSQL", "mysql:8.4", ["--skip-log-bin"]],
-        ["MARIADB", "mariadb:11.8", []],
+        // Nothing left is the image's own command.
+        ["MARIADB", "mariadb:11.8", null],
     ])("starts a public %s without the certificate only the deployed one gets", async (appType, image, args) => {
         mocks.dataVolume.mockResolvedValue(null);
         mocks.findDeployment.mockResolvedValue({ id: "deployment-1", postgresMajor: null });
