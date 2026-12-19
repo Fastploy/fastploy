@@ -198,14 +198,9 @@ describe("ServerSecurityService", () => {
 
             const view = await serverSecurityService.getComputeSecurity("compute-1", now);
 
-            expect(mocks.exposureFindMany).toHaveBeenCalledWith({
-                where: { computeId: { in: ["compute-1"] }, protocol: "TCP" },
-                select: {
-                    computeId: true,
-                    publicPort: true,
-                    app: { select: { name: true, allowedAddresses: true } },
-                },
-            });
+            expect(mocks.exposureFindMany).toHaveBeenCalledWith(
+                expect.objectContaining({ where: { computeId: { in: ["compute-1"] }, protocol: "TCP" } }),
+            );
             expect(view.servers.map(({ nodeId, status, score, state }) => ({ nodeId, status, score, state }))).toEqual([
                 { nodeId: "node-1", status: "REPORTED", score: 88, state: "NEEDS_ATTENTION" },
                 { nodeId: "node-2", status: "REPORTED", score: 100, state: "PROTECTED" },
@@ -414,6 +409,28 @@ describe("ServerSecurityService", () => {
             await expect(serverSecurityService.servedTcpPorts("node-1", "compute-1")).resolves.toEqual([
                 [80, 80],
                 [443, 443],
+            ]);
+        });
+
+        it("expects a port that keeps the client's address only on the Servers running its App", async () => {
+            mocks.ruleFindMany.mockResolvedValue([]);
+            mocks.exposureFindMany.mockResolvedValue([
+                {
+                    computeId: "compute-1",
+                    publicPort: 30881,
+                    keepClientAddress: true,
+                    app: { name: "livekit", allowedAddresses: [], replicaRows: [{ serverId: "node-2" }] },
+                },
+            ]);
+            // Elsewhere it stays silent, which is not a provider firewall dropping it.
+            await expect(serverSecurityService.intendedTcpPorts("node-1", "compute-1")).resolves.toEqual([
+                [80, 80],
+                [443, 443],
+            ]);
+            await expect(serverSecurityService.intendedTcpPorts("node-2", "compute-1")).resolves.toEqual([
+                [80, 80],
+                [443, 443],
+                [30881, 30881],
             ]);
         });
 

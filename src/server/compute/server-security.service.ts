@@ -63,7 +63,8 @@ type SecurityContext = {
     automaticSecurityUpdates: boolean;
     restartWindow: string | null;
     failedKernels: ReadonlyMap<string, string>;
-    exposures: { port: number; appName: string }[];
+    /** `servers` is the Servers it answers on, when it keeps the client's address; every Server otherwise. */
+    exposures: { port: number; appName: string; servers: string[] | null }[];
     /** Web traffic is open only to Cloudflare, so the outside scan finding it closed is expected. */
     cloudflareOnly: boolean;
     openRules: { nodeId: string | null; portStart: number; portEnd: number; description: string }[];
@@ -218,7 +219,17 @@ async function securityContexts(computeIds: string[]) {
             select: {
                 computeId: true,
                 publicPort: true,
-                app: { select: { name: true, allowedAddresses: true } },
+                keepClientAddress: true,
+                app: {
+                    select: {
+                        name: true,
+                        allowedAddresses: true,
+                        replicaRows: {
+                            where: { role: "APP", ready: true, desiredState: "RUN" },
+                            select: { serverId: true },
+                        },
+                    },
+                },
             },
         }),
         dataAccess.client.computeFirewallRule.findMany({
@@ -264,7 +275,11 @@ async function securityContexts(computeIds: string[]) {
             failedKernels: failedKernels(computeId),
             exposures: exposures
                 .filter((exposure) => exposure.computeId === computeId && !restricted.has(exposure.publicPort))
-                .map(({ publicPort, app }) => ({ port: publicPort, appName: app.name })),
+                .map(({ publicPort, keepClientAddress, app }) => ({
+                    port: publicPort,
+                    appName: app.name,
+                    servers: keepClientAddress ? app.replicaRows.map(({ serverId }) => serverId) : null,
+                })),
             openRules: rules.filter((rule) => rule.computeId === computeId),
             databasePorts: publicDatabasePorts(
                 databases.filter((database) => database.environment.computeId === computeId),
@@ -359,7 +374,10 @@ function openPortPurposes(nodeId: string, context: SecurityContext): PortPurpose
     return [
         ...(context.cloudflareOnly ? [] : EXPECTED_PUBLIC_TCP_PORTS.map((port) => single(port, "Web traffic"))),
         ...context.databasePorts.map(({ port, label, databases }) => single(port, `${label}: ${databases.join(", ")}`)),
-        ...context.exposures.map(({ port, appName }) => single(port, `${appName} · App public port`)),
+        // One that keeps the client's address answers only where a replica runs: elsewhere it stays silent.
+        ...context.exposures
+            .filter(({ servers }) => !servers || servers.includes(nodeId))
+            .map(({ port, appName }) => single(port, `${appName} · App public port`)),
         ...rules
             .filter((rule) => rule.nodeId === null || rule.nodeId === nodeId)
             .map(
