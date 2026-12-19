@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.90.10](https://github.com/Fastploy/fastploy/compare/v0.90.9...v0.90.10) (2026-12-19)
+
+### Bug Fixes
+
+* **postgres:** an upgrade waits out the registry's cleanup instead of failing ([#185](https://github.com/Fastploy/fastploy/issues/185)) ([e0ad53d](https://github.com/Fastploy/fastploy/commit/e0ad53dacb7fe541da89c202c66b1e548c2bc105))
+
 ## [0.90.9](https://github.com/Fastploy/fastploy/compare/v0.90.8...v0.90.9) (2026-12-19)
 
 ### Bug Fixes
