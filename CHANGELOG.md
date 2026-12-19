@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.90.9](https://github.com/Fastploy/fastploy/compare/v0.90.8...v0.90.9) (2026-12-19)
+
+### Bug Fixes
+
+* **canvas:** stage services until Deploy, name new Projects, simple database versions and backups ([#184](https://github.com/Fastploy/fastploy/issues/184)) ([15b26c6](https://github.com/Fastploy/fastploy/commit/15b26c6eff30b87c9b1af395a7e49b0898c57766))
+
 ## [0.90.8](https://github.com/Fastploy/fastploy/compare/v0.90.7...v0.90.8) (2026-12-19)
 
 ### Bug Fixes
