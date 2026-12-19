@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.90.8](https://github.com/Fastploy/fastploy/compare/v0.90.7...v0.90.8) (2026-12-19)
+
+### Bug Fixes
+
+* **backups:** the daily sweep removes a deleted Compute's registry ([#181](https://github.com/Fastploy/fastploy/issues/181)) ([d5eb01e](https://github.com/Fastploy/fastploy/commit/d5eb01e4c0fe2acb525ad8b2279fe18e32e4b38b))
+* **deploy:** prune the WAL archive by R2's upload time ([#182](https://github.com/Fastploy/fastploy/issues/182)) ([7a6cfd9](https://github.com/Fastploy/fastploy/commit/7a6cfd9e2586c7c09ecf48d0256c047df6456aef))
+* **compute:** the Remove Compute dialog says when kept Backups block removal ([#183](https://github.com/Fastploy/fastploy/issues/183)) ([32c1308](https://github.com/Fastploy/fastploy/commit/32c130814f172da4c6fc90729458746f2aac6276))
+
 ## [0.90.7](https://github.com/Fastploy/fastploy/compare/v0.90.6...v0.90.7) (2026-12-19)
 
 ### Bug Fixes
