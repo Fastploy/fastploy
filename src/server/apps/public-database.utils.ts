@@ -83,10 +83,14 @@ function reloadTlsCommand(appType: string, directory: string): string[] {
 }
 
 /** The workloads document fills in the certificate for each Server. */
-/** A copy of the database that gets no certificate must not point at one. */
+/**
+ * A copy of the database that gets no certificate must not point at one. Nothing left means the image's own command,
+ * as before `ownTlsSpec`: an empty list would replace it with nothing.
+ */
 export function withoutOwnTls(appType: string, args: RuntimeSpec["args"]): RuntimeSpec["args"] {
     const own = new Set(ownTlsArguments(appType, OWN_TLS_DIRECTORY));
-    return args?.filter((argument) => !own.has(argument)) ?? null;
+    const left = args?.filter((argument) => !own.has(argument)) ?? [];
+    return left.length ? left : null;
 }
 
 export function ownTlsSpec(spec: RuntimeSpec, app: { appType: string; publicDomain?: string | null }): RuntimeSpec {
