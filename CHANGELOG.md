@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.90.5](https://github.com/Fastploy/fastploy/compare/v0.90.4...v0.90.5) (2026-12-19)
+
+### Bug Fixes
+
+* **compute:** a generation 1 Compute joins the runtime ([#177](https://github.com/Fastploy/fastploy/issues/177)) ([94c08a8](https://github.com/Fastploy/fastploy/commit/94c08a83c57b94b062c925a954c35d89ab307a0b))
+
 ## [0.90.4](https://github.com/Fastploy/fastploy/compare/v0.90.3...v0.90.4) (2026-12-18)
 
 ### Bug Fixes
