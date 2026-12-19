@@ -12,12 +12,7 @@ import { appLiveStatusService } from "@/web/lib/services/app-live-status.service
 import { useAppStatus, useConfirmDialog, useDeploymentActivity, useInputDialog } from "@/web/lib/states/zustand.states";
 import { Toast } from "@/web/lib/utils/toast.utils";
 import { entryState } from "../../$projectId/project-deploy-bar.utils";
-import AppActionButtons, {
-    AppContextMenu,
-    AppDangerZone,
-    DELETE_APP_CONSEQUENCE,
-    useAppDeploy,
-} from "./app-action-buttons";
+import AppActionButtons, { AppContextMenu, AppDangerZone, useAppDeploy } from "./app-action-buttons";
 
 const access = vi.hoisted(() => ({ write: true, remove: false }));
 vi.mock("@/web/lib/utils/toast.utils", () => ({
@@ -379,10 +374,18 @@ describe("App lifecycle controls", () => {
         access.remove = true;
         const database = createTestApp({ appType: "POSTGRES", name: "db" });
         render(<AppDangerZone app={database} />, { wrapper: Providers });
-        expect(screen.getByText(DELETE_APP_CONSEQUENCE)).toBeTruthy();
+        expect(
+            screen.getByText(
+                "Deletes the database at once with its domains, Volumes, backup schedules and Backups. This can't be undone.",
+            ),
+        ).toBeTruthy();
         expect(screen.getByText("Delete db")).toBeTruthy();
         await act(async () => fireEvent.click(screen.getByRole("button", { name: "Delete database" })));
-        expect(useInputDialog.getState().data).toMatchObject({ title: "Delete db?", confirmationValue: "db" });
+        expect(useInputDialog.getState().data).toMatchObject({
+            title: "Delete db?",
+            okButton: "Delete database",
+            confirmationValue: "db",
+        });
         await act(async () => useInputDialog.getState().closeDialog("dbx"));
         expect(callsTo(appContracts.deleteApp)).toHaveLength(0);
         await act(async () => fireEvent.click(screen.getByRole("button", { name: "Delete database" })));

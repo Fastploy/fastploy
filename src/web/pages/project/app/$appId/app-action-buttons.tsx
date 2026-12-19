@@ -189,18 +189,25 @@ function useDeployState(app: AppExtendedModel) {
     return data;
 }
 
-export const DELETE_APP_CONSEQUENCE =
-    "Deletes the App at once with its domains, Volumes, backup schedules and Backups. This can't be undone.";
+/** A database is deleted as one, in its own words. */
+function deleteWords({ appType }: Pick<AppExtendedModel, "appType">) {
+    const what = appType === "APP" ? "App" : "database";
+    return {
+        action: `Delete ${what}`,
+        consequence: `Deletes the ${what} at once with its domains, Volumes, backup schedules and Backups. This can't be undone.`,
+    };
+}
 
 /** Deleting an App can take its data with it, so it always asks for the App's name. */
 function useConfirmDelete() {
     const openInputDialog = useInputDialog((state) => state.openInputDialog);
     return async (app: AppExtendedModel) => {
         const retry = app.deletionStatus === "FAILED";
+        const words = deleteWords(app);
         const typed = await openInputDialog({
             title: retry ? `Retry deleting ${app.name}?` : `Delete ${app.name}?`,
-            description: DELETE_APP_CONSEQUENCE,
-            okButton: retry ? "Retry deletion" : "Delete App",
+            description: words.consequence,
+            okButton: retry ? "Retry deletion" : words.action,
             destructive: true,
             fieldName: `Enter ${app.name} to confirm`,
             placeholder: app.name,
@@ -491,7 +498,7 @@ export function AppDangerZone({ app, managedBy }: { app: AppExtendedModel; manag
             <div className="stack-2 min-w-0 flex-1">
                 <span>Delete {app.name}</span>
                 <span>
-                    {managedBy ? `Remove it from fastploy.yaml in ${managedBy} first.` : DELETE_APP_CONSEQUENCE}
+                    {managedBy ? `Remove it from fastploy.yaml in ${managedBy} first.` : deleteWords(app).consequence}
                 </span>
             </div>
             <Button
@@ -502,7 +509,7 @@ export function AppDangerZone({ app, managedBy }: { app: AppExtendedModel; manag
                 disabled={!actions.canDelete || Boolean(managedBy)}
                 onClick={() => void actions.remove()}
             >
-                <Trash /> {app.appType === "APP" ? "Delete App" : "Delete database"}
+                <Trash /> {deleteWords(app).action}
             </Button>
         </div>
     );

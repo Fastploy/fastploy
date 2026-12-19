@@ -196,10 +196,18 @@ describe("mirror", () => {
 
     it("copies nothing while the registry collects, or once another process may hold the copy", async () => {
         mocks.collecting.mockResolvedValueOnce(true);
+        mocks.has.mockResolvedValueOnce(false);
         await expect(registryService.mirror("compute-1", images, "fastploy/postgres")).rejects.toThrow("freeing space");
+        mocks.has.mockClear();
         mocks.whileCopying.mockImplementation((_computeId, copy) => copy(AbortSignal.abort(new Error("lock lost"))));
         await expect(registryService.mirror("compute-1", images, "fastploy/postgres")).rejects.toThrow("lock lost");
         expect(mocks.has).not.toHaveBeenCalled();
+    });
+
+    it("needs no copy while the registry collects when it holds every image already", async () => {
+        mocks.collecting.mockResolvedValueOnce(true);
+        await registryService.mirror("compute-1", images, "fastploy/postgres");
+        expect(mocks.has).toHaveBeenCalledExactlyOnceWith("fastploy/postgres", "manifests", `sha256-${"a".repeat(64)}`);
     });
 });
 
