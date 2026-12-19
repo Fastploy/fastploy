@@ -8,6 +8,7 @@ import appService from "../apps/app.service";
 import { AppTemplateUtils, throwawayDatabaseVariables } from "../apps/app-template.utils";
 import { managedPostgresSpec } from "../apps/managed-postgres.utils";
 import { isManagedPostgresImage } from "../apps/postgres-images";
+import { withoutOwnTls } from "../apps/public-database.utils";
 import { deliveredVariables } from "../deployments/deployment-variables.utils";
 import type { RuntimeSpec } from "../runtime/runtime-spec.utils";
 import { deploymentSealedBundle } from "../runtime/sealed-bundle.utils";
@@ -143,9 +144,11 @@ class DatabaseVerificationService implements TestRestoreKind {
     }
 }
 
-/** MySQL's binary log would hold every row a second time. */
-const throwawayArgs = (appType: string, args: RuntimeSpec["args"]) =>
-    appType === "MYSQL" ? [...(args ?? []), "--skip-log-bin"] : args;
+/** The throwaway copy gets no certificate, and MySQL's binary log would hold every row a second time. */
+function throwawayArgs(appType: string, args: RuntimeSpec["args"]): RuntimeSpec["args"] {
+    const own = withoutOwnTls(appType, args);
+    return appType === "MYSQL" ? [...(own ?? []), "--skip-log-bin"] : own;
+}
 
 const databaseVerificationService = new DatabaseVerificationService();
 export default databaseVerificationService;
