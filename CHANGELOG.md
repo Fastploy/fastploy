@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.90.6](https://github.com/Fastploy/fastploy/compare/v0.90.5...v0.90.6) (2026-12-19)
+
+### Bug Fixes
+
+* **backups:** test restores of public MySQL and MariaDB start without the certificate they don't get ([#178](https://github.com/Fastploy/fastploy/issues/178)) ([a1989fa](https://github.com/Fastploy/fastploy/commit/a1989faf1f96fb4676dd1c207c72a02ef297bbd3))
+
 ## [0.90.5](https://github.com/Fastploy/fastploy/compare/v0.90.4...v0.90.5) (2026-12-19)
 
 ### Bug Fixes
