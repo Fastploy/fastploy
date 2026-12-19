@@ -61,7 +61,6 @@ describe("Projects page", () => {
             projects: [project("p1", "Shop")],
             computes: [{ id: "c1", name: "Main" }],
         });
-        api.answer(appContracts.getNewProjectMenu, { githubInstallations: [], templates: [] });
         const routing = createTestRouter("/projects");
         render(
             <routing.wrapper>
@@ -101,19 +100,9 @@ describe("Projects page", () => {
     }, 10_000);
 
     it("opens New Project from the URL, even with no Projects yet, and clears the URL on close", async () => {
-        vi.stubGlobal(
-            "ResizeObserver",
-            class {
-                observe() {}
-                unobserve() {}
-                disconnect() {}
-            },
-        );
-        Element.prototype.scrollIntoView = vi.fn();
         const api = createTestApi();
         api.answer(appContracts.getMe, testMe());
         api.answer(appContracts.listProjects, { projects: [], computes: [{ id: "c1", name: "Main" }] });
-        api.answer(appContracts.getNewProjectMenu, { githubInstallations: [], templates: [] });
         const routing = createTestRouter("/projects?new=project&tab=x");
         render(
             <routing.wrapper>
@@ -124,99 +113,8 @@ describe("Projects page", () => {
                 </api.wrapper>
             </routing.wrapper>,
         );
-        const menu = await screen.findByRole("dialog", { name: "New Project" });
-        fireEvent.keyDown(menu, { key: "Escape" });
+        const dialog = await screen.findByRole("dialog", { name: "New Project" });
+        fireEvent.keyDown(dialog, { key: "Escape" });
         await waitFor(() => expect(routing.path()).toBe("/projects?tab=x"));
-    });
-
-    it("reads what New Project offers only once it opens, and says so in the menu when that fails", async () => {
-        vi.stubGlobal(
-            "ResizeObserver",
-            class {
-                observe() {}
-                unobserve() {}
-                disconnect() {}
-            },
-        );
-        Element.prototype.scrollIntoView = vi.fn();
-        const api = createTestApi();
-        api.answer(appContracts.getMe, testMe());
-        api.answer(appContracts.listProjects, {
-            projects: [project("p1", "Shop")],
-            computes: [{ id: "c1", name: "Main" }],
-        });
-        api.answer(appContracts.getNewProjectMenu, new ApiProblem(400, { detail: "GitHub did not answer." }));
-        const routing = createTestRouter("/projects");
-        render(
-            <routing.wrapper>
-                <api.wrapper>
-                    <TooltipProvider>
-                        <ProjectsPage />
-                    </TooltipProvider>
-                </api.wrapper>
-            </routing.wrapper>,
-        );
-        const newProject = await screen.findByRole("button", { name: "New Project" });
-        expect(api.calls.filter(({ contract }) => contract === appContracts.getNewProjectMenu)).toHaveLength(0);
-        fireEvent.click(newProject);
-        expect((await screen.findByRole("alert")).textContent).toContain("GitHub did not answer.");
-        expect(screen.getByRole("option", { name: /Empty App/ })).toBeTruthy();
-    });
-
-    it("keeps New Project open while the first Project appears, and removes that Project when its App fails", async () => {
-        vi.stubGlobal(
-            "ResizeObserver",
-            class {
-                observe() {}
-                unobserve() {}
-                disconnect() {}
-            },
-        );
-        Element.prototype.scrollIntoView = vi.fn();
-        const api = createTestApi();
-        api.answer(appContracts.getMe, testMe());
-        let created = false;
-        // The App fails only once the list was read again with the Project in it, as the live update does.
-        const { promise: listedAgain, resolve: listed } = Promise.withResolvers<void>();
-        api.answer(appContracts.listProjects, () => {
-            if (created) listed();
-            return { projects: created ? [project("p1", "New Project")] : [], computes: [{ id: "c1", name: "Main" }] };
-        });
-        api.answer(appContracts.getNewProjectMenu, { githubInstallations: [], templates: [] });
-        api.answer(appContracts.createProject, () => {
-            created = true;
-            return { id: "p1", name: "New Project", environmentId: "e1" };
-        });
-        api.answer(appContracts.createAppFromQuickSource, async () => {
-            await listedAgain;
-            return new ApiProblem(400, { detail: "The Compute is full." });
-        });
-        api.answer(appContracts.discardNewProject, () => {
-            created = false;
-            return undefined;
-        });
-        const routing = createTestRouter("/projects");
-        render(
-            <routing.wrapper>
-                <api.wrapper>
-                    <TooltipProvider>
-                        <ProjectsPage />
-                    </TooltipProvider>
-                </api.wrapper>
-            </routing.wrapper>,
-        );
-        expect(await screen.findByText("No Projects yet")).toBeTruthy();
-        fireEvent.click(screen.getAllByRole("button", { name: "New Project" })[0] as HTMLElement);
-        await act(async () => fireEvent.click(await screen.findByRole("option", { name: /Empty App/ })));
-
-        const sent = (contract: object) => api.calls.filter((call) => call.contract === contract);
-        await waitFor(() => expect(sent(appContracts.discardNewProject)).toHaveLength(1));
-        expect(sent(appContracts.discardNewProject)[0]?.body).toEqual({ projectId: "p1" });
-        expect(screen.getByRole("dialog", { name: "New Project" })).toBeTruthy();
-        expect(screen.getByRole("option", { name: /Empty App/ })).toBeTruthy();
-
-        // Trying again starts afresh: a Project of its own, not the one removed.
-        await act(async () => fireEvent.click(screen.getByRole("option", { name: /Empty App/ })));
-        await waitFor(() => expect(sent(appContracts.createProject)).toHaveLength(2));
     });
 });

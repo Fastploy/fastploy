@@ -17,7 +17,6 @@ export function projectsFixtures(ids: OrganizationIds) {
     const app = { params: { appId: ids.appId } };
     return {
         listProjects: {},
-        getNewProjectMenu: {},
         getProjectCanvas: project,
         listGitHubRepositories: { query: { installationId: INSTALLATION, projectId: ids.projectId } },
         listGitHubBranches: { query: { ...repository, projectId: ids.projectId } },
@@ -30,7 +29,6 @@ export function projectsFixtures(ids: OrganizationIds) {
         deployProjectChanges: { ...project, body: { environmentId: ids.environmentId, appIds: [ids.appId] } },
         discardStagedChanges: { ...app, body: {} },
         createProject: { body: { name: "Shop" } },
-        discardNewProject: { body: { projectId: ids.projectId } },
         renameProject: { body: { projectId: ids.projectId, name: "Shop" } },
         deleteProject: { ...project, query: { confirmationName: "Shop" } },
     } satisfies Record<keyof typeof projectsContracts, Fixture> as Record<string, Fixture>;

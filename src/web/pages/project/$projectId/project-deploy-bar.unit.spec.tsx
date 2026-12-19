@@ -297,6 +297,29 @@ describe("Project deploy bar", () => {
         expect(mocks.deploy).toHaveBeenCalledWith("project", "env", ["web"]);
     });
 
+    it("lists every service added to the canvas and deploys them with one Deploy, but not an App without a source", async () => {
+        mocks.deploy.mockResolvedValue({
+            status: "success",
+            data: [
+                { appId: "db", name: "PostgreSQL", deploymentId: "d1" },
+                { appId: "web", name: "web", deploymentId: "d2" },
+            ],
+        });
+        renderBar([
+            { appId: "db", name: "PostgreSQL", changes: ["New App"], isNew: true },
+            { appId: "web", name: "web", changes: ["New App"], isNew: true },
+            { appId: "empty", name: "New App", changes: [], isNew: true, problem: "Choose a source first." },
+        ]);
+        openChangesMenu();
+        expect(screen.getByRole("menuitem", { name: "PostgreSQLNew App" })).toBeTruthy();
+        expect(screen.getByRole("menuitem", { name: "webNew App" })).toBeTruthy();
+        expect(screen.getByRole("menuitem", { name: "New AppChoose a source first." })).toBeTruthy();
+        fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+
+        await act(async () => fireEvent.click(screen.getByRole("button", { name: "Deploy 3 Apps" })));
+        expect(mocks.deploy).toHaveBeenCalledWith("project", "env", ["db", "web"]);
+    });
+
     it("discards every deployed App's changes from the menu, after asking", async () => {
         const confirm = vi.fn().mockResolvedValue(true);
         useConfirmDialog.setState({ openConfirmDialog: confirm });

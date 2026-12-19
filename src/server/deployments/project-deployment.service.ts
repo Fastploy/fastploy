@@ -9,12 +9,15 @@ import { type DeploymentOrigin, FAILED_DEPLOY_CHANGE, keepsRunningCommit } from 
 import { ServiceException } from "@/shared/model/service.exception.model";
 import { ZEELI_VAULT_PENDING_CHANGE } from "@/shared/model/zeeli-vault.model";
 import { mapConcurrent } from "@/shared/utils/concurrency.utils";
+import { isConfiguredSource } from "@/shared/utils/git-source.utils";
 import dataAccess from "../adapters/db.client";
 import appService from "../apps/app.service";
 import stackService from "../stacks/stack.service";
 import appDeploymentService, { decodeComparableSnapshot } from "./app-deployment.service";
 
 const DEPLOY_CONCURRENCY = 4;
+/** Why an App added without a source can't deploy, as its own Deploy button says. */
+const NO_SOURCE = "Choose a source first.";
 type ProjectDeploymentResult = { appId?: string; name: string; deploymentId?: string; error?: string };
 type DeployableApp = {
     id: string;
@@ -56,6 +59,8 @@ class ProjectDeploymentService {
             if (problem) return [{ appId: app.id, name: app.name, changes: [], isNew: !previous, problem }];
             const current = currentById.get(app.id);
             if (!current) return [];
+            if (!isConfiguredSource(current))
+                return [{ appId: app.id, name: app.name, changes: [], isNew: !previous, problem: NO_SOURCE }];
             const before = previous ? decodeComparableSnapshot(previous.encryptedApp) : undefined;
             const changes = appPendingChanges(current, before);
             if (zeeliVaultValuesChanged(app.vaultDigest, previous)) changes.push(ZEELI_VAULT_PENDING_CHANGE);

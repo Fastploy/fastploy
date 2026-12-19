@@ -49,7 +49,6 @@ import {
     getStackSetupSource,
     stackSetupReducer,
 } from "./stack-setup-state";
-import { useDeployStack } from "./use-deploy-stack";
 
 const starterCompose = `services:
   web:
@@ -316,7 +315,10 @@ function usePublicServices(analysis: StackAnalysis | undefined) {
 
 type PublicUrls = ReturnType<typeof usePublicServices>;
 
-/** Imports the draft and opens its first App; the button waits while the import runs. */
+/**
+ * Imports the draft and opens its first App; the button waits while the import runs. The Apps wait on the canvas
+ * until the deploy bar deploys them.
+ */
 function useComposeImport(
     props: StackSetupProps,
     stackName: string,
@@ -326,7 +328,6 @@ function useComposeImport(
     const navigate = useNavigate();
     const [importId] = useState(() => crypto.randomUUID());
     const importStack = useApiMutation(appContracts.importCompose, { problems: "caller" });
-    const deploy = useDeployStack();
     const { projectId, environmentId, onImported } = props;
     const saving = importStack.isPending;
     const save = async (source: SaveStackDraftInput["source"]) => {
@@ -335,7 +336,6 @@ function useComposeImport(
             () => importStack.mutateAsync({ params: { projectId }, body: { draft, importId, publicServices } }),
             "Apps imported",
             "Importing Compose…",
-            { action: ({ stackId }) => ({ label: "Deploy", onClick: () => void deploy(stackId) }) },
         );
         if (!imported) return;
         // A service that could not get its domain is named, as the import's own message did.

@@ -133,11 +133,18 @@ describe("Zeeli Vault change detection", () => {
         const create = async (name: string, data: Record<string, unknown> = {}) =>
             (
                 await db.app.create({
-                    data: { name, projectId: project.id, environmentId, sourceType: "CONTAINER", ...data },
+                    data: {
+                        name,
+                        projectId: project.id,
+                        environmentId,
+                        sourceType: "CONTAINER",
+                        containerImageSource: `${name}:1`,
+                        ...data,
+                    },
                 })
             ).id;
         apps = {
-            web: await create("web", { containerImageSource: "web:1" }),
+            web: await create("web"),
             worker: await create("worker", { vaultSelection: "SELECTED", vaultKeys: ["B"] }),
             cache: await create("cache", { vaultSelection: "SELECTED", vaultKeys: ["C"] }),
             fresh: await create("fresh"),

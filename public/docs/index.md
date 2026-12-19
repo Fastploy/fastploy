@@ -6,7 +6,7 @@ Use Fastploy Cloud at [app.fastploy.com](https://app.fastploy.com), where Fastpl
 
 ## Three ways to deploy
 
-- **The dashboard.** Choose New Project on the Projects page, or New in a Project, and search for a GitHub repository, a container image or a database, then choose Deploy; the first one creates its Project. See [Add services in the dashboard](dashboard.md). Private images pull with a Registry connection; see [Private images](registries.md).
+- **The dashboard.** Choose New Project on the Projects page and name it, then add GitHub repositories, container images and databases with New on its canvas, and press Deploy once for all of them. See [Add services in the dashboard](dashboard.md). Private images pull with a Registry connection; see [Private images](registries.md).
 - **fastploy.yaml.** Declare the whole application in its repository: web services, workers, databases, domains, Volumes, cron jobs, backups, and the variables each service needs. Every push plans the change, and Fastploy applies it through the same rules as the dashboard. See [fastploy.yaml](fastploy-yaml.md). When CI builds your images, Fastploy deploys the image it pushed; see [Deploy images from CI](deploy-images-from-ci.md).
 - **The CLI, for people and coding agents.** `fastploy deploy` plans, applies and waits until every service runs, then prints each address. An agent can do the whole job and ask you only to log in, confirm changes and enter secrets. See [AI agents](agents.md).
 

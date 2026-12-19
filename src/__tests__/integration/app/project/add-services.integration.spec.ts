@@ -53,6 +53,7 @@ import {
 import appService from "@/server/apps/app.service";
 import appVariablesService from "@/server/apps/app-variables.service";
 import deploymentService from "@/server/deployments/deployment.service";
+import { originOf } from "@/server/deployments/deployment-origin.utils";
 import { deliveredVariables } from "@/server/deployments/deployment-variables.utils";
 import imagePullService from "@/server/deployments/image-pull.service";
 import projectDeploymentService from "@/server/deployments/project-deployment.service";
@@ -65,16 +66,11 @@ const SECRET_NAME = /(PASSWORD|SECRET|TOKEN|_KEY)$/;
 
 /** The New menu's domains, as the signed-in owner calls them. */
 const api = appApiAs(() => auth.session);
-const createAppFromTemplate = async (
-    projectId: string,
-    environmentId: string,
-    templateName: string,
-    deploy = false,
-) => {
+const createAppFromTemplate = async (projectId: string, environmentId: string, templateName: string) => {
     const result = await api.call(
         api.client.call(appContracts.createAppsFromTemplate, {
             params: { projectId },
-            body: { environmentId, templateName, deploy },
+            body: { environmentId, templateName },
         }),
     );
     return { ...result, data: result.data?.appIds, message: result.data?.message ?? result.message };
@@ -159,7 +155,25 @@ describe("adding services to an Environment", () => {
             orderBy: { createdAt: "asc" },
         });
 
-    /** A database as the New menu's setup step adds it, with the version and size chosen there. */
+    /**
+     * Deploys Apps as the deploy bar's Deploy does, with the Compute's rollout and the registry's pin left out, and
+     * answers each start.
+     */
+    async function deployFromBar(appIds: string[]) {
+        const pin = vi
+            .spyOn(imagePullService, "pin")
+            .mockImplementation(async (_id, app) => app.containerImageSource ?? "");
+        const rollout = vi.spyOn(deploymentService, "createDeployment").mockResolvedValue(undefined as never);
+        try {
+            const origin = await originOf({ type: "session", session: auth.session as UserSession }, "deploy");
+            return await projectDeploymentService.deploy(organizationId, projectId, environmentId, appIds, origin);
+        } finally {
+            pin.mockRestore();
+            rollout.mockRestore();
+        }
+    }
+
+    /** A database as the New menu's version step adds it, with the version and size chosen there. */
     const createDatabase = (body: Omit<TemplateBody, "environmentId">) =>
         api.call(
             api.client.call(appContracts.createAppsFromTemplate, {
@@ -219,51 +233,33 @@ describe("adding services to an Environment", () => {
         },
     );
 
-    it("deploys a database as it is added when asked", async () => {
-        // Its registry resolves Redis's pinned image, and the Compute, which has no Server here, takes the rollout.
-        const pin = vi
-            .spyOn(imagePullService, "pin")
-            .mockImplementation(async (_id, app) => app.containerImageSource ?? "");
-        const rollout = vi.spyOn(deploymentService, "createDeployment").mockResolvedValue(undefined as never);
-        const result = await createAppFromTemplate(projectId, environmentId, "Redis", true);
-        pin.mockRestore();
-        rollout.mockRestore();
-        expect(result).toMatchObject({ status: "success", message: "Redis added and deploying" });
+    it("adds a database without deploying it, so it waits in the deploy bar with the rest", async () => {
+        const result = await createAppFromTemplate(projectId, environmentId, "Redis");
+        expect(result).toMatchObject({ status: "success", message: "Redis added" });
         const [database] = await apps();
-        const deployments = await ctx.getDataAccess().client.appDeployment.findMany({
-            where: { appId: database.id },
-            select: { trigger: true, status: true },
-        });
-        expect(deployments).toEqual([{ trigger: "deploy", status: "DEPLOYING" }]);
+        const db = ctx.getDataAccess().client;
+        expect(await db.appDeployment.count({ where: { appId: database.id } })).toBe(0);
+        expect(await projectDeploymentService.getPending(organizationId, environmentId, [database.id])).toEqual([
+            expect.objectContaining({ appId: database.id, changes: ["New App"], isNew: true }),
+        ]);
     });
 
     it.each(allTemplates.map(({ name }) => name))(
-        "leaves nothing to deploy once %s is added and deploying",
+        "leaves nothing to deploy once %s is added and deployed from the deploy bar",
         async (name) => {
-            const pin = vi
-                .spyOn(imagePullService, "pin")
-                .mockImplementation(async (_id, app) => app.containerImageSource ?? "");
-            const rollout = vi.spyOn(deploymentService, "createDeployment").mockResolvedValue(undefined as never);
-            const result = await createAppFromTemplate(projectId, environmentId, name, true);
-            pin.mockRestore();
-            rollout.mockRestore();
+            const result = await createAppFromTemplate(projectId, environmentId, name);
             expect(result.status, result.message).toBe("success");
-            const organizationId = auth.session?.organizationId ?? "";
             const appIds = result.data as string[];
+            const started = await deployFromBar(appIds);
+            expect(started.filter(({ error }) => error)).toEqual([]);
             expect(await projectDeploymentService.getPending(organizationId, environmentId, appIds)).toEqual([]);
         },
     );
 
     it("leaves nothing to deploy once a variable is deleted and added back with its value", async () => {
-        const pin = vi
-            .spyOn(imagePullService, "pin")
-            .mockImplementation(async (_id, app) => app.containerImageSource ?? "");
-        const rollout = vi.spyOn(deploymentService, "createDeployment").mockResolvedValue(undefined as never);
-        const result = await createAppFromTemplate(projectId, environmentId, "PostgreSQL", true);
-        pin.mockRestore();
-        rollout.mockRestore();
+        const result = await createAppFromTemplate(projectId, environmentId, "PostgreSQL");
         const [appId = ""] = result.data as string[];
-        const organizationId = auth.session?.organizationId ?? "";
+        await deployFromBar([appId]);
         const stored = await ctx.getDataAccess().client.app.findUniqueOrThrow({ where: { id: appId } });
         const [[name, value] = ["", ""], ...rest] = Object.entries(EnvVarUtils.decrypt(stored.encryptedVariables));
         expect(rest.length).toBeGreaterThan(0);
@@ -485,9 +481,21 @@ describe("adding services to an Environment", () => {
         await expect(createAppFromQuickSource(projectId, environmentId, { kind: "empty" })).resolves.toMatchObject({
             status: "success",
         });
-        expect((await apps()).map(({ name, domains }) => [name, domains.length])).toEqual([
+        const added = await apps();
+        expect(added.map(({ name, domains }) => [name, domains.length])).toEqual([
             ["web", 1],
             ["New App", 0],
+        ]);
+        // Both wait in the deploy bar; the one without a source says why it can't deploy yet.
+        const pending = await projectDeploymentService.getPending(
+            organizationId,
+            environmentId,
+            added.map(({ id }) => id),
+        );
+        const rows = pending.map(({ name, isNew, problem }) => [name, isNew, problem]);
+        expect(rows.sort()).toEqual([
+            ["New App", true, "Choose a source first."],
+            ["web", true, undefined],
         ]);
     });
 
@@ -546,11 +554,11 @@ describe("adding services to an Environment", () => {
         expect(draft.status).not.toBe("INVALID");
     });
 
-    describe("a first App in a new Project", () => {
+    describe("a new Project", () => {
         const createProject = (body: { name: string; computeId?: string }) =>
             api.call(api.client.call(appContracts.createProject, { body }));
 
-        it("lists repositories without a Project, then makes the Project on the only Compute, numbering a name that is taken", async () => {
+        it("makes an empty Project with the name given on the only Compute, numbering a name that is taken", async () => {
             const source = repository("Shop Project");
             const listed = await listProjectGitHubRepositories(undefined, installationId);
             expect(listed.data?.map(({ name }) => name)).toEqual(["Shop Project"]);
@@ -610,24 +618,6 @@ describe("adding services to an Environment", () => {
                 api.client.call(appContracts.listGitHubRepositories, { query: { installationId } }),
             ).rejects.toMatchObject(refused);
             await expect(branches()).rejects.toMatchObject(refused);
-        });
-
-        it("removes a Project made for an App that could not be added, and only while it is empty", async () => {
-            const db = ctx.getDataAccess().client;
-            const discard = (id: string) =>
-                api.call(api.client.call(appContracts.discardNewProject, { body: { projectId: id } }));
-            const made = await createProject({ name: "web" });
-            await expect(discard(made.data?.id ?? "")).resolves.toMatchObject({ status: "success" });
-            expect(await db.project.count({ where: { id: made.data?.id } })).toBe(0);
-            // Its name is free again.
-            await expect(createProject({ name: "web" })).resolves.toMatchObject({ data: { name: "web" } });
-
-            await createAppFromQuickSource(projectId, environmentId, { kind: "empty" });
-            await expect(discard(projectId)).resolves.toMatchObject({
-                status: "error",
-                message: "The Project has Apps; delete it from its menu.",
-            });
-            expect(await db.project.count({ where: { id: projectId } })).toBe(1);
         });
 
         it("takes the name of a Project being deleted", async () => {

@@ -101,7 +101,6 @@ beforeEach(() => {
         projects: [],
         computes: [{ id: "c1", name: "Main" }],
     });
-    api.answer(appContracts.getNewProjectMenu, { githubInstallations: [], templates: [] });
     reducedMotion = false;
     vi.stubGlobal(
         "matchMedia",

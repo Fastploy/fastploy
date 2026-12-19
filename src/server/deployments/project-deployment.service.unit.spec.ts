@@ -223,11 +223,14 @@ function storedDeployments(rows: DeploymentRow[]) {
     });
 }
 
+/** An App's snapshot as `getPending` compares it, with an image to deploy. */
+const snapshot = (id: string) => ({ id, sourceType: "CONTAINER", containerImageSource: "nginx:1.29" });
+
 describe("ProjectDeploymentService.getPending", () => {
     beforeEach(() => {
         vi.clearAllMocks();
         mocks.snapshots.mockImplementation(async (_environmentId: string, ids: string[]) => ({
-            snapshots: ids.map((id) => ({ id })),
+            snapshots: ids.map(snapshot),
             problems: new Map(),
         }));
         mocks.decode.mockImplementation((encrypted: string) => ({ encrypted }));
@@ -256,8 +259,8 @@ describe("ProjectDeploymentService.getPending", () => {
             { appId: "web", name: "Web", changes: ["Image"], isNew: false, needsBuild: false },
             { appId: "new", name: "New", changes: ["Image"], isNew: true, needsBuild: false },
         ]);
-        expect(mocks.pendingChanges).toHaveBeenCalledWith({ id: "web" }, { encrypted: "snapshot-web-live" });
-        expect(mocks.pendingChanges).toHaveBeenCalledWith({ id: "new" }, undefined);
+        expect(mocks.pendingChanges).toHaveBeenCalledWith(snapshot("web"), { encrypted: "snapshot-web-live" });
+        expect(mocks.pendingChanges).toHaveBeenCalledWith(snapshot("new"), undefined);
         expect(mocks.snapshots).toHaveBeenCalledExactlyOnceWith("environment-1", ["web", "new", "same"]);
         expect(mocks.findReservations).toHaveBeenCalledOnce();
         expect(mocks.findDeployments).toHaveBeenCalledTimes(3);
@@ -281,7 +284,7 @@ describe("ProjectDeploymentService.getPending", () => {
                 variables: ["DATABASE_URL"],
             },
         ]);
-        expect(mocks.changedVariables).toHaveBeenCalledWith({ id: "web" }, { encrypted: "snapshot-web-live" });
+        expect(mocks.changedVariables).toHaveBeenCalledWith(snapshot("web"), { encrypted: "snapshot-web-live" });
     });
 
     it("lists an App whose snapshot can't be made with its problem, and keeps listing the others", async () => {
@@ -292,7 +295,7 @@ describe("ProjectDeploymentService.getPending", () => {
         mocks.findReservations.mockResolvedValue([]);
         storedDeployments([{ id: "reports-live", appId: "reports", sequence: 1, status: "APPLIED" }]);
         const problem = "olddb.DATABASE_URL can't be read: Configure the database TCP port in App ports.";
-        mocks.snapshots.mockResolvedValue({ snapshots: [{ id: "web" }], problems: new Map([["reports", problem]]) });
+        mocks.snapshots.mockResolvedValue({ snapshots: [snapshot("web")], problems: new Map([["reports", problem]]) });
         mocks.pendingChanges.mockReturnValue(["New App"]);
 
         await expect(
@@ -300,6 +303,28 @@ describe("ProjectDeploymentService.getPending", () => {
         ).resolves.toEqual([
             { appId: "web", name: "Web", changes: ["New App"], isNew: true, needsBuild: false },
             { appId: "reports", name: "Reports", changes: [], isNew: false, problem },
+        ]);
+        expect(mocks.pendingChanges).toHaveBeenCalledOnce();
+    });
+
+    it("lists an App without a source as one that can't deploy yet, without comparing it", async () => {
+        mocks.findApps.mockResolvedValue([
+            { id: "web", name: "Web" },
+            { id: "empty", name: "New App" },
+        ]);
+        mocks.findReservations.mockResolvedValue([]);
+        storedDeployments([]);
+        mocks.snapshots.mockResolvedValue({
+            snapshots: [snapshot("web"), { id: "empty", sourceType: "GIT", gitUrl: null, gitBranch: null }],
+            problems: new Map(),
+        });
+        mocks.pendingChanges.mockReturnValue(["New App"]);
+
+        await expect(
+            projectDeploymentService.getPending("organization-1", "environment-1", ["web", "empty"]),
+        ).resolves.toEqual([
+            { appId: "web", name: "Web", changes: ["New App"], isNew: true, needsBuild: false },
+            { appId: "empty", name: "New App", changes: [], isNew: true, problem: "Choose a source first." },
         ]);
         expect(mocks.pendingChanges).toHaveBeenCalledOnce();
     });
@@ -324,7 +349,7 @@ describe("ProjectDeploymentService.getPending", () => {
             { appId: "web", name: "Web", changes: ["Last deploy failed"], isNew: false, needsBuild: false },
         ]);
         // A rollout under way delivers its configuration like a finished one.
-        expect(mocks.pendingChanges).toHaveBeenCalledWith({ id: "api" }, { encrypted: "snapshot-api-live" });
+        expect(mocks.pendingChanges).toHaveBeenCalledWith(snapshot("api"), { encrypted: "snapshot-api-live" });
     });
 
     it("compares a building Deployment that is still delivering", async () => {
@@ -339,7 +364,7 @@ describe("ProjectDeploymentService.getPending", () => {
         await expect(projectDeploymentService.getPending("organization-1", "environment-1", ["web"])).resolves.toEqual(
             [],
         );
-        expect(mocks.pendingChanges).toHaveBeenCalledWith({ id: "web" }, { encrypted: "snapshot-web-building" });
+        expect(mocks.pendingChanges).toHaveBeenCalledWith(snapshot("web"), { encrypted: "snapshot-web-building" });
     });
 
     it("compares a queued Deployment whose last attempt hit an error it retries after", async () => {
@@ -354,7 +379,7 @@ describe("ProjectDeploymentService.getPending", () => {
         await expect(projectDeploymentService.getPending("organization-1", "environment-1", ["web"])).resolves.toEqual(
             [],
         );
-        expect(mocks.pendingChanges).toHaveBeenCalledWith({ id: "web" }, { encrypted: "snapshot-web-retrying" });
+        expect(mocks.pendingChanges).toHaveBeenCalledWith(snapshot("web"), { encrypted: "snapshot-web-retrying" });
         // The query itself keeps it: an error message on an open Deployment does not take it out.
         const delivered = mocks.findDeployments.mock.calls
             .map(([query]) => query as DeploymentQuery)

@@ -93,16 +93,6 @@ const listProjects = defineContract({
 });
 
 /** Read apart from the Projects, so listing them stays cheap: the template statistics count Deployments. */
-const getNewProjectMenu = defineContract({
-    surface: "app",
-    method: "GET",
-    // Outside /projects, so the many changes that read the Projects again leave it be.
-    path: "/new-project-menu",
-    summary: "What the New menu offers a Project it creates: the GitHub installations and the templates",
-    response: z.object({ githubInstallations: z.array(githubInstallation), templates: z.array(templateOption) }),
-    access: { kind: "organization", role: "admin" },
-});
-
 /** Every Project's list and canvas: a change to one Project's Apps or Environments shows in both. */
 export const projectsKey = () => keys.prefix(listProjects);
 
@@ -210,7 +200,6 @@ const browsesRepositories = {
 
 export const projectsContracts = {
     listProjects,
-    getNewProjectMenu,
     getProjectCanvas,
     listGitHubRepositories: defineContract({
         surface: "app",
@@ -247,7 +236,7 @@ export const projectsContracts = {
         method: "POST",
         path: "/projects/:projectId/apps/from-template",
         summary:
-            "Add a template's Apps with generated credentials, on the version and size chosen or its defaults, deploying them when asked; the last gets a public address",
+            "Add a template's Apps with generated credentials, on the version and size chosen or its defaults, without deploying them; the last gets a public address",
         params: projectParams,
         body: z.object({
             environmentId: z.string().min(1),
@@ -256,7 +245,6 @@ export const projectsContracts = {
             version: z.string().trim().min(1).max(32).optional(),
             /** Without it, the template's own size. */
             size: databaseSizeZodModel.optional(),
-            deploy: z.boolean().default(false),
         }),
         response: z.object({ appIds: z.array(z.string()), message: z.string() }),
         access: createApps,
@@ -266,7 +254,7 @@ export const projectsContracts = {
         surface: "app",
         method: "POST",
         path: "/projects/:projectId/apps/quick-source",
-        summary: "Add an App from a GitHub repository, a container image or nothing yet, deploying it when asked",
+        summary: "Add an App from a GitHub repository, a container image or nothing yet, without deploying it",
         params: projectParams,
         body: z.object({
             environmentId: z.string().min(1),
@@ -278,11 +266,9 @@ export const projectsContracts = {
                     /** Without it, the repository's default branch. */
                     gitBranch: z.string().trim().min(1).max(255).optional(),
                     rootDirectory: rootDirectoryZodModel,
-                    deploy: z.boolean().default(false),
                 }),
                 z.object({
                     kind: z.literal("image"),
-                    deploy: z.boolean().default(false),
                     containerImageSource: z.string().trim().min(1).max(512),
                     /** Without it, the best match pulls it. */
                     containerRegistryConnectionId: z.string().uuid().nullish(),
@@ -368,19 +354,9 @@ export const projectsContracts = {
         method: "POST",
         path: "/projects",
         summary:
-            "Create a Project with its Production Environment, named after what it is created for and numbered when the name is taken; it runs on the Compute named, or the Organization's only one",
-        body: z.object({ name: z.string().trim().min(1), computeId: z.string().optional() }),
+            "Create an empty Project with its Production Environment, numbered when its name is taken; it runs on the Compute named, or the Organization's only one",
+        body: z.object({ name: z.string().trim().min(1, "Name the Project."), computeId: z.string().optional() }),
         response: z.object({ id: z.string(), name: z.string(), environmentId: z.string() }),
-        access: { kind: "organization", role: "admin" },
-        invalidates: () => [projectsKey()],
-    }),
-    discardNewProject: defineContract({
-        surface: "app",
-        method: "POST",
-        path: "/projects/discard",
-        summary: "Remove a Project the New menu created when its first App could not be added; only while it is empty",
-        body: z.object({ projectId: z.string().min(1) }),
-        response: z.undefined(),
         access: { kind: "organization", role: "admin" },
         invalidates: () => [projectsKey()],
     }),

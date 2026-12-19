@@ -6,8 +6,9 @@ import {
     IconTagFilled as Tag,
 } from "@tabler/icons-react";
 import { useId, useState } from "react";
+import type { InputOf } from "@/shared/api/client";
+import type { appContracts } from "@/shared/contracts/app";
 import type { RegistryConnectionChoice } from "@/shared/model/container-registry-connection-edit.model";
-import { imageName } from "@/shared/utils/image-reference.utils";
 import { registryConnectionCovers } from "@/shared/utils/registry-host.utils";
 import { CommandGroup } from "@/web/components/ui/command";
 import { Input } from "@/web/components/ui/input";
@@ -22,10 +23,10 @@ import {
     useRegistryRepositories,
 } from "@/web/pages/settings/integrations/registries/use-image-picker";
 import { LoadingRow, Row } from "./menu-rows";
-import { QuickActions } from "./quick-actions";
-import type { QuickNext } from "./quick-actions.utils";
 
-type QuickCreate = (key: string, input: object, label: string, next?: QuickNext, projectName?: string) => Promise<void>;
+type QuickSource = InputOf<typeof appContracts.createAppFromQuickSource>["body"]["source"];
+/** Adds an App to the canvas from its source; `key` shows its row busy meanwhile, and `label` names it in the toast. */
+export type QuickCreate = (key: string, source: QuickSource, label: string) => Promise<void>;
 type Browse = { connection: RegistryConnectionChoice; repository?: string };
 type Saved = (connection: RegistryConnectionChoice) => void;
 /** Opens the registry dialog; `saved` gets the connection it saved. */
@@ -145,7 +146,7 @@ function AddImage({
     const portId = useId();
     const inspection = useImageInspection(image, connection?.id ?? null);
     const detected = inspection.value?.ports[0];
-    const add = (next: QuickNext) =>
+    const add = () =>
         void quickCreate(
             "image",
             {
@@ -155,8 +156,6 @@ function AddImage({
                 port: Number(port) || detected,
             },
             image,
-            next,
-            imageName(image),
         );
     // A registry that answers "no such image" is sure; a refusal or an outage may be about access.
     const missing = inspection.value?.problem === "not_found";
@@ -169,8 +168,7 @@ function AddImage({
                 mono
                 busy={busy === "image"}
                 disabled={missing}
-                actions={!missing && <QuickActions onVariablesFirst={() => add("variables")} />}
-                onSelect={() => add("deploy")}
+                onSelect={add}
             />
             <div className="space-y-2 px-3 pt-1 pb-3">
                 <ImagePullNote inspection={inspection} />

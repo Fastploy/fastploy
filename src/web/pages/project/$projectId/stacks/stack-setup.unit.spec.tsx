@@ -9,7 +9,6 @@ const mocks = vi.hoisted(() => ({
     toastError: vi.fn(),
     fromMutation: vi.fn(),
     analyze: vi.fn(),
-    deployStack: vi.fn(),
     importCompose: vi.fn(),
     repositories: vi.fn(),
     branches: vi.fn(),
@@ -59,10 +58,10 @@ const api = vi.hoisted(() => {
 });
 vi.mock("@/web/lib/api/api-provider", () => ({ useApiContext: () => api }));
 vi.mock("@/web/lib/api/use-api", () => ({
-    useApiMutation: ({ path }: { path: string }) => ({
+    /** The one change the setup makes: the import. */
+    useApiMutation: () => ({
         isPending: false,
         mutateAsync: async ({ params, body }: Input) => {
-            if (path === "/stacks/:stackId/deploy") return api.answer(mocks.deployStack(params.stackId));
             const imported = (await api.answer(
                 mocks.importCompose({ projectId: params.projectId, ...body.draft }, body.importId, body.publicServices),
             )) as object;
@@ -329,7 +328,7 @@ describe("StackSetup", () => {
         ]);
     });
 
-    it("offers Deploy on the import toast for the new Stack", async () => {
+    it("imports without deploying, so the Apps wait in the deploy bar", async () => {
         mocks.analyze.mockReturnValue(
             success({ spec: { name: "compose", services: [service("web")] }, issues: [], missingVariables: [] }),
         );
@@ -337,14 +336,11 @@ describe("StackSetup", () => {
         renderSetup([], "services: {}");
         await settle();
         await act(async () => fireEvent.click(screen.getByRole("button", { name: "Import 1 App" })));
-        const [, message, , options] = mocks.fromMutation.mock.calls[0];
-        expect(message).toBe("Apps imported");
-        const deploy = options.action({ stackId: "stack-1", appIds: ["web-app"], notes: [] });
-        expect(deploy.label).toBe("Deploy");
-        mocks.deployStack.mockReturnValue({ status: "success" });
-        await act(async () => deploy.onClick());
-        expect(mocks.fromMutation).toHaveBeenLastCalledWith(expect.any(Function), "Deployment started");
-        expect(mocks.deployStack).toHaveBeenCalledWith("stack-1");
+        expect(mocks.fromMutation).toHaveBeenCalledExactlyOnceWith(
+            expect.any(Function),
+            "Apps imported",
+            "Importing Compose…",
+        );
     });
 
     it("shows Compose problems under the editor and says why Import waits", async () => {
