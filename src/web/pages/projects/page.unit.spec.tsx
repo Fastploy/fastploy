@@ -79,7 +79,7 @@ describe("Projects page", () => {
     it("reads the list again while a deletion runs, until the Project is gone", async () => {
         const api = createTestApi();
         api.answer(appContracts.getMe, testMe({ admin: false }));
-        const deleting = { total: 1, deleted: 0, error: null, stopped: false, lastBackupFailed: false };
+        const deleting = { total: 1, deleted: 0, error: null, stopped: false };
         const answers = [[project("p1", "Lab", deleting)], []];
         api.answer(appContracts.listProjects, () => ({
             projects: answers.shift() ?? [],

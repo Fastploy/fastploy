@@ -1,5 +1,4 @@
 const mocks = vi.hoisted(() => ({
-    keptBackups: vi.fn().mockResolvedValue(null),
     authorize: vi.fn(),
     taskFindUnique: vi.fn(),
     taskFindFirst: vi.fn(),
@@ -67,7 +66,6 @@ vi.mock("../adapters/db.client", () => ({
                 deleteMany: mocks.computeDeleteMany,
             },
             environment: { count: mocks.environmentCount },
-            backupPolicy: { findFirst: mocks.keptBackups },
             computeNode: {
                 update: mocks.nodeUpdate,
                 delete: mocks.nodeDelete,
@@ -306,7 +304,6 @@ describe("state-aware Compute removal", () => {
         expect(await computeDecommissionService.getRemovalContext("org", "draft")).toEqual({
             kind: "DRAFT",
             environmentCount: 0,
-            backupsKeptUntil: null,
         });
         await expect(
             computeDecommissionService.requestCompute("org", "draft", "Draft", "CANCEL_SETUP", false),
@@ -335,22 +332,6 @@ describe("state-aware Compute removal", () => {
         await expect(
             computeDecommissionService.requestCompute("org", "draft", "Draft", "CANCEL_SETUP", false),
         ).rejects.toThrow("Environments");
-        expect(mocks.computeDeleteMany).not.toHaveBeenCalled();
-    });
-    it("keeps a Compute while Backups of databases deleted from it are still restorable", async () => {
-        mocks.keptBackups.mockResolvedValueOnce({ deletedAt: new Date("2026-09-27T10:00:00Z") });
-        await expect(
-            computeDecommissionService.requestCompute("org", "draft", "Draft", "CANCEL_SETUP", false),
-        ).rejects.toThrow("stay restorable until 4 Oct 2026.");
-        mocks.keptBackups.mockResolvedValueOnce({ deletedAt: new Date("2026-09-27T10:00:00Z") });
-        await expect(computeDecommissionService.getRemovalContext("org", "draft")).resolves.toMatchObject({
-            backupsKeptUntil: "2026-10-04T10:00:00.000Z",
-        });
-        expect(mocks.keptBackups).toHaveBeenCalledWith(
-            expect.objectContaining({
-                where: expect.objectContaining({ organizationId: "org", computeId: "draft", kind: { not: "VOLUME" } }),
-            }),
-        );
         expect(mocks.computeDeleteMany).not.toHaveBeenCalled();
     });
     it("does not restart already-running cleanup tasks on duplicate submission", async () => {

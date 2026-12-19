@@ -113,8 +113,8 @@ session on Amazon S3 or a bucket with a role. A bucket with neither gets its key
 - Fastploy's scheduler owns Volume backup schedules as database ones, and the worker their retention.
 - Fastploy reconcilers own desired configuration, metadata, health, and cleanup.
 
-Continuous PostgreSQL is on by default for every Production PostgreSQL 17 to 19 database,
-beside its daily logical Backups. A restore to a point in time, to the latest WAL or to a
+Continuous PostgreSQL is a schedule a person adds to a PostgreSQL 17 to 19 database, beside
+its daily logical Backups. A restore to a point in time, to the latest WAL or to a
 Backup writes a new Volume on the database's Server, saves the current one first, and swaps it
 in, so Undo restore brings the saved copy back. A restore to the latest WAL stops the database
 before it reads the archive, so it restores every commit until the stop. What an archive restores

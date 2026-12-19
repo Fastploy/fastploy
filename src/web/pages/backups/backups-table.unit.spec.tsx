@@ -393,13 +393,13 @@ describe("Backup recovery actions", () => {
         );
     });
 
-    it("hides recovery actions for incomplete runs, and for a deleted database's continuous Backups", () => {
+    it("hides recovery actions for incomplete runs", () => {
         render(
             <BackupsTable
                 canChange={() => true}
                 databases={databases}
                 environments={environments}
-                data={[withRun({}, { status: "FAILED" }), { ...withRun({ appId: undefined }, {}), id: "p2" }]}
+                data={[withRun({}, { status: "FAILED" })]}
             />,
         );
         openSchedules();
@@ -440,66 +440,6 @@ describe("Backup recovery actions", () => {
         expect(mocks.restore).not.toHaveBeenCalled();
         fireEvent.click(replace);
         await waitFor(() => expect(mocks.restore).toHaveBeenCalledWith("artifact-1", { targetAppId: "app-1" }));
-        await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    });
-
-    it("restores a deleted database's Backup into another database of its engine", async () => {
-        Element.prototype.scrollIntoView = vi.fn();
-        mocks.restore.mockResolvedValue({ status: "success" });
-        const deleted = withRun(
-            {
-                kind: "DATABASE_LOGICAL",
-                appId: undefined,
-                appName: "Deleted database",
-                keptUntil: "2026-10-04T10:00:00Z",
-            },
-            { artifact: artifact({}) },
-        );
-        render(
-            <BackupsTable canChange={() => true} databases={databases} environments={environments} data={[deleted]} />,
-        );
-        openSchedules("Production, Deleted database");
-        expect(screen.getByText("Deleted")).toBeTruthy();
-        expect(screen.getByText(/restorable until/)).toBeTruthy();
-        expect(screen.queryByRole("button", { name: /Back up now/ })).toBeNull();
-        fireEvent.click(screen.getByRole("button", { name: "Restore database" }));
-        const dialog = await screen.findByRole("dialog");
-        expect(within(dialog).getByRole("combobox", { name: "Restore into" }).textContent).toBe("A new database");
-        fireEvent.keyDown(within(dialog).getByRole("combobox", { name: "Restore into" }), { key: "ArrowDown" });
-        expect(screen.queryByRole("option", { name: /Orders/ })).toBeNull();
-        fireEvent.keyDown(await screen.findByRole("option", { name: /Replacement/ }), { key: "Enter" });
-        fireEvent.click(within(screen.getByRole("dialog")).getByRole("checkbox", { name: /Replace all data in/ }));
-        fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Replace data" }));
-        await waitFor(() => expect(mocks.restore).toHaveBeenCalledWith("artifact-1", { targetAppId: "app-2" }));
-    });
-
-    it("restores a deleted database's Backup into a new database in its Environment by default", async () => {
-        mocks.restoreNew.mockResolvedValue(undefined);
-        const deleted = withRun(
-            { kind: "DATABASE_LOGICAL", appId: undefined, projectId: undefined, keptUntil: "2026-10-04T10:00:00Z" },
-            { artifact: artifact({}) },
-        );
-        render(
-            <BackupsTable canChange={() => true} databases={databases} environments={environments} data={[deleted]} />,
-        );
-        openSchedules();
-        fireEvent.click(screen.getByRole("button", { name: "Restore database" }));
-        const dialog = await screen.findByRole("dialog");
-        expect(
-            within(dialog).getByText(
-                "Fastploy adds a database of this type, deploys it and restores the Backup into it. No other database changes.",
-            ),
-        ).toBeTruthy();
-        expect((within(dialog).getByLabelText("Name") as HTMLInputElement).value).toBe("database-restored");
-        expect(within(dialog).getByRole("combobox", { name: "Environment" }).textContent).toContain("Production");
-        fireEvent.click(within(dialog).getByRole("button", { name: "Restore database" }));
-        await waitFor(() =>
-            expect(mocks.restoreNew).toHaveBeenCalledWith("artifact-1", {
-                environmentId: "env-1",
-                name: "database-restored",
-            }),
-        );
-        expect(mocks.restore).not.toHaveBeenCalled();
         await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     });
 
@@ -934,26 +874,6 @@ describe("Backup schedules", () => {
         expect(await screen.findByRole("dialog", { name: "Restore Database on another Server" })).toBeTruthy();
     });
 
-    it("counts only live schedules, the way the page's summary does, and lists deleted Apps' Backups apart", () => {
-        const gone = (id: string) => ({ ...policy, id, appId: undefined, keptUntil: "2026-12-30T00:00:00Z" });
-        render(
-            <BackupsTable
-                canChange={() => true}
-                databases={databases}
-                environments={environments}
-                data={[gone("gone-1"), policy, gone("gone-2")]}
-            />,
-        );
-        expect(screen.getByRole("tab", { name: /Schedules/ }).textContent).toBe("Schedules 1");
-        expect(
-            screen.getByLabelText(`Backup schedules of ${policy.projectName}`).querySelectorAll(".bk-item"),
-        ).toHaveLength(1);
-        const kept = screen.getByLabelText("Backup schedules of Kept from deleted Apps");
-        expect(kept.querySelectorAll(".bk-item.deleted")).toHaveLength(2);
-        expect(screen.getByText("Kept from deleted Apps").querySelector(".bk-count")?.textContent).toBe("2");
-        expect(within(kept).getAllByText(`${policy.projectName} · Production`)).toHaveLength(2);
-    });
-
     it("lists a schedule that needs someone first, so an Alert's link lands on it, closed until it is opened", () => {
         const many = Array.from({ length: 12 }, (_, index) => ({
             ...policy,
@@ -1003,7 +923,7 @@ describe("Backup schedules", () => {
         expect(mocks.confirm).toHaveBeenLastCalledWith(
             expect.objectContaining({
                 title: `Delete ${policy.name}?`,
-                description: "No new Backups will run. Existing Backups stay restorable for 7 days.",
+                description: "No new Backups will run, and its Backups are deleted. This can't be undone.",
                 destructive: true,
             }),
         );

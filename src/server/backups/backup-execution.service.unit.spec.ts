@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
     decrypt: vi.fn().mockReturnValue("recovery-key"),
     getDatabase: vi.fn(),
     getPolicy: vi.fn(),
+    holdsData: vi.fn(),
     artifactFindFirst: vi.fn(),
     artifactCount: vi.fn(),
     runFindFirst: vi.fn(),
@@ -21,7 +22,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("../adapters/db.client", () => ({
     default: {
         client: {
-            backupPolicy: { findFirst: mocks.getPolicy },
+            backupPolicy: { findFirst: mocks.getPolicy, count: mocks.holdsData },
             backupArtifact: { count: mocks.artifactCount, findFirst: mocks.artifactFindFirst },
             backupRun: {
                 create: mocks.runCreate,
@@ -47,6 +48,7 @@ vi.mock("./backup-retention.service", () => ({ default: { enforce: mocks.enforce
 vi.mock("./volume-backup.service", () => ({ default: { startManual: mocks.volumeManual } }));
 
 import backupExecutionService from "./backup-execution.service";
+import { SCHEDULE_HOLDS_DATA } from "./backup-policy.utils";
 
 describe("BackupExecutionService", () => {
     const originalImage = process.env.FP_BACKUP_RUNNER_IMAGE;
@@ -59,6 +61,7 @@ describe("BackupExecutionService", () => {
         mocks.runUpdateMany.mockResolvedValue({ count: 1 });
         mocks.artifactFindFirst.mockResolvedValue(null);
         mocks.artifactCount.mockResolvedValue(0);
+        mocks.holdsData.mockResolvedValue(1);
         mocks.usage.mockResolvedValue({ usedBytes: 0, allowanceBytes: 10 * 1024 ** 3 });
         mocks.available.mockReturnValue(true);
         mocks.enforceRetention.mockResolvedValue(undefined);
@@ -215,6 +218,22 @@ describe("BackupExecutionService", () => {
                 errorMessage: "No Server of this Compute can run it now.",
             }),
         });
+    });
+
+    it("backs up nothing of a database that never ran, and records no failed run", async () => {
+        mocks.holdsData.mockResolvedValue(0);
+
+        for (const start of [
+            () => backupExecutionService.startManual("organization-1", "policy-1"),
+            () => backupExecutionService.startScheduled("organization-1", "policy-1", new Date()),
+            () => backupExecutionService.startSafety("organization-1", "policy-1"),
+        ])
+            await expect(start()).rejects.toThrow(
+                "This database has not run yet, so it holds nothing to back up. Deploy it first.",
+            );
+        expect(mocks.holdsData).toHaveBeenCalledWith({ where: { id: "policy-1", ...SCHEDULE_HOLDS_DATA } });
+        expect(mocks.runCreate).not.toHaveBeenCalled();
+        expect(mocks.startOwn).not.toHaveBeenCalled();
     });
 
     it("does not create a run when the runner image is not configured", async () => {

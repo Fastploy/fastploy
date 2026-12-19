@@ -349,7 +349,9 @@ describe("ProjectsTable", () => {
         ]);
         openMenu("Shop");
         fireEvent.click(screen.getByRole("menuitem", { name: /Delete Project/ }));
-        expect(screen.getByText("Deletes all its Apps and their data. This can't be undone.")).toBeTruthy();
+        expect(
+            screen.getByText("Deletes all its Apps, their data and their Backups. This can't be undone."),
+        ).toBeTruthy();
         expect(screen.getByText("Turn off deletion protection to delete this Project.")).toBeTruthy();
         const row = within(screen.getByRole("list", { name: "Protected Environments" })).getByRole("listitem");
         expect(row.textContent).toContain("Deletion protection on");
@@ -376,7 +378,7 @@ describe("ProjectsTable", () => {
         await act(async () => fireEvent.click(remove));
         expect(callsOf(appContracts.deleteProject)[0]).toMatchObject({
             params: { projectId: "shop" },
-            query: { confirmationName: "Shop", withoutLastBackup: "false" },
+            query: { confirmationName: "Shop" },
         });
         expect(screen.getByRole("dialog")).toBeTruthy();
         expect(screen.getByRole("alert").textContent).toBe("An App is still being restored.");
@@ -393,7 +395,6 @@ describe("ProjectsTable", () => {
             deleted: 0,
             error: null,
             stopped: false,
-            lastBackupFailed: false,
         });
         renderTable([deleting, project("p2", "Shop")]);
         expect(screen.getAllByText("Deleting · 0 of 1 App deleted")).toHaveLength(1);
@@ -403,7 +404,7 @@ describe("ProjectsTable", () => {
     });
 
     it("shows how many Apps a deletion has removed, over a bar, with a moving trash icon", () => {
-        renderTable([deletingProject({ total: 20, deleted: 8, error: null, stopped: false, lastBackupFailed: false })]);
+        renderTable([deletingProject({ total: 20, deleted: 8, error: null, stopped: false })]);
 
         const status = screen.getByText("Deleting · 8 of 20 Apps deleted");
         expect(status.querySelector("svg")?.getAttribute("class")).toContain("fastploy-trash-lid");
@@ -414,7 +415,7 @@ describe("ProjectsTable", () => {
 
     it("keeps the trash icon still for people who ask for less motion", () => {
         reducedMotion = true;
-        renderTable([deletingProject({ total: 20, deleted: 8, error: null, stopped: false, lastBackupFailed: false })]);
+        renderTable([deletingProject({ total: 20, deleted: 8, error: null, stopped: false })]);
 
         const icon = screen.getByText("Deleting · 8 of 20 Apps deleted").querySelector("svg");
         expect(icon).toBeTruthy();
@@ -423,7 +424,7 @@ describe("ProjectsTable", () => {
 
     it("drops a deleted Project's card once the list no longer has it, and says so", () => {
         const { rerender } = renderTable([
-            deletingProject({ total: 2, deleted: 1, error: null, stopped: false, lastBackupFailed: false }),
+            deletingProject({ total: 2, deleted: 1, error: null, stopped: false }),
             project("p2", "Shop"),
         ]);
         expect(mocks.toastSuccess).not.toHaveBeenCalled();
@@ -440,7 +441,6 @@ describe("ProjectsTable", () => {
                 deleted: 1,
                 error: "Compute is offline.",
                 stopped: false,
-                lastBackupFailed: false,
             }),
         ]);
         expect(screen.getByText("Compute is offline.")).toBeTruthy();
@@ -452,7 +452,6 @@ describe("ProjectsTable", () => {
                 deleted: 1,
                 error: "Detach the shared Volume.",
                 stopped: true,
-                lastBackupFailed: false,
             }),
         ]);
         const status = screen.getByText("Deletion stopped · 1 of 3 Apps deleted");
@@ -460,47 +459,8 @@ describe("ProjectsTable", () => {
         expect(screen.getByText("Detach the shared Volume. Delete the Project again to retry.")).toBeTruthy();
     });
 
-    it("deletes a Project stopped by a failed last Backup without one, once its name is typed", async () => {
-        api.answer(appContracts.deleteProject, undefined);
-        const error = "The Backup taken before deleting docs failed, so nothing of it was deleted.";
-        renderTable([
-            deletingProject({ total: 22, deleted: 21, error, stopped: true, lastBackupFailed: true }),
-            deletingProject({
-                total: 3,
-                deleted: 1,
-                error: "Detach the shared Volume.",
-                stopped: true,
-                lastBackupFailed: false,
-            }),
-        ]);
-        // Only the deletion a failed Backup stopped offers it.
-        expect(screen.getAllByRole("button", { name: "Delete without a last Backup" })).toHaveLength(1);
-
-        fireEvent.click(screen.getByRole("button", { name: "Delete without a last Backup" }));
-        const dialog = screen.getByRole("dialog");
-        expect(within(dialog).getByText("Delete Lab without a last Backup?")).toBeTruthy();
-        expect(dialog.textContent).toContain("is gone for good");
-        const confirm = within(dialog).getByRole("button", { name: "Delete without a last Backup" });
-        expect(confirm.hasAttribute("disabled")).toBe(true);
-        fireEvent.change(within(dialog).getByLabelText(/to confirm/), { target: { value: "Lab" } });
-        await act(async () => fireEvent.click(confirm));
-
-        expect(callsOf(appContracts.deleteProject)[0]).toMatchObject({
-            params: { projectId: "p1" },
-            query: { confirmationName: "Lab", withoutLastBackup: "true" },
-        });
-    });
-
-    it("offers no deletion without a last Backup to members", () => {
-        renderTable(
-            [deletingProject({ total: 2, deleted: 1, error: "x", stopped: true, lastBackupFailed: true })],
-            false,
-        );
-        expect(screen.queryByRole("button", { name: "Delete without a last Backup" })).toBeNull();
-    });
-
     it("says only that a Project without Apps is being deleted", () => {
-        renderTable([deletingProject({ total: 0, deleted: 0, error: null, stopped: false, lastBackupFailed: false })]);
+        renderTable([deletingProject({ total: 0, deleted: 0, error: null, stopped: false })]);
         expect(screen.getByText("Deleting")).toBeTruthy();
         expect(screen.getByRole("article", { name: "Lab" }).querySelector('[style*="width"]')).toBeNull();
     });
@@ -531,7 +491,7 @@ describe("ProjectsTable", () => {
 
         expect(callsOf(appContracts.deleteProject)[0]).toMatchObject({
             params: { projectId: "lab" },
-            query: { confirmationName: "Lab", withoutLastBackup: "false" },
+            query: { confirmationName: "Lab" },
         });
         await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     });

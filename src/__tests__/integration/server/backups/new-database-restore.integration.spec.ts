@@ -175,14 +175,9 @@ describe("a restore into a new database", () => {
         });
     });
 
-    it("restores a deleted database's Backup into another Environment, under the name chosen", async () => {
-        const { organization, staging, source, policy, backup } = await setup();
+    it("restores a database's Backup into another Environment, under the name chosen", async () => {
+        const { organization, staging, backup } = await setup();
         const { artifactId } = await backup();
-        await db().backupPolicy.update({
-            where: { id: policy.id },
-            data: { deletedAt: new Date(), enabled: false, appId: null, environmentId: null },
-        });
-        await db().app.delete({ where: { id: source.id } });
 
         const started = await newDatabaseRestoreService.start(organization.id, artifactId, {
             environment: staging,
@@ -199,6 +194,17 @@ describe("a restore into a new database", () => {
             intoNewDatabase: true,
             targetEnvironmentId: staging.id,
         });
+    });
+
+    it("restores nothing from a deleted schedule's Backups: they went with it", async () => {
+        const { organization, staging, policy, backup } = await setup();
+        const { artifactId } = await backup();
+        await db().backupPolicy.update({ where: { id: policy.id }, data: { deletedAt: new Date(), enabled: false } });
+
+        await expect(
+            newDatabaseRestoreService.start(organization.id, artifactId, { environment: staging, origin: ORIGIN }),
+        ).rejects.toThrow("This Backup is no longer available.");
+        expect(await db().restoreRun.count()).toBe(0);
     });
 
     it("ends when the new database's deploy fails, didn't start or takes over an hour, and keeps the database", async () => {

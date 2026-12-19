@@ -122,8 +122,8 @@ class AppSourceOwnershipService {
     }
 
     /**
-     * Except while the App or its Project is being deleted: no apply will restore it, and a schedule whose last Backup
-     * cannot succeed must not hold the deletion.
+     * Except while the App or its Project is being deleted: no apply will restore it, so nothing the file declares is
+     * lost.
      */
     async assertBackupsEditable(client: Prisma.TransactionClient, appId: string, kind: string) {
         if (kind === "VOLUME") return;

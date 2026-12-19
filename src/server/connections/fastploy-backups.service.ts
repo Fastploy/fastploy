@@ -4,7 +4,6 @@ import { Prisma } from "@prisma/client";
 import { ServiceException } from "@/shared/model/service.exception.model";
 import { mapConcurrent } from "@/shared/utils/concurrency.utils";
 import dataAccess from "../adapters/db.client";
-import { DELETED_BACKUPS_KEPT_MS } from "../backups/backup-policy.utils";
 import { latestRows, totalsOf } from "../compute/compute-storage.utils";
 import { liveChanges } from "../utils/live-changes.utils";
 import {
@@ -123,7 +122,7 @@ const registryObjectOf = ({ Key, LastModified }: _Object) =>
     Key && LastModified ? parseRegistryObject(Key, LastModified) : undefined;
 
 async function sweepState(objects: RunObject[], registries: RegistryObject[]) {
-    const ids = (field: "policyId" | "runId") => [...new Set(objects.map((object) => object[field]))];
+    const ids = (field: "policyId" | "runId") => [...new Set(objects.flatMap((object) => object[field] ?? []))];
     const organizationIds = [...new Set([...objects, ...registries].map((object) => object.organizationId))];
     const computeIds = [...new Set(registries.map((object) => object.computeId))];
     const client = dataAccess.client;
@@ -258,15 +257,11 @@ class FastployBackupsService {
             storage,
             expired.map(({ key }) => key),
         );
+        // A Backup that ended after its schedule was deleted goes with the schedule's other objects.
         await dataAccess.client.backupArtifact.updateMany({
             where: {
                 deletedAt: null,
-                run: {
-                    policy: {
-                        deletedAt: { lt: new Date(now.getTime() - DELETED_BACKUPS_KEPT_MS) },
-                        storageConnection: { managed: true },
-                    },
-                },
+                run: { policy: { deletedAt: { not: null }, storageConnection: { managed: true } } },
             },
             data: { deletedAt: now, deletionStatus: "COMPLETED" },
         });

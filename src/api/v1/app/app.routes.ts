@@ -77,8 +77,8 @@ export const appRoutes = [
         }
         return saved;
     }),
-    bind(appContracts.deleteApp, async ({ query, resolved: { app } }) => {
-        await appDeletionService.deleteById(app.id, { withoutLastBackup: query.withoutLastBackup });
+    bind(appContracts.deleteApp, async ({ resolved: { app } }) => {
+        await appDeletionService.deleteById(app.id);
         return undefined;
     }),
 ];

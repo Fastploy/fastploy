@@ -16,7 +16,6 @@ import { useAppStatus } from "@/web/lib/states/zustand.states";
 import { confirmingNote, rolloutProgress, statusSince } from "@/web/lib/utils/app-replicas.utils";
 import { isServing } from "@/web/lib/utils/app-state.utils";
 import { cn } from "@/web/lib/utils/utils";
-import { deletingLabel } from "./app-deletion.utils";
 import { appSource, databaseVersion, domainNames, nodeKind, volumeLabel } from "./canvas-node.utils";
 import { CardStateWord } from "./card-state-word";
 import { DatabaseField } from "./database-field";
@@ -115,7 +114,7 @@ function FootState({
     if (isDeleting(app))
         return (
             <span className="status">
-                <DeletingIcon moving /> {deletingLabel(app)}
+                <DeletingIcon moving /> Deleting…
             </span>
         );
     if (deployment.phase === "active") return <DeployingState appId={app.id} deployment={deployment} onOpen={onOpen} />;

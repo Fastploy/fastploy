@@ -3,10 +3,8 @@ import { ServiceException } from "@/shared/model/service.exception.model";
 import { mapConcurrent } from "@/shared/utils/concurrency.utils";
 import dataAccess from "../adapters/db.client";
 import alertService from "../alerts/alert.service";
-import { ACTIVE_RESTORE_STATUSES } from "../backups/backup-artifact-fence.utils";
-import backupExecutionService from "../backups/backup-execution.service";
+import { RESTORE_STILL_NEEDS_BACKUPS, restoresUsing } from "../backups/backup-policy-removal.service";
 import postgresWalStreamService from "../backups/postgres-wal-stream.service";
-import volumeBackupService from "../backups/volume-backup.service";
 import { signalCompute } from "../compute/security-policy.service";
 import appDeploymentService from "../deployments/app-deployment.service";
 import { liveChanges } from "../utils/live-changes.utils";
@@ -20,35 +18,15 @@ export const MAX_DELETION_ATTEMPTS = 5;
 /** Each removes its own Replicas, Volumes and rows. */
 const PREVIEW_DELETION_CONCURRENCY = 4;
 
-const LAST_BACKUP_FAILED = "The Backup taken before deleting ";
-
-/** Deleting without a last Backup gets past it. */
-export function isLastBackupFailure(deletionError: string | null) {
-    return !!deletionError?.startsWith(LAST_BACKUP_FAILED);
-}
-
-type DeleteOptions = {
-    allowStackManaged?: boolean;
-    /** Its data since the latest Backup is gone. */
-    withoutLastBackup?: boolean;
-};
+type DeleteOptions = { allowStackManaged?: boolean };
 
 const deletionResources = {
-    name: true,
     environmentId: true,
-    deletionRequestedAt: true,
-    deletionSkipsLastBackup: true,
     publicDomain: true,
     environment: { select: { computeId: true } },
-    project: { select: { organizationId: true } },
     appVolumes: { select: { id: true } },
-    backupPolicies: {
-        where: { kind: "POSTGRES_PHYSICAL", deletedAt: null },
-        select: { id: true, kind: true },
-    },
-    _count: { select: { deployments: true } },
+    backupPolicies: { where: { kind: "POSTGRES_PHYSICAL", deletedAt: null }, select: { id: true } },
 } satisfies Prisma.AppSelect;
-type DeletionResources = Prisma.AppGetPayload<{ select: typeof deletionResources }>;
 
 class AppDeletionService {
     async deleteById(appId: string, options: DeleteOptions = {}): Promise<void> {
@@ -97,13 +75,12 @@ class AppDeletionService {
                 // A new request gets the reconciler's every try, whatever earlier ones used.
                 deletionAttempts: 0,
                 deletionRequestedAt: new Date(),
-                deletionSkipsLastBackup: options.withoutLastBackup === true,
             },
         });
         // Its Alerts end with it: whoever heard of them hears they are resolved.
         await alertService.resolveForDeletedApp(appId);
-        // Deleting means gone from the internet at once, though its last Backup still reads it from inside: the
-        // Servers' next proxy document leaves out the App's domains, and its public database's port closes.
+        // Deleting means gone from the internet at once: the Servers' next proxy document leaves out the App's
+        // domains, and its public database's port closes.
         if (app.publicDomain) await this.closePublicAccess(appId);
         await signalCompute(app.environment.computeId);
         await this.refreshPages(appId);
@@ -142,17 +119,11 @@ class AppDeletionService {
             });
             if (!app) return;
             await this.assertNoRestoreFromBackups(appId);
-            // An App never deployed has no data to keep, and its Backup could not reach it.
-            const hasData = (app._count?.deployments ?? 0) > 0;
-            if (hasData && !app.deletionSkipsLastBackup && (await this.takeLastBackups(appId, app))) {
-                await this.waitForLastBackups(appId);
-                return;
-            }
             // A public database's proxy routes go with its rows: no Server's next proxy document names them.
             await connectionPoolerService.remove(appId, app.environmentId);
             // Its WAL streams stop with it; its slots go with its data.
             for (const policy of app.backupPolicies) await postgresWalStreamService.remove(policy.id);
-            // Only after the last Backups ended: deleting the App's rows queues its Volumes' images for deletion.
+            // Deleting the App's rows queues its Volumes' images for deletion and removes its Backups.
             await appService.deleteById(appId);
         } catch (error) {
             // Only messages written for people reach them; the rest is for the server log.
@@ -170,73 +141,13 @@ class AppDeletionService {
         }
     }
 
-    /** Deletion detaches the schedule a Restore from this App's Backups reads, so it waits for the Restore to end. */
+    /** Checked before anything changes; deleting the schedules checks again as it marks their Backups. */
     private async assertNoRestoreFromBackups(appId: string) {
-        const active = await dataAccess.client.restoreRun.findFirst({
-            where: { artifact: { run: { policy: { appId } } }, status: { in: ACTIVE_RESTORE_STATUSES } },
+        const restore = await dataAccess.client.restoreRun.findFirst({
+            where: restoresUsing({ OR: [{ appId }, { volume: { appId } }] }, appId),
             select: { id: true },
         });
-        if (active)
-            throw new ServiceException(
-                "A Restore from this App's Backups is still running. Delete the App once the Restore ends.",
-            );
-    }
-
-    /**
-     * A failed Backup stops the deletion; deleting again takes a new one. Apps without schedules rely on the typed-name
-     * confirmation.
-     */
-    private async takeLastBackups(
-        appId: string,
-        { name, deletionRequestedAt: requestedAt, project: { organizationId } }: DeletionResources,
-    ): Promise<boolean> {
-        const schedules = await dataAccess.client.backupPolicy.findMany({
-            where: {
-                appId,
-                deletedAt: null,
-                enabled: true,
-                // A Volume whose image was never made holds nothing to back up.
-                OR: [
-                    { kind: { not: "VOLUME" } },
-                    { volume: { serverId: { not: null }, state: { in: ["READY", "RESIZING"] } } },
-                ],
-            },
-            select: {
-                id: true,
-                kind: true,
-                runs: {
-                    where: { createdAt: { gte: requestedAt ?? new Date(0) }, trigger: { not: "VERIFICATION" } },
-                    orderBy: { createdAt: "desc" },
-                    take: 1,
-                    select: { status: true },
-                },
-            },
-        });
-        const statuses = schedules.map(({ runs }) => runs[0]?.status);
-        if (statuses.some((status) => status === "FAILED" || status === "CANCELLED"))
-            throw new ServiceException(
-                `${LAST_BACKUP_FAILED}${name} failed, so nothing of it was deleted. Delete it again to retry, or delete it without a last Backup.`,
-            );
-        await Promise.all(
-            schedules
-                .filter(({ runs }) => runs.length === 0)
-                .map(({ id, kind }) => this.startLastBackup(organizationId, id, kind)),
-        );
-        return statuses.some((status) => status !== "COMPLETED");
-    }
-
-    private async startLastBackup(organizationId: string, policyId: string, kind: string) {
-        if (kind === "VOLUME") await volumeBackupService.startFinal(organizationId, policyId);
-        else await backupExecutionService.startSafety(organizationId, policyId);
-    }
-
-    /** The reconciler comes back each minute until the Backups end; waiting is not a failed try. */
-    private async waitForLastBackups(appId: string) {
-        await dataAccess.client.app.updateMany({
-            where: { id: appId, deletionStatus: "RUNNING" },
-            data: { deletionStatus: "PENDING", deletionAttempts: { decrement: 1 } },
-        });
-        await this.refreshPages(appId);
+        if (restore) throw new ServiceException(RESTORE_STILL_NEEDS_BACKUPS);
     }
 
     /** Pages read Apps and Projects from caches. */

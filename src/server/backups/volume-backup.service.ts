@@ -45,20 +45,9 @@ class VolumeBackupService {
         }
     }
 
-    /** Taken even when Fastploy Backups is full. */
-    async startFinal(organizationId: string, policyId: string) {
-        return this.start(organizationId, policyId, "MANUAL", undefined, false);
-    }
-
-    private async start(
-        organizationId: string,
-        policyId: string,
-        trigger: Trigger,
-        scheduleSlot?: Date,
-        withinAllowance = true,
-    ) {
+    private async start(organizationId: string, policyId: string, trigger: Trigger, scheduleSlot?: Date) {
         const policy = await this.getPolicy(organizationId, policyId);
-        if (withinAllowance && policy.storageConnection.managed) {
+        if (policy.storageConnection.managed) {
             const { default: backupExecutionService } = await import("./backup-execution.service");
             await backupExecutionService.assertAllowance(organizationId, policy, trigger, scheduleSlot);
         }

@@ -1,8 +1,7 @@
-// What App deletion does on the Compute and in the backup runner; the App, its schedules and their Backups are
+// What App deletion does on the Compute and in the Backups' storage; the App, its schedules and their Backups are
 // real rows.
-const compute = vi.hoisted(() => ({ startSafety: vi.fn(), startVolumeBackup: vi.fn() }));
-vi.mock("@/server/backups/backup-execution.service", () => ({ default: { startSafety: compute.startSafety } }));
-vi.mock("@/server/backups/volume-backup.service", () => ({ default: { startFinal: compute.startVolumeBackup } }));
+const storage = vi.hoisted(() => ({ removePolicy: vi.fn() }));
+vi.mock("@/server/backups/backup-storage.service", () => ({ default: { removePolicy: storage.removePolicy } }));
 vi.mock("@/server/backups/postgres-wal-stream.service", () => ({ default: { remove: vi.fn() } }));
 vi.mock("@/server/apps/connection-pooler.service", () => ({ default: { remove: vi.fn() } }));
 vi.mock("@/server/jobs/app-job.service", () => ({ default: { deleteAllForApp: vi.fn() } }));
@@ -40,7 +39,6 @@ describe("deleting an App with a database or Volumes", () => {
                 roles: ["general"],
             },
         });
-        // The Volume's image was made on its Server, so it holds data a last Backup keeps.
         const app = await client.app.create({
             data: {
                 name: "db",
@@ -84,7 +82,6 @@ describe("deleting an App with a database or Volumes", () => {
                     encryptedRecoveryKey: "recovery-key",
                 },
             });
-        // A deployed App holds data worth a last Backup.
         await client.appDeployment.create({
             data: {
                 id: `deployment-${app.id}`,
@@ -92,6 +89,7 @@ describe("deleting an App with a database or Volumes", () => {
                 encryptedApp: "unused",
                 forceBuild: false,
                 trigger: "deploy",
+                status: "APPLIED",
             },
         });
         const database = await schedule("DATABASE_LOGICAL");
@@ -118,102 +116,78 @@ describe("deleting an App with a database or Volumes", () => {
                 status: "COMPLETED",
             },
         });
-        // What a started Backup leaves: a run of the schedule, as the runner then completes it.
-        const started = (status: string) => async (_organizationId: string, policyId: string) =>
-            client.backupRun.create({
-                data: { organizationId: organization.id, computeId: target.id, policyId, trigger: "MANUAL", status },
-            });
-        return { client, app, database, volume, started };
+        // A Backup still running as the deletion is asked for.
+        const running = await client.backupRun.create({
+            data: { organizationId: organization.id, computeId: target.id, policyId: database.id, status: "RUNNING" },
+        });
+        return { client, app, database, volume, earlier, running, organization, project, environment, target };
     }
 
-    beforeEach(() => vi.clearAllMocks());
+    beforeEach(() => {
+        vi.clearAllMocks();
+        storage.removePolicy.mockResolvedValue(undefined);
+    });
 
-    it("takes a last Backup of the database and its Volume first, then keeps every Backup record once the App is gone", async () => {
-        const { client, app, database, volume, started } = await appWithBackups();
-        compute.startSafety.mockImplementation(started("RUNNING"));
-        compute.startVolumeBackup.mockImplementation(started("RUNNING"));
+    it("deletes the App at once, with its schedules' Backups and no Backup first, keeping the Restore records", async () => {
+        const { client, app, database, volume, running } = await appWithBackups();
 
         await appDeletionService.deleteById(app.id);
 
-        expect(compute.startSafety).toHaveBeenCalledWith(expect.any(String), database.id);
-        expect(compute.startVolumeBackup).toHaveBeenCalledWith(expect.any(String), volume.id);
-        expect(await client.app.findUniqueOrThrow({ where: { id: app.id } })).toMatchObject({
-            deletionStatus: "PENDING",
-            deletionAttempts: 0,
-            deletionError: null,
-        });
-
-        // The Volume's image stays on its Server while its last Backup reads it.
-        expect(await client.volumeDeletion.count()).toBe(0);
-        await appDeletionService.reconcile(app.id);
-        expect(await client.volumeDeletion.count()).toBe(0);
-
-        await client.backupRun.updateMany({ where: { trigger: "MANUAL" }, data: { status: "COMPLETED" } });
-        await appDeletionService.reconcile(app.id);
-
-        expect(compute.startSafety).toHaveBeenCalledTimes(1);
         expect(await client.app.findUnique({ where: { id: app.id } })).toBeNull();
+        expect(await client.backupRun.count({ where: { id: { not: running.id }, trigger: "MANUAL" } })).toBe(0);
         const kept = await client.backupPolicy.findMany({ include: { runs: { include: { artifact: true } } } });
         expect(kept).toHaveLength(2);
         for (const schedule of kept)
             expect(schedule).toMatchObject({ appId: null, volumeId: null, environmentId: null, enabled: false });
         expect(kept.every(({ deletedAt }) => deletedAt)).toBe(true);
-        expect(kept.find(({ id }) => id === volume.id)?.runs).toHaveLength(2);
+        expect(kept.flatMap(({ runs }) => runs.flatMap(({ artifact }) => artifact ?? []))).toEqual([
+            expect.objectContaining({ deletedAt: expect.any(Date), deletionStatus: "COMPLETED" }),
+        ]);
+        expect(await client.backupRun.findUniqueOrThrow({ where: { id: running.id } })).toMatchObject({
+            status: "CANCELLED",
+            activeKey: null,
+        });
+        expect(storage.removePolicy.mock.calls.map(([policy]) => policy.id).toSorted()).toEqual(
+            [database.id, volume.id].toSorted(),
+        );
         expect(await client.restoreRun.count()).toBe(1);
-        // Only then is the image left to delete on its Server.
         expect(await client.volumeDeletion.findMany()).toEqual([
             expect.objectContaining({ handle: app.appVolumes[0].handle, serverId: app.appVolumes[0].serverId }),
         ]);
     });
 
-    it("stops before deleting anything when the last Backup fails, and takes a new one when deleted again", async () => {
-        const { client, app, started } = await appWithBackups();
-        compute.startSafety.mockImplementation(started("FAILED"));
-        compute.startVolumeBackup.mockImplementation(started("COMPLETED"));
+    it("deletes the App even when its storage keeps the Backups, which the daily sweep then deletes", async () => {
+        const { client, app } = await appWithBackups();
+        storage.removePolicy.mockRejectedValue(new Error("storage unreachable"));
+        vi.spyOn(console, "error").mockImplementation(() => undefined);
 
         await appDeletionService.deleteById(app.id);
-        await expect(appDeletionService.reconcile(app.id)).rejects.toThrow(
-            "The Backup taken before deleting db failed, so nothing of it was deleted.",
-        );
-        expect(await client.app.findUniqueOrThrow({ where: { id: app.id } })).toMatchObject({
-            deletionStatus: "FAILED",
-        });
 
-        compute.startSafety.mockImplementation(started("COMPLETED"));
-        await new Promise((resolve) => setTimeout(resolve, 5));
-        await appDeletionService.deleteById(app.id);
-        await appDeletionService.reconcile(app.id);
-
-        expect(compute.startSafety).toHaveBeenCalledTimes(2);
         expect(await client.app.findUnique({ where: { id: app.id } })).toBeNull();
+        expect(await client.backupPolicy.count({ where: { deletedAt: null } })).toBe(0);
     });
 
-    it("gives the reconciler its tries back when deleted again, so a deletion asked after failed ones is not left waiting", async () => {
-        const { client, app, started } = await appWithBackups();
-        compute.startSafety.mockImplementation(started("RUNNING"));
-        compute.startVolumeBackup.mockImplementation(started("RUNNING"));
-        // Earlier deletions failed until the reconciler stopped retrying (MAX_DELETION_ATTEMPTS).
-        await client.app.update({ where: { id: app.id }, data: { deletionStatus: "FAILED", deletionAttempts: 5 } });
-
-        await appDeletionService.deleteById(app.id);
-
-        // Waiting for its last Backups, the reconciler comes back each minute to finish it.
-        expect(await client.app.findUniqueOrThrow({ where: { id: app.id } })).toMatchObject({
-            deletionStatus: "PENDING",
-            deletionAttempts: 0,
+    it("refuses before anything while a database restored from its Backups was left empty", async () => {
+        const { client, app, earlier, organization, project, environment, target } = await appWithBackups();
+        const other = await client.app.create({
+            data: { name: "other", appType: "POSTGRES", projectId: project.id, environmentId: environment.id },
         });
-    });
+        await client.restoreRun.create({
+            data: {
+                organizationId: organization.id,
+                computeId: target.id,
+                artifactId: earlier.artifact?.id as string,
+                targetAppId: other.id,
+                status: "FAILED",
+                databaseEmptied: true,
+            },
+        });
 
-    it("deletes without a last Backup when asked after one failed", async () => {
-        const { client, app, started } = await appWithBackups();
-        compute.startSafety.mockImplementation(started("FAILED"));
-        compute.startVolumeBackup.mockImplementation(started("COMPLETED"));
+        await expect(appDeletionService.deleteById(app.id)).rejects.toThrow("A restore still needs these Backups.");
 
-        await appDeletionService.deleteById(app.id);
-        await expect(appDeletionService.reconcile(app.id)).rejects.toThrow("delete it without a last Backup");
-        await appDeletionService.deleteById(app.id, { withoutLastBackup: true });
-
-        expect(compute.startSafety).toHaveBeenCalledTimes(1);
-        expect(await client.app.findUnique({ where: { id: app.id } })).toBeNull();
+        expect(await client.app.findUniqueOrThrow({ where: { id: app.id } })).toMatchObject({ deletionStatus: null });
+        expect(await client.backupPolicy.count({ where: { deletedAt: null } })).toBe(2);
+        expect(await client.backupArtifact.count({ where: { deletedAt: null } })).toBe(1);
+        expect(storage.removePolicy).not.toHaveBeenCalled();
     });
 });

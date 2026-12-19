@@ -190,7 +190,7 @@ function useDeployState(app: AppExtendedModel) {
 }
 
 export const DELETE_APP_CONSEQUENCE =
-    "Takes a last backup first when backups are on, then deletes the App, its domains, Volumes and backup schedules. Backup files stay in your bucket.";
+    "Deletes the App at once with its domains, Volumes, backup schedules and Backups. This can't be undone.";
 
 /** Deleting an App can take its data with it, so it always asks for the App's name. */
 function useConfirmDelete() {

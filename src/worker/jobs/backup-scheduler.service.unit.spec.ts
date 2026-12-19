@@ -34,6 +34,7 @@ vi.mock("./schedule.service", () => ({
     },
 }));
 
+import { SCHEDULE_HOLDS_DATA } from "@/server/backups/backup-policy.utils";
 import backupSchedulerService from "./backup-scheduler.service";
 
 describe("BackupSchedulerService", () => {
@@ -97,9 +98,15 @@ describe("BackupSchedulerService", () => {
 
         await backupSchedulerService.reconcile();
 
+        // A schedule whose App never ran, or whose Volume was never made, holds nothing to back up yet.
         expect(mocks.findPolicies).toHaveBeenCalledWith(
             expect.objectContaining({
-                where: expect.objectContaining({ kind: { in: ["DATABASE_LOGICAL", "POSTGRES_PHYSICAL", "VOLUME"] } }),
+                where: {
+                    enabled: true,
+                    deletedAt: null,
+                    kind: { in: ["DATABASE_LOGICAL", "POSTGRES_PHYSICAL", "VOLUME"] },
+                    ...SCHEDULE_HOLDS_DATA,
+                },
             }),
         );
         expect(mocks.startVolumeBackup).toHaveBeenCalledWith(

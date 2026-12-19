@@ -12,9 +12,7 @@ const mocks = vi.hoisted(() => ({
     deleteApp: vi.fn(),
     removePooler: vi.fn(),
     publish: vi.fn(),
-    schedules: vi.fn(),
-    startSafety: vi.fn(),
-    startVolumeBackup: vi.fn(),
+    removeWalStream: vi.fn(),
     setPublicState: vi.fn(),
     applyPublic: vi.fn(),
     executionModel: vi.fn(),
@@ -37,7 +35,6 @@ vi.mock("../adapters/db.client", () => ({
             },
             postgresUpgrade: { findUnique: vi.fn().mockResolvedValue(null) },
             stackMember: { findFirst: mocks.findMembership },
-            backupPolicy: { findMany: mocks.schedules },
             appVolume: { findMany: mocks.findSharedConsumers, findFirst: vi.fn() },
         },
     },
@@ -51,21 +48,16 @@ vi.mock("./public-database.service", () => ({
 vi.mock("../alerts/alert.service", () => ({ default: { resolveForDeletedApp: mocks.resolveAlerts } }));
 vi.mock("../compute/security-policy.service", () => ({ signalCompute: mocks.signalCompute }));
 vi.mock("./connection-pooler.service", () => ({ default: { remove: mocks.removePooler } }));
-vi.mock("../backups/volume-backup.service", () => ({
-    default: { startFinal: mocks.startVolumeBackup },
-}));
-vi.mock("../backups/backup-execution.service", () => ({ default: { startSafety: mocks.startSafety } }));
-vi.mock("../backups/postgres-wal-stream.service", () => ({ default: { remove: vi.fn() } }));
+vi.mock("../backups/postgres-wal-stream.service", () => ({ default: { remove: mocks.removeWalStream } }));
 
 import { ServiceException } from "@/shared/model/service.exception.model";
-import appDeletionService, { isLastBackupFailure } from "./app-deletion.service";
+import appDeletionService from "./app-deletion.service";
 
 describe("AppDeletionService", () => {
     beforeEach(() => {
         vi.clearAllMocks();
         mocks.activeRestore.mockResolvedValue(null);
         mocks.held.mockResolvedValue(null);
-        mocks.schedules.mockResolvedValue([]);
         mocks.findFirst.mockResolvedValue({
             environment: { computeId: "compute-1" },
             project: { organizationId: "org-1" },
@@ -100,7 +92,7 @@ describe("AppDeletionService", () => {
         expect(mocks.resolveAlerts).toHaveBeenCalledBefore(mocks.deleteApp);
     });
 
-    it("closes a public database's public access as its deletion is asked for, before its last Backup", async () => {
+    it("closes a public database's public access as its deletion is asked for", async () => {
         mocks.findFirst.mockResolvedValue({
             environment: { computeId: "compute-1" },
             project: { organizationId: "org-1" },
@@ -228,166 +220,46 @@ describe("AppDeletionService", () => {
         expect(mocks.deleteApp).not.toHaveBeenCalled();
     });
 
-    describe("a last Backup before deleting anything", () => {
-        const requestedAt = new Date("2026-10-13T10:00:00Z");
-        const schedule = (id: string, kind: string, runs: { status: string }[]) => ({ id, kind, runs });
-
-        beforeEach(() => {
-            mocks.findUnique.mockResolvedValue({
-                name: "docs",
-                environmentId: "env-1",
-                projectId: "project-1",
-                deletionRequestedAt: requestedAt,
-                environment: { computeId: "compute-1" },
-                project: { organizationId: "org-1" },
-                appVolumes: [],
-                backupPolicies: [],
-                _count: { deployments: 1 },
-            });
+    it("deletes a database at once, with no Backup first, once its WAL streams and pooler are gone", async () => {
+        mocks.findUnique.mockResolvedValue({
+            environmentId: "env-1",
+            projectId: "project-1",
+            environment: { computeId: "compute-1" },
+            project: { organizationId: "org-1" },
+            appVolumes: [],
+            backupPolicies: [{ id: "continuous" }],
         });
 
-        it("skips it for an App never deployed, which holds no data and could not be reached", async () => {
-            mocks.findUnique.mockResolvedValue({
-                name: "docs",
-                environmentId: "env-1",
-                projectId: "project-1",
-                deletionRequestedAt: requestedAt,
-                environment: { computeId: "compute-1" },
-                project: { organizationId: "org-1" },
-                appVolumes: [],
-                backupPolicies: [],
-                _count: { deployments: 0 },
-            });
-            mocks.schedules.mockResolvedValue([
-                schedule("database-schedule", "DATABASE_LOGICAL", [{ status: "FAILED" }]),
-            ]);
+        await appDeletionService.deleteById("app-1");
 
-            await appDeletionService.reconcile("app-1");
-
-            expect(mocks.schedules).not.toHaveBeenCalled();
-            expect(mocks.deleteApp).toHaveBeenCalledWith("app-1");
-        });
-
-        it("starts one on each turned-on schedule, its database's and its Volumes', and deletes nothing yet", async () => {
-            mocks.schedules.mockResolvedValue([
-                schedule("database-schedule", "DATABASE_LOGICAL", []),
-                schedule("volume-schedule", "VOLUME", []),
-            ]);
-
-            await appDeletionService.deleteById("app-1");
-
-            expect(mocks.schedules).toHaveBeenCalledWith(
-                expect.objectContaining({
-                    where: {
-                        appId: "app-1",
-                        deletedAt: null,
-                        enabled: true,
-                        OR: [
-                            { kind: { not: "VOLUME" } },
-                            { volume: { serverId: { not: null }, state: { in: ["READY", "RESIZING"] } } },
-                        ],
-                    },
-                    select: expect.objectContaining({
-                        runs: expect.objectContaining({
-                            where: { createdAt: { gte: requestedAt }, trigger: { not: "VERIFICATION" } },
-                        }),
-                    }),
-                }),
-            );
-            expect(mocks.startSafety).toHaveBeenCalledWith("org-1", "database-schedule");
-            expect(mocks.startVolumeBackup).toHaveBeenCalledWith("org-1", "volume-schedule");
-            expect(mocks.deleteApp).not.toHaveBeenCalled();
-            expect(mocks.removePooler).not.toHaveBeenCalled();
-            expect(mocks.updateMany).toHaveBeenLastCalledWith({
-                where: { id: "app-1", deletionStatus: "RUNNING" },
-                data: { deletionStatus: "PENDING", deletionAttempts: { decrement: 1 } },
-            });
-        });
-
-        it("waits for one still running without starting another", async () => {
-            mocks.schedules.mockResolvedValue([
-                schedule("database-schedule", "DATABASE_LOGICAL", [{ status: "RUNNING" }]),
-            ]);
-
-            await appDeletionService.reconcile("app-1");
-
-            expect(mocks.startSafety).not.toHaveBeenCalled();
-            expect(mocks.deleteApp).not.toHaveBeenCalled();
-        });
-
-        it("deletes the App once every last Backup completed", async () => {
-            mocks.schedules.mockResolvedValue([
-                schedule("database-schedule", "POSTGRES_PHYSICAL", [{ status: "COMPLETED" }]),
-                schedule("volume-schedule", "VOLUME", [{ status: "COMPLETED" }]),
-            ]);
-
-            await appDeletionService.reconcile("app-1");
-
-            expect(mocks.startSafety).not.toHaveBeenCalled();
-            expect(mocks.deleteApp).toHaveBeenCalledWith("app-1");
-        });
-
-        it.each(["FAILED", "CANCELLED"])("stops the deletion when the last Backup ended %s", async (status) => {
-            mocks.schedules.mockResolvedValue([schedule("volume-schedule", "VOLUME", [{ status }])]);
-            const message =
-                "The Backup taken before deleting docs failed, so nothing of it was deleted. Delete it again to retry, or delete it without a last Backup.";
-
-            await expect(appDeletionService.reconcile("app-1")).rejects.toThrow(message);
-
-            expect(mocks.deleteApp).not.toHaveBeenCalled();
-            expect(mocks.updateMany).toHaveBeenLastCalledWith({
-                where: { id: "app-1" },
-                data: { deletionStatus: "FAILED", deletionError: message },
-            });
-        });
-        it("deletes without a last Backup when asked, as for a database too full to start", async () => {
-            mocks.schedules.mockResolvedValue([
-                schedule("database-schedule", "DATABASE_LOGICAL", [{ status: "FAILED" }]),
-            ]);
-            mocks.findUnique.mockResolvedValue({
-                name: "docs",
-                environmentId: "env-1",
-                projectId: "project-1",
-                deletionRequestedAt: requestedAt,
-                deletionSkipsLastBackup: true,
-                environment: { computeId: "compute-1" },
-                project: { organizationId: "org-1" },
-                appVolumes: [],
-                backupPolicies: [],
-                _count: { deployments: 1 },
-            });
-
-            await appDeletionService.deleteById("app-1", { withoutLastBackup: true });
-
-            expect(mocks.update).toHaveBeenCalledWith(
-                expect.objectContaining({ data: expect.objectContaining({ deletionSkipsLastBackup: true }) }),
-            );
-            expect(mocks.schedules).not.toHaveBeenCalled();
-            expect(mocks.startSafety).not.toHaveBeenCalled();
-            expect(mocks.deleteApp).toHaveBeenCalledWith("app-1");
-        });
-
-        it("tells a failed last Backup from other reasons", () => {
-            expect(
-                isLastBackupFailure("The Backup taken before deleting docs failed, so nothing of it was deleted."),
-            ).toBe(true);
-            expect(isLastBackupFailure("Detach the shared Volume first.")).toBe(false);
-            expect(isLastBackupFailure(null)).toBe(false);
-        });
+        expect(mocks.removeWalStream).toHaveBeenCalledExactlyOnceWith("continuous");
+        expect(mocks.removePooler).toHaveBeenCalledBefore(mocks.deleteApp);
+        expect(mocks.removeWalStream).toHaveBeenCalledBefore(mocks.deleteApp);
+        expect(mocks.deleteApp).toHaveBeenCalledExactlyOnceWith("app-1");
     });
 
-    it("refuses before anything while a Restore from the App's Backups runs", async () => {
-        mocks.activeRestore.mockImplementation(async ({ where }) => (where.artifact ? { id: "restore-1" } : null));
+    it("refuses before anything while a restore still needs the App's Backups", async () => {
+        mocks.activeRestore.mockResolvedValue({ id: "restore-1" });
 
         await expect(appDeletionService.deleteById("app-1")).rejects.toThrow(
-            "A Restore from this App's Backups is still running. Delete the App once the Restore ends.",
+            "A restore still needs these Backups. Delete them once it ends, or once its database holds new data.",
         );
-        await expect(appDeletionService.reconcile("app-1")).rejects.toThrow("A Restore from this App's Backups");
+        await expect(appDeletionService.reconcile("app-1")).rejects.toThrow("A restore still needs these Backups.");
 
+        const policy = { OR: [{ appId: "app-1" }, { volume: { appId: "app-1" } }] };
         expect(mocks.activeRestore).toHaveBeenCalledWith({
             where: {
-                artifact: { run: { policy: { appId: "app-1" } } },
-                status: { in: ["PREPARING", "PENDING", "RUNNING", "FINALIZING", "CANCELLING"] },
+                OR: [
+                    { artifact: { run: { policy } } },
+                    { preRestoreArtifact: { run: { policy } } },
+                    { preRestoreBackupRun: { policy } },
+                ],
+                AND: {
+                    OR: [
+                        { status: { in: ["PREPARING", "PENDING", "RUNNING", "FINALIZING", "CANCELLING"] } },
+                        { databaseEmptied: true, targetApp: { deletionStatus: null, id: { not: "app-1" } } },
+                    ],
+                },
             },
             select: { id: true },
         });

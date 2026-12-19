@@ -1,7 +1,7 @@
 # 16 PostgreSQL point-in-time recovery (DR-32)
 
-**Proves** on real Servers: Continuous PostgreSQL on the runtime, on by default. It covers:
-- the default continuous schedule on a new Production PostgreSQL database, beside its daily one;
+**Proves** on real Servers: Continuous PostgreSQL on the runtime, as a schedule a person adds. It covers:
+- a continuous schedule added to a new Production PostgreSQL database, beside its default daily one;
 - the WAL stream, a Replica of role `BACKUP` on the database's Server, with its spool on that Server and its credential written into its tmpfs;
 - the first base backup of a WAL generation, then incremental base backups (`summarize_wal`) that read their parent with a read-only credential;
 - a restore to a recorded time whose data equals what the database held at that time (DR-32), to the latest WAL, and to a Backup, each into a new Volume, with Undo restore;
@@ -13,7 +13,7 @@
 
 ## Steps
 
-1. **The default schedule.** In the drill Project's Production Environment create `ledger` (`fastploy db create postgres --version 18`). Pass: its Backups page lists two schedules on Fastploy Backups, "ledger backups" (Database, daily at 03:00, keep 7) and "ledger continuous backups" (Continuous PostgreSQL, a base backup daily at 03:00, keep 7); `fastploy status ledger --json` lists a Replica of role `BACKUP` on the database's Server; on that Server, `ls /var/lib/fastploy/wal/` lists the policy's ID, owned by 65532, and `ctr -a /run/fastploy/containerd.sock -n fastploy containers ls` a container of the runner image with the label `fastploy.com/replica` of that Replica.
+1. **The continuous schedule.** In the drill Project's Production Environment create `ledger` (`fastploy db create postgres --version 18`). Pass: its Backups page lists one schedule on Fastploy Backups, "ledger backups" (Database, daily at 03:00, keep 7). Add a Continuous PostgreSQL schedule on Fastploy Backups, "ledger continuous backups" (a base backup daily at 03:00, keep 7). Pass: it is listed beside the daily one; `fastploy status ledger --json` lists a Replica of role `BACKUP` on the database's Server; on that Server, `ls /var/lib/fastploy/wal/` lists the policy's ID, owned by 65532, and `ctr -a /run/fastploy/containerd.sock -n fastploy containers ls` a container of the runner image with the label `fastploy.com/replica` of that Replica.
 2. **The first base backup.** Pass: within a minute of the stream being ready, a Full Backup of the continuous schedule is `COMPLETED` without anyone asking, its WAL generation 1; the bucket's `…/runs/wal/1/` folder fills with segments, and a `.partial` object of the segment in progress changes every 5 seconds while the database is written to.
 3. **A recorded point.** Create `CREATE TABLE ledger (id bigserial PRIMARY KEY, note text, at timestamptz DEFAULT clock_timestamp())` and run a writer that inserts a row every 100 ms (`fastploy db connect ledger -- psql -c "…"` in a loop from the operator's machine, or the lab's `pg-writer`). After 2 minutes record the time (`SELECT clock_timestamp()`), `pg_current_wal_lsn()` and the manifest `SELECT count(*) || ':' || md5(string_agg(id || '/' || note, ',' ORDER BY id)) FROM ledger WHERE at <= '<time>'`. Keep the writer running.
 4. **An incremental base backup.** Run **Back up now** on the continuous schedule twice. Pass: the first after the Full is Incremental with the Full as its parent, the second with the first as its parent; both `COMPLETED`, each much smaller than the Full.

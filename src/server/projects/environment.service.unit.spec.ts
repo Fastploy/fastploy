@@ -30,8 +30,9 @@ vi.mock("../adapters/db.client", () => ({
 }));
 
 import { Prisma } from "@prisma/client";
+import { APP_HOLDS_DATA } from "../apps/app-data.utils";
 import { appDeletionSignal } from "../signals/app-deletion.signal";
-import environmentService, { APP_HOLDS_DATA } from "./environment.service";
+import environmentService from "./environment.service";
 
 describe("EnvironmentService.create", () => {
     const input = { name: "Staging EU", computeId: "compute-1", type: "STAGING" } as const;

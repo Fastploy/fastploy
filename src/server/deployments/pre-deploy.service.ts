@@ -3,6 +3,7 @@ import type { Task } from "@prisma/client";
 import type { AppExecutionModel } from "@/shared/model/app-extended.model";
 import { DeploymentFailedException } from "@/shared/model/service.exception.model";
 import dataAccess from "../adapters/db.client";
+import { APP_HOLDS_DATA } from "../apps/app-data.utils";
 import { appBackupsService } from "../backups/backup-catalog.service";
 import manualBackupService from "../backups/manual-backup.service";
 import { taskFailure } from "../jobs/job-run-failure.utils";
@@ -66,6 +67,8 @@ class PreDeployService {
         const organizationId = app.project.organizationId;
         await Promise.all(
             databases.map(async (database) => {
+                if ((await dataAccess.client.app.count({ where: { id: database.id, ...APP_HOLDS_DATA } })) === 0)
+                    return dlog(deploymentId, `${database.name} has not run yet, so it holds nothing to back up.`);
                 await dlog(deploymentId, `Backing up ${database.name} before the pre-deploy step...`);
                 const run = await manualBackupService
                     .startForApp(organizationId, database.id)

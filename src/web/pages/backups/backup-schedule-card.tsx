@@ -68,7 +68,7 @@ export function BackupScheduleCard({
     const [open, setOpen] = useState(false);
     const runsId = useId();
     return (
-        <li className={cn("bk-item", policy.keptUntil && "deleted")}>
+        <li className="bk-item">
             <div className="bk-sched">
                 <button
                     type="button"
@@ -103,14 +103,12 @@ export function BackupScheduleCard({
 
 /** The App, its Environment and the schedule's name, then the kind and the schedule's facts. */
 function ScheduleWhat({ policy, place }: { policy: BackupPolicyRow; place?: string }) {
-    const { formatDate, formatDateTime, timeZone } = useDateFormat();
-    const deleted = Boolean(policy.keptUntil);
+    const { formatDateTime, timeZone } = useDateFormat();
     // A database's own Backup is what a schedule is unless it says otherwise, so only the other kinds are named.
     const details = [
         policy.kind === "DATABASE_LOGICAL" ? undefined : (BACKUP_KIND_LABELS[policy.kind] ?? policy.kind),
         rowSchedule(policy, timeZone),
         `to ${policy.storageName}`,
-        policy.keptUntil ? `restorable until ${formatDate(policy.keptUntil)}` : undefined,
         policy.restorableUpTo ? `Restorable up to ${formatDateTime(policy.restorableUpTo)}` : undefined,
     ].filter(Boolean);
     return (
@@ -123,9 +121,9 @@ function ScheduleWhat({ policy, place }: { policy: BackupPolicyRow; place?: stri
                 <span className="bk-muted bk-schedule-name" title={policy.name}>
                     {policy.name}
                 </span>
-                {(deleted || !policy.enabled) && (
+                {!policy.enabled && (
                     <StatusBadge tone="neutral" size="sm">
-                        {deleted ? "Deleted" : "Paused"}
+                        Paused
                     </StatusBadge>
                 )}
                 <ChevronDown aria-hidden="true" className="bk-chev" />
@@ -190,7 +188,7 @@ function ScheduleRest({ policy }: { policy: BackupPolicyRow }) {
     );
 }
 
-/** The App's logo; a deleted database's engine logo; otherwise the kind's icon. */
+/** The App's logo; without the App, its database engine's logo; otherwise the kind's icon. */
 function ScheduleMark({ policy, app }: { policy: BackupPolicyRow; app?: ScheduleApp }) {
     const engineType = Object.entries(BACKUP_ENGINE_BY_APP_TYPE).find(([, engine]) => engine === policy.databaseEngine);
     const source = app ? resolveAppIconSource(app) : engineType && resolveAppIconSource({ appType: engineType[0] });
@@ -204,21 +202,19 @@ function ScheduleMark({ policy, app }: { policy: BackupPolicyRow; app?: Schedule
 
 function ScheduleActions({ policy, actions }: { policy: BackupPolicyRow; actions: BackupActions }) {
     const [elsewhere, setElsewhere] = useState(false);
-    const lost = policy.serverLost && policy.appId && !policy.keptUntil ? policy.appId : undefined;
+    const lost = policy.serverLost && policy.appId ? policy.appId : undefined;
     const latest = latestRestorable(policy, actions.busy);
     return (
         <>
-            {!policy.keptUntil && (
-                <Button
-                    variant="outline"
-                    size="xs"
-                    className="bk-act"
-                    disabled={actions.busy}
-                    onClick={Actions.handler(() => actions.backUpNow(policy))}
-                >
-                    <Play /> Back up now
-                </Button>
-            )}
+            <Button
+                variant="outline"
+                size="xs"
+                className="bk-act"
+                disabled={actions.busy}
+                onClick={Actions.handler(() => actions.backUpNow(policy))}
+            >
+                <Play /> Back up now
+            </Button>
             {latest && (
                 <Button
                     variant="outline"
@@ -261,14 +257,9 @@ function ScheduleMenu({
                 </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-60">
-                {!policy.keptUntil && (
-                    <DropdownMenuItem
-                        disabled={actions.busy}
-                        onSelect={Actions.handler(() => actions.backUpNow(policy))}
-                    >
-                        <Play /> Back up now
-                    </DropdownMenuItem>
-                )}
+                <DropdownMenuItem disabled={actions.busy} onSelect={Actions.handler(() => actions.backUpNow(policy))}>
+                    <Play /> Back up now
+                </DropdownMenuItem>
                 {onRestoreElsewhere && (
                     <DropdownMenuItem onSelect={onRestoreElsewhere}>
                         <ServerIcon /> Restore on another Server
@@ -280,15 +271,13 @@ function ScheduleMenu({
                         <Download /> Download recovery package
                     </DropdownMenuItem>
                 )}
-                {!policy.keptUntil && (
-                    <DropdownMenuItem
-                        tone="destructive"
-                        disabled={actions.busy}
-                        onSelect={() => void actions.deleteSchedule(policy)}
-                    >
-                        <Trash /> Delete schedule
-                    </DropdownMenuItem>
-                )}
+                <DropdownMenuItem
+                    tone="destructive"
+                    disabled={actions.busy}
+                    onSelect={() => void actions.deleteSchedule(policy)}
+                >
+                    <Trash /> Delete schedule
+                </DropdownMenuItem>
             </DropdownMenuContent>
         </DropdownMenu>
     );

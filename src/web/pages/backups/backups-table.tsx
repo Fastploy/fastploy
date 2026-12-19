@@ -7,7 +7,6 @@ import {
 } from "@tabler/icons-react";
 import { useMemo, useState } from "react";
 import type { EnvironmentChoice } from "@/shared/contracts/app/backups";
-import { environmentLabel } from "@/shared/format/environment";
 import type { BackupPolicyRow } from "@/shared/model/backup-policy-row.model";
 import { describeStatus } from "@/shared/status/registry";
 import { FilterPicker } from "@/web/components/custom/filter-picker";
@@ -63,15 +62,8 @@ export default function BackupsTable({
     const shown = useMemo(() => filterSchedules(ordered, query, project), [ordered, query, project]);
     // Many schedules fold under their Project; a search or a picked Project shows every match.
     const folded = rows.length >= TOOLS_FROM && !query.trim() && project === ALL;
-    const live = rows.filter(({ keptUntil }) => !keptUntil);
     const environmentName = (policy: BackupPolicyRow) =>
         environments.find(({ id }) => id === policy.environmentId)?.name;
-    // A deleted App's Backups sit apart from their Project, so their place names it.
-    const placeOf = (policy: BackupPolicyRow) => {
-        const environment = environmentName(policy);
-        if (!policy.keptUntil) return environment;
-        return environment ? `${policy.projectName} · ${environmentLabel(environment)}` : policy.projectName;
-    };
     const databaseName = (id: string) => databases.find((database) => database.id === id)?.name;
 
     return (
@@ -79,7 +71,7 @@ export default function BackupsTable({
             <QueryTabs defaultValue="schedules" values={["schedules", "activity"]}>
                 <TabsList>
                     <TabsTrigger value="schedules">
-                        Schedules <span className="bk-count">{live.length}</span>
+                        Schedules <span className="bk-count">{rows.length}</span>
                     </TabsTrigger>
                     <TabsTrigger value="activity">Activity</TabsTrigger>
                 </TabsList>
@@ -97,12 +89,12 @@ export default function BackupsTable({
                         <p className="bk-empty">No schedule matches.</p>
                     ) : (
                         <section aria-label="Backup schedules" className="bk-groups">
-                            {scheduleGroups(shown).map(({ key, name, projectId, policies }) => (
+                            {byProject(shown).map(({ key, name, projectId, policies }) => (
                                 <div key={key} className="bk-group">
                                     <p className="bk-group-label">
                                         {projectId ? <Link href={`/${projectId}`}>{name}</Link> : name}
-                                        {(key === KEPT || rows.length >= TOOLS_FROM) && (
-                                            <GroupCount count={policies.length} />
+                                        {rows.length >= TOOLS_FROM && (
+                                            <span className="bk-count">{policies.length}</span>
                                         )}
                                     </p>
                                     <ul className="bk-list" aria-label={`Backup schedules of ${name}`}>
@@ -116,7 +108,7 @@ export default function BackupsTable({
                                                     policy={policy}
                                                     actions={canChange(policy) ? actions : undefined}
                                                     app={policy.appId ? apps[policy.appId] : undefined}
-                                                    environmentName={placeOf(policy)}
+                                                    environmentName={environmentName(policy)}
                                                 />
                                             ))}
                                         />
@@ -154,7 +146,7 @@ export default function BackupsTable({
     );
 }
 
-/** A schedule's Project: its id, or for a deleted App's schedule, which has none, its Project's name. */
+/** A schedule's Project: its id, or its Project's name when the row has no id. */
 const projectKey = (policy: BackupPolicyRow) => policy.projectId ?? `name:${policy.projectName}`;
 
 /**
@@ -186,19 +178,6 @@ function filterSchedules(rows: BackupPolicyRow[], query: string, project: string
             (!words ||
                 [policy.appName, policy.name, policy.projectName].some((text) => text.toLowerCase().includes(words))),
     );
-}
-
-/** The group of the Backups of deleted Apps, kept for a while to restore from. */
-const KEPT = "kept";
-
-/**
- * The live schedules under their Project, in the order the page has them, then the deleted Apps' Backups in a group
- * of their own: they no longer run, so the Schedules count leaves them out, and each group counts what it lists.
- */
-function scheduleGroups(policies: readonly BackupPolicyRow[]) {
-    const kept = policies.filter(({ keptUntil }) => keptUntil);
-    const groups = byProject(policies.filter(({ keptUntil }) => !keptUntil));
-    return kept.length > 0 ? [...groups, { key: KEPT, name: "Kept from deleted Apps", policies: kept }] : groups;
 }
 
 /** The schedules under their Project, in the order the page has them. */
@@ -376,9 +355,4 @@ function BackupActivity({
             </p>
         </section>
     );
-}
-
-/** A group of only deleted schedules shows no count rather than a 0 beside the schedules it lists. */
-function GroupCount({ count }: { count: number }) {
-    return count > 0 ? <span className="bk-count">{count}</span> : null;
 }

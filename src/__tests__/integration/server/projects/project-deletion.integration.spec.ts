@@ -71,7 +71,6 @@ describe("Project deletion", () => {
             deleted: 0,
             error: null,
             stopped: false,
-            lastBackupFailed: false,
         });
 
         await client.app.delete({ where: { id: apps[0].id } });
@@ -84,7 +83,6 @@ describe("Project deletion", () => {
             deleted: 1,
             error: "Detach the shared Volume.",
             stopped: true,
-            lastBackupFailed: false,
         });
 
         // Asking again restarts the stuck App and keeps counting from the first request.
@@ -99,7 +97,6 @@ describe("Project deletion", () => {
             deleted: 1,
             error: null,
             stopped: false,
-            lastBackupFailed: false,
         });
     });
 

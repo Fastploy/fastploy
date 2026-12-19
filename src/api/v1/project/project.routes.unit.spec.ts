@@ -52,15 +52,11 @@ describe("DELETE /projects/:id", () => {
     const remove = (query: string) =>
         handleApiV1Request(new Request(`http://localhost/api/v1/projects/p-1?${query}`, { method: "DELETE" }));
 
-    it("takes last Backups unless asked to delete without them", async () => {
+    it("deletes the Project by its name", async () => {
         mocks.getByIdOrUndefined.mockResolvedValue(project("p-1", null));
 
         await remove("confirmationName=Lab");
-        await remove("confirmationName=Lab&withoutLastBackup=true");
 
-        expect(mocks.deleteById.mock.calls).toEqual([
-            ["org-1", "p-1", "Lab", false],
-            ["org-1", "p-1", "Lab", true],
-        ]);
+        expect(mocks.deleteById.mock.calls).toEqual([["org-1", "p-1", "Lab"]]);
     });
 });
