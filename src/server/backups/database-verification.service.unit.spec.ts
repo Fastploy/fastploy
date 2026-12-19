@@ -31,6 +31,8 @@ vi.mock("../runtime/volume.service", () => ({ default: { dataVolumeOf: mocks.dat
 vi.mock("../runtime/workload-desired.service", () => ({ default: { specOf: mocks.specOf } }));
 vi.mock("./backup-storage.service", () => ({ default: { runCredentials: mocks.runCredentials } }));
 
+import { ownTlsSpec } from "../apps/public-database.utils";
+import type { RuntimeSpec } from "../runtime/runtime-spec.utils";
 import databaseVerificationService from "./database-verification.service";
 import type { TestRestore } from "./test-restore.utils";
 
@@ -53,7 +55,7 @@ const deployed = {
     imageMounts: null,
 };
 
-const PORTS: Record<string, number> = { POSTGRES: 5432, CLICKHOUSE: 8123, MONGODB: 27017, MYSQL: 3306 };
+const PORTS: Record<string, number> = { POSTGRES: 5432, CLICKHOUSE: 8123, MONGODB: 27017, MYSQL: 3306, MARIADB: 3306 };
 const app = (appType: string, containerImageSource: string, variables: Record<string, string>) => ({
     id: "app-1",
     appType,
@@ -197,6 +199,26 @@ describe("Test restores of database Backups", () => {
 
         expect(database.spec.volumes).toMatchObject([{ volume: "throwaway-1", path: "/var/lib/mysql" }]);
         expect(database.spec.args).toEqual(["--skip-log-bin"]);
+    });
+
+    it.each([
+        ["MYSQL", "mysql:8.4", ["--skip-log-bin"]],
+        ["MARIADB", "mariadb:11.8", []],
+    ])("starts a public %s without the certificate only the deployed one gets", async (appType, image, args) => {
+        mocks.dataVolume.mockResolvedValue(null);
+        mocks.findDeployment.mockResolvedValue({ id: "deployment-1", postgresMajor: null });
+        mocks.getApp.mockResolvedValue(
+            app(appType, image, { MYSQL_DATABASE: "app", MYSQL_USER: "app", MYSQL_PASSWORD: "real-secret" }),
+        );
+        const plain = { ...deployed, args: null, certificate: null } as unknown as RuntimeSpec;
+        mocks.specOf.mockResolvedValue(ownTlsSpec(plain, { appType, publicDomain: "db.example.com" }));
+
+        const { database: sidecar } = await containers(
+            databaseTest({ databaseEngine: appType, databaseVersion: image.split(":")[1] }),
+        );
+
+        expect(sidecar.spec.args).toEqual(args);
+        expect(sidecar.spec.certificate).toBeNull();
     });
 
     it("runs a database on its own image as its Deployment does, at the version its image says", async () => {
