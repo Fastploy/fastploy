@@ -35,7 +35,7 @@ describe("the migration of a generation 1 Compute", () => {
                 computeId: compute.id,
                 name: "server-1",
                 privateIp: "10.206.140.1",
-                networkInterface: "netmaker",
+                networkInterface: "wg-old",
                 agentCredentialHash: "old-server-credential",
             },
         });
