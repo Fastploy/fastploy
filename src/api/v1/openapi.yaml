@@ -15432,6 +15432,12 @@ paths:
                           const: PENDING
                         - type: string
                           const: CANCELLED
+                        - type: string
+                          const: UPGRADING
+                        - type: string
+                          const: RESTORING
+                        - type: string
+                          const: MOVING
                     gitCommit:
                       type: string
                     gitCommitMessage:
@@ -15736,6 +15742,12 @@ paths:
                         const: PENDING
                       - type: string
                         const: CANCELLED
+                      - type: string
+                        const: UPGRADING
+                      - type: string
+                        const: RESTORING
+                      - type: string
+                        const: MOVING
                   errorMessage:
                     type: string
                 required:
@@ -15967,6 +15979,12 @@ paths:
                         const: PENDING
                       - type: string
                         const: CANCELLED
+                      - type: string
+                        const: UPGRADING
+                      - type: string
+                        const: RESTORING
+                      - type: string
+                        const: MOVING
                   gitCommit:
                     type: string
                   gitCommitMessage:
@@ -16491,6 +16509,12 @@ paths:
                         const: PENDING
                       - type: string
                         const: CANCELLED
+                      - type: string
+                        const: UPGRADING
+                      - type: string
+                        const: RESTORING
+                      - type: string
+                        const: MOVING
                   errorMessage:
                     type: string
                 required:

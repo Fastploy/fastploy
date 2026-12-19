@@ -2,6 +2,7 @@ import type { Prisma } from "@prisma/client";
 import dataAccess from "@/server/adapters/db.client";
 import backupExecutionService from "@/server/backups/backup-execution.service";
 import { SCHEDULE_HOLDS_DATA } from "@/server/backups/backup-policy.utils";
+import backupPolicyRemovalService from "@/server/backups/backup-policy-removal.service";
 import backupVerificationService from "@/server/backups/backup-verification.service";
 import volumeBackupService from "@/server/backups/volume-backup.service";
 import fastployBackupsService from "@/server/connections/fastploy-backups.service";
@@ -180,6 +181,11 @@ class BackupSchedulerService {
         } catch (error) {
             console.error("[BackupScheduler] Fastploy Backups sweep failed.", error);
         }
+        await backupPolicyRemovalService
+            .clearOwnStorage()
+            .catch((error) =>
+                console.error("[BackupScheduler] Own storage of deleted schedules was not cleared.", error),
+            );
     }
 }
 

@@ -133,4 +133,24 @@ describe("BackupPolicyRemovalService", () => {
             targetApp: { deletionStatus: null },
         });
     });
+
+    it("clears own storage again for a week after its schedules were deleted, not Fastploy Backups'", async () => {
+        const now = new Date("2026-12-19T05:30:00Z");
+        mocks.findPolicies.mockResolvedValue([policies[1]]);
+        mocks.removePolicy.mockRejectedValueOnce(new Error("bucket gone"));
+        const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+        onTestFinished(() => error.mockRestore());
+
+        await expect(backupPolicyRemovalService.clearOwnStorage(now)).resolves.toBe(1);
+
+        expect(mocks.findPolicies).toHaveBeenCalledWith({
+            where: {
+                deletedAt: { gte: new Date("2026-12-12T05:30:00Z") },
+                storageConnection: { managed: false },
+            },
+            select: { id: true, organizationId: true, storageConnectionId: true },
+        });
+        expect(mocks.removePolicy).toHaveBeenCalledWith(policies[1]);
+        expect(error).toHaveBeenCalledOnce();
+    });
 });
