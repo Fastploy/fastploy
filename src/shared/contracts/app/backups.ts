@@ -213,7 +213,7 @@ export const backupsContracts = {
         surface: "app",
         method: "DELETE",
         path: "/apps/:appId/backup-policies/:policyId",
-        summary: "Delete a backup schedule; its Backups stay restorable for 7 days",
+        summary: "Delete a backup schedule and its Backups",
         params: policyParams,
         response: z.undefined(),
         access: policyOfApp,

@@ -1,6 +1,7 @@
 const mocks = vi.hoisted(() => ({
     tasks: { find: vi.fn(), start: vi.fn(), waitForEnd: vi.fn(), cancel: vi.fn(), output: vi.fn() },
     deployment: { findUnique: vi.fn() },
+    ranApps: vi.fn(),
     dlog: vi.fn(),
     databases: vi.fn(),
     startBackup: vi.fn(),
@@ -9,7 +10,9 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("node:timers/promises", () => ({ setTimeout: vi.fn(async () => undefined) }));
 vi.mock("../runtime/task.service", () => ({ default: mocks.tasks }));
-vi.mock("../adapters/db.client", () => ({ default: { client: { appDeployment: mocks.deployment } } }));
+vi.mock("../adapters/db.client", () => ({
+    default: { client: { appDeployment: mocks.deployment, app: { count: mocks.ranApps } } },
+}));
 vi.mock("./deployment-logs.service", () => ({ dlog: mocks.dlog }));
 vi.mock("./service-variables.service", () => ({
     default: { directory: (environmentId: string) => environmentId, databases: mocks.databases },
@@ -20,6 +23,7 @@ vi.mock("../backups/backup-catalog.service", () => ({ appBackupsService: { get: 
 import type { Task } from "@prisma/client";
 import { createTestApp } from "@/__tests__/app-test.utils";
 import { ServiceException } from "@/shared/model/service.exception.model";
+import { APP_HOLDS_DATA } from "../apps/app-data.utils";
 import preDeployService from "./pre-deploy.service";
 
 const app = (preDeployCommand: string | null = "npx drizzle-kit migrate", preDeployBackup = false) =>
@@ -137,6 +141,24 @@ describe("PreDeployService", () => {
             mocks.startBackup.mockImplementation(async (_organizationId: string, appId: string) => ({
                 id: `run-${appId}`,
             }));
+            mocks.ranApps.mockResolvedValue(1);
+        });
+
+        it("skips a database that never ran, which holds nothing to back up, and runs the command", async () => {
+            mocks.ranApps.mockImplementation(async ({ where }) => (where.id === "app-events" ? 0 : 1));
+            mocks.getBackup.mockResolvedValue(backup("COMPLETED"));
+
+            await preDeployService.run("deploy-1", app(undefined, true));
+
+            expect(mocks.ranApps).toHaveBeenCalledWith({
+                where: { id: "app-events", ...APP_HOLDS_DATA },
+            });
+            expect(mocks.startBackup.mock.calls).toEqual([["org-1", "app-db"]]);
+            expect(mocks.dlog).toHaveBeenCalledWith(
+                "deploy-1",
+                "events has not run yet, so it holds nothing to back up.",
+            );
+            expect(mocks.tasks.start).toHaveBeenCalledOnce();
         });
 
         it("backs up every referenced database and waits for each before the command runs", async () => {

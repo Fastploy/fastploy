@@ -220,7 +220,7 @@ test("a Project without Apps is deleted with a plain confirm", async ({ page, fr
 test.describe("a new Organization", () => {
     test.use({ storageState: { cookies: [], origins: [] } });
 
-    test("New Project creates the Project with its first App, on the only Compute", async ({
+    test("New Project asks its name, and its canvas stages what is added until Deploy", async ({
         page,
         freshOwner,
         db,
@@ -228,21 +228,35 @@ test.describe("a new Organization", () => {
         const { organizationId } = freshOwner;
         const compute = await createCompute(db, organizationId, new Date());
         await page.goto("/projects");
-        // The empty state's New Project opens the header's menu.
+        // The empty state's New Project opens the header's dialog.
         await expect(page.getByText("No Projects yet")).toBeVisible();
         await page.getByRole("button", { name: "New Project" }).last().click();
-        const menu = page.getByRole("dialog", { name: "New Project" });
+        const dialog = page.getByRole("dialog", { name: "New Project" });
         // With one Compute there is nothing to choose.
-        await expect(menu.getByRole("combobox", { name: "Runs on" })).toHaveCount(0);
-        await menu.getByRole("option", { name: /^Empty App/ }).click();
+        await expect(dialog.getByRole("combobox", { name: "Runs on" })).toHaveCount(0);
+        await dialog.getByRole("textbox", { name: "Name" }).fill("Storefront");
+        await dialog.getByRole("button", { name: "Create" }).click();
 
-        await expect(page.getByRole("heading", { name: "New Project, Production", level: 1 })).toBeVisible();
+        await expect(page.getByRole("heading", { name: "Storefront, Production", level: 1 })).toBeVisible();
         const project = await db.project.findFirstOrThrow({
             where: { organizationId },
-            include: { apps: true, environments: true },
+            include: { environments: true },
         });
-        expect(project.name).toBe("New Project");
-        expect(project.apps).toHaveLength(1);
+        expect(project.name).toBe("Storefront");
         expect(project.environments).toEqual([expect.objectContaining({ type: "PRODUCTION", computeId: compute.id })]);
+
+        // A database asks its version, then waits on the canvas with the next App until Deploy.
+        await page.getByRole("button", { name: /^A database/ }).click();
+        const menu = page.getByRole("dialog", { name: "Add to Production" });
+        await menu.getByRole("option", { name: /^PostgreSQL/ }).click();
+        await expect(menu.getByRole("combobox", { name: "Version" })).toHaveText("PostgreSQL 18 · 18.7 · recommended");
+        await menu.getByRole("button", { name: "Add PostgreSQL" }).click();
+        await expect(page.getByRole("status").filter({ hasText: "1 App to deploy" })).toBeVisible();
+
+        await page.getByRole("button", { name: "New", exact: true }).click();
+        await menu.getByRole("option", { name: /^Empty App/ }).click();
+        await expect(page.getByRole("status").filter({ hasText: "2 Apps to deploy" })).toBeVisible();
+        const apps = await db.app.findMany({ where: { projectId: project.id }, include: { deployments: true } });
+        expect(apps.map(({ deployments }) => deployments)).toEqual([[], []]);
     });
 });

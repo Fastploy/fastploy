@@ -406,10 +406,10 @@ owner chose. The first four are the owner's own answers.
    wants to.
 6. **Scheduled jobs keep firing when the control plane is unreachable**, from the Server the worker assigned them to,
    under the lease and mesh failsafe above. *Why:* parity: today's CronJobs fire without the control plane.
-7. **Point-in-time recovery is part of parity, and on by default.** Every PostgreSQL database gets Continuous
-   PostgreSQL on the Organization's backup storage unless the user turns it off, now that the WAL stream no longer
-   needs a bucket of its own (amends ADR 0019). *Why:* Fastploy handles backups; a lost Server then costs seconds of
-   writes, not a day.
+7. **Point-in-time recovery is part of parity, as a schedule the user adds.** Continuous PostgreSQL runs on the
+   Organization's backup storage, now that the WAL stream no longer needs a bucket of its own (amends ADR 0019); a
+   database gets the daily logical Backup by default (ADR 0019, amendment of 2026-12-19). *Why:* a lost Server then
+   costs seconds of writes, not a day, for the databases whose owners chose it.
 8. **Every Volume gets a daily Volume Backup schedule by default,** kept 7 days, as databases already do; the user can
    change it. A database's Volume gets one only if the database never had a database Backup schedule, so every database is backed up by default; once an enabled one covers it, the Volume Backup made by default goes, and one a person made or changed stays. Turning a schedule off or deleting it brings no other. *Why:* without Longhorn's copies, a backup is what brings a volume App back after a Server loss.
 9. **Fastploy never silently loses committed data after a Server loss, and never runs a workload twice** (the one

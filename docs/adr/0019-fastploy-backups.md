@@ -123,6 +123,28 @@ restore into, made by hand first, and the restore then replaced its data after s
   data. Continuous PostgreSQL Backups still restore only into their own database; their schedule's database
   Backups restore into a new one.
 
+## Amendment, 2026-12-19: deleting is deleting, one default schedule
+
+Deleting a database added on the canvas waited for a last backup of a database that held nothing, and a new
+PostgreSQL database showed two schedules backing up at once. This replaces the 2026-09-27 amendment's first point and
+the 7 days the sections above keep a deleted schedule's backups.
+
+- **Deleting an App or a database is immediate.** No last backup runs: its pooler and WAL streams stop, then the App,
+  its Volumes, its schedules and their backups go. The typed-name confirmation is what protects the data.
+- **A deleted schedule's backups go with it,** whether a person deletes the schedule or the App it backs up, in
+  Fastploy Backups and an own bucket alike: the control plane deletes the schedule's prefix, its runs and its WAL, at
+  once. The schedule's row stays, marked deleted and detached from the App, so a database whose schedule a person
+  deleted gets no new default one and the daily sweep knows the prefix is no one's: it deletes whatever a failed
+  deletion or a late upload left there, WAL included, without waiting. A deletion a restore still needs is refused.
+  There is no restorable deleted database, and removing a Compute no longer waits for one.
+- **A fastploy.yaml moving backups turns the old schedule off** instead of deleting it, so moving storage loses no
+  backup.
+- **One default schedule per database:** the daily logical backup. Continuous PostgreSQL is a schedule a person adds
+  (`continuous: true` in the file); ADR 0034 decision 7 is amended accordingly. Schedules that exist stay as they are.
+- **A database not deployed yet is not backed up.** A schedule counts once its App has a Deployment that ran (and, for a
+  Volume's, once the Volume was made on its Server): the scheduler starts nothing before, "Back up now" says there is
+  nothing to back up yet, a pre-deploy backup skips it, and no failed run or overdue Alert appears.
+
 ## Consequences
 
 - A database deployed from fastploy.yaml has backups without a single extra step.

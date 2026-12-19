@@ -4,13 +4,13 @@ import type { BackupPolicyRow, PastRetention } from "@/shared/model/backup-polic
 import dataAccess from "../adapters/db.client";
 import { parseManaged } from "../apps/app-source-ownership.service";
 import { nextCronRun } from "../utils/cron.utils";
-import { keptUntil, OLDER_GENERATION, PAUSED_BACKUPS, restorableSchedules } from "./backup-policy.utils";
+import { OLDER_GENERATION, PAUSED_BACKUPS } from "./backup-policy.utils";
 import backupRetentionUtils, { BACKUP_USES } from "./backup-retention.utils";
 
 class BackupCatalogService {
-    async getAll(organizationId: string, now = new Date()) {
+    async getAll(organizationId: string) {
         return dataAccess.client.backupPolicy.findMany({
-            where: { organizationId, ...restorableSchedules(now) },
+            where: { organizationId, deletedAt: null, appId: { not: null } },
             omit: { encryptedRecoveryKey: true },
             include: {
                 app: {
@@ -27,8 +27,6 @@ class BackupCatalogService {
                     },
                 },
                 volume: { select: { id: true } },
-                // Its Environment outlives the App.
-                environment: { select: { project: { select: { name: true } } } },
                 storageConnection: { select: { name: true } },
                 runs: {
                     orderBy: { createdAt: "desc" },
@@ -51,12 +49,12 @@ class BackupCatalogService {
                     },
                 },
             },
-            orderBy: [{ deletedAt: { sort: "desc", nulls: "first" } }, { enabled: "desc" }, { createdAt: "desc" }],
+            orderBy: [{ enabled: "desc" }, { createdAt: "desc" }],
         });
     }
 
     async getRows(organizationId: string, now = new Date()): Promise<BackupPolicyRow[]> {
-        const policies = await this.getAll(organizationId, now);
+        const policies = await this.getAll(organizationId);
         const replayed = await restorableUpTo(policies);
         // By Backup: each belongs to one schedule.
         const pastRetention = new Map(policies.flatMap((policy) => [...pastRetentionOf(policy, now)]));
@@ -80,15 +78,13 @@ class BackupCatalogService {
             environmentId: policy.environmentId ?? undefined,
             volumeId: policy.volume?.id,
             fileStack: fileStackOf(policy.kind, policy.app?.stackMemberships[0]),
-            appName: policy.app?.name ?? (policy.kind === "VOLUME" ? "Deleted App" : "Deleted database"),
+            appName: policy.app?.name ?? "",
             serverLost: policy.app?.appVolumes.some(({ server }) => !!server?.lossConfirmedAt) ?? false,
-            projectName: policy.app?.project.name ?? policy.environment?.project.name ?? "Deleted Project",
+            projectName: policy.app?.project.name ?? "",
             databaseEngine: policy.databaseEngine ?? undefined,
-            keptUntil: policy.deletedAt ? keptUntil(policy.deletedAt).toISOString() : undefined,
             restorableUpTo: replayed.get(policy.id)?.toISOString(),
             storageName: policy.storageConnection.name,
-            nextRunAt:
-                policy.enabled && !policy.deletedAt ? nextCronRun(policy.schedule, now).toISOString() : undefined,
+            nextRunAt: policy.enabled ? nextCronRun(policy.schedule, now).toISOString() : undefined,
             runs: policy.runs.map((run) => ({
                 id: run.id,
                 status: run.status,

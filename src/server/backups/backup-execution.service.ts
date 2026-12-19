@@ -10,7 +10,7 @@ import taskService from "../runtime/task.service";
 import { CryptoUtils } from "../utils/crypto.utils";
 import { EnvVarUtils } from "../utils/env-var.utils";
 import { backupRunChanged } from "./backup-live.utils";
-import backupPolicyUtils from "./backup-policy.utils";
+import backupPolicyUtils, { NOTHING_TO_BACK_UP, SCHEDULE_HOLDS_DATA } from "./backup-policy.utils";
 import backupRetentionService from "./backup-retention.service";
 import { backupRunnerDatabase, backupRunnerPhysicalPlan } from "./backup-runner-input.utils";
 import backupStorageService from "./backup-storage.service";
@@ -79,6 +79,9 @@ class BackupExecutionService {
         withinAllowance = true,
     ) {
         const policy = await this.getPolicy(organizationId, policyId);
+        // Refused before any run is recorded, so a database not deployed yet has no failed Backup.
+        if ((await dataAccess.client.backupPolicy.count({ where: { id: policy.id, ...SCHEDULE_HOLDS_DATA } })) === 0)
+            throw new ServiceException(NOTHING_TO_BACK_UP);
         if (withinAllowance && policy.storageConnection.managed)
             await this.assertAllowance(organizationId, policy, trigger, scheduleSlot);
         const prepared = await this.prepareRun(organizationId, policy);

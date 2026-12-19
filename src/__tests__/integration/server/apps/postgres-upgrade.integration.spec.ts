@@ -349,6 +349,23 @@ describe("PostgreSQL major upgrades", () => {
             );
     }
 
+    it("offers no upgrade to a database that never ran, as its version is still only a choice", async () => {
+        fake = await startFakeAgent({ servers: 1, capabilities: ["workloads"] });
+        const compute = await db().compute.findUniqueOrThrow({ where: { id: fake.computeId } });
+        const { project, environment } = await createTestProjectAndEnvironment(
+            "Staged",
+            compute.organizationId,
+            compute.id,
+        );
+        const [appId] = await appTemplateService.createAppFromTemplate(
+            project.id,
+            environment.id,
+            withVersion(structuredClone(postgreAppTemplate), "18"),
+        );
+        expect(await postgresUpgradeService.status(appId)).toMatchObject({ major: 18, next: null, undo: null });
+        await expect(postgresUpgradeService.start(appId, 19, null)).rejects.toThrow("Deploy the database first.");
+    });
+
     it("upgrades an 18 database with pgvector and PostGIS to 19 on a clone, then Undo brings 18 back", async () => {
         const { appId, server, volume } = await seed();
         const policies = await schedules(appId);

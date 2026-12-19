@@ -184,22 +184,6 @@ describe("AppNode", () => {
         expect(deleting.querySelector("svg")?.getAttribute("class")).toContain("fastploy-trash-lid");
         expect(card.className).toContain("deleting");
         cleanup();
-        // Back to PENDING after it started: the deletion waits for its last Backups.
-        const requested = new Date("2026-10-13T10:00:00Z");
-        const backingUp = { deletionRequestedAt: requested, deletionStartedAt: new Date("2026-10-13T10:00:01Z") };
-        renderNode({ app: createTestApp({ deletionStatus: "PENDING", ...backingUp }) });
-        expect(screen.getByText("Taking a last backup…")).toBeTruthy();
-        cleanup();
-        // Requested again after a failed try: the earlier start says nothing about this one.
-        renderNode({
-            app: createTestApp({
-                deletionStatus: "PENDING",
-                deletionRequestedAt: requested,
-                deletionStartedAt: new Date(0),
-            }),
-        });
-        expect(screen.getByText("Deleting…")).toBeTruthy();
-        cleanup();
         setStatus({ deploymentStatus: "ERROR", errorMessage: "Image pull failed" });
         renderNode({
             app: createTestApp({ deletionStatus: "FAILED", deletionError: "Detach the shared Volume first." }),

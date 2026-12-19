@@ -9,7 +9,7 @@ import { mapConcurrent } from "@/shared/utils/concurrency.utils";
 import scheduleService from "./schedule.service";
 
 const STALE_RUNNING_MS = 10 * 60 * 1000;
-/** Each waits for its last Backups, then deletes its rows. */
+/** Each deletes its rows and its Backups in storage. */
 const APP_CONCURRENCY = 4;
 
 class AppDeletionReconcilerService {

@@ -13,8 +13,8 @@ const mocks = vi.hoisted(() => ({
     deploymentLogs: vi.fn(),
     tempKey: vi.fn(),
     rm: vi.fn(),
-    retireSchedules: vi.fn(),
-    transaction: vi.fn(),
+    detachSchedules: vi.fn(),
+    removeSchedules: vi.fn(),
 }));
 
 vi.mock("../adapters/db.client", () => ({
@@ -23,8 +23,7 @@ vi.mock("../adapters/db.client", () => ({
             project: { findUniqueOrThrow: mocks.project },
             appVolume: { findMany: mocks.sharedConsumers },
             app: { delete: mocks.deleteRow },
-            backupPolicy: { updateMany: mocks.retireSchedules },
-            $transaction: mocks.transaction,
+            backupPolicy: { updateMany: mocks.detachSchedules },
         },
     },
 }));
@@ -44,6 +43,7 @@ vi.mock("../deployments/deployment-logs.service", () => ({
     default: { deleteAllForApp: mocks.deploymentLogs },
     dlog: vi.fn(),
 }));
+vi.mock("../backups/backup-policy-removal.service", () => ({ default: { remove: mocks.removeSchedules } }));
 vi.mock("./app-git-ssh-key.service", () => ({ default: { cleanupTempKeyFile: mocks.tempKey } }));
 vi.mock("node:fs/promises", async (importOriginal) => ({
     ...(await importOriginal<typeof import("node:fs/promises")>()),
@@ -72,7 +72,6 @@ describe("AppService deletion", () => {
         vi.spyOn(appService, "getExtendedById").mockResolvedValue(extended as never);
         mocks.project.mockResolvedValue({ organizationId: "org-1" });
         mocks.sharedConsumers.mockResolvedValue([]);
-        mocks.retireSchedules.mockReturnValueOnce("mark-deleted").mockReturnValueOnce("detach");
     });
 
     it("stops what runs of the App, deletes its rows, then wakes its Compute's Servers and syncs its Domains", async () => {
@@ -92,20 +91,17 @@ describe("AppService deletion", () => {
         expect(mocks.deleteRow).toHaveBeenCalledBefore(mocks.cloudflare);
     });
 
-    it("keeps every Backup schedule of the App, its Volumes' too, as deleted ones detached from it", async () => {
+    it("deletes every Backup schedule of the App, its Volumes' too, with their Backups, and detaches them", async () => {
         await appService.deleteById(stored.id);
 
         const schedules = { OR: [{ appId: "app-1" }, { volume: { appId: "app-1" } }] };
-        expect(mocks.retireSchedules).toHaveBeenNthCalledWith(1, {
-            where: { ...schedules, deletedAt: null },
-            data: { deletedAt: expect.any(Date), enabled: false },
-        });
-        expect(mocks.retireSchedules).toHaveBeenNthCalledWith(2, {
+        expect(mocks.removeSchedules).toHaveBeenCalledExactlyOnceWith(schedules);
+        expect(mocks.detachSchedules).toHaveBeenCalledExactlyOnceWith({
             where: schedules,
-            data: { appId: null, volumeId: null, environmentId: null, enabled: false },
+            data: { appId: null, volumeId: null, environmentId: null },
         });
-        expect(mocks.transaction).toHaveBeenCalledWith(["mark-deleted", "detach"]);
-        expect(mocks.transaction).toHaveBeenCalledBefore(mocks.deleteRow);
+        expect(mocks.removeSchedules).toHaveBeenCalledBefore(mocks.detachSchedules);
+        expect(mocks.detachSchedules).toHaveBeenCalledBefore(mocks.deleteRow);
     });
 
     it("blocks deletion while another App consumes an owned shared volume", async () => {

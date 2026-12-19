@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import type { GitHubRepositoryViewModel } from "@/shared/model/github-app.model";
 
 /** Where the New menu opens: its first page, a source's own page, or straight into a Compose import. */
 export type NewMenuPage = "root" | "github" | "database" | "image" | "file" | "compose";
@@ -56,3 +57,7 @@ export function useRegisterNewMenu(open: (page: NewMenuPage) => void) {
         return () => menu.register(undefined);
     }, [menu]);
 }
+
+/** What the New menu's `busy` holds while one branch's App is being added. */
+export const branchBusyKey = (repository: Pick<GitHubRepositoryViewModel, "id">, branch: string) =>
+    `github:${repository.id}:${branch}`;

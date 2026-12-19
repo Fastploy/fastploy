@@ -38,16 +38,9 @@ function cardFactsOf(row: CardFactsRow): ProjectCardFacts {
 class ProjectService {
     /**
      * Takes longer than a request may, so this returns once the App deletion reconciler has begun. Deleting again
-     * restarts Apps that ran out of attempts and keeps counting from the first request. `withoutLastBackup` skips the
-     * last Backup schedules otherwise take, for when one failed, such as a database whose full disk keeps it from
-     * starting.
+     * restarts Apps that ran out of attempts and keeps counting from the first request.
      */
-    async deleteById(
-        organizationId: string,
-        projectId: string,
-        confirmationName: string,
-        withoutLastBackup = false,
-    ): Promise<void> {
+    async deleteById(organizationId: string, projectId: string, confirmationName: string): Promise<void> {
         const existing = await this.getById(organizationId, projectId);
         if (existing.name !== confirmationName) {
             throw new ServiceException("Enter the Project name exactly to confirm deletion.");
@@ -68,7 +61,7 @@ class ProjectService {
                 deletionError: null,
             },
         });
-        await this.markAppsForDeletion(projectId, true, withoutLastBackup);
+        await this.markAppsForDeletion(projectId, true);
         liveChanges.publish({ topic: "organization", id: organizationId, kind: "projects" });
         // The worker deletes the Apps now rather than at its next minute.
         await appDeletionSignal.publish({});
@@ -92,7 +85,7 @@ class ProjectService {
     }
 
     /** `retry` also restarts Apps whose deletion failed. */
-    private async markAppsForDeletion(projectId: string, retry: boolean, withoutLastBackup = false) {
+    private async markAppsForDeletion(projectId: string, retry: boolean) {
         await dataAccess.client.app.updateMany({
             where: {
                 projectId,
@@ -103,7 +96,6 @@ class ProjectService {
                 deletionError: null,
                 deletionAttempts: 0,
                 deletionRequestedAt: new Date(),
-                ...(withoutLastBackup ? { deletionSkipsLastBackup: true } : {}),
             },
         });
     }
@@ -214,27 +206,6 @@ class ProjectService {
             throw error;
         } finally {
             // The Member group lists every Project, so groups refresh with the Projects.
-            liveChanges.publish({ topic: "organization", id: organizationId, kind: "projects" });
-        }
-    }
-
-    /**
-     * Removes a Project the New menu created for an App that could not be added, so a failed first App leaves nothing
-     * behind. Only while it has neither Apps nor Stacks: nothing runs there, so its Production Environment's
-     * deletion protection has nothing to protect.
-     */
-    async discardEmpty(organizationId: string, projectId: string): Promise<void> {
-        try {
-            await dataAccess.client.$transaction(async (tx) => {
-                await tx.project.findFirstOrThrow({ where: { id: projectId, organizationId }, select: { id: true } });
-                const [apps, stacks] = await Promise.all([
-                    tx.app.count({ where: { projectId } }),
-                    tx.stack.count({ where: { projectId } }),
-                ]);
-                if (apps + stacks > 0) throw new ServiceException("The Project has Apps; delete it from its menu.");
-                await tx.project.delete({ where: { id: projectId } });
-            });
-        } finally {
             liveChanges.publish({ topic: "organization", id: organizationId, kind: "projects" });
         }
     }

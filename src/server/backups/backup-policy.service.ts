@@ -13,6 +13,7 @@ import { nextCronRun } from "../utils/cron.utils";
 import { CryptoUtils } from "../utils/crypto.utils";
 import { EnvVarUtils } from "../utils/env-var.utils";
 import backupPolicyUtils, { DEFAULT_DATABASE_BACKUP, DEFAULT_VOLUME_BACKUP } from "./backup-policy.utils";
+import backupPolicyRemovalService from "./backup-policy-removal.service";
 import postgresWalStreamService from "./postgres-wal-stream.service";
 
 /** An enabled database Backup schedule of the App, which backs its data up so its Volume needs no Volume Backup. */
@@ -135,8 +136,9 @@ class BackupPolicyService {
     }
 
     /**
-     * A PostgreSQL database also gets Continuous Backups, unless it ever had them or its schedules were turned off or
-     * deleted. A fastploy.yaml sets its databases' Backups itself.
+     * A daily database Backup, unless it has or had a database Backup schedule: turning it off or deleting it was a
+     * person's choice. Continuous PostgreSQL Backups are a schedule a person adds. A fastploy.yaml sets its databases'
+     * Backups itself.
      */
     private async backUpDatabaseByDefault(organizationId: string, appId: string): Promise<void> {
         const app = await dataAccess.client.app.findFirst({
@@ -145,49 +147,24 @@ class BackupPolicyService {
                 project: { organizationId },
                 environment: { type: "PRODUCTION" },
                 stackMemberships: { none: { stack: { configurationMode: "FILE" } } },
+                appType: { in: [...DATABASE_BACKUP_APP_TYPES] },
+                NOT: HAD_DATABASE_SCHEDULE,
             },
-            select: {
-                name: true,
-                appType: true,
-                containerImageSource: true,
-                _count: { select: { backupPolicies: { where: { kind: { not: "VOLUME" } } } } },
-            },
+            select: { name: true },
         });
-        if (!app || !DATABASE_BACKUP_APP_TYPES.includes(app.appType)) return;
-        const isNew = app._count.backupPolicies === 0;
-        const continuous =
-            app.appType === "POSTGRES" && supportsContinuous(app) && (isNew || (await this.lacksContinuous(appId)));
-        if (!isNew && !continuous) return;
+        if (!app) return;
         const storage = await fastployBackupsService.ensure(organizationId);
         if (!storage) return;
-        const schedule = {
+        await this.save(organizationId, {
             appId,
             storageConnectionId: storage.id,
+            name: `${app.name} backups`,
+            kind: "DATABASE_LOGICAL",
             schedule: DEFAULT_DATABASE_BACKUP.schedule,
             enabled: true,
-            retentionMode: "COUNT" as const,
+            retentionMode: "COUNT",
             retentionCount: DEFAULT_DATABASE_BACKUP.retentionCount,
-        };
-        if (isNew)
-            await this.save(organizationId, { ...schedule, name: `${app.name} backups`, kind: "DATABASE_LOGICAL" });
-        if (continuous)
-            await this.save(organizationId, {
-                ...schedule,
-                name: `${app.name} continuous backups`,
-                kind: "POSTGRES_PHYSICAL",
-            });
-    }
-
-    /** It has a schedule that is on, and never had a continuous one. */
-    private async lacksContinuous(appId: string) {
-        const schedules = await dataAccess.client.backupPolicy.findMany({
-            where: { appId, kind: { not: "VOLUME" } },
-            select: { kind: true, enabled: true, deletedAt: true },
         });
-        return (
-            schedules.every(({ kind }) => kind !== "POSTGRES_PHYSICAL") &&
-            schedules.some(({ enabled, deletedAt }) => enabled && !deletedAt)
-        );
     }
 
     /**
@@ -225,13 +202,17 @@ class BackupPolicyService {
         await dataAccess.client.backupPolicy.update({ where: { id: saved.id }, data: { byDefault: true } });
     }
 
-    /** One a person made or saved stays. */
+    /** One a person made or saved stays; one a restore still reads goes on a worker pass after the restore. */
     private async removeCoveredVolumeDefaults(where: Prisma.AppWhereInput = {}): Promise<number> {
-        const removed = await dataAccess.client.backupPolicy.updateMany({
-            where: { kind: "VOLUME", byDefault: true, deletedAt: null, app: { ...where, ...DATABASE_BACKED_UP } },
-            data: { deletedAt: new Date(), enabled: false },
-        });
-        return removed.count;
+        return backupPolicyRemovalService
+            .remove({ kind: "VOLUME", byDefault: true, app: { ...where, ...DATABASE_BACKED_UP } })
+            .catch((error: unknown) => {
+                console.warn(
+                    "[Backups] A default Volume Backup schedule a database Backup covers stays for now.",
+                    error,
+                );
+                return 0;
+            });
     }
 
     /** A deleted schedule counts as one, so a database or Volume whose schedule a person deleted stays without. */
@@ -256,16 +237,7 @@ class BackupPolicyService {
                 appType: { in: [...DATABASE_BACKUP_APP_TYPES] },
                 environment: { type: "PRODUCTION" },
                 deletionStatus: null,
-                OR: [
-                    { backupPolicies: { none: { kind: { not: "VOLUME" } } } },
-                    {
-                        appType: "POSTGRES",
-                        backupPolicies: {
-                            none: { kind: "POSTGRES_PHYSICAL" },
-                            some: { kind: { not: "VOLUME" }, enabled: true, deletedAt: null },
-                        },
-                    },
-                ],
+                backupPolicies: { none: { kind: { not: "VOLUME" } } },
                 stackMemberships: { none: { stack: { configurationMode: "FILE" } } },
             },
             select: { id: true, name: true, project: { select: { organizationId: true } } },
@@ -358,11 +330,8 @@ class BackupPolicyService {
     async delete(organizationId: string, id: string): Promise<void> {
         const target = await this.findMutationTarget(organizationId, id);
         return appDeploymentService.withMutableApp(target.appId, async () => {
-            const result = await dataAccess.client.backupPolicy.updateMany({
-                where: { id, organizationId, appId: target.appId, deletedAt: null },
-                data: { deletedAt: new Date(), enabled: false },
-            });
-            if (result.count !== 1) throw new ServiceException("Backup schedule not found.");
+            const removed = await backupPolicyRemovalService.remove({ id, organizationId, appId: target.appId });
+            if (removed !== 1) throw new ServiceException("Backup schedule not found.");
             // Only Continuous PostgreSQL runs something on the Compute; a database or Volume schedule is just a row.
             if (target.kind === "POSTGRES_PHYSICAL") await this.stopStreaming(id, target.appId);
             await backupSchedulesSignal.publish({});
@@ -518,15 +487,5 @@ class BackupPolicyService {
 }
 
 /** 17 or newer, whose incremental Backups Continuous Backups take. */
-function supportsContinuous(app: { appType: string; containerImageSource: string | null }) {
-    try {
-        const { version } = backupPolicyUtils.databaseSource(app.appType, app.containerImageSource);
-        backupPolicyUtils.assertKindSupported("POSTGRES_PHYSICAL", "POSTGRESQL", version);
-        return true;
-    } catch {
-        return false;
-    }
-}
-
 const backupPolicyService = new BackupPolicyService();
 export default backupPolicyService;

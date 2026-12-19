@@ -1,5 +1,5 @@
 import { IconChevronRight as ChevronRight } from "@tabler/icons-react";
-import type { ComponentType, ReactNode } from "react";
+import type { ComponentType } from "react";
 import { CommandItem } from "@/web/components/ui/command";
 import { Loader } from "@/web/components/ui/loader";
 import { cn } from "@/web/lib/utils/utils";
@@ -13,7 +13,7 @@ export function LoadingRow({ label }: { label: string }) {
     );
 }
 
-/** One row of a New menu page; `actions` replace the hint on the selected row. */
+/** One row of a New menu page. */
 export function Row({
     icon: Icon,
     label,
@@ -24,7 +24,6 @@ export function Row({
     mono,
     busy,
     disabled,
-    actions,
     onSelect,
 }: {
     icon: ComponentType<{ className?: string }>;
@@ -36,7 +35,6 @@ export function Row({
     mono?: boolean;
     busy?: boolean;
     disabled?: boolean;
-    actions?: ReactNode;
     onSelect: () => void;
 }) {
     return (
@@ -50,7 +48,7 @@ export function Row({
             <span className={cn("min-w-0 truncate text-foreground", mono && "font-mono text-label-13")}>{label}</span>
             {detail && <span className="min-w-0 truncate text-copy-13 text-muted-foreground">{detail}</span>}
             <span className="ml-auto flex shrink-0 items-center gap-2 text-label-12 text-muted-foreground">
-                {busy ? <Loader /> : (actions ?? hint)}
+                {busy ? <Loader /> : hint}
                 {next && !busy && <ChevronRight />}
             </span>
         </CommandItem>

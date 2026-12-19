@@ -5,6 +5,7 @@ import type { AppVolumeMonitoringUsageModel } from "@/shared/model/app-volume-mo
 import { appPath, serverPath } from "@/shared/utils/dashboard-paths.utils";
 import type { SecurityFinding } from "@/shared/utils/server-security-findings.utils";
 import dataAccess from "../adapters/db.client";
+import { SCHEDULE_HOLDS_DATA } from "../backups/backup-policy.utils";
 import backupRunReconcilerService from "../backups/backup-run-reconciler.service";
 import { RUNNER_TIMEOUT_SECONDS } from "../backups/backup-task.utils";
 import { isUntested } from "../backups/restore-room.utils";
@@ -85,6 +86,14 @@ const backupSubject = {
     appId: true,
     app: { select: { project: { select: { name: true } }, environment: { select: { name: true } } } },
 } as const;
+
+/** When the App first ran. */
+const FIRST_RUN = {
+    where: { status: "APPLIED" },
+    orderBy: { createdAt: "asc" },
+    take: 1,
+    select: { createdAt: true },
+} satisfies Prisma.App$deploymentsArgs;
 
 type BackupSubject = {
     id: string;
@@ -296,7 +305,7 @@ class AlertDetectionService {
 
     /**
      * A newer Backup still waiting for its test leaves a failed test open. Paused and deleted schedules are neither
-     * failing nor overdue.
+     * failing nor overdue, and one is overdue only from its App's first run: until then it has nothing to back up.
      */
     async checkBackups(now = new Date()): Promise<void> {
         const live = { deletedAt: null, enabled: true };
@@ -336,11 +345,12 @@ class AlertDetectionService {
             }),
             // ponytail: every live schedule each minute; page through them once there are thousands.
             dataAccess.client.backupPolicy.findMany({
-                where: live,
+                where: { ...live, ...SCHEDULE_HOLDS_DATA },
                 select: {
                     ...backupSubject,
                     schedule: true,
                     createdAt: true,
+                    app: { select: { ...backupSubject.app.select, deployments: FIRST_RUN } },
                     runs: {
                         where: { status: "COMPLETED" },
                         orderBy: { createdAt: "desc" },
@@ -374,12 +384,9 @@ class AlertDetectionService {
             "BACKUP_OVERDUE",
             schedules.flatMap((schedule) => {
                 if (failing.has(schedule.id) || schedule._count?.runs) return [];
-                const missed = missedBackupSlot(
-                    schedule.schedule,
-                    schedule.createdAt,
-                    schedule.runs[0]?.createdAt,
-                    now,
-                );
+                const ranAt = schedule.app?.deployments[0]?.createdAt ?? schedule.createdAt;
+                const since = new Date(Math.max(ranAt.getTime(), schedule.createdAt.getTime()));
+                const missed = missedBackupSlot(schedule.schedule, since, schedule.runs[0]?.createdAt, now);
                 return missed
                     ? [
                           backupAlert(

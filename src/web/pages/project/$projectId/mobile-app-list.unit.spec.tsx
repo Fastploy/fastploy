@@ -123,7 +123,7 @@ describe("MobileAppList", () => {
         expect(screen.getByText("Deleting…")).toBeTruthy();
     });
 
-    it("says why a deletion failed, and when a deletion waits for its last Backups", () => {
+    it("says why a deletion failed", () => {
         render(
             <List
                 apps={[
@@ -133,21 +133,12 @@ describe("MobileAppList", () => {
                         deletionStatus: "FAILED",
                         deletionError: "Detach the shared Volume first.\nThen retry.",
                     }),
-                    createTestApp({
-                        id: "db",
-                        name: "DB",
-                        deletionStatus: "PENDING",
-                        deletionRequestedAt: new Date("2026-10-13T10:00:00Z"),
-                        deletionStartedAt: new Date("2026-10-13T10:00:01Z"),
-                    }),
                 ]}
             />,
         );
         expect(screen.getByText("Deletion failed")).toBeTruthy();
         const alert = screen.getByText("Detach the shared Volume first.").closest(".node-alert");
         expect(alert?.getAttribute("title")).toBe("Detach the shared Volume first.\nThen retry.");
-        expect(screen.getByText("Taking a last backup…")).toBeTruthy();
-        expect(screen.queryByText("Deleting…")).toBeNull();
     });
 
     it("marks an App whose last deploy failed while it still serves, and counts Replicas only past one", () => {

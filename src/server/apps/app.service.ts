@@ -22,6 +22,7 @@ import { referenceName } from "@/shared/utils/reference-variable.utils";
 import { ResourceNameUtils } from "@/shared/utils/resource-name.utils";
 import { credentialsLeftBehind } from "@/shared/utils/source-credentials.utils";
 import dataAccess from "../adapters/db.client";
+import backupPolicyRemovalService from "../backups/backup-policy-removal.service";
 import buildService from "../builds/build.service";
 import registryService from "../builds/registry.service";
 import { signalNodeWork } from "../compute/node-work-signal.utils";
@@ -298,7 +299,7 @@ class AppService {
                         rm(PathUtils.volumeDownloadZipPath(volume.id), { force: true }),
                     ]),
                 ]);
-                await this.releaseBackupHistory(id);
+                await this.removeBackups(id);
                 await dataAccess.client.app.delete({
                     where: {
                         id,
@@ -315,19 +316,14 @@ class AppService {
         });
     }
 
-    /** Its Backups outlive it as deleted ones detached from the App, so their records and Restore history stay. */
-    private async releaseBackupHistory(appId: string) {
+    /** Its schedules' rows outlive it, detached, so the restores that read their Backups keep their records. */
+    private async removeBackups(appId: string) {
         const schedules = { OR: [{ appId }, { volume: { appId } }] };
-        await dataAccess.client.$transaction([
-            dataAccess.client.backupPolicy.updateMany({
-                where: { ...schedules, deletedAt: null },
-                data: { deletedAt: new Date(), enabled: false },
-            }),
-            dataAccess.client.backupPolicy.updateMany({
-                where: schedules,
-                data: { appId: null, volumeId: null, environmentId: null, enabled: false },
-            }),
-        ]);
+        await backupPolicyRemovalService.remove(schedules);
+        await dataAccess.client.backupPolicy.updateMany({
+            where: schedules,
+            data: { appId: null, volumeId: null, environmentId: null },
+        });
     }
 
     async getAllAppsByProjectID(projectId: string): Promise<AppExtendedModel[]> {

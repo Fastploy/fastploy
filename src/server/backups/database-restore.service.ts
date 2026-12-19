@@ -9,7 +9,7 @@ import { RESTORE_RESERVE } from "../runtime/volume.utils";
 import { lockArtifactForUse, lockSourceAppForRestore } from "./backup-artifact-fence.utils";
 import backupExecutionService from "./backup-execution.service";
 import { restoreRunChanged } from "./backup-live.utils";
-import backupPolicyUtils, { restorableSchedules } from "./backup-policy.utils";
+import backupPolicyUtils from "./backup-policy.utils";
 import databaseRestoreRunService from "./database-restore-run.service";
 import { failRestoreRun, unchangedWords, withFreeRestoreLock, withRestoreLock } from "./restore-execution.utils";
 import { tooLargeForVolumeWords } from "./restore-room.utils";
@@ -272,7 +272,7 @@ class DatabaseRestoreService {
                 kind: "DATABASE_LOGICAL",
                 completedAt: { not: null },
                 deletedAt: null,
-                run: { organizationId, status: "COMPLETED", policy: restorableSchedules() },
+                run: { organizationId, status: "COMPLETED", policy: { deletedAt: null } },
             },
             include: {
                 run: {

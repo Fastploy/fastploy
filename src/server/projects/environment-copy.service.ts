@@ -112,7 +112,6 @@ export const NOT_COPIED = {
     deletionAttempts: "Apps being deleted are not copied",
     deletionRequestedAt: "Apps being deleted are not copied",
     deletionStartedAt: "Apps being deleted are not copied",
-    deletionSkipsLastBackup: "Apps being deleted are not copied",
     createdAt: "the copy is new",
     updatedAt: "the copy is new",
 } as const satisfies Partial<Record<keyof App, string>>;

@@ -130,11 +130,10 @@ it("lists existing schedules, restorable into the databases listed, with the new
     expect(screen.queryByText("No Backup schedules")).toBeNull();
 });
 
-it("lets a person change the Backups of the Apps they can change, and an admin those of a deleted App too", async () => {
+it("lets a person change the Backups of the Apps they can change", async () => {
     const rows = [
         { ...schedule, name: "Own", appId: "db", projectId: "shop" },
         { ...schedule, name: "Read only", appId: "other", projectId: "blog" },
-        { ...schedule, name: "Deleted App" },
     ];
     const member = testMe({
         admin: false,
@@ -145,15 +144,4 @@ it("lets a person change the Backups of the Apps they can change, and an admin t
     });
     renderPage({ rows, me: { ...member, can: { ...member.can, accessBackups: true } } });
     expect(await screen.findByText("Changes Own")).toBeTruthy();
-    cleanup();
-    const projects = { shop: { read: true, createApps: true, deleteApps: true, writeApps: true } };
-    renderPage({ rows, me: testMe({ projects }) });
-    expect(await screen.findByText("Changes Own, Deleted App")).toBeTruthy();
-});
-
-it("counts the schedules that run apart from those kept from deleted Apps, as the list groups them", async () => {
-    const kept = (id: string) => ({ ...schedule, id, keptUntil: "2026-12-30T00:00:00Z" });
-    renderPage({ rows: [schedule, { ...schedule, id: "policy-2" }, kept("gone-1"), kept("gone-2"), kept("gone-3")] });
-    expect(await screen.findByText("2 schedules")).toBeTruthy();
-    expect(screen.getByText("3 kept from deleted Apps")).toBeTruthy();
 });

@@ -73,11 +73,7 @@ vi.mock("@/server/projects/project-connections.service", () => ({
 }));
 
 import { createTestApp } from "@/__tests__/app-test.utils";
-import {
-    DeploymentFailedException,
-    ForbiddenException,
-    ServiceException,
-} from "@/shared/model/service.exception.model";
+import { ForbiddenException } from "@/shared/model/service.exception.model";
 import { UserGroupUtils } from "@/shared/utils/role.utils";
 import { appRoutesUnderTest } from "./app-routes-test.utils";
 import { projectsRoutes } from "./projects.routes";
@@ -260,27 +256,9 @@ describe("adding Apps", () => {
         expect(mocks.hostname).toHaveBeenCalledWith("org-1", "app-1");
     });
 
-    it("starts the first deploy for Deploy now, and keeps the App when it cannot start", async () => {
-        expect((await image({ port: 80, deploy: true })).body).toMatchObject({ message: "web added and deploying" });
-        expect(mocks.requestDeploy).toHaveBeenCalledWith("app-1", false, undefined, undefined, {
-            trigger: "deploy",
-            triggeredBy: "Ada",
-        });
-        mocks.requestDeploy.mockRejectedValueOnce(new DeploymentFailedException("There is no Dockerfile on main."));
-        expect((await image({ port: 80, deploy: true })).body).toMatchObject({
-            message: "web added, but its deploy didn't start: There is no Dockerfile on main.",
-        });
-        mocks.requestDeploy.mockRejectedValueOnce(new ServiceException("Compute is offline."));
-        expect((await image({ port: 80, deploy: true })).body).toMatchObject({
-            message: "web added, but its deploy didn't start: Compute is offline.",
-        });
-        const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
-        mocks.requestDeploy.mockRejectedValueOnce(new Error("socket hang up"));
-        expect((await image({ port: 80, deploy: true })).body).toMatchObject({
-            message: "web added, but its deploy didn't start: Deploy it from its Deployments.",
-        });
-        expect(warn).toHaveBeenCalledWith(expect.stringContaining("app-1 didn't start"), expect.any(Error));
-        warn.mockRestore();
+    it("adds an App without deploying it, whatever the request asks", async () => {
+        expect((await image({ port: 80, deploy: true })).body).toEqual({ appId: "app-1", message: "web added" });
+        expect(mocks.requestDeploy).not.toHaveBeenCalled();
     });
 
     it("listens where the image says when the page gave no port, and gives one that exposes none no port or address", async () => {
@@ -296,35 +274,15 @@ describe("adding Apps", () => {
         expect(mocks.hostname).not.toHaveBeenCalled();
     });
 
-    it("adds a template's Apps, backs them up, gives the last an address, deploys them, and survives that failing", async () => {
+    it("adds a template's Apps without deploying them, backs them up, and gives the last an address", async () => {
         mocks.fromTemplate.mockResolvedValue(["db-1", "web-1"]);
         mocks.backUpNewApps.mockResolvedValue(undefined);
-        const add = (deploy = true) =>
-            call("POST", `/projects/${PROJECT}/apps/from-template`, {
-                environmentId: "env-1",
-                templateName: "Blog",
-                deploy,
-            });
-        expect((await add(false)).body).toEqual({ appIds: ["db-1", "web-1"], message: "Postgres and Ghost added" });
+        const add = () =>
+            call("POST", `/projects/${PROJECT}/apps/from-template`, { environmentId: "env-1", templateName: "Blog" });
+        expect((await add()).body).toEqual({ appIds: ["db-1", "web-1"], message: "Postgres and Ghost added" });
         expect(mocks.requestDeploy).not.toHaveBeenCalled();
-        expect((await add()).body).toEqual({
-            appIds: ["db-1", "web-1"],
-            message: "Postgres and Ghost added and deploying",
-        });
         expect(mocks.backUpNewApps).toHaveBeenCalledWith("org-1", ["db-1", "web-1"]);
         expect(mocks.hostname).toHaveBeenCalledWith("org-1", "web-1");
-        const origin = { trigger: "deploy", triggeredBy: "Ada" };
-        expect(mocks.requestDeploy.mock.calls).toEqual([
-            ["db-1", false, undefined, undefined, origin],
-            ["web-1", false, undefined, undefined, origin],
-        ]);
-        // One App's deploy that cannot start leaves the others deploying, and the message names it.
-        mocks.requestDeploy.mockClear();
-        mocks.requestDeploy.mockRejectedValueOnce(new ServiceException("Compute is offline."));
-        expect((await add()).body).toMatchObject({
-            message: "Postgres and Ghost added, but the deploy of Postgres didn't start: Compute is offline.",
-        });
-        expect(mocks.requestDeploy.mock.calls.map(([appId]) => appId)).toEqual(["db-1", "web-1"]);
         const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
         mocks.hostname.mockRejectedValue(new Error("no domain"));
         expect((await add()).status).toBe(200);
@@ -444,9 +402,9 @@ describe("the Projects list", () => {
         expect(projects.flatMap(({ apps }) => apps).some((app) => "variables" in app)).toBe(false);
     });
 
-    it("deletes a Project by its name, without the last Backups when asked", async () => {
-        const { status } = await call("DELETE", `/projects/${PROJECT}?confirmationName=Shop&withoutLastBackup=true`);
+    it("deletes a Project by its name", async () => {
+        const { status } = await call("DELETE", `/projects/${PROJECT}?confirmationName=Shop`);
         expect(status).toBe(200);
-        expect(mocks.deleteProject).toHaveBeenCalledWith("org-1", PROJECT, "Shop", true);
+        expect(mocks.deleteProject).toHaveBeenCalledWith("org-1", PROJECT, "Shop");
     });
 });

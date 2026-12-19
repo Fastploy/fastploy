@@ -138,6 +138,19 @@ describe("appLiveStatus", () => {
         expect(appLiveStatus(facts({ replicas: [crashing] })).deploymentStatus).toBe("ERROR");
     });
 
+    it.each(["UPGRADING", "RESTORING", "MOVING"] as const)(
+        "reads an App that work on its Volume stopped as %s, never Failed",
+        (holdingWork) => {
+            const stopping = { ...ready, desiredState: "STOP", ready: false, message: "Stopped by Fastploy." };
+            const status = appLiveStatus(facts({ holdingWork, replicas: [stopping], latest: request("ERROR") }));
+            expect(status).toMatchObject({ deploymentStatus: holdingWork, errorMessage: null, notReadyReason: null });
+        },
+    );
+
+    it("leaves an App held by no work on its Volume as its Replicas say", () => {
+        expect(appLiveStatus(facts({ replicas: [] })).deploymentStatus).toBe("ERROR");
+    });
+
     it("counts neither stopped, lost nor draining Replicas, nor more ready ones than the App runs", () => {
         const replicas: LiveReplica[] = [
             ready,

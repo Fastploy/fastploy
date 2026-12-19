@@ -2,7 +2,6 @@ import { createHmac } from "node:crypto";
 import { ServiceException } from "@/shared/model/service.exception.model";
 import dataAccess from "../adapters/db.client";
 import { CryptoUtils } from "../utils/crypto.utils";
-import { restorableSchedules } from "./backup-policy.utils";
 
 type RecoveryPackagePayload = {
     version: 1;
@@ -25,7 +24,7 @@ class BackupRecoveryPackageService {
             where: {
                 id: policyId,
                 organizationId,
-                ...restorableSchedules(),
+                deletedAt: null,
                 kind: { in: ["DATABASE_LOGICAL", "POSTGRES_PHYSICAL"] },
             },
             include: { storageConnection: true },

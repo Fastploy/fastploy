@@ -89,15 +89,8 @@ export const appContracts = {
         surface: "v1",
         method: "DELETE",
         path: "/apps/:appId",
-        summary:
-            "Delete app; withoutLastBackup=true skips the last Backup its schedules take first, such as after it failed",
+        summary: "Delete app: its Volumes, backup schedules and Backups go with it",
         params: appParams,
-        query: z.object({
-            withoutLastBackup: z
-                .enum(["true", "false"])
-                .default("false")
-                .transform((value) => value === "true"),
-        }),
         response: z.undefined(),
         access: { kind: "resource", resource: "app", param: "appId", level: "delete" },
     }),

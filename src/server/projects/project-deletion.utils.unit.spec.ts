@@ -1,6 +1,5 @@
 vi.mock("../apps/app-deletion.service", () => ({
     MAX_DELETION_ATTEMPTS: 5,
-    isLastBackupFailure: (error: string | null) => error === "The Backup taken before deleting docs failed.",
 }));
 
 import { projectDeletionProgress } from "./project-deletion.utils";
@@ -29,7 +28,6 @@ describe("projectDeletionProgress", () => {
             deleted: 8,
             error: null,
             stopped: false,
-            lastBackupFailed: false,
         });
     });
 
@@ -72,13 +70,6 @@ describe("projectDeletionProgress", () => {
             deleted: 20,
             error: "Could not remove the Environments.",
             stopped: false,
-            lastBackupFailed: false,
         });
-    });
-
-    it("says when an App's failed last Backup stopped it, which deleting without one gets past", () => {
-        const apps = [app("FAILED", 5, "The Backup taken before deleting docs failed.")];
-
-        expect(projectDeletionProgress({ ...deleting, apps })).toMatchObject({ stopped: true, lastBackupFailed: true });
     });
 });

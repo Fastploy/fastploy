@@ -7,7 +7,7 @@
 - a restore into a new image, the Volume saved first and swapped in one step, and Undo restore;
 - restore points: save, restore and delete, and the oldest deleted when the Server runs short of room;
 - the default Volume Backup schedule on every new Volume, kept 7 days, deleted by the worker;
-- deleting an App: its last Volume Backup first, then its image, with nothing quarantined;
+- deleting an App: its image and its Backups at once, with nothing quarantined;
 - downloading a stopped App's Volume.
 
 **Needs** the drill Compute, with a `FP_BACKUP_RUNNER_IMAGE` pinned by digest, at least two Apps Servers; Fastploy Backups enabled on the drill's control plane and an own drill bucket (R2, `FP_TEST_R2_*`) as a Storage Connection of the drill Organization. Never a production Volume, never the production Fastploy Backups bucket's objects of another Organization. Not run yet.
@@ -25,7 +25,7 @@
 9. **kill -9 mid-freeze (DR-22).** On the Volume's Server, run `systemctl kill -s KILL fastploy-agent` while a restore point is being saved (repeat a few times, with `sqlite-writer` writing, so one kill lands while the Volume is frozen). Pass: within 15 seconds `notes` writes again (the thaw timer); the snapshot is `Not saved` or saved, never left frozen; `systemctl list-units --all 'fastploy-thaw-*' 'fastploy-frozen-*'` lists nothing a minute later. Repeat with a reboot instead of the kill: the Volume is thawed at boot and `notes` starts.
 10. **Download while stopped.** Stop `notes` and download `/data` from the Storage tab. Pass: the archive holds `app.sqlite`, and no snapshot is left in `s/` afterwards.
 11. **Retention.** Set `notes`'s schedule to keep 2 and take 3 Backups. Pass: the worker deletes the oldest (the control plane's log, no task on any Server) and its folder is gone from Fastploy Backups.
-12. **Deleting an App.** Delete `notes` with its last Backup. Pass: a Volume Backup runs first; the App stays "Deleting" until it completed; only then is `volume.delete` sent and the image gone from the Server, `orphan/` empty; the Backup stays restorable on the Backups page.
+12. **Deleting an App.** Delete `notes`. Pass: no Backup runs; `volume.delete` is sent and the image is gone from the Server, `orphan/` empty; the Backups page no longer lists its schedule, and its objects are gone from the bucket's `…/backup-policies/<id>/` prefix.
 
 ## Evidence
 

@@ -355,6 +355,30 @@ describe("live status, App events and Alerts on the runtime", () => {
         expect(await resolvedAlerts("APP_NOT_RUNNING")).toBe(1);
     });
 
+    it("reads an App a Volume move stopped as Moving, with no App not running Alert, until it starts again", async () => {
+        const { app, compute, servers, report, status } = await runningApp();
+        const move = await db().volumeMove.create({
+            data: {
+                computeId: compute.id,
+                sourceServerId: servers[0].id,
+                targetServerId: servers[1].id,
+                appIds: [app.id],
+            },
+        });
+        await db().replica.updateMany({ where: { appId: app.id }, data: { desiredState: "STOP" } });
+        await report("r-a", { phase: "STOPPED", ready: false });
+        await report("r-b", { phase: "STOPPED", ready: false });
+
+        expect(await status()).toMatchObject({ deploymentStatus: "MOVING", errorMessage: null });
+        const now = Date.now();
+        await runtimeAlertsService.checkReplicas(new Date(now));
+        await runtimeAlertsService.checkReplicas(new Date(now + 6 * MINUTE));
+        expect(await openAlerts("APP_NOT_RUNNING")).toEqual([]);
+
+        await db().volumeMove.update({ where: { id: move.id }, data: { phase: "MOVED", appsStartedAt: new Date() } });
+        expect((await status())?.deploymentStatus).toBe("ERROR");
+    });
+
     it("opens Deployment failed when a rollout fails, and resolves it when the next one finishes", async () => {
         const { app, deployment, status } = await runningApp();
         const failing = await db().appDeployment.create({

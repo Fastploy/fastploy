@@ -33,9 +33,8 @@ export const BACKUP_KIND_LABELS: Record<string, string> = {
 };
 
 /**
- * When it backs up and what it keeps. A PostgreSQL database has a Database and a Continuous PostgreSQL schedule by
- * default, both at the same time of day, so the continuous one says that it restores to any second and that its
- * schedule takes only the full Backups its changes stream on from.
+ * When it backs up and what it keeps. A Continuous PostgreSQL schedule says that it restores to any second and that
+ * its schedule takes only the full Backups its changes stream on from.
  */
 export function scheduleSummary(policy: ScheduleFacts, timeZone?: string): string {
     const when = formatCron(policy.schedule, timeZone);
@@ -168,8 +167,7 @@ export function recoveryPointActions(
         recovering,
         restoreDisabled: recovering || Boolean(artifact.restoreBlockedReason),
         rollback: artifact.restores.find((item) => !isActiveStatus(item.status) && item.undoable && item.targetAppId),
-        // A deleted database's logical Backups restore into another database; its other kinds need their own.
-        restorable: policy.kind === "DATABASE_LOGICAL" || Boolean(policy.appId),
+        restorable: Boolean(policy.appId),
         // A Volume Backup is tested on its Volume's Server, so only while the Volume is there.
         testable: isDatabasePolicy(policy) ? Boolean(policy.appId) : Boolean(policy.volumeId),
     };
@@ -177,8 +175,7 @@ export function recoveryPointActions(
 
 /**
  * A restore into a new database names it after the database backed up, and adds it to that database's Environment
- * unless the person picks another of its Project. A deleted database's Project may be gone, so every Environment is
- * offered then.
+ * unless the person picks another of its Project.
  */
 export function newDatabaseDefaults(
     policy: Pick<BackupPolicyRow, "appId" | "appName" | "projectId" | "environmentId">,
@@ -267,11 +264,10 @@ function cronEveryMs(schedule: string): number | undefined {
 }
 
 /**
- * A live schedule someone should look at: its latest Backup failed or was cancelled, or its last finished Backup is
+ * A schedule someone should look at: its latest Backup failed or was cancelled, or its last finished Backup is
  * older than two of its intervals, as when the Server stopped taking them.
  */
 export function needsAttention(policy: BackupPolicyRow, now = Date.now()): boolean {
-    if (policy.keptUntil) return false;
     const latest = policy.runs[0]?.status;
     if (latest === "FAILED" || latest === "CANCELLED") return true;
     const every = policy.enabled ? cronEveryMs(policy.schedule) : undefined;
@@ -281,7 +277,7 @@ export function needsAttention(policy: BackupPolicyRow, now = Date.now()): boole
 
 /**
  * The page's title, from what the schedules say: the first thing that needs someone, else that the schedules checked
- * are backed up. A database counts as covered by any live schedule of its App, Volume ones included; it counts only
+ * are backed up. A database counts as covered by any schedule of its App, Volume ones included; it counts only
  * among the Apps this person may see, so someone who sees only some of them is told it is what they can see.
  */
 export function backupsHeadline(
@@ -289,18 +285,17 @@ export function backupsHeadline(
     apps: readonly { id: string; appType: string }[],
     { seesEveryApp, now = Date.now() }: { seesEveryApp: boolean; now?: number },
 ): string {
-    const live = rows.filter(({ keptUntil }) => !keptUntil);
-    const attention = live.filter((policy) => needsAttention(policy, now)).length;
+    const attention = rows.filter((policy) => needsAttention(policy, now)).length;
     if (attention > 0) return plural(attention, "schedule needs attention", "schedules need attention");
-    const paused = live.filter(({ enabled }) => !enabled).length;
+    const paused = rows.filter(({ enabled }) => !enabled).length;
     if (paused > 0) return plural(paused, "schedule is paused", "schedules are paused");
-    const covered = new Set(live.flatMap(({ appId }) => (appId ? [appId] : [])));
+    const covered = new Set(rows.flatMap(({ appId }) => (appId ? [appId] : [])));
     const uncovered = apps.filter((app) => BACKUP_ENGINE_BY_APP_TYPE[app.appType] && !covered.has(app.id)).length;
     if (uncovered > 0) return plural(uncovered, "database has no Backup schedule", "databases have no Backup schedule");
-    const waiting = live.filter((policy) => !policy.runs.some(({ status }) => status === "COMPLETED")).length;
+    const waiting = rows.filter((policy) => !policy.runs.some(({ status }) => status === "COMPLETED")).length;
     if (waiting > 0) return plural(waiting, "schedule has no Backup yet", "schedules have no Backup yet");
-    if (live.length === 0) return "No Backup schedules";
-    const all = live.length === 1 ? "The schedule" : `All ${live.length} schedules`;
+    if (rows.length === 0) return "No Backup schedules";
+    const all = rows.length === 1 ? "The schedule" : `All ${rows.length} schedules`;
     return `${all}${seesEveryApp ? "" : " you can see"} backed up`;
 }
 

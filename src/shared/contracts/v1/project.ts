@@ -38,16 +38,9 @@ export const projectContracts = {
         surface: "v1",
         method: "DELETE",
         path: "/projects/:id",
-        summary:
-            "Delete project: its apps are deleted in the background, then the project; withoutLastBackup=true skips their last Backups",
+        summary: "Delete project: its apps are deleted in the background, then the project",
         params: z.object({ id: z.string() }),
-        query: z.object({
-            confirmationName: z.string().min(1),
-            withoutLastBackup: z
-                .enum(["true", "false"])
-                .default("false")
-                .transform((value) => value === "true"),
-        }),
+        query: z.object({ confirmationName: z.string().min(1) }),
         response: z.undefined(),
         access: { kind: "resource", resource: "project", param: "id", level: "delete" },
     }),

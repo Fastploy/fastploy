@@ -185,6 +185,10 @@ describe("database Backups on tasks of the backup runner", () => {
                         POSTGRES_PASSWORD: PASSWORD,
                     }),
                     appPorts: { create: [{ port: 5432 }] },
+                    // It ran, so it holds data to back up.
+                    deployments: {
+                        create: [{ id: crypto.randomUUID(), status: "APPLIED", forceBuild: false, trigger: "MANUAL" }],
+                    },
                 },
             });
             const policy = await db().backupPolicy.create({
@@ -475,7 +479,7 @@ describe("database Backups on tasks of the backup runner", () => {
         }
     }, 600_000);
 
-    it("restores a deleted database's Backup into a new database it adds and deploys, and changes no other database", async () => {
+    it("restores a database's Backup into a new database it adds and deploys, and changes no other database", async () => {
         vi.stubEnv(
             "FP_POSTGRES_IMAGES",
             `18=ghcr.io/fastploy/postgres:18@sha256:${"1".repeat(64)},19=ghcr.io/fastploy/postgres:19@sha256:${"2".repeat(64)}`,
@@ -491,12 +495,6 @@ describe("database Backups on tasks of the backup runner", () => {
         const { run } = await backUp(server, seen, organizationId, source.policyId);
         expect(run.status).toBe("COMPLETED");
         await query(original, "INSERT INTO notes VALUES (3, 'written after the Backup')");
-        // Deleting a database keeps its schedule as a deleted one, detached from it, as AppService does.
-        await db().backupPolicy.update({
-            where: { id: source.policyId },
-            data: { deletedAt: new Date(), enabled: false, appId: null, environmentId: null },
-        });
-        await db().app.delete({ where: { id: source.appId } });
         // The new database's Deployment rolls out; the container started below is what it runs.
         vi.spyOn(appService, "buildAndDeploy").mockImplementation(async (appId) => {
             const { id } = await db().appDeployment.create({
@@ -510,7 +508,7 @@ describe("database Backups on tasks of the backup runner", () => {
             origin: { trigger: "deploy", triggeredBy: "Test" },
         });
 
-        expect(started.name).toBe("database-restored");
+        expect(started.name).toBe("shop-restored");
         const added = await db().app.findUniqueOrThrow({ where: { id: started.appId } });
         expect(added).toMatchObject({ appType: "POSTGRES", postgresMajor: 18, environmentId: environment.id });
         const restoreOf = () => db().restoreRun.findUniqueOrThrow({ where: { id: started.id } });

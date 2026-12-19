@@ -1,6 +1,6 @@
 import type { App, Project } from "@prisma/client";
 import type { ProjectDeletionModel } from "@/shared/model/project-extended.model";
-import { isLastBackupFailure, MAX_DELETION_ATTEMPTS } from "../apps/app-deletion.service";
+import { MAX_DELETION_ATTEMPTS } from "../apps/app-deletion.service";
 
 type DeletingProject = Pick<Project, "deletionRequestedAt" | "deletionAppCount" | "deletionError"> & {
     apps: Pick<App, "deletionStatus" | "deletionError" | "deletionAttempts">[];
@@ -13,13 +13,11 @@ export function projectDeletionProgress(project: DeletingProject): ProjectDeleti
     const total = Math.max(project.deletionAppCount ?? 0, project.apps.length);
     const failed = project.apps.filter(({ deletionStatus }) => deletionStatus === "FAILED");
     const stopped = failed.find(({ deletionAttempts }) => deletionAttempts >= MAX_DELETION_ATTEMPTS);
-    const error = (stopped ?? failed[0])?.deletionError ?? project.deletionError;
     return {
         total,
         deleted: total - project.apps.length,
-        error,
+        error: (stopped ?? failed[0])?.deletionError ?? project.deletionError,
         stopped: stopped !== undefined,
-        lastBackupFailed: isLastBackupFailure(error),
     };
 }
 

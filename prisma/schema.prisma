@@ -1426,13 +1426,11 @@ model App {
   // Set while a database is reachable from the internet over TLS at this generated domain
   publicDomain       String?  @unique
 
-  deletionStatus          String? // PENDING | RUNNING | FAILED
-  deletionError           String?
-  deletionAttempts        Int       @default(0)
-  deletionRequestedAt     DateTime?
-  deletionStartedAt       DateTime?
-  /// Someone chose to delete the App without the last Backup deletion otherwise takes, such as after that Backup failed.
-  deletionSkipsLastBackup Boolean   @default(false)
+  deletionStatus      String? // PENDING | RUNNING | FAILED
+  deletionError       String?
+  deletionAttempts    Int       @default(0)
+  deletionRequestedAt DateTime?
+  deletionStartedAt   DateTime?
 
   // healthCheck startupProbe, readinessProbe, livenessProbe
   healthChechHttpGetPath      String?

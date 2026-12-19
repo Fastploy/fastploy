@@ -7,16 +7,15 @@ import { CommandEmpty, CommandGroup } from "@/web/components/ui/command";
 import { Input } from "@/web/components/ui/input";
 import { useApiQuery } from "@/web/lib/api/use-api";
 import { LoadingRow, Row } from "./menu-rows";
-import { QuickActions } from "./quick-actions";
-import { branchBusyKey, type QuickNext } from "./quick-actions.utils";
+import { branchBusyKey } from "./new-menu";
 
 export type PickedRepository = { installation: GitHubInstallationViewModel; repository: GitHubRepositoryViewModel };
-/** Adds the App from the repository on this branch and root directory, then deploys it or opens its Variables. */
-export type AddFromBranch = (branch: string, rootDirectory: string, next: QuickNext) => void;
+/** Adds the App from the repository on this branch and root directory to the canvas. */
+export type AddFromBranch = (branch: string, rootDirectory: string) => void;
 
 /**
- * The New menu's step after a repository: its branches, the default one first and selected, so Enter deploys it as
- * before, and the folder its App lives in for a repository that holds several.
+ * The New menu's step after a repository: its branches, the default one first and selected, so Enter adds it, and
+ * the folder its App lives in for a repository that holds several.
  */
 export function RepositoryBranchPage({
     projectId,
@@ -24,8 +23,7 @@ export function RepositoryBranchPage({
     busy,
     add,
 }: {
-    /** Without one, the Project is created with the App. */
-    projectId?: string;
+    projectId: string;
     picked: PickedRepository;
     busy?: string;
     add: AddFromBranch;
@@ -43,10 +41,10 @@ export function RepositoryBranchPage({
     });
     const root = rootDirectory.trim();
     const rootInvalid = !isRepositoryPath(root);
-    const pick = (branch: string, next: QuickNext) => {
-        if (!rootInvalid) add(branch, root, next);
+    const pick = (branch: string) => {
+        if (!rootInvalid) add(branch, root);
     };
-    // The default branch is always there to deploy, also when GitHub can't list the others.
+    // The default branch is always there to add, also when GitHub can't list the others.
     const names = branches.data?.length ? branches.data : [repository.defaultBranch];
 
     return (
@@ -63,7 +61,7 @@ export function RepositoryBranchPage({
                         placeholder="The repository root, or a folder like apps/web"
                         aria-invalid={rootInvalid}
                         onChange={(event) => setRootDirectory(event.target.value)}
-                        // The menu's keys are for its rows: Enter here must not deploy, nor Home and End move the
+                        // The menu's keys are for its rows: Enter here must not add, nor Home and End move the
                         // selection. Escape still goes back.
                         onKeyDown={(event) => {
                             if (event.key !== "Escape") event.stopPropagation();
@@ -75,7 +73,7 @@ export function RepositoryBranchPage({
                 )}
                 {Boolean(branches.error) && (
                     <p className="text-copy-13 text-muted-foreground">
-                        Couldn't list the branches of {repository.name}. Its default branch deploys.
+                        Couldn't list the branches of {repository.name}. Its default branch is added.
                     </p>
                 )}
             </div>
@@ -94,8 +92,7 @@ export function RepositoryBranchPage({
                             detail={branch === repository.defaultBranch ? "default branch" : undefined}
                             busy={busy === branchBusyKey(repository, branch)}
                             disabled={rootInvalid}
-                            actions={<QuickActions onVariablesFirst={() => pick(branch, "variables")} />}
-                            onSelect={() => pick(branch, "deploy")}
+                            onSelect={() => pick(branch)}
                         />
                     ))}
                 </CommandGroup>

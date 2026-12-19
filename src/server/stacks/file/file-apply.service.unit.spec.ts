@@ -20,7 +20,6 @@ const mocks = vi.hoisted(() => ({
     template: vi.fn(),
     setValues: vi.fn(),
     backup: vi.fn(),
-    backupDelete: vi.fn(),
     backupEnabled: vi.fn(),
     backUpNewApps: vi.fn(),
     saveAppDomain: vi.fn(),
@@ -68,7 +67,6 @@ vi.mock("../../backups/backup-policy.service", () => ({
     default: {
         save: mocks.backup,
         setEnabled: mocks.backupEnabled,
-        delete: mocks.backupDelete,
         backUpNewApps: mocks.backUpNewApps,
     },
 }));
@@ -583,7 +581,7 @@ describe("fileApplyService", () => {
         ).rejects.toThrow("database down");
     });
 
-    it("moves backups with a new schedule, deleting the old one only once the new one is saved", async () => {
+    it("moves backups with a new schedule, turning the old one off only once the new one is saved", async () => {
         const db = (backup: DesiredService["backup"]) => service({ name: "web", appType: "POSTGRES", backup });
         mocks.db.objectStorageConnection.findMany.mockResolvedValue([
             { id: "managed", name: "Fastploy Backups" },
@@ -605,8 +603,8 @@ describe("fileApplyService", () => {
             expect.objectContaining({ storageConnectionId: "own", kind: "POSTGRES_PHYSICAL", schedule: "0 * * * *" }),
         );
         expect(mocks.backup.mock.calls[0][1]).not.toHaveProperty("id");
-        expect(mocks.backupDelete).toHaveBeenCalledWith("org", "old");
-        expect(mocks.backup).toHaveBeenCalledBefore(mocks.backupDelete);
+        expect(mocks.backupEnabled).toHaveBeenCalledWith("org", "old", false);
+        expect(mocks.backup).toHaveBeenCalledBefore(mocks.backupEnabled);
         expect(mocks.db.backupPolicy.findFirst).toHaveBeenCalledWith(
             expect.objectContaining({ where: { appId: "app-web", deletedAt: null, kind: "POSTGRES_PHYSICAL" } }),
         );
@@ -621,7 +619,7 @@ describe("fileApplyService", () => {
                 new Set(["web"]),
             ),
         ).rejects.toThrow("could not start");
-        expect(mocks.backupDelete).not.toHaveBeenCalled();
+        expect(mocks.backupEnabled).not.toHaveBeenCalled();
     });
 
     it("keeps backups on the named or only Storage Connection, and asks for one when unclear", async () => {
@@ -650,7 +648,7 @@ describe("fileApplyService", () => {
             retentionCount: undefined,
             retentionDays: 14,
         });
-        expect(mocks.backupDelete).not.toHaveBeenCalled();
+        expect(mocks.backupEnabled).not.toHaveBeenCalled();
 
         mocks.db.backupPolicy.findFirst.mockResolvedValue(null);
         mocks.db.objectStorageConnection.findMany.mockResolvedValue([

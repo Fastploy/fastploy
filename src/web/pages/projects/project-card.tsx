@@ -7,7 +7,6 @@ import { MultiStateProgress } from "@/web/components/custom/multi-state-progress
 import { ProductIcon } from "@/web/components/custom/product-icons";
 import { RelativeTime } from "@/web/components/custom/relative-time";
 import { Avatar } from "@/web/components/ui/avatar";
-import { Button } from "@/web/components/ui/button";
 import { Link } from "@/web/components/ui/link";
 import { Skeleton } from "@/web/components/ui/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/web/components/ui/tooltip";
@@ -33,15 +32,12 @@ export function ProjectCard({
     apps,
     menu,
     asRow,
-    onDeleteWithoutBackup,
 }: {
     project: ProjectSummary;
     apps: ProjectApp[];
     menu: React.ReactNode;
     /** The list view's row instead of a card. */
     asRow: boolean;
-    /** Only for admins, who may delete the Project. */
-    onDeleteWithoutBackup?: () => void;
 }) {
     // A Project being deleted does not open: its Apps are going away.
     const deleting = Boolean(project.deletionRequestedAt);
@@ -69,7 +65,7 @@ export function ProjectCard({
                     {menu && <div className="proj-menu">{menu}</div>}
                 </div>
                 {project.deletion ? (
-                    <ProjectDeletionStatus deletion={project.deletion} onDeleteWithoutBackup={onDeleteWithoutBackup} />
+                    <ProjectDeletionStatus deletion={project.deletion} />
                 ) : (
                     <>
                         {apps.length > 0 && <ProjectCells projectId={project.id} apps={apps} named={asRow} />}
@@ -225,15 +221,9 @@ function FailedCount({ apps }: { apps: ProjectApp[] }) {
 
 /**
  * A Project being deleted says so instead of its Apps: how many of its Apps are gone, over a bar, and why the
- * deletion is stuck when it is. When an App's last Backup failed, an admin may go on without it.
+ * deletion is stuck when it is.
  */
-function ProjectDeletionStatus({
-    deletion: { total, deleted, error, stopped, lastBackupFailed },
-    onDeleteWithoutBackup,
-}: {
-    deletion: ProjectDeletionModel;
-    onDeleteWithoutBackup?: () => void;
-}) {
+function ProjectDeletionStatus({ deletion: { total, deleted, error, stopped } }: { deletion: ProjectDeletionModel }) {
     return (
         <div className="proj-deletion">
             <p className={cn("flex items-center gap-2", stopped ? "text-danger" : "text-muted-foreground")}>
@@ -247,17 +237,6 @@ function ProjectDeletionStatus({
                     {error}
                     {stopped && " Delete the Project again to retry."}
                 </p>
-            )}
-            {lastBackupFailed && onDeleteWithoutBackup && (
-                <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    className="self-start"
-                    onClick={onDeleteWithoutBackup}
-                >
-                    Delete without a last Backup
-                </Button>
             )}
         </div>
     );

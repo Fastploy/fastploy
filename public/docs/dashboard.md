@@ -1,11 +1,12 @@
 # Add services in the dashboard
 
-Everything an Environment runs is added from one place: **New** in a Project's canvas, or the button on an empty canvas. **New Project** on the Projects page and the Overview opens the same menu without a Project: the first thing you add creates the Project with it, named after it, such as `shop` for the repository acme/shop or `PostgreSQL` for a database, with a number added when the name is taken (`shop 2`). The new Project starts with a Production Environment on your Compute; when your Organization has more than one Compute, choose it under **Runs on** at the top of the menu. If that first App cannot be added, the Project made for it is removed again, so nothing is left behind and you can try again. Rename the Project later from its menu. It opens a search that lists every way to add an App and every database, and while you type it also finds your GitHub repositories. Type what you want, such as `clickhouse` or the name of a repository, and press Enter. Type an image with its tag or registry, such as `nginx:alpine` or `ghcr.io/acme/web:1`, and the first row is **Add image**, which opens the Container Image page with it filled in.
+**New Project** on the Projects page and the Overview asks for the Project's name, and, when your Organization has more than one Compute, the Compute it **Runs on**. **Create** makes the empty Project with a Production Environment, adding a number when the name is taken (`shop 2`), and opens its canvas. Rename the Project later from its menu.
 
-A pick adds the App with working defaults and opens it on the canvas. A repository first shows its branches, the default one selected, and a **Root directory** for a repository that holds several Apps. A branch or an image deploys straight away when you press Enter or click it. To set its variables first, press ⌘Enter (Ctrl+Enter), or click the variables icon on the row (**Add variables first**):
- the App opens on its Variables tab and waits in the deploy bar until you deploy it. Empty Apps also wait there.
+Everything an Environment runs is added from one place: **New** in a Project's canvas, or the cards on an empty canvas. It opens a search that lists every way to add an App and every database, and while you type it also finds your GitHub repositories. Type what you want, such as `clickhouse` or the name of a repository, and press Enter. Type an image with its tag or registry, such as `nginx:alpine` or `ghcr.io/acme/web:1`, and the first row is **Add image**, which opens the Container Image page with it filled in.
 
-A database is added and deploys as soon as you pick it, on its recommended version, shown on its row, and with the CPU, memory and Volume size it usually needs. Change them later in its settings: the image and its version under **Version** (PostgreSQL also upgrades to a newer major there), CPU and memory under **Scale**, and the Volume size under **Storage**. CPU and memory are reserved on its Server, and the database uses more when the Server has room. Fastploy offers PostgreSQL 18 and 19, MySQL 9.7 and 8.4, and MariaDB 12.3 and 11.8; MongoDB, ClickHouse and Redis run the one version Fastploy has tested. Database rows also show how often each one deploys across Fastploy and how many first deploys succeed, such as `1.2K deploys · 98% succeed`, once at least ten have deployed.
+A pick adds the App with working defaults and opens it on the canvas, without deploying it. A repository first shows its branches, the default one selected, and a **Root directory** for a repository that holds several Apps; press Enter or click a branch or an image to add it, and its panel opens on its Variables tab. What you add waits in the deploy bar, so add every App and database the Project needs, then press **Deploy** once to deploy them together. An empty App waits there too, marked **Choose a source first** until it has one.
+
+A database first asks for its version: the recommended one is chosen, and the list says which is the newest. **Add** puts it on the canvas with the CPU, memory and Volume size it usually needs, and it deploys with the rest. Change them later in its settings: the image and its version under **Version** (PostgreSQL also upgrades to a newer major there), CPU and memory under **Scale**, and the Volume size under **Storage**. CPU and memory are reserved on its Server, and the database uses more when the Server has room. Fastploy offers PostgreSQL 18 and 19, MySQL 9.7 and 8.4, and MariaDB 12.3 and 11.8; MongoDB, ClickHouse and Redis run the one version Fastploy has tested. Database rows also show how often each one deploys across Fastploy and how many first deploys succeed, such as `1.2K deploys · 98% succeed`, once at least ten have deployed.
 
 ## Review and discard changes
 
@@ -48,7 +49,7 @@ The App also receives push, pull request and installation events, which is how a
 
 A new App deploys the branch you picked from the root directory you entered, the repository's root by default, and deploys again on every push to that branch. When that folder has a `Dockerfile`, Fastploy builds it, and the App listens on the first port its final stage exposes. Without one, Fastploy detects the language and builds it, and the App receives its port as `PORT`.
 
-To change them before the first build, add the repository with ⌘Enter (**Add variables first**): the App waits in the deploy bar while you change the build under **Build**, and deploys on push and watch paths under **Deploy**, in its **Settings**.
+To change them before the first build, change the build under **Build**, and deploys on push and watch paths under **Deploy**, in its **Settings** while the App waits in the deploy bar.
 
 To build another branch or root directory later, change them under **Source**, **Branch** in the App's **Settings**, save, and click **Deploy now** on the saved message, or deploy later from the deploy bar. **Change** beside the repository picks another repository or source.
 
@@ -58,7 +59,7 @@ A database is private to its Environment. Its credentials are generated when it 
 
 ### Upgrading PostgreSQL
 
-A PostgreSQL database stays on its major version, such as 18, and runs its newest release, such as 18.7, at every deploy. **Upgrade to PostgreSQL 19** in its **Settings**, **Version** moves it to the next major in place, with its data and extensions:
+A PostgreSQL database stays on its major version, such as 18, and runs its newest release, such as 18.7, at every deploy. Once it has run, **Upgrade to PostgreSQL 19** in its **Settings**, **Version** moves it to the next major in place, with its data and extensions:
 
 1. The database stops, and Fastploy saves its Volume as it is, on its Server.
 2. PostgreSQL 19 upgrades a copy of that Volume, with every extension the database has turned on, then gathers the statistics its queries need.

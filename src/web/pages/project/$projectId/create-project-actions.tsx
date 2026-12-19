@@ -18,16 +18,14 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { type ComponentType, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import type { ApiClient, InputOf } from "@/shared/api/client";
+import type { ApiClient } from "@/shared/api/client";
 import { appContracts } from "@/shared/contracts/app";
 import { projectsKey } from "@/shared/contracts/app/projects";
 import { formatCount, formatPercent } from "@/shared/format/number";
 import type { TemplateOption } from "@/shared/model/app-template.model";
-import type { ComputeOptionModel } from "@/shared/model/compute-management.model";
 import type { GitHubInstallationViewModel, GitHubRepositoryViewModel } from "@/shared/model/github-app.model";
 import { appPath, environmentPath, stackPath } from "@/shared/utils/dashboard-paths.utils";
 import { looksLikeImageReference } from "@/shared/utils/image-reference.utils";
-import { ChoiceSelect } from "@/web/components/custom/choice-select";
 import { Button } from "@/web/components/ui/button";
 import {
     Command,
@@ -48,16 +46,17 @@ import { resolveTemplateIconSource } from "@/web/lib/utils/app-icon.utils";
 import { installationSettingsUrl } from "@/web/lib/utils/github-installation.utils";
 import { Toast } from "@/web/lib/utils/toast.utils";
 import { cn } from "@/web/lib/utils/utils";
-import { type ConnectRegistry, ContainerImagePage, useConnectRegistry } from "./container-image-page";
-import { LoadingRow } from "./menu-rows";
-import { type NewMenuPage, useNewMenuLink, useRegisterNewMenu } from "./new-menu";
-import { branchBusyKey, pressVariablesFirst, type QuickNext } from "./quick-actions.utils";
+import { type ConnectRegistry, ContainerImagePage, type QuickCreate, useConnectRegistry } from "./container-image-page";
+import { DatabaseVersionPage } from "./database-version-page";
+import { branchBusyKey, useNewMenuLink, useRegisterNewMenu } from "./new-menu";
 import { type AddFromBranch, type PickedRepository, RepositoryBranchPage } from "./repository-branch-page";
 import { templateDetail } from "./template-detail.utils";
 
-type Page = "root" | "github" | "database" | "file" | "image" | "repository";
+type Page = "root" | "github" | "database" | "file" | "image" | "repository" | "version";
+/** The pages that list rows to search; a database's version is a choice of its own. */
+type ListPage = Exclude<Page, "version">;
 
-const PAGE_TITLES: Record<Exclude<Page, "root">, { title: string; placeholder: string }> = {
+const PAGE_TITLES: Record<Exclude<ListPage, "root">, { title: string; placeholder: string }> = {
     github: { title: "GitHub Repository", placeholder: "Search repositories…" },
     database: { title: "Database", placeholder: "Search databases…" },
     file: { title: "fastploy.yaml", placeholder: "Search repositories…" },
@@ -67,29 +66,28 @@ const PAGE_TITLES: Record<Exclude<Page, "root">, { title: string; placeholder: s
 
 type RepositoryGroup = { installation: GitHubInstallationViewModel; repositories: GitHubRepositoryViewModel[] };
 type Repositories = { loading: boolean; groups: RepositoryGroup[]; failed: boolean };
-type QuickSource = InputOf<typeof appContracts.createAppFromQuickSource>["body"]["source"];
-type QuickCreate = (key: string, input: object, label: string, next?: QuickNext, projectName?: string) => Promise<void>;
 type PickRepository = (installation: GitHubInstallationViewModel, repository: GitHubRepositoryViewModel) => void;
 /** Where a pick that opens its own step came from, so going back returns there with that search. */
 type Origin = { from: Page; search: string };
 /** The Environment an App is added to. */
 type Place = { projectId: string; environmentId: string };
-/** Where a link opens the menu: a page other than the Compose import, which starts at once, and a search typed on it. */
-export type MenuStart = { page?: Exclude<NewMenuPage, "compose">; search?: string };
-/** Where the menu adds Apps: an Environment of a Project, or a Project it creates on one of these Computes. */
-export type MenuTarget = (Place & { environmentName?: string }) | { computes: ComputeOptionModel[] };
+/** The Environment the menu adds to, named for assistive technology. */
+export type MenuTarget = Place & { environmentName?: string };
 
-/** A new Project is named after its first App, like "web" for ghcr.io/acme/web:1.2. */
-const NEW_PROJECT_NAME = "New Project";
-
-/** The App's tab a pick opens: its Deployments when it deploys now, its Variables when they come first. */
-const NEXT_TAB: Record<QuickNext, string> = { deploy: "deployments", variables: "variables" };
+/**
+ * The tab of the panel an added App opens on: Variables for one with a source, to set before its first deploy; the
+ * Overview of an empty one, where its source is chosen.
+ */
+const ADDED_TAB: Record<Parameters<QuickCreate>[1]["kind"], string | undefined> = {
+    github: "variables",
+    image: "variables",
+    empty: undefined,
+};
 
 const NO_INSTALLATIONS: GitHubInstallationViewModel[] = [];
-const NO_COMPUTES: ComputeOptionModel[] = [];
 const LOADING_REPOSITORIES: Repositories = { loading: true, groups: [], failed: false };
 const NO_REPOSITORIES: Repositories = { loading: false, groups: [], failed: false };
-const FIRST_PAGE: MenuStart = {};
+const FIRST_ORIGIN: Origin = { from: "root", search: "" };
 
 /** Whether typed text is a repository's address rather than a search. */
 const looksLikeRepositoryUrl = (text: string) => /^(?:https?:\/\/|ssh:\/\/|git@)\S+$/.test(text);
@@ -116,11 +114,7 @@ async function installGitHubApp(client: ApiClient) {
  * The repositories of every active installation, loaded when the menu first opens so one search finds them. They
  * load again when the person returns from GitHub, where they may have installed the App or given it access.
  */
-function useGitHubRepositories(
-    open: boolean,
-    installations: GitHubInstallationViewModel[],
-    projectId: string | undefined,
-) {
+function useGitHubRepositories(open: boolean, installations: GitHubInstallationViewModel[], projectId: string) {
     const { client } = useApiContext();
     const queryClient = useQueryClient();
     const [loaded, setLoaded] = useState<Repositories & { for: GitHubInstallationViewModel[] }>();
@@ -167,65 +161,57 @@ function useGitHubRepositories(
 }
 
 /**
- * How the menu opens without its trigger: while `opened`, at `start`, what dismissing it tells, and the link that opened
- * it, to drop however it closes.
+ * Whether the menu is open, the page it shows, that page's search, and the repository or database a step works on. A
+ * link on the canvas, such as `?new=file`, opens it at its page, also where it was already drawn, and is dropped
+ * however the menu closes.
  */
-type Opening = { opened: boolean; start: MenuStart; onClose?: () => void; forget?: () => void };
-
-/**
- * On the canvas, a link such as `?new=file` opens the menu itself, so it opens whenever the dock draws it; elsewhere,
- * the page opens it.
- */
-function useOpening(asked: Opening): Opening {
+function useMenuPages() {
     const link = useNewMenuLink();
-    return link ? { opened: true, start: link, onClose: link.forget, forget: link.forget } : asked;
-}
-
-/**
- * Whether the menu is open, the page it shows, that page's search and the repository whose branches it lists. A link
- * opens it at its start, also on a page where it was already mounted.
- */
-function useMenuPages(asked: Opening) {
-    const { opened, start, onClose, forget } = useOpening(asked);
     const [open, setOpen] = useState(false);
     const [page, setPage] = useState<Page>("root");
     const [search, setSearch] = useState("");
-    const [picked, setPicked] = useState<PickedRepository & Origin>();
+    const [origin, setOrigin] = useState(FIRST_ORIGIN);
+    const [picked, setPicked] = useState<PickedRepository>();
+    const [database, setDatabase] = useState<TemplateOption>();
     // Adjusted during render, no effect needed.
     const [linked, setLinked] = useState(false);
-    if (opened !== linked) {
-        setLinked(opened);
-        if (opened) {
-            setPage(start.page ?? "root");
-            setSearch(start.search ?? "");
+    if (Boolean(link) !== linked) {
+        setLinked(Boolean(link));
+        if (link) {
+            setPage(link.page);
+            setSearch("");
         }
     }
     const go = (next: Page, keepSearch = "") => {
         setPage(next);
         setSearch(keepSearch);
     };
+    /** Opens a step that goes back to this page, with its search. */
+    const step = (next: Page) => {
+        setOrigin({ from: page, search });
+        go(next);
+    };
     return {
-        open: open || opened,
+        open: open || Boolean(link),
         page,
         search,
         setSearch,
         go,
-        // A repository's branches go back to where it was picked, with that search.
-        back: () => (page === "repository" && picked ? go(picked.from, picked.search) : go("root")),
-        // Adding something leaves for what was added; only dismissing the menu tells the page.
+        back: () => (page === "repository" || page === "version" ? go(origin.from, origin.search) : go("root")),
         close: () => {
             setOpen(false);
-            forget?.();
-        },
-        dismiss: () => {
-            setOpen(false);
-            onClose?.();
+            link?.forget();
         },
         picked,
         pickRepository: ((installation, repository) => {
-            setPicked({ installation, repository, from: page, search });
-            go("repository");
+            setPicked({ installation, repository });
+            step("repository");
         }) satisfies PickRepository,
+        database,
+        pickDatabase: (template: TemplateOption) => {
+            setDatabase(template);
+            step("version");
+        },
         // Reset on open rather than on close, so the closing animation finishes on the page it started from.
         show: (start: Page = "root") => {
             go(start);
@@ -235,75 +221,22 @@ function useMenuPages(asked: Opening) {
 }
 
 /**
- * The Environment Apps are added to: the menu's own, or the Production Environment of a Project it creates for the
- * first App. A Project created for an App that could not be added is removed again, so a failure leaves nothing
- * behind and trying again starts afresh. Each Compute is offered while the Organization has several; with one, the
- * Project runs there.
+ * Adds one thing at a time, then closes the menu and opens the address `add` answers with: on the canvas, the panel
+ * of what was added.
  */
-function usePlace(target: MenuTarget) {
-    const fixed =
-        "projectId" in target ? { projectId: target.projectId, environmentId: target.environmentId } : undefined;
-    const computes = "computes" in target ? target.computes : NO_COMPUTES;
-    const [made, setMade] = useState<Place>();
-    // Two quick picks share one Project rather than each creating their own.
-    const creating = useRef<Promise<Place | undefined>>(undefined);
-    const [computeId, setComputeId] = useState(computes[0]?.id);
-    const createProject = useApiMutation(appContracts.createProject, { problems: "caller" });
-    const discardProject = useApiMutation(appContracts.discardNewProject, { problems: "caller" });
-    const place = fixed ?? made;
-    const placeFor = (name: string): Promise<Place | undefined> => {
-        if (place) return Promise.resolve(place);
-        creating.current ??= Toast.fromMutation(
-            () => createProject.mutateAsync({ body: { name, computeId: computes.length > 1 ? computeId : undefined } }),
-            ({ name: projectName }) => `Project ${projectName} created`,
-        )
-            .then((created) => {
-                if (!created) return undefined;
-                const next = { projectId: created.id, environmentId: created.environmentId };
-                setMade(next);
-                return next;
-            })
-            .finally(() => {
-                creating.current = undefined;
-            });
-        return creating.current;
-    };
-    /** After a failed add: removes the Project made for it, which keeps it when something was added after all. */
-    const undo = async (failed: Place) => {
-        if (fixed) return;
-        const removed = await discardProject
-            .mutateAsync({ body: { projectId: failed.projectId } })
-            .then(() => true)
-            .catch(() => false);
-        if (removed) setMade(undefined);
-    };
-    return { projectId: place?.projectId, placeFor, undo, computes: made ? [] : computes, computeId, setComputeId };
-}
-
-/**
- * Adds one thing at a time to the Environment, made for a Project named `projectName` when the menu has none yet,
- * then opens the address `add` answers with. A Project made for an add that failed is removed again.
- */
-function useRun(
-    placeFor: (name: string) => Promise<Place | undefined>,
-    undo: (failed: Place) => Promise<void>,
-    close: () => void,
-) {
+function useRun(close: () => void) {
     const navigate = useNavigate();
     const [busy, setBusy] = useState<string>();
     const run = async (
         key: string,
-        projectName: string,
-        add: (place: Place) => Promise<string | undefined>,
+        add: () => Promise<string | undefined>,
         open: (href: string) => unknown = (href) => navigate({ href, resetScroll: false }),
     ) => {
         if (busy) return;
         setBusy(key);
         try {
-            const place = await placeFor(projectName);
-            if (!place) return;
-            const href = await add(place);
-            if (!href) return await undo(place);
+            const href = await add();
+            if (!href) return;
             close();
             await open(href);
         } finally {
@@ -315,46 +248,42 @@ function useRun(
 
 type Run = ReturnType<typeof useRun>["run"];
 
-/** Each way the menu adds something, through `run`: Apps by source, databases, a fastploy.yaml and a Compose import. */
-function useAdders(run: Run, target: MenuTarget, picked?: PickedRepository) {
+/**
+ * Each way the menu adds something, through `run`: Apps by source, databases, a fastploy.yaml and a Compose import.
+ * None deploys: what is added waits on the canvas until the deploy bar deploys it with the rest.
+ */
+function useAdders(run: Run, place: Place, picked?: PickedRepository) {
     const quickSource = useApiMutation(appContracts.createAppFromQuickSource, { problems: "caller" });
     const fromTemplate = useApiMutation(appContracts.createAppsFromTemplate, { problems: "caller" });
     const linkFileStack = useApiMutation(appContracts.linkFileStack, { problems: "caller" });
+    const { projectId, environmentId } = place;
 
-    const quickCreate: QuickCreate = (key, input, label, next, projectName = label) =>
-        run(key, projectName, async (place) => {
+    const quickCreate: QuickCreate = (key, source, label) =>
+        run(key, async () => {
             const created = await Toast.fromMutation(
-                () =>
-                    quickSource.mutateAsync({
-                        params: { projectId: place.projectId },
-                        body: {
-                            environmentId: place.environmentId,
-                            source: { ...input, deploy: next === "deploy" } as QuickSource,
-                        },
-                    }),
+                () => quickSource.mutateAsync({ params: { projectId }, body: { environmentId, source } }),
                 ({ message }) => message,
                 `Adding ${label}…`,
             );
-            return created && appPath({ ...place, appId: created.appId, tab: next && NEXT_TAB[next] });
+            return created && appPath({ ...place, appId: created.appId, tab: ADDED_TAB[source.kind] });
         });
 
-    // A database needs nothing more before it first runs, so it deploys as it is added.
-    const addDatabase = (template: TemplateOption) =>
-        run(`template:${template.name}`, template.name, async (place) => {
+    const addDatabase = (template: TemplateOption, version: string | undefined) =>
+        run(`template:${template.name}`, async () => {
             const created = await Toast.fromMutation(
                 () =>
                     fromTemplate.mutateAsync({
-                        params: { projectId: place.projectId },
-                        body: { environmentId: place.environmentId, templateName: template.name, deploy: true },
+                        params: { projectId },
+                        body: { environmentId, templateName: template.name, version },
                     }),
                 ({ message }) => message,
                 `Adding ${template.name}…`,
             );
             const appId = created?.appIds[0];
-            return appId && appPath({ ...place, appId, tab: NEXT_TAB.deploy });
+            return appId && appPath({ ...place, appId });
         });
 
-    const addFromBranch: AddFromBranch = (branch, rootDirectory, next) => {
+    const addFromBranch: AddFromBranch = (branch, rootDirectory) => {
         if (!picked) return;
         const { installation, repository } = picked;
         void quickCreate(
@@ -367,18 +296,17 @@ function useAdders(run: Run, target: MenuTarget, picked?: PickedRepository) {
                 rootDirectory,
             },
             repository.name,
-            next,
         );
     };
 
     const linkFile: PickRepository = (installation, repository) =>
-        void run(`file:${repository.id}`, repository.name, async (place) => {
+        void run(`file:${repository.id}`, async () => {
             const linked = await Toast.fromMutation(
                 () =>
                     linkFileStack.mutateAsync({
-                        params: { projectId: place.projectId },
+                        params: { projectId },
                         body: {
-                            environmentId: place.environmentId,
+                            environmentId,
                             githubAppInstallationId: installation.id,
                             githubRepositoryId: repository.id,
                             githubRepositoryOwner: repository.owner,
@@ -392,7 +320,17 @@ function useAdders(run: Run, target: MenuTarget, picked?: PickedRepository) {
             return linked && stackPath({ ...place, stackId: linked.stackId, tab: "plan" });
         });
 
-    const importCompose = () => run("compose", NEW_PROJECT_NAME, ...composeImport(target));
+    // The canvas opens a Compose import from its query, so the query changes in place.
+    const importCompose = () =>
+        run(
+            "compose",
+            async () => {
+                const query = new URLSearchParams(window.location.search);
+                query.set("import", "compose");
+                return `${environmentPath(place)}?${query}`;
+            },
+            (href) => window.history.pushState(null, "", href),
+        );
 
     return { quickCreate, addDatabase, addFromBranch, linkFile, importCompose };
 }
@@ -414,11 +352,11 @@ function TriggerTip({ tip, children }: { tip?: ReactNode; children: ReactNode })
 }
 
 /**
- * The one entry point for adding anything to an Environment, or to a new Project: a command menu whose first page
- * lists every source, and whose search also finds every database and the repositories the GitHub App reaches. A
- * repository asks for its branch, set to its default; a database is added at once with its recommended version and
- * size, which its settings change later. Then the App is created and opens; without a Project, its Project is
- * created first, named after it.
+ * The one entry point for adding anything to an Environment: a command menu whose first page lists every source, and
+ * whose search also finds every database and the repositories the GitHub App reaches. A repository asks for its
+ * branch, set to its default, and a database for its version, set to the recommended one; its size changes later in
+ * its settings. What is added opens on the canvas without deploying, so several can be added and then deployed
+ * together from the deploy bar.
  */
 export default function CreateProjectActions({
     target,
@@ -426,11 +364,6 @@ export default function CreateProjectActions({
     templates,
     canConnectGitHub = false,
     trigger = { label: "New" },
-    opened = false,
-    start = FIRST_PAGE,
-    onOpen,
-    onClose,
-    options,
 }: {
     target: MenuTarget;
     githubInstallations?: GitHubInstallationViewModel[];
@@ -439,50 +372,33 @@ export default function CreateProjectActions({
     /** Admins install the GitHub App; others ask one. */
     canConnectGitHub?: boolean;
     /** The button that opens the menu, with a tip over it on hover or focus. */
-    trigger?: { label: string; variant?: "default" | "secondary"; tip?: ReactNode };
-    /** Open without the trigger, as a link to it does. */
-    opened?: boolean;
-    /** Where `opened` opens the menu; its first page with an empty search otherwise. */
-    start?: MenuStart;
-    onOpen?: () => void;
-    onClose?: () => void;
-    /** How the installations and templates, read once the menu opens, are coming along. */
-    options?: MenuOptions;
+    trigger?: { label: string; tip?: ReactNode };
 }) {
-    const { open, page, search, setSearch, go, back, close, dismiss, show, picked, pickRepository } = useMenuPages({
-        opened,
-        start,
-        onClose,
-    });
-    const { projectId, placeFor, undo, computes, computeId, setComputeId } = usePlace(target);
-    const { busy, run } = useRun(placeFor, undo, close);
+    const menu = useMenuPages();
+    const { open, page, search, setSearch, go, back, close, show, picked, database } = menu;
+    const { busy, run } = useRun(close);
     const registry = useConnectRegistry();
     const installations = useMemo(
         () => githubInstallations.filter(({ suspendedAt, removedAt }) => !suspendedAt && !removedAt),
         [githubInstallations],
     );
-    const repositories = useGitHubRepositories(open, installations, projectId);
+    const place = { projectId: target.projectId, environmentId: target.environmentId };
+    const repositories = useGitHubRepositories(open, installations, place.projectId);
 
-    const { quickCreate, addDatabase, addFromBranch, linkFile, importCompose } = useAdders(run, target, picked);
-    useOpenFromCanvas(show, importCompose, onOpen);
+    const { quickCreate, addDatabase, addFromBranch, linkFile, importCompose } = useAdders(run, place, picked);
+    useOpenFromCanvas(show, importCompose);
 
     const onRoot = page === "root";
-    const title = menuTitle(target);
+    const title = `Add to ${target.environmentName ?? "this Environment"}`;
 
     return (
         <>
             <TriggerTip tip={trigger.tip}>
-                <Button
-                    variant={trigger.variant}
-                    onClick={() => {
-                        onOpen?.();
-                        show();
-                    }}
-                >
+                <Button onClick={() => show()}>
                     <Plus /> {trigger.label}
                 </Button>
             </TriggerTip>
-            <Dialog open={open} onOpenChange={(next) => (next ? show() : dismiss())}>
+            <Dialog open={open} onOpenChange={(next) => (next ? show() : close())}>
                 <DialogContent
                     size="md"
                     className="top-[14vh] translate-y-0 overflow-hidden"
@@ -494,41 +410,50 @@ export default function CreateProjectActions({
                 >
                     <DialogTitle className="sr-only">{title}</DialogTitle>
                     <DialogDescription className="sr-only">
-                        Search sources, databases and repositories. Apps open on the canvas as soon as they are added.
+                        Search sources, databases and repositories. What you add waits on the canvas until you deploy
+                        it.
                     </DialogDescription>
-                    {computes.length > 1 && (
-                        <RunsOn computes={computes} computeId={computeId} setComputeId={setComputeId} />
-                    )}
-                    <MenuOptionsStatus options={options} />
-                    <MenuCommand
-                        key={page}
-                        page={page}
-                        search={search}
-                        setSearch={setSearch}
-                        back={back}
-                        emptyMessage={showsEmptyMessage(page, repositories)}
-                    >
-                        <PageRows
-                            projectId={projectId}
-                            picked={picked}
-                            addFromBranch={addFromBranch}
+                    {page === "version" ? (
+                        database && (
+                            <DatabaseVersionPage
+                                key={database.name}
+                                template={database}
+                                busy={busy === `template:${database.name}`}
+                                back={back}
+                                add={(version) => void addDatabase(database, version)}
+                            />
+                        )
+                    ) : (
+                        <MenuCommand
+                            key={page}
                             page={page}
                             search={search}
-                            busy={busy}
-                            templates={templates}
-                            installations={installations}
-                            repositories={repositories}
-                            canConnectGitHub={canConnectGitHub}
-                            go={go}
-                            importCompose={() => void importCompose()}
-                            quickCreate={quickCreate}
-                            addDatabase={(template) => void addDatabase(template)}
-                            pickRepository={pickRepository}
-                            linkFile={linkFile}
                             setSearch={setSearch}
-                            connectRegistry={registry.connect}
-                        />
-                    </MenuCommand>
+                            back={back}
+                            emptyMessage={showsEmptyMessage(page, repositories)}
+                        >
+                            <PageRows
+                                projectId={place.projectId}
+                                picked={picked}
+                                addFromBranch={addFromBranch}
+                                page={page}
+                                search={search}
+                                busy={busy}
+                                templates={templates}
+                                installations={installations}
+                                repositories={repositories}
+                                canConnectGitHub={canConnectGitHub}
+                                go={go}
+                                importCompose={() => void importCompose()}
+                                quickCreate={quickCreate}
+                                pickDatabase={menu.pickDatabase}
+                                pickRepository={menu.pickRepository}
+                                linkFile={linkFile}
+                                setSearch={setSearch}
+                                connectRegistry={registry.connect}
+                            />
+                        </MenuCommand>
+                    )}
                     {registry.dialog}
                 </DialogContent>
             </Dialog>
@@ -536,68 +461,12 @@ export default function CreateProjectActions({
     );
 }
 
-type MenuOptions = { loading: boolean; failure?: string };
-
-/** The menu's name for assistive technology: what it adds to, an Environment or a new Project. */
-const menuTitle = (target: MenuTarget) =>
-    "environmentId" in target ? `Add to ${target.environmentName ?? "this Environment"}` : "New Project";
-
 /** The canvas opens the menu from its dock, its empty state and the N key, at the page they name. */
-function useOpenFromCanvas(show: (start?: Page) => void, importCompose: () => Promise<unknown>, onOpen?: () => void) {
+function useOpenFromCanvas(show: (start?: Page) => void, importCompose: () => Promise<unknown>) {
     useRegisterNewMenu((start) => {
-        onOpen?.();
         if (start === "compose") void importCompose();
         else show(start);
     });
-}
-
-/**
- * Where a Compose import opens: the canvas opens it from the query, so on the same canvas the query changes in place,
- * and a new Project's canvas opens with it.
- */
-function composeImport(target: MenuTarget) {
-    const sameCanvas = "projectId" in target;
-    const address = async (place: Place) => {
-        const query = new URLSearchParams(sameCanvas ? window.location.search : "");
-        query.set("import", "compose");
-        return `${environmentPath(place)}?${query}`;
-    };
-    const inPlace = (href: string) => window.history.pushState(null, "", href);
-    return [address, sameCanvas ? inPlace : undefined] as const;
-}
-
-/** Whether the installations and templates the menu offers are still loading, or why they could not be read. */
-function MenuOptionsStatus({ options }: { options?: MenuOptions }) {
-    if (options?.loading) return <LoadingRow label="Loading databases and repositories" />;
-    if (!options?.failure) return null;
-    return (
-        <p role="alert" className="border-b px-4 py-2 text-copy-13 text-danger">
-            {options.failure}
-        </p>
-    );
-}
-
-/** The Compute a new Project runs on, asked only while the Organization has more than one. */
-function RunsOn({
-    computes,
-    computeId,
-    setComputeId,
-}: {
-    computes: ComputeOptionModel[];
-    computeId?: string;
-    setComputeId: (computeId: string) => void;
-}) {
-    return (
-        <div className="flex items-center gap-3 border-b px-4 py-2 text-copy-13 text-muted-foreground">
-            <span>Runs on</span>
-            <ChoiceSelect
-                value={computeId ?? ""}
-                onValueChange={setComputeId}
-                triggerProps={{ "aria-label": "Runs on", className: "h-7 w-auto" }}
-                options={computes.map(({ id, name }) => ({ value: id, label: name }))}
-            />
-        </div>
-    );
 }
 
 /** A page of the menu: its way back, its search, its rows and its keys. */
@@ -609,7 +478,7 @@ function MenuCommand({
     emptyMessage,
     children,
 }: {
-    page: Page;
+    page: ListPage;
     search: string;
     setSearch: (search: string) => void;
     back: () => void;
@@ -620,7 +489,6 @@ function MenuCommand({
     return (
         <Command
             shouldFilter={page !== "image"}
-            onKeyDown={pressVariablesFirst}
             className="rounded-none bg-transparent [&_[cmdk-group-heading]]:px-3 [&_[cmdk-group-heading]]:pt-3"
         >
             {pageInfo && (
@@ -664,10 +532,10 @@ function showsEmptyMessage(page: Page, repositories: Repositories) {
 }
 
 type PageRowsProps = {
-    projectId?: string;
+    projectId: string;
     picked?: PickedRepository;
     addFromBranch: AddFromBranch;
-    page: Page;
+    page: ListPage;
     search: string;
     busy?: string;
     templates: TemplateOption[];
@@ -677,7 +545,7 @@ type PageRowsProps = {
     go: (page: Page, keepSearch?: string) => void;
     importCompose: () => void;
     quickCreate: QuickCreate;
-    addDatabase: (template: TemplateOption) => void;
+    pickDatabase: (template: TemplateOption) => void;
     pickRepository: PickRepository;
     linkFile: PickRepository;
     setSearch: (search: string) => void;
@@ -699,7 +567,7 @@ function PageRows({ page, search, busy, quickCreate, setSearch, ...props }: Page
         case "github":
             return <GitHubPage {...repositoryPage} onPick={props.pickRepository} next />;
         case "database":
-            return <TemplateRows templates={props.templates} busy={busy} addDatabase={props.addDatabase} />;
+            return <TemplateRows templates={props.templates} pickDatabase={props.pickDatabase} />;
         case "file":
             return <GitHubPage {...repositoryPage} busyPrefix="file" onPick={props.linkFile} />;
         case "image":
@@ -738,7 +606,7 @@ function RootPage({
     go,
     importCompose,
     quickCreate,
-    addDatabase,
+    pickDatabase,
     pickRepository,
 }: Pick<
     PageRowsProps,
@@ -749,13 +617,13 @@ function RootPage({
     | "go"
     | "importCompose"
     | "quickCreate"
-    | "addDatabase"
+    | "pickDatabase"
     | "pickRepository"
 >) {
     const image = search.trim();
     const addEmptyApp = {
         busy: busy === "empty",
-        onSelect: () => void quickCreate("empty", { kind: "empty" }, "App", undefined, NEW_PROJECT_NAME),
+        onSelect: () => void quickCreate("empty", { kind: "empty" }, "App"),
     };
     return (
         <>
@@ -828,7 +696,7 @@ function RootPage({
                 />
                 <MenuRow icon={Terminal} label="Empty App" hint="Choose its source later" {...addEmptyApp} />
             </CommandGroup>
-            {image && <TemplateRows heading="Databases" templates={templates} busy={busy} addDatabase={addDatabase} />}
+            {image && <TemplateRows heading="Databases" templates={templates} pickDatabase={pickDatabase} />}
             {image && (
                 <CommandGroup heading="Repositories">
                     {repositories.groups.flatMap(({ installation, repositories: repos }) =>
@@ -852,18 +720,12 @@ function RootPage({
 function TemplateRows({
     heading,
     templates,
-    busy,
-    addDatabase,
-}: Pick<PageRowsProps, "templates" | "busy" | "addDatabase"> & { heading?: string }) {
+    pickDatabase,
+}: Pick<PageRowsProps, "templates" | "pickDatabase"> & { heading?: string }) {
     return (
         <CommandGroup heading={heading}>
             {templates.map((template) => (
-                <TemplateRow
-                    key={template.name}
-                    template={template}
-                    busy={busy === `template:${template.name}`}
-                    onSelect={() => addDatabase(template)}
-                />
+                <TemplateRow key={template.name} template={template} onSelect={() => pickDatabase(template)} />
             ))}
         </CommandGroup>
     );
@@ -970,9 +832,9 @@ function RepositoryAccessRows({
     );
 }
 
-/** The menu's keys; on a repository's branches or an image, Enter deploys now and ⌘Enter adds variables first. */
-function MenuKeys({ page }: { page: Page }) {
-    const quick = page === "repository" || page === "image";
+/** The menu's keys; on a repository's branches or an image, Enter adds it to the canvas. */
+function MenuKeys({ page }: { page: ListPage }) {
+    const adds = page === "repository" || page === "image";
     return (
         <div className="flex items-center gap-4 border-t px-4 py-3 text-label-12 text-muted-foreground">
             <span>
@@ -980,13 +842,8 @@ function MenuKeys({ page }: { page: Page }) {
                 <Kbd>↓</Kbd> to move
             </span>
             <span>
-                <Kbd>↵</Kbd> {quick ? "to deploy now" : "to choose"}
+                <Kbd>↵</Kbd> {adds ? "to add" : "to choose"}
             </span>
-            {quick && (
-                <span className="max-md:hidden">
-                    <Kbd>⌘↵</Kbd> to add variables first
-                </span>
-            )}
             <span className="ml-auto">
                 <Kbd>esc</Kbd> {page === "root" ? "to close" : "to go back"}
             </span>
@@ -1093,8 +950,8 @@ function RowTrailing({
 const statsHint = (stats: TemplateOption["stats"]) =>
     stats && `${formatCount(stats.deploys)} deploys · ${formatPercent(stats.successRate * 100)} succeed`;
 
-/** A database, found by its name, what it is for and its versions; it is added as it is picked. */
-function TemplateRow({ template, busy, onSelect }: { template: TemplateOption; busy: boolean; onSelect: () => void }) {
+/** A database, found by its name, what it is for and its versions; picking it asks for its version. */
+function TemplateRow({ template, onSelect }: { template: TemplateOption; onSelect: () => void }) {
     return (
         <MenuRow
             image={resolveTemplateIconSource(template.iconName)}
@@ -1103,7 +960,7 @@ function TemplateRow({ template, busy, onSelect }: { template: TemplateOption; b
             detail={templateDetail(template)}
             hint={statsHint(template.stats)}
             keywords={[template.description, "database", ...template.versions.map(({ value }) => value)]}
-            busy={busy}
+            next
             onSelect={onSelect}
         />
     );

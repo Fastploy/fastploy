@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
     findArtifact: vi.fn(),
     findVerification: vi.fn(),
     sweep: vi.fn(),
+    clearOwnStorage: vi.fn(),
     startVolumeBackup: vi.fn(),
     reconcileOpenTasks: vi.fn(),
 }));
@@ -24,6 +25,9 @@ vi.mock("@/server/adapters/db.client", () => ({
 vi.mock("@/server/backups/backup-execution.service", () => ({ default: { startScheduled: mocks.startScheduled } }));
 vi.mock("@/server/backups/backup-verification.service", () => ({ default: { start: mocks.startVerification } }));
 vi.mock("@/server/connections/fastploy-backups.service", () => ({ default: { sweep: mocks.sweep } }));
+vi.mock("@/server/backups/backup-policy-removal.service", () => ({
+    default: { clearOwnStorage: mocks.clearOwnStorage },
+}));
 vi.mock("@/server/backups/volume-backup.service", () => ({ default: { startScheduled: mocks.startVolumeBackup } }));
 vi.mock("./backup-tasks.service", () => ({ default: { reconcileOpen: mocks.reconcileOpenTasks } }));
 vi.mock("./schedule.service", () => ({
@@ -34,6 +38,7 @@ vi.mock("./schedule.service", () => ({
     },
 }));
 
+import { SCHEDULE_HOLDS_DATA } from "@/server/backups/backup-policy.utils";
 import backupSchedulerService from "./backup-scheduler.service";
 
 describe("BackupSchedulerService", () => {
@@ -97,9 +102,15 @@ describe("BackupSchedulerService", () => {
 
         await backupSchedulerService.reconcile();
 
+        // A schedule whose App never ran, or whose Volume was never made, holds nothing to back up yet.
         expect(mocks.findPolicies).toHaveBeenCalledWith(
             expect.objectContaining({
-                where: expect.objectContaining({ kind: { in: ["DATABASE_LOGICAL", "POSTGRES_PHYSICAL", "VOLUME"] } }),
+                where: {
+                    enabled: true,
+                    deletedAt: null,
+                    kind: { in: ["DATABASE_LOGICAL", "POSTGRES_PHYSICAL", "VOLUME"] },
+                    ...SCHEDULE_HOLDS_DATA,
+                },
             }),
         );
         expect(mocks.startVolumeBackup).toHaveBeenCalledWith(
@@ -252,7 +263,7 @@ describe("BackupSchedulerService", () => {
         expect(mocks.startScheduled).toHaveBeenCalledWith("organization-1", "policy-1", fireDate);
     });
 
-    it("sweeps Fastploy Backups once a day, and a failed sweep only logs", async () => {
+    it("sweeps Fastploy Backups and clears deleted schedules' own storage once a day; a failure only logs", async () => {
         await backupSchedulerService.reconcile();
         expect(mocks.cancelJob).toHaveBeenCalledWith("fastploy-backups-sweep");
         const sweep = mocks.scheduleJob.mock.calls.find(([name]) => name === "fastploy-backups-sweep");
@@ -264,11 +275,18 @@ describe("BackupSchedulerService", () => {
             error.mockRestore();
         });
         mocks.sweep.mockResolvedValueOnce(3);
+        mocks.clearOwnStorage.mockResolvedValueOnce(1);
         await backupSchedulerService.sweepFastployBackups();
         expect(log).toHaveBeenCalledWith("[BackupScheduler] Fastploy Backups deleted 3 unneeded objects.");
+        expect(mocks.clearOwnStorage).toHaveBeenCalledOnce();
         mocks.sweep.mockRejectedValueOnce(new Error("R2 unreachable"));
+        mocks.clearOwnStorage.mockRejectedValueOnce(new Error("bucket gone"));
         await backupSchedulerService.sweepFastployBackups();
         expect(error).toHaveBeenCalledWith("[BackupScheduler] Fastploy Backups sweep failed.", expect.any(Error));
+        expect(error).toHaveBeenCalledWith(
+            "[BackupScheduler] Own storage of deleted schedules was not cleared.",
+            expect.any(Error),
+        );
     });
 });
 

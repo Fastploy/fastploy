@@ -19,7 +19,7 @@ type TargetEnvironment = { id: string; projectId: string; computeId: string; typ
 
 /**
  * A database Backup restored into a database Fastploy adds for it, in any Environment: the database the Backup came
- * from, deleted or not, stays as it is. The restore waits until the new database's first Deployment runs, then loads
+ * from stays as it is. The restore waits until the new database's first Deployment runs, then loads
  * the Backup as a restore into any database does, without saving the empty database first.
  */
 class NewDatabaseRestoreService {
@@ -53,7 +53,7 @@ class NewDatabaseRestoreService {
         const restore = await this.record(organizationId, artifact.id, appId, target.environment).catch(
             async (error: unknown) => {
                 await appDeletionService
-                    .deleteById(appId, { withoutLastBackup: true })
+                    .deleteById(appId)
                     .catch((cleanup) =>
                         console.error("[DatabaseRestore] The new database could not be deleted.", appId, cleanup),
                     );
