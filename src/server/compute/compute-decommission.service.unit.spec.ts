@@ -306,6 +306,7 @@ describe("state-aware Compute removal", () => {
         expect(await computeDecommissionService.getRemovalContext("org", "draft")).toEqual({
             kind: "DRAFT",
             environmentCount: 0,
+            backupsKeptUntil: null,
         });
         await expect(
             computeDecommissionService.requestCompute("org", "draft", "Draft", "CANCEL_SETUP", false),
@@ -341,6 +342,10 @@ describe("state-aware Compute removal", () => {
         await expect(
             computeDecommissionService.requestCompute("org", "draft", "Draft", "CANCEL_SETUP", false),
         ).rejects.toThrow("stay restorable until 4 Oct 2026.");
+        mocks.keptBackups.mockResolvedValueOnce({ deletedAt: new Date("2026-09-27T10:00:00Z") });
+        await expect(computeDecommissionService.getRemovalContext("org", "draft")).resolves.toMatchObject({
+            backupsKeptUntil: "2026-10-04T10:00:00.000Z",
+        });
         expect(mocks.keptBackups).toHaveBeenCalledWith(
             expect.objectContaining({
                 where: expect.objectContaining({ organizationId: "org", computeId: "draft", kind: { not: "VOLUME" } }),

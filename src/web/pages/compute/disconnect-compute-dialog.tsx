@@ -14,13 +14,15 @@ import {
     DialogTrigger,
 } from "@/web/components/ui/dialog";
 import { Link } from "@/web/components/ui/link";
+import { useDateFormat } from "@/web/lib/hooks/use-date-format";
 import { ComputeCleanupProgress, ComputeRemovalOptions } from "./compute-removal-content";
 import { useComputeRemoval } from "./use-compute-removal";
 
 const removalDescriptions = {
     DRAFT: "Discards this unfinished setup and its setup codes. Nothing on the Servers is erased.",
     MANAGED: "Removes this Compute from Fastploy.",
-    UNMANAGED: "These Servers can't be reached. Use Forget Compute, then clean them up by hand.",
+    UNMANAGED:
+        "Fastploy has no Server of this Compute on record. Forget it here, then clean up by hand any machine that still runs Fastploy.",
 };
 
 export function DisconnectComputeDialog({
@@ -41,7 +43,7 @@ export function DisconnectComputeDialog({
 }) {
     const state = useComputeRemoval(computeId, decommissioning);
     const count = state.context?.environmentCount ?? environmentCount;
-    const blocked = count > 0 || !state.context;
+    const blocked = count > 0 || !state.context || Boolean(state.context.backupsKeptUntil);
     const kind = state.context?.kind;
     return (
         <Dialog open={state.open} onOpenChange={state.changeOpen}>
@@ -86,6 +88,16 @@ export function DisconnectComputeDialog({
 }
 
 type RemovalState = ReturnType<typeof useComputeRemoval>;
+
+function BackupsKeptNotice({ until }: { until: string }) {
+    const { formatDateTime } = useDateFormat();
+    return (
+        <p>
+            Backups of databases deleted from this Compute stay restorable until {formatDateTime(until)}. Remove the
+            Compute after that.
+        </p>
+    );
+}
 
 function uninstallingTitle(servers: number) {
     return servers > 0
@@ -174,6 +186,7 @@ function RemovalBody({
         );
     if (state.contextError) return <RetryNotice message={state.contextError} onRetry={state.loadContext} />;
     if (!state.context) return <p role="status">Checking…</p>;
+    if (state.context.backupsKeptUntil) return <BackupsKeptNotice until={state.context.backupsKeptUntil} />;
     return (
         <ComputeRemovalOptions
             computeId={computeId}

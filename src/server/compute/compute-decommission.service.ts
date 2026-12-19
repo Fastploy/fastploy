@@ -67,7 +67,16 @@ class ComputeDecommissionService {
         if (environmentCount > 0) {
             throw new ServiceException("Move or remove this Compute's Environments before removing the Compute.");
         }
-        // Removing the Compute removes its schedules' records, and with them the keys the Backups decrypt with.
+        const kept = await this.backupsKeptUntil(organizationId, computeId);
+        if (kept) {
+            throw new ServiceException(
+                `Backups of databases deleted from this Compute stay restorable until ${dateFormat("UTC").formatDate(kept)}. Remove the Compute after that.`,
+            );
+        }
+    }
+
+    /** Removing the Compute removes its schedules' records, and with them the keys the Backups decrypt with. */
+    private async backupsKeptUntil(organizationId: string, computeId: string): Promise<Date | null> {
         const kept = await dataAccess.client.backupPolicy.findFirst({
             where: {
                 organizationId,
@@ -79,11 +88,7 @@ class ComputeDecommissionService {
             orderBy: { deletedAt: "desc" },
             select: { deletedAt: true },
         });
-        if (kept?.deletedAt) {
-            throw new ServiceException(
-                `Backups of databases deleted from this Compute stay restorable until ${dateFormat("UTC").formatDate(keptUntil(kept.deletedAt))}. Remove the Compute after that.`,
-            );
-        }
+        return kept?.deletedAt ? keptUntil(kept.deletedAt) : null;
     }
 
     private async removalCompute(organizationId: string, computeId: string) {
@@ -112,11 +117,16 @@ class ComputeDecommissionService {
     }
 
     async getRemovalContext(organizationId: string, computeId: string) {
-        const [compute, environmentCount] = await Promise.all([
+        const [compute, environmentCount, backupsKeptUntil] = await Promise.all([
             this.removalCompute(organizationId, computeId),
             dataAccess.client.environment.count({ where: { organizationId, computeId } }),
+            this.backupsKeptUntil(organizationId, computeId),
         ]);
-        return { kind: this.removalKind(compute), environmentCount };
+        return {
+            kind: this.removalKind(compute),
+            environmentCount,
+            backupsKeptUntil: backupsKeptUntil?.toISOString() ?? null,
+        };
     }
 
     async requestCompute(
