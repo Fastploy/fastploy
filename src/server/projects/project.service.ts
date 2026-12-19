@@ -218,27 +218,6 @@ class ProjectService {
         }
     }
 
-    /**
-     * Removes a Project the New menu created for an App that could not be added, so a failed first App leaves nothing
-     * behind. Only while it has neither Apps nor Stacks: nothing runs there, so its Production Environment's
-     * deletion protection has nothing to protect.
-     */
-    async discardEmpty(organizationId: string, projectId: string): Promise<void> {
-        try {
-            await dataAccess.client.$transaction(async (tx) => {
-                await tx.project.findFirstOrThrow({ where: { id: projectId, organizationId }, select: { id: true } });
-                const [apps, stacks] = await Promise.all([
-                    tx.app.count({ where: { projectId } }),
-                    tx.stack.count({ where: { projectId } }),
-                ]);
-                if (apps + stacks > 0) throw new ServiceException("The Project has Apps; delete it from its menu.");
-                await tx.project.delete({ where: { id: projectId } });
-            });
-        } finally {
-            liveChanges.publish({ topic: "organization", id: organizationId, kind: "projects" });
-        }
-    }
-
     async rename(organizationId: string, projectId: string, name: string): Promise<Project> {
         try {
             return await dataAccess.client.project.update({ where: { id: projectId, organizationId }, data: { name } });

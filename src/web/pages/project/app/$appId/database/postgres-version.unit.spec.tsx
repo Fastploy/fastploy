@@ -127,6 +127,20 @@ it("undoes a completed upgrade after a warning that writes since are lost", asyn
     expect(confirm.mock.calls[0][0].description).toContain("Everything written since the upgrade is lost.");
 });
 
+it("shows a database that never ran on its version alone, with no upgrade and no claim to be the newest", async () => {
+    api.answer(appContracts.getPostgresUpgrade, { ...on18, next: null });
+    render(<PostgresVersion app={app} readonly={false} />);
+    expect(await screen.findByText("PostgreSQL 18.3")).toBeTruthy();
+    expect(screen.queryByText(/newest|available/)).toBeNull();
+    expect(screen.queryByRole("button")).toBeNull();
+});
+
+it("says a database on the newest major is on the newest version", async () => {
+    api.answer(appContracts.getPostgresUpgrade, { ...on18, major: 19, version: "19.0", next: null });
+    render(<PostgresVersion app={{ ...app, postgresMajor: 19 }} readonly={false} />);
+    expect(await screen.findByText("The newest PostgreSQL version Fastploy runs.")).toBeTruthy();
+});
+
 it("offers nothing to people who can only read the database", async () => {
     render(<PostgresVersion app={app} readonly />);
     expect(await screen.findByText("PostgreSQL 18.3")).toBeTruthy();

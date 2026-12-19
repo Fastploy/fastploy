@@ -128,8 +128,6 @@ it("browses a connection's repositories and tags, then adds the image it picked 
             port: 9090,
         },
         "ghcr.io/acme/web:1.2",
-        "deploy",
-        "web",
     );
 
     // An image outside the connection's namespace goes back to the best match.
@@ -168,28 +166,6 @@ it("warns about a private image no connection covers, and still adds it", async 
         "image",
         { kind: "image", containerImageSource: "quay.io/a/b", containerRegistryConnectionId: null, port: undefined },
         "quay.io/a/b",
-        "deploy",
-        "b",
-    );
-});
-
-it("adds the image without deploying when its Variables come first", async () => {
-    fakeTimers();
-    render(<Page />, { wrapper: Providers });
-    fireEvent.change(input(), { target: { value: "nginx:1" } });
-    await settle();
-    screen.getByText(/It exposes ports 3000, 9090./);
-    const row = option(/nginx:1/);
-    const variablesFirst = row.querySelector<HTMLButtonElement>("[data-alternate]");
-    expect(variablesFirst?.getAttribute("aria-label")).toBe("Add variables first");
-    await act(async () => variablesFirst?.click());
-    expect(mocks.quick).toHaveBeenCalledTimes(1);
-    expect(mocks.quick).toHaveBeenCalledWith(
-        "image",
-        expect.objectContaining({ port: 3000 }),
-        "nginx:1",
-        "variables",
-        "nginx",
     );
 });
 
@@ -204,7 +180,6 @@ it("does not add an image its registry says does not exist", async () => {
 
     expect(screen.getByText(/nginx:1.99 does not exist./)).toBeTruthy();
     expect(option(/nginx:1.99/).getAttribute("aria-disabled")).toBe("true");
-    expect(option(/nginx:1.99/).querySelector("[data-alternate]")).toBeNull();
     await act(async () => fireEvent.click(option(/nginx:1.99/)));
     expect(mocks.quick).not.toHaveBeenCalled();
 });

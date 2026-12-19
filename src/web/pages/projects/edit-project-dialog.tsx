@@ -10,7 +10,7 @@ import { Toast } from "@/web/lib/utils/toast.utils";
 /** What renaming needs of a Project. */
 type ExistingProject = { id: string; name: string };
 
-/** Renames a Project; a new one is named after its first App by the New menu. */
+/** Renames a Project. */
 export function EditProjectDialog({
     existingItem,
     open,

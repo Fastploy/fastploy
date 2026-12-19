@@ -93,7 +93,9 @@ class PostgresUpgradeService {
             select: { appType: true, postgresMajor: true, containerImageSource: true },
         });
         if (app.appType !== "POSTGRES" || !isPostgresMajor(app.postgresMajor)) return null;
-        const next = isManagedPostgresImage(app.containerImageSource) ? offered(app.postgresMajor) : undefined;
+        // A database that never ran has no data to upgrade: its version is still only a choice.
+        const upgradable = isManagedPostgresImage(app.containerImageSource) && (await this.hasRun(appId));
+        const next = upgradable ? offered(app.postgresMajor) : undefined;
         const latest = await dataAccess.client.postgresUpgrade.findFirst({
             where: { appId },
             orderBy: { createdAt: "desc" },
@@ -189,6 +191,14 @@ class PostgresUpgradeService {
 
     private undoDeadline(upgrade: { snapshot: { createdAt: Date } | null }) {
         return new Date((upgrade.snapshot?.createdAt.getTime() ?? 0) + UNDO_KEPT_MS);
+    }
+
+    private async hasRun(appId: string) {
+        const served = await dataAccess.client.rollout.findFirst({
+            where: { appId, acceptedAt: { not: null } },
+            select: { id: true },
+        });
+        return served !== null;
     }
 
     /** Refused while the database deploys or was never deployed, as enabling an extension is. */

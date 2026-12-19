@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { appContracts } from "@/shared/contracts/app";
 import type { AppExtendedModel } from "@/shared/model/app-extended.model";
 import type { PostgresUpgradeStatus } from "@/shared/model/postgres-database.model";
+import { isPostgresMajor, nextPostgresMajor } from "@/shared/postgres/postgres-catalog";
 import { ReadonlyInfo } from "@/web/components/custom/readonly-info";
 import RetryNotice from "@/web/components/custom/retry-notice";
 import { Button } from "@/web/components/ui/button";
@@ -29,8 +30,8 @@ const PHASE_WORDS: Record<Latest["phase"], string> = {
 };
 
 /**
- * A Fastploy PostgreSQL database's version: "Upgrade to PostgreSQL 19" upgrades it in place, saving it
- * first, and "Undo upgrade" brings that copy back for 7 days. While one runs, its step; after one failed, why.
+ * A Fastploy PostgreSQL database's version: once it has run, "Upgrade to PostgreSQL 19" upgrades it in place, saving
+ * it first, and "Undo upgrade" brings that copy back for 7 days. While one runs, its step; after one failed, why.
  */
 export default function PostgresVersion({ app, readonly }: { app: AppExtendedModel; readonly: boolean }) {
     const params = { appId: app.id };
@@ -152,7 +153,7 @@ function VersionRow({ app, status, readonly }: { app: AppExtendedModel; status: 
     );
 }
 
-/** The line under the version: the running step, or until when Undo is possible, or that it is the newest. */
+/** The line under the version: the running step, until when Undo is possible, the next version, or that it is the newest. */
 function detail(status: Status, running: Latest | undefined, formatDateTime: (date: Date) => string) {
     if (running) {
         const what = running.kind === "UNDO" ? "Undoing the upgrade" : `Upgrading to PostgreSQL ${running.toMajor}`;
@@ -161,6 +162,9 @@ function detail(status: Status, running: Latest | undefined, formatDateTime: (da
         return waiting ? `${what}: ${waiting}` : `${what}: ${PHASE_WORDS[running.phase]}…`;
     }
     if (status.undo) return `Undo upgrade is possible until ${formatDateTime(status.undo.until)}.`;
-    if (!status.next) return "The newest PostgreSQL version Fastploy runs.";
-    return `PostgreSQL ${status.next.version} is available.`;
+    if (status.next) return `PostgreSQL ${status.next.version} is available.`;
+    // A database that never ran is offered no upgrade, but a newer version may exist.
+    return isPostgresMajor(status.major) && !nextPostgresMajor(status.major)
+        ? "The newest PostgreSQL version Fastploy runs."
+        : undefined;
 }
