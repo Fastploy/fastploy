@@ -156,8 +156,19 @@ Make one with its branch rule, then its secret:
 gh api --method PUT repos/Fastploy/fastploy/environments/NAME \
   -F 'deployment_branch_policy[protected_branches]=false' -F 'deployment_branch_policy[custom_branch_policies]=true'
 gh api --method POST repos/Fastploy/fastploy/environments/NAME/deployment-branch-policies -f name=main -f type=branch
+gh api --method PUT repos/Fastploy/fastploy/environments/NAME -F can_admins_bypass=false \
+  -F 'deployment_branch_policy[protected_branches]=false' -F 'deployment_branch_policy[custom_branch_policies]=true'
 gh secret set SECRET --repo Fastploy/fastploy --env NAME < FILE
 ```
+
+The secrets' copies are `FP_RELEASE_SIGNING_KEY` and `RELEASE_APP_PRIVATE_KEY` in the vault's `escrow` environment; pipe one in with `zeeli-vault get escrow NAME | gh secret set ...`, so it is never printed. Dependabot has no secret, so no run Dependabot started holds a key.
+
+The rest of the repository's protection, all of it needed because the code is public:
+
+- The ruleset `main` requires a pull request and the `ready` check from GitHub Actions, and forbids deleting `main` and force pushes. The ruleset `release tags` lets no one but the release App create, move or delete a `v*` tag.
+- Actions runs only actions pinned to a full commit SHA, a workflow's `GITHUB_TOKEN` reads by default and cannot approve pull requests, and every pull request from a fork waits for a maintainer's approval before its workflows run.
+- Every checkout sets `persist-credentials: false`, so no later step finds a token in `.git/config` (`tools/ci-paths.test.mjs`).
+- The organization requires two-factor authentication; secret scanning with push protection, Dependabot alerts and security updates, and private vulnerability reporting are on.
 
 The release App is a GitHub App, `fastploy-release`, installed on this repository only, with these repository permissions:
 

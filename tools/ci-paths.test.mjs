@@ -140,6 +140,18 @@ describe("CI jobs", () => {
         ]);
     });
 
+    // The checkout's token would stay in .git/config, readable by every later step, a pull request's code included.
+    it("leave no checkout's token on disk", () => {
+        for (const name of readdirSync(new URL("../.github/workflows", import.meta.url))) {
+            if (!name.endsWith(".yml")) continue;
+            for (const [job, { steps = [] }] of Object.entries(workflow(name).jobs)) {
+                for (const step of steps.filter((candidate) => candidate.uses?.startsWith("actions/checkout@"))) {
+                    expect(step.with?.["persist-credentials"], `${name} ${job}`).toBe(false);
+                }
+            }
+        }
+    });
+
     it("run every job on GitHub-hosted runners", () => {
         const names = readdirSync(new URL("../.github/workflows", import.meta.url)).filter((name) =>
             name.endsWith(".yml"),
@@ -315,14 +327,8 @@ describe("CI test selection", () => {
         expect(decided({ ...green, headRefOid: "OPEN false owner newer" })).toBe("action=none");
         expect(decided({ ...green, headRefOid: "MERGED false owner head" })).toBe("action=none");
         expect(decided({ ...green, "--json labels": "merge: hold" })).toBe("action=none");
-        // Dependabot's grouped minor and patch updates merge themselves; a major or ungrouped one waits for a person.
-        const bot = (message) => ({ ...green, headRefOid: "OPEN false app/dependabot head", "commits/head": message });
-        const metadata = (group, update) =>
-            `build(deps): bump\n---\nupdated-dependencies:\n- dependency-name: tar\n  update-type: ${update}\n${group}...`;
-        const grouped = "  dependency-group: npm\n";
-        expect(decided(bot(metadata(grouped, "version-update:semver-minor")))).toBe("action=merge");
-        expect(decided(bot(metadata(grouped, "version-update:semver-major")))).toBe("action=none");
-        expect(decided(bot(metadata("", "version-update:semver-patch")))).toBe("action=none");
+        // Dependabot's updates wait for a person, whatever their kind.
+        expect(decided({ ...green, headRefOid: "OPEN false app/dependabot head" })).toBe("action=none");
         // main moved on: the branch is updated, unless main gained only release commits.
         const moved = { ...green, "compare/main...head": "older" };
         expect(decided({ ...moved, "compare/older...main": "false" })).toBe("action=update");
