@@ -1,6 +1,6 @@
 ---
 name: backend-testing
-description: Creates and reviews Fastploy backend unit and integration tests using Vitest, PostgreSQL 18 Testcontainers, and the helpers in src/__tests__. Use when editing *.unit.spec.ts files under src/server or src/shared, integration specs under src/__tests__/integration, or when adding backend coverage, mocks, or a Prisma test database.
+description: Creates and reviews Fastploy backend unit and integration tests using Vitest, PostgreSQL 19 Testcontainers, and the helpers in src/__tests__. Use when editing *.unit.spec.ts files under src/server or src/shared, integration specs under src/__tests__/integration, or when adding backend coverage, mocks, or a Prisma test database.
 ---
 
 # Backend Testing

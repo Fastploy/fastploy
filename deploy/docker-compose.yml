@@ -167,7 +167,7 @@ services:
       POSTGRES_DB: fastploy
       POSTGRES_USER: fastploy
       POSTGRES_PASSWORD_FILE: /run/secrets/postgres-password
-      PGDATA: /var/lib/postgresql/18/docker
+      PGDATA: /var/lib/postgresql/19/docker
     volumes:
       - postgres-data:/var/lib/postgresql
       - ${FP_SECRETS_DIR:?Set FP_SECRETS_DIR}/postgres-password:/run/secrets/postgres-password:ro

@@ -94,7 +94,9 @@ backup() {
     --checkpoint=fast >"$work/base.tar" </dev/null
   paths=("$work")
   for name in "${volumes[@]}"; do paths+=("$(volume_path "$name")"); done
-  restic backup --quiet --host "$host" --tag control-plane "${paths[@]}"
+  # The major version tag lets a restore refuse a base backup its PostgreSQL cannot start.
+  restic backup --quiet --host "$host" --tag control-plane \
+    --tag "postgres-$(docker exec "$postgres" sh -c 'echo "$PG_MAJOR"')" "${paths[@]}"
   rm -rf "$work"
 }
 
@@ -195,10 +197,10 @@ recovered() {
   return 1
 }
 
-# The newest snapshot taken at or before TIME (seconds since the epoch), or latest without one.
+# The newest snapshot taken at or before TIME (seconds since the epoch), or the newest without one.
 snapshot_at() {
   local target="$1" best='' best_at=0 at id time
-  [ -n "$target" ] || { echo latest; return; }
+  [ -n "$target" ] || { restic snapshots --host "$host" --json | jq -er 'max_by(.time).id'; return; }
   while read -r time id; do
     at="$(date -u -d "$time" +%s)"
     if [ "$at" -le "$target" ] && [ "$at" -gt "$best_at" ]; then best="$id" best_at="$at"; fi
@@ -208,7 +210,7 @@ snapshot_at() {
 }
 
 restore() {
-  local postgres target='' snapshot settings=()
+  local postgres target='' snapshot major settings=()
   postgres="$(container postgres)"
   [ -n "$postgres" ] || { echo "PostgreSQL's container is missing: create it first (deploy.sh does)." >&2; exit 1; }
   [ -z "$(running postgres)" ] || { echo 'Stop the control plane first, PostgreSQL included.' >&2; exit 1; }
@@ -219,6 +221,13 @@ restore() {
   snapshot="$(snapshot_at "$target")"
   restic ls --host "$host" "$snapshot" "$work/base.tar" | grep -F "$work/base.tar" >/dev/null || {
     echo "Backup $snapshot predates base backups: restore its dump ($work/fastploy.dump) with pg_restore." >&2
+    exit 1
+  }
+  # A base backup starts only on its own PostgreSQL major; backups untagged predate PostgreSQL 19.
+  major="$(docker run --rm --network none --entrypoint sh "$POSTGRES_IMAGE" -c 'echo "$PG_MAJOR"')"
+  restic snapshots --host "$host" --json "$snapshot" | jq -e --arg tag "postgres-$major" '.[0].tags | index($tag)' >/dev/null || {
+    echo "Backup $snapshot was taken on another PostgreSQL major than $major: restore its dump ($work/fastploy.dump)" \
+      'with pg_restore (deploy/README.md, "PostgreSQL major versions").' >&2
     exit 1
   }
   echo "Restoring from backup $snapshot, then the WAL archive to ${1:-its end}."

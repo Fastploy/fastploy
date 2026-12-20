@@ -13,7 +13,7 @@ declare module "vitest" {
 
 /** The PostgreSQL image of every test database: the integration projects and the e2e suite. */
 export const POSTGRES_TEST_IMAGE =
-    "postgres:18.7-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71";
+    "postgres:19.0-alpine3.24@sha256:aa5f1dbf672ed8bedc75f350272ce9614808adb0891aeed17ddcc7178b210cb4";
 
 /**
  * Fails with why the server could not be reached when the container runtime takes connections on its published port

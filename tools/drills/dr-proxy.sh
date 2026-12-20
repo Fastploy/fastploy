@@ -82,7 +82,7 @@ pass "the Agent's hello names the proxy capability"
 
 sealing="$(on '/root/dr-proxy/drill sealing-key /root/dr-proxy/identity' | tr -d '\r')"
 docker run -d --rm --name dr-proxy-postgres -e POSTGRES_PASSWORD=drill -p 127.0.0.1::5432 \
-  postgres:18.7-alpine >/dev/null
+  postgres:19.0-alpine3.24 >/dev/null
 port="$(docker port dr-proxy-postgres 5432/tcp | head -1 | sed 's/.*://')"
 database="postgresql://postgres:drill@127.0.0.1:$port/postgres"
 for _ in $(seq 30); do docker exec dr-proxy-postgres pg_isready -q && break; sleep 1; done
