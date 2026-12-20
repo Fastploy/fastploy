@@ -1,5 +1,5 @@
 {
     "$comment": "Written by tools/agent-version.mjs on each release commit. Do not edit by hand.",
-    "version": "0.76.0",
-    "inputsSha256": "de8cc6bb62bc864f5c1be3dea03f6c241996ed26df8fe9f51b7ac892d3d0849e"
+    "version": "0.90.13",
+    "inputsSha256": "7b804ecbe24ef7a1b3ba93b52dd8152b08877197685aad7e832b3d8289d1fe5c"
 }
