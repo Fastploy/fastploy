@@ -145,7 +145,7 @@ postgres_major() {
   counts() {
     local union
     union="$(docker exec "$1" psql --username=fastploy --dbname=fastploy -tAc "$tables")" && [ -n "$union" ] &&
-      docker exec "$1" psql --username=fastploy --dbname=fastploy -tA -F ' ' -c "$union" | sort
+      docker exec "$1" psql --username=fastploy --dbname=fastploy -tA -F ' ' -c "$union" | LC_ALL=C sort
   }
   {
     "${compose[@]}" stop fastploy fastploy-worker &&
