@@ -1,6 +1,5 @@
 import { FitAddon } from "@xterm/addon-fit";
 import { WebLinksAddon } from "@xterm/addon-web-links";
-import { WebglAddon } from "@xterm/addon-webgl";
 import { Terminal } from "@xterm/xterm";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { terminalInputParts } from "@/shared/model/terminal-setup-info.model";
@@ -23,8 +22,10 @@ const dim = (text: string) => `\r\n\x1b[2m${text}\x1b[0m\r\n`;
 const red = (text: string) => `\r\n\x1b[31m${text}\x1b[0m\r\n`;
 
 /**
- * The terminal the shell draws in: drawn by WebGL where the browser has it, fitted to its frame, its links clickable,
- * in the theme's colours. It lives as long as the dialog, so a reconnect keeps what the last session printed.
+ * The terminal the shell draws in, fitted to its frame, its links clickable, in the theme's colours. xterm draws it
+ * with the DOM, in the page's own font: its WebGL renderer snaps cells to whole device pixels, which spaces the
+ * letters of a proportionally measured font apart. It lives as long as the dialog, so a reconnect keeps what the last
+ * session printed.
  */
 function useShellTerminal() {
     const frame = useRef<HTMLDivElement>(null);
@@ -39,12 +40,6 @@ function useShellTerminal() {
         term.loadAddon(fit);
         term.loadAddon(new WebLinksAddon());
         term.open(element);
-        // Without WebGL, as in a browser that turned it off, xterm draws with the DOM.
-        try {
-            const webgl = new WebglAddon();
-            webgl.onContextLoss(() => webgl.dispose());
-            term.loadAddon(webgl);
-        } catch {}
         fit.fit();
         const observer = new ResizeObserver(() => fit.fit());
         observer.observe(element);
