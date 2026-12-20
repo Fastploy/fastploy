@@ -283,17 +283,8 @@ describe("Server access with PostgreSQL", () => {
     });
 
     it("refuses to remove an account's last key while OpenSSH is the only way in", async () => {
-        const { compute, ingest, removal } = await setup();
+        const { ingest, removal } = await setup();
         await ingest(report("2026-09-25T12:00:00Z"));
-        // The Server terminal is on by default: it stays a way in.
-        await expect(removal()).resolves.toMatchObject({ removalId: expect.any(String) });
-        await dataAccess.client.sshKeyRemoval.deleteMany();
-
-        await dataAccess.client.computeSecurityPolicy.upsert({
-            where: { computeId: compute.id },
-            create: { computeId: compute.id, terminalEnabled: false },
-            update: { terminalEnabled: false },
-        });
         await expect(removal()).rejects.toThrow("This is root's last SSH key, and OpenSSH is the only way in");
 
         // A password sign-in over SSH is another way in.
@@ -313,7 +304,7 @@ describe("Server access with PostgreSQL", () => {
 
     it("gives up on a removal an offline Server never picked up, but takes its late result", async () => {
         const { compute, nodeId, credential, ingest, removal } = await setup();
-        await ingest(report("2026-09-25T12:00:00Z"));
+        await ingest(report("2026-09-25T12:00:00Z", { keys: [key("root", ROOT_KEY), key("root", OTHER_KEY)] }));
         const { removalId } = await removal();
 
         await serverAccessService.expireRemovals(new Date(Date.now() + KEY_REMOVAL_WAIT_MS - 60_000));

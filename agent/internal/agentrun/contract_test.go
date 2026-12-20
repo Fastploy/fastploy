@@ -13,6 +13,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -229,13 +230,15 @@ func (e *enrolled) run(t *testing.T, wrap func(work.ControlPlane) work.ControlPl
 	journal := filepath.Join(t.TempDir(), "journal")
 	ctx, stop := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	// The Agent's own update and bundle stay in the test's directories, and nothing runs systemctl.
+	// The Agent's own update and bundle stay in the test's directories, it has no update unit, and nothing runs
+	// systemctl.
 	paths := update.Paths{Binary: filepath.Join(t.TempDir(), "fastploy-agent"), Directory: t.TempDir()}
 	store := bundle.Store{Directory: t.TempDir()}
 	go func() {
 		done <- Run(ctx, Config{IdentityDirectory: e.directory, JournalDirectory: journal, SignedHost: e.agentsHost,
 			Version: "0.62.0", Commit: "0000000", Security: e.host.host(t), Facts: fakeFacts(t), ControlPlane: wrap,
-			Update: &paths, Bundle: &store, ReleaseKeys: e.releaseKey, Mesh: testMesh(t), ReadProbes: noProbes,
+			Update: &paths, UpdateUnit: filepath.Join(t.TempDir(), "unit"), Bundle: &store, ReleaseKeys: e.releaseKey,
+			Mesh: testMesh(t), ReadProbes: noProbes,
 			Systemctl: func(context.Context, ...string) error { return errors.New("no systemd in the contract") }})
 	}()
 	t.Cleanup(func() {
@@ -267,11 +270,7 @@ type workState struct {
 	RemovedActivities int     `json:"removedActivities"`
 	AppliedRevision   *string `json:"appliedRevision"`
 	ReportReceivedAt  *string `json:"reportReceivedAt"`
-	Terminals         []struct {
-		State     string  `json:"state"`
-		EndReason *string `json:"endReason"`
-	} `json:"terminals"`
-	OpenSessions int `json:"openSessions"`
+	OpenSessions      int     `json:"openSessions"`
 }
 
 func (e *enrolled) state(t *testing.T) workState {
@@ -371,22 +370,23 @@ func TestContractWorkTheAgentCannotDoIsRefusedWithItsReason(t *testing.T) {
 	server := enroll(t)
 	journal := server.run(t, nil)
 	server.waitForSession(t)
-	arrange(t, "v1/work/terminal", map[string]string{"serverId": server.serverID}, nil)
-	eventually(t, 10*time.Second, "the terminal ends with the reason", func() bool {
-		terminals := server.state(t).Terminals
-		return len(terminals) == 1 && terminals[0].State == "ENDED"
+	// The Agent runs without the update's unit, so it cannot update itself.
+	arrange(t, "v1/work/update", map[string]string{"serverId": server.serverID, "architecture": runtime.GOARCH}, nil)
+	eventually(t, 10*time.Second, "the update ends with the reason", func() bool {
+		updates := server.state(t).Updates
+		return len(updates) == 1 && updates[0].Status == "FAILED"
 	})
 	state := server.state(t)
-	want := `This Server's Agent cannot do this: it lacks the "terminal" capability. Update the Agent on this Server, then try again.`
-	if *state.Terminals[0].EndReason != want {
-		t.Fatalf("end reason %q", *state.Terminals[0].EndReason)
+	want := `This Server's Agent cannot do this: it lacks the "update" capability. Update the Agent on this Server, then try again.`
+	if state.Updates[0].LastError == nil || *state.Updates[0].LastError != want {
+		t.Fatalf("last error %v", state.Updates[0].LastError)
 	}
 	entries, err := work.OpenJournal(journal)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, entry := range entries.Entries() {
-		if entry.Work.Kind == v1.KindTerminalOpen {
+		if entry.Work.Kind == v1.KindUpdate {
 			t.Fatal("the Agent was sent work it cannot do")
 		}
 	}

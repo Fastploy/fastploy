@@ -30,7 +30,6 @@ import serverAccessService, { KEY_REMOVAL_WAIT_MS } from "./server-access.servic
 import serverAgentUpdateService from "./server-agent-update.service";
 import serverBundleService from "./server-bundle.service";
 import serverMeshService from "./server-mesh.service";
-import serverTerminalService, { TERMINAL_CONNECT_MS } from "./server-terminal.service";
 import systemUpdateService from "./system-update.service";
 
 /** What each part of Fastploy wants a Server to do, as work items, and what each result means to it. */
@@ -264,32 +263,6 @@ const keyRemoval: WorkSource = {
             removed: data?.removed ?? 0,
             error: outcome.state === "SUCCEEDED" ? undefined : failure(outcome, "The key could not be removed."),
         });
-    },
-};
-
-/** The Agent accepts its stream on agent:80/v1/terminal/{sessionId}. */
-const terminal: WorkSource = {
-    kinds: ["terminal.open"],
-    async pending(server, { now }) {
-        const session = await serverTerminalService.pendingFor(server.id);
-        if (!session) return [];
-        return [
-            {
-                kind: "terminal.open",
-                source: session.id,
-                revision: null,
-                payload: { sessionId: session.id },
-                deadline: new Date(now.getTime() + TERMINAL_CONNECT_MS),
-            },
-        ];
-    },
-    async record(_server, item, outcome) {
-        if (outcome.state === "FAILED") {
-            await serverTerminalService.refuse(
-                item.source,
-                failure(outcome, "The Server could not open the terminal."),
-            );
-        }
     },
 };
 
@@ -794,7 +767,6 @@ export const AGENT_WORK_SOURCES: readonly WorkSource[] = [
     securityReport,
     systemUpdate,
     keyRemoval,
-    terminal,
     cleanup,
     agentUpdate,
     bundleApply,

@@ -21,14 +21,7 @@ vi.mock("@/server/utils/cloudflare-ips.utils", async (importOriginal) => ({
 }));
 
 const GATEWAY_KEY = "agent-work-integration-gateway-key-000001";
-const EVERYTHING = [
-    "cleanup",
-    "kernel.choice",
-    "security.blocking",
-    "security.keyRemoval",
-    "security.report",
-    "terminal",
-];
+const EVERYTHING = ["cleanup", "kernel.choice", "security.blocking", "security.keyRemoval", "security.report"];
 const FINGERPRINT = `SHA256:${"a".repeat(43)}`;
 
 /**
@@ -210,9 +203,6 @@ describe("Agent work", () => {
     it("refuses work a Server's Agent cannot do, and shows why on the work's source", async () => {
         const server = await enrolledServer(["security.report"]);
         const removal = await requestKeyRemoval(server.id);
-        const session = await db().serverTerminalSession.create({
-            data: { nodeId: server.id, userId: "user-1", userEmail: "owner@fastploy.test", reason: "debugging" },
-        });
         expect(kinds(await agentWorkService.pending(server.id))).toEqual(["security.desired"]);
         const refusal = (capability: string) =>
             `This Server's Agent cannot do this: it lacks the "${capability}" capability. Update the Agent on this Server, then try again.`;
@@ -220,20 +210,13 @@ describe("Agent work", () => {
             state: "FAILED",
             error: refusal("security.keyRemoval"),
         });
-        expect(await db().serverTerminalSession.findUniqueOrThrow({ where: { id: session.id } })).toMatchObject({
-            state: "ENDED",
-            endReason: refusal("terminal"),
-        });
         expect(
             await db().agentWork.findMany({
                 where: { serverId: server.id, state: "FAILED" },
                 select: { kind: true, error: true, sentAt: true },
                 orderBy: { kind: "asc" },
             }),
-        ).toEqual([
-            { kind: "security.keyRemoval", error: refusal("security.keyRemoval"), sentAt: null },
-            { kind: "terminal.open", error: refusal("terminal"), sentAt: null },
-        ]);
+        ).toEqual([{ kind: "security.keyRemoval", error: refusal("security.keyRemoval"), sentAt: null }]);
         // A lockdown that blocks addresses needs security.blocking; the reason stays on the Security tab.
         await db().computeBlockedAddress.create({ data: { computeId: server.computeId, address: "198.51.100.7" } });
         expect(await agentWorkService.pending(server.id)).toEqual([]);

@@ -5,7 +5,6 @@ import { auditSecurityChange } from "@/server/compute/security-change.utils";
 import securityPolicyService from "@/server/compute/security-policy.service";
 import serverAccessService from "@/server/compute/server-access.service";
 import serverSecurityService from "@/server/compute/server-security.service";
-import serverTerminalService from "@/server/compute/server-terminal.service";
 import trafficBlockingService from "@/server/compute/traffic-blocking.service";
 import { clientAddress } from "@/server/utils/client-address.utils";
 import { securityContracts as contracts } from "@/shared/contracts/app/security";
@@ -21,13 +20,12 @@ function viewerCountry(headers: Headers) {
 
 export const securityRoutes = [
     bind(contracts.getComputeSecurity, async ({ resolved: { compute } }) => {
-        const [security, lockdown, terminal, access] = await Promise.all([
+        const [security, lockdown, access] = await Promise.all([
             serverSecurityService.getComputeSecurity(compute.id),
             securityPolicyService.getView(compute.id),
-            serverTerminalService.getView(compute.id),
             serverAccessService.getView(compute.id),
         ]);
-        return { security, lockdown, terminal, access };
+        return { security, lockdown, access };
     }),
     bind(contracts.listComputeSecurityActivity, async ({ resolved: { compute } }) => {
         const activity = await securityActivityService.list(compute.id);
@@ -124,30 +122,6 @@ export const securityRoutes = [
         });
         return undefined;
     }),
-    bind(
-        contracts.openServerTerminal,
-        ({ identity, request, body: { serverId, reason, code }, resolved: { compute } }) =>
-            serverTerminalService.open({
-                computeId: compute.id,
-                nodeId: serverId,
-                reason,
-                code,
-                session: identity.session,
-                requestHeaders: request.headers,
-            }),
-    ),
-    bind(contracts.setServerTerminalEnabled, async ({ identity, body: { enabled }, resolved: { compute } }) => {
-        await serverTerminalService.setEnabled(compute.id, enabled);
-        await auditSecurityChange(identity.session, compute.id, {
-            action: "security.terminal.enabled",
-            summary: enabled ? "Turned the Server terminal on" : "Turned the Server terminal off",
-            metadata: { enabled },
-        });
-        return undefined;
-    }),
-    bind(contracts.getServerTerminalRecording, async ({ body: { sessionId }, resolved: { compute } }) => ({
-        recording: await serverTerminalService.getRecording(compute.id, sessionId),
-    })),
     bind(contracts.removeSshKey, async ({ identity, request, body, resolved: { compute } }) => {
         const { removalId, server } = await serverAccessService.requestKeyRemoval({
             ...body,

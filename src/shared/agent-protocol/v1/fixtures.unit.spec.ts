@@ -172,7 +172,6 @@ describe("the lists both sides share", () => {
             "security.keyRemoval",
             "security.operation",
             "security.report",
-            "terminal.open",
             "update",
         ]);
     });
@@ -222,9 +221,9 @@ describe("work items", () => {
 
     it("refuses an unknown kind and a payload of another kind", () => {
         expect(agentWorkZodModel.safeParse({ ...item("reboot"), kind: "volumes.shrink" }).success).toBe(false);
-        expect(
-            agentWorkZodModel.safeParse({ ...item("terminal.open"), payload: item("volumes.grow").payload }).success,
-        ).toBe(false);
+        expect(agentWorkZodModel.safeParse({ ...item("volumes.grow"), payload: item("reboot").payload }).success).toBe(
+            false,
+        );
     });
 
     it("needs the capability of its kind, and what its payload uses beyond it", () => {
@@ -243,7 +242,7 @@ describe("work items", () => {
         expect(requiredCapabilities(parse("work.security.operation.json"))).toEqual(["kernel.choice"]);
         const updates = { payload: { action: "UPDATE_ALL", kernel: null } };
         expect(requiredCapabilities(parse("work.security.operation.json", updates))).toEqual([]);
-        expect(requiredCapabilities(parse("work.terminal.open.json"))).toEqual(["terminal"]);
+        expect(requiredCapabilities(parse("work.update.json"))).toEqual(["update"]);
         expect(requiredCapabilities(parse("work.cleanup.json"))).toEqual(["cleanup"]);
         expect(requiredCapabilities(parse("work.registry.gc.json"))).toEqual(["registry"]);
         const credentials = fixture("work.storage.credentials.json") as { payload: Record<string, unknown> };

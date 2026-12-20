@@ -11,17 +11,10 @@ const mocks = vi.hoisted(() => ({
     keepServer: vi.fn(),
     setRole: vi.fn(),
     confirm: vi.fn(),
-    terminalServers: vi.fn((): { id: string; name: string }[] => []),
 }));
 vi.mock("@/web/lib/states/zustand.states", () => ({
     useInputDialog: (select: (state: object) => unknown) => select({ openInputDialog: mocks.input }),
     useConfirmDialog: (select: (state: object) => unknown) => select({ openConfirmDialog: mocks.confirm }),
-}));
-vi.mock("./security-queries", () => ({ useTerminalServers: mocks.terminalServers }));
-vi.mock("./terminal-sessions", () => ({
-    OpenTerminalButton: ({ servers }: { servers: { id: string; name: string }[] }) => (
-        <button type="button">Open terminal on {servers[0].name}</button>
-    ),
 }));
 vi.mock("@/web/lib/utils/toast.utils", () => ({ Toast: { fromMutation: mocks.fromMutation } }));
 vi.mock("../compute-dialogs", () => ({
@@ -315,7 +308,6 @@ it("shows each Server's state, size, roles and usage, in the warn colour at its 
 });
 
 it("says what a roles change moves before it changes the roles", async () => {
-    mocks.terminalServers.mockReturnValue([{ id: "node-1", name: "app-1" }]);
     render(
         <Servers
             computeId="compute-1"
@@ -324,8 +316,6 @@ it("says what a roles change moves before it changes the roles", async () => {
         />,
     );
     let drawer = await openDetails("app-1");
-    // The terminal opens only on the Servers it can reach.
-    expect(drawer.getByRole("button", { name: "Open terminal on app-1" })).toBeTruthy();
     mocks.confirm.mockResolvedValueOnce(false);
     fireEvent.click(drawer.getByRole("combobox"));
     await act(async () => fireEvent.click(await screen.findByRole("option", { name: "Builds" })));
@@ -347,7 +337,6 @@ it("says what a roles change moves before it changes the roles", async () => {
         />,
     );
     drawer = await openDetails("build-1");
-    expect(drawer.queryByRole("button", { name: "Open terminal on build-1" })).toBeNull();
     mocks.confirm.mockResolvedValueOnce(true);
     fireEvent.click(drawer.getByRole("combobox"));
     await act(async () => fireEvent.click(await screen.findByRole("option", { name: "Web traffic" })));

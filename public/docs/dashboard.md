@@ -101,6 +101,12 @@ While a deployment runs, the button turns into **Cancel deployment**. A deployme
 
 Each row in Deployments says what started it and who, such as "Redeployed by Ana", "Push to main by ana" or "fastploy.yaml apply", and a cancelled one says who cancelled it. The deployment that put the previous version back after a cancel says "Previous version back after cancel", and shows a build time only when it built. For an App in a fastploy.yaml Stack, an open deployment names the keys of its service's block in the file and links to that line on GitHub, at the commit that applied them.
 
+## Shell
+
+The shell button in a running App's header opens a shell in the App's container, in the browser, for anyone who may change the App. It starts at once: in bash when the image has it, else sh, in the container's working directory, with the App's variables set. When the App runs several Replicas, the shell opens in one that serves traffic and the picker above it opens one in another; the shell button in the Logs tab, while the logs show one Replica, opens a shell in that one. `exit` ends the shell, and Enter or **New shell** opens another. The image needs `/bin/sh`; one without it, such as a distroless image, has no shell.
+
+A shell is for looking around and one-off fixes. What it changes in the container's files lasts until the Replica restarts or the App deploys again, except on the App's Volumes. Fastploy records each shell opened: who opened it, in which App and Replica. A database's container opens the same way, so `psql`, `mysql`, `mongosh` or `redis-cli` reach the database from inside it.
+
 ## Environments
 
 The Environment chip beside the Project name switches between a Project's Environments, and holds what changes them: **New Environment**, **Duplicate Environment**, **Shared variables** and **Environment settings**.

@@ -198,7 +198,7 @@ const confirmed = await openConfirmDialog({
 - **Backup status**: `useBackupStatusStream(initialRows)` over `EventSource("/api/backup-status")`.
 - **Logs**: `useReplicaLogStream({ namespace, podName, buildJobName, lineCount })` POSTs to `/api/replica-logs` through `TextStream` and parses frames with `readSseData`. Custom streams follow the same shape and call `stream.stop()` in effect cleanup.
 - **Live refresh**: `useLiveRefresh("compute" | "stack" | "app", id)` refreshes the route on `liveChangesSocket` events instead of polling.
-- **Terminal**: `replicaTerminalSocket` from `src/web/lib/sockets/sockets.ts` (Socket.IO `/replica-terminal`); remove listeners and emit `closeTerminal` on cleanup. Server terminals use `serverTerminalSocket` (`/server-terminal`) from the same file.
+- **Terminal**: `replicaTerminalSocket` from `src/web/lib/sockets/sockets.ts` (Socket.IO `/replica-terminal`); remove listeners and emit `closeTerminal` on cleanup.
 
 ## Common components
 

@@ -18,7 +18,6 @@
         "security.keyRemoval",
         "security.signinWatch",
         "kernel.choice",
-        "terminal",
         "update",
         "mesh",
         "mesh.hub",

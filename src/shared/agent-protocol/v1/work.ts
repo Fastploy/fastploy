@@ -136,7 +136,6 @@ export const securityReportRequestZodModel = z.strictObject({});
 
 /** Containerd answers, and a container drops from root to an unprivileged user within a minute. */
 export const runtimeCheckZodModel = z.strictObject({});
-export const terminalOpenZodModel = z.strictObject({ sessionId: idZodModel });
 
 export const updateZodModel = z.strictObject({
     release: base64ZodModel,

@@ -38,11 +38,7 @@ import {
 import { installBadges } from "../server-install-steps";
 import { ServerRolesSelect } from "../server-roles-select";
 import { UnfinishedInstall } from "../unfinished-install";
-import { useTerminalServers } from "./security-queries";
 import { ServerUsage } from "./server-usage";
-import { OpenTerminalButton } from "./terminal-sessions";
-
-type TerminalServer = { id: string; name: string };
 
 const MEASURES: Measure[] = ["cpu", "memory", "disk"];
 
@@ -70,8 +66,6 @@ export default function ComputeServers({
     openServer?: string;
     onOpenServer: (name: string | undefined) => void;
 }) {
-    // The Servers a terminal can open on; none while the Server terminal is off.
-    const terminalServers = useTerminalServers(computeId);
     const pending = lifecycleNodes.filter(
         (node) => !servers.some((server) => server.name === node.name) && node.status !== "ACTIVE",
     );
@@ -130,7 +124,6 @@ export default function ComputeServers({
                 othersUp={open ? othersUp(open.name) : false}
                 levels={levels}
                 lifecycle={open && lifecycleByName.get(open.name)}
-                terminal={open && terminalServers.find(({ name }) => name === open.name)}
                 onClose={() => onOpenServer(undefined)}
             />
         </>
@@ -545,7 +538,6 @@ function ServerDrawer({
     othersUp,
     levels,
     lifecycle,
-    terminal,
     onClose,
 }: {
     computeId: string;
@@ -554,7 +546,6 @@ function ServerDrawer({
     othersUp: boolean;
     levels: UsageLevels;
     lifecycle?: ComputeNodeLifecycleModel;
-    terminal?: TerminalServer;
     onClose: () => void;
 }) {
     // The drawer slides out with the Server it showed, rather than going blank as it closes.
@@ -571,7 +562,6 @@ function ServerDrawer({
                         othersUp={othersUp}
                         levels={levels}
                         lifecycle={lifecycle}
-                        terminal={terminal}
                     />
                 )}
             </SheetContent>
@@ -587,7 +577,6 @@ function ServerDetails({
     othersUp,
     levels,
     lifecycle,
-    terminal,
 }: {
     computeId: string;
     computeName: string;
@@ -595,7 +584,6 @@ function ServerDetails({
     othersUp: boolean;
     levels: UsageLevels;
     lifecycle?: ComputeNodeLifecycleModel;
-    terminal?: TerminalServer;
 }) {
     const view = serverView(server);
     const status = serverStatus(view, levels);
@@ -641,7 +629,6 @@ function ServerDetails({
                     </div>
                 )}
                 <div className="cp-s-actions">
-                    {terminal && <OpenTerminalButton computeId={computeId} servers={[terminal]} />}
                     <Button variant="outline" size="sm" asChild>
                         <Link href={monitoringHref({ computeId, serverName: server.name })}>
                             <ProductIcon.monitoring aria-hidden="true" />

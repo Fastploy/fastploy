@@ -30,7 +30,6 @@ export const AGENT_CAPABILITIES = [
     "tasks",
     "tasks.sidecarVolumes",
     "tasks.sidecars",
-    "terminal",
     "update",
     "volume.images",
     "volume.snapshots",

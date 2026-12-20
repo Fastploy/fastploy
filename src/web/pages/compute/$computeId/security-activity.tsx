@@ -4,7 +4,6 @@ import {
     IconHistory,
     IconKeyFilled,
     IconLockFilled,
-    IconTerminal2Filled,
     type TablerIcon,
 } from "@tabler/icons-react";
 import type { OutputOf } from "@/shared/api/client";
@@ -20,7 +19,6 @@ const EVENTS_SHOWN = 6;
 const glyphs: [string, TablerIcon][] = [
     ["firewall", IconFlameFilled],
     ["lockdown", IconLockFilled],
-    ["terminal", IconTerminal2Filled],
     ["key", IconKeyFilled],
     ["sign", IconKeyFilled],
     ["block", IconBanFilled],

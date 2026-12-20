@@ -6,14 +6,18 @@ const mocks = vi.hoisted(() => ({
     ensureWriteApp: vi.fn(),
     target: vi.fn(),
     exec: vi.fn(),
+    activity: vi.fn(),
 }));
 vi.mock("../auth/user-session.service", () => ({ default: { getFromHeaders: mocks.freshSession } }));
-vi.mock("../adapters/db.client", () => ({ default: { client: { app: { findFirst: mocks.appFindFirst } } } }));
+vi.mock("../adapters/db.client", () => ({
+    default: { client: { app: { findFirst: mocks.appFindFirst }, activityEvent: { create: mocks.activity } } },
+}));
 vi.mock("../utils/shared-authorization.utils", () => ({ ensureWriteApp: mocks.ensureWriteApp }));
 vi.mock("../runtime/runtime-client", () => ({ default: { target: mocks.target, exec: mocks.exec } }));
 
 import type { Socket } from "socket.io";
 import type { AgentExecExit } from "@/shared/agent-protocol/v1/runtime";
+import { ApiNotFoundException, ServerOfflineException } from "@/shared/model/service.exception.model";
 import type { UserSession } from "../../shared/model/sim-session.model";
 import { recheckTerminals } from "../utils/stream-access.utils";
 import { TerminalService } from "./terminal.service";
@@ -67,9 +71,8 @@ function fakeSocket() {
     return { socket, handlers, call: (event: string, ...args: unknown[]) => handlers.get(event)?.(...args) };
 }
 
-const open = (terminalType: "sh" | "bash" = "sh") => ({
+const open = () => ({
     replicaId: "r-web1",
-    terminalType,
     terminalSessionKey: "session-1",
     columns: 120,
     rows: 40,
@@ -78,44 +81,114 @@ const open = (terminalType: "sh" | "bash" = "sh") => ({
 describe("TerminalService", () => {
     beforeEach(() => {
         vi.clearAllMocks();
-        mocks.freshSession.mockResolvedValue({ userId: "user-1", organizationId: "organization-1" });
+        mocks.freshSession.mockResolvedValue(session);
         mocks.target.mockResolvedValue(target);
-        mocks.appFindFirst.mockResolvedValue({ id: "app-1" });
+        mocks.appFindFirst.mockResolvedValue({ id: "app-1", projectId: "project-1", environmentId: "environment-1" });
+        mocks.activity.mockResolvedValue({});
         mocks.ensureWriteApp.mockResolvedValue(undefined);
         vi.spyOn(console, "error").mockImplementation(() => undefined);
         vi.spyOn(console, "log").mockImplementation(() => undefined);
     });
     afterEach(() => vi.useRealTimers());
 
-    it.each([
-        ["sh", "/bin/sh"],
-        ["bash", "/bin/bash"],
-    ] as const)(
-        "opens a %s on the Replica through the Agent's exec stream, with a TTY of the browser's size",
-        async (type, shell) => {
-            const { exec, print } = fakeExec();
-            mocks.exec.mockResolvedValue(exec);
-            const { socket, call } = fakeSocket();
-            const acknowledge = vi.fn();
-            new TerminalService().streamTerminal(socket as unknown as Socket);
-            await call("openTerminal", open(type), acknowledge);
+    it("opens the image's bash, else its sh, on the Replica with a TTY of the browser's size, and records who did", async () => {
+        const { exec, print } = fakeExec();
+        mocks.exec.mockResolvedValue(exec);
+        const { socket, call } = fakeSocket();
+        const acknowledge = vi.fn();
+        new TerminalService().streamTerminal(socket as unknown as Socket);
+        await call("openTerminal", open(), acknowledge);
 
-            expect(mocks.appFindFirst).toHaveBeenCalledWith({
-                where: { id: "app-1", project: { organizationId: "organization-1" } },
-                select: { id: true },
-            });
-            expect(mocks.exec).toHaveBeenCalledWith(target, {
-                command: [shell],
-                tty: true,
-                stdin: true,
-                columns: 120,
-                rows: 40,
-            });
-            expect(acknowledge).toHaveBeenCalledWith({ status: "success" });
-            print("$ ");
-            expect(socket.emit).toHaveBeenCalledWith("session-1_output", "$ ");
-        },
-    );
+        expect(mocks.appFindFirst).toHaveBeenCalledWith({
+            where: { id: "app-1", project: { organizationId: "organization-1" } },
+            select: { id: true, projectId: true, environmentId: true },
+        });
+        expect(mocks.exec).toHaveBeenCalledWith(target, {
+            command: ["/bin/sh", "-c", "if command -v bash >/dev/null 2>&1; then exec bash; fi; exec sh"],
+            tty: true,
+            stdin: true,
+            columns: 120,
+            rows: 40,
+        });
+        expect(acknowledge).toHaveBeenCalledWith({ status: "success" });
+        expect(mocks.activity).toHaveBeenCalledWith({
+            data: expect.objectContaining({
+                organizationId: "organization-1",
+                actorType: "USER",
+                actorId: "user-1",
+                actorName: "member@example.com",
+                action: "app.shell.open",
+                targetType: "app",
+                targetId: "app-1",
+                projectId: "project-1",
+                environmentId: "environment-1",
+                appId: "app-1",
+                outcome: "SUCCESS",
+                summary: "Opened a shell in the Replica r-web1",
+            }),
+        });
+        // Only what the shell prints: no banner of Fastploy's own.
+        expect(socket.emit).not.toHaveBeenCalled();
+        print("$ ");
+        expect(socket.emit).toHaveBeenCalledWith("session-1_output", "$ ");
+    });
+
+    it.each([
+        [
+            "the Replica is gone",
+            new ApiNotFoundException("Replica not found."),
+            "This Replica is no longer running. Open the shell again.",
+        ],
+        [
+            "its Server doesn't answer",
+            new ServerOfflineException("offline"),
+            "The Replica's Server isn't answering. Try again in a moment.",
+        ],
+        ["anything else fails", new Error("socket hang up"), "The shell couldn't start. Try again."],
+    ])("says why a shell didn't open when %s, and records nothing", async (_case, error, message) => {
+        mocks.exec.mockRejectedValue(error);
+        const { socket, call } = fakeSocket();
+        const acknowledge = vi.fn();
+        new TerminalService().streamTerminal(socket as unknown as Socket);
+        await call("openTerminal", open(), acknowledge);
+        expect(acknowledge).toHaveBeenCalledWith({ status: "error", message });
+        expect(mocks.activity).not.toHaveBeenCalled();
+    });
+
+    it("says what else stopped a shell from starting, as a container that is restarting", async () => {
+        const { exec, exit } = fakeExec();
+        mocks.exec.mockResolvedValue(exec);
+        const { socket, call } = fakeSocket();
+        new TerminalService().streamTerminal(socket as unknown as Socket);
+        await call("openTerminal", open());
+        exit({ code: -1, signal: null, oomKilled: false, error: "The command could not run: task r-web1 not found" });
+        await vi.waitFor(() =>
+            expect(socket.emit).toHaveBeenCalledWith(
+                "session-1_output",
+                "\r\n\x1b[31mThe command could not run: task r-web1 not found\x1b[0m\r\n",
+            ),
+        );
+    });
+
+    it("says an image without /bin/sh has no shell", async () => {
+        const { exec, exit } = fakeExec();
+        mocks.exec.mockResolvedValue(exec);
+        const { socket, call } = fakeSocket();
+        new TerminalService().streamTerminal(socket as unknown as Socket);
+        await call("openTerminal", open());
+        exit({
+            code: -1,
+            signal: null,
+            oomKilled: false,
+            error: "The command could not run: no such file or directory",
+        });
+        await vi.waitFor(() =>
+            expect(socket.emit).toHaveBeenCalledWith(
+                "session-1_output",
+                "\r\n\x1b[31mThis App's image has no shell: a shell needs /bin/sh in the image.\x1b[0m\r\n",
+            ),
+        );
+    });
 
     it("refuses a Replica of another Organization's App before any exec", async () => {
         mocks.appFindFirst.mockResolvedValue(null);
@@ -158,7 +231,7 @@ describe("TerminalService", () => {
         await vi.waitFor(() =>
             expect(socket.emit).toHaveBeenCalledWith(
                 "session-1_output",
-                "\r\n[INFO] The shell exited with code 130 (SIGINT)\r\n",
+                "\r\n\x1b[2mThe shell exited with code 130 (SIGINT).\x1b[0m\r\n",
             ),
         );
         expect(socket.emit).toHaveBeenCalledWith("terminalClosed", "session-1");
@@ -176,7 +249,7 @@ describe("TerminalService", () => {
         await vi.waitFor(() =>
             expect(socket.emit).toHaveBeenCalledWith(
                 "session-1_output",
-                "\r\n[ERROR] The shell was killed: the container ran out of memory.\r\n",
+                "\r\n\x1b[31mThe shell was killed: the container ran out of memory.\x1b[0m\r\n",
             ),
         );
     });

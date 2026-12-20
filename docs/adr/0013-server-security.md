@@ -8,6 +8,10 @@ describes what runs.
 Amended by [ADR 0034](0034-fastploy-runtime.md) (2026-12-04): the firewall table orders before the container
 runtime instead of k3s, and the security report lists the runtime's programs.
 
+Amended 2026-12-20: the Server terminal (part 4) is removed, with its sessions, recordings and switch. A shell in
+an App's running container, opened from the App, covers what people needed it for; the host itself is reached over
+SSH or Tailscale SSH.
+
 ## Problem and evidence
 
 Customers bring their own Servers, and most of them connect Servers precisely because they do not want to

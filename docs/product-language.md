@@ -22,6 +22,7 @@ Environment.
 | Server | A machine contributing capacity to Compute | Node, worker node |
 | App | A deployable workload | Workload, Service |
 | Replica | One running App instance | Pod |
+| Shell | A shell in a running Replica's container, opened from the App's header or its Logs tab | Terminal, exec, console, SSH |
 | App public port | Direct external TCP or UDP access to one App port; the UI lists them as TCP/UDP ports | NodePort, port exposure |
 | Domain | A domain the Organization proved it owns with its `_acme-challenge` CNAME record, added by name alone | Domain claim, zone connection |
 | Serve every subdomain | A Domain's switch, off by default, that sends `*.<domain>` to one chosen Compute | Wildcard, catch-all, default Compute |
@@ -76,8 +77,7 @@ Environment.
 | Lockdown | How Fastploy hardens a Compute's Servers: Standard, Strict or Off | Hardening profile, baseline |
 | Firewall rule | A port the Organization opens on a Compute's Servers, to anyone or to named addresses | Security group, ACL, allowlist entry |
 | System update | Installing operating system packages on a Compute's Servers, or restarting them, one Server at a time | Patch run, OS update (Fastploy OS updates are separate) |
-| Server terminal | A recorded root shell on one Server, opened in the browser with a reason and a two-factor code | SSH, web SSH, console, shell access |
-| Sign-in | Someone starting a session on a Server by OpenSSH, Tailscale SSH or its console, from its security report. The Server terminal is not a sign-in | Login event, SSH session |
+| Sign-in | Someone starting a session on a Server by OpenSSH, Tailscale SSH or its console, from its security report | Login event, SSH session |
 | SSH key | A public key an account on a Server accepts, from its authorized_keys files, named by its SHA256 fingerprint | Authorized key, public key (in UI copy) |
 | Security activity | A Compute's history of security changes and sign-ins, with who and when, kept a year | Audit log (that is the platform's), event log |
 | Restart window | The weekly hour when Fastploy restarts Servers that need it | Maintenance window (in UI copy) |
@@ -136,7 +136,7 @@ TCP/UDP ports, and Private networking shows its private domain and ports. Links 
 its anchor, such as `#networking`, `#scale`, `#deploy` or `#cron-jobs`. A fastploy.yaml
 Stack's page uses Overview, Plan, Deployments, File, and Settings; an imported Compose Stack has no
 page, and its Apps live on the Project canvas. Compute navigation uses Overview, Servers, Security,
-Updates, and Settings: Servers holds each Server's terminal and security findings, Updates holds
+Updates, and Settings: Servers holds each Server's security findings, Updates holds
 System updates, the Restart window and Fastploy OS, and Settings holds build capacity and image
 storage.
 

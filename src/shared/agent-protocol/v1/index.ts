@@ -23,7 +23,6 @@ import {
     securityKeyRemovalZodModel,
     securityOperationZodModel,
     securityReportRequestZodModel,
-    terminalOpenZodModel,
     updateZodModel,
     volumeCloneZodModel,
     volumeCreateZodModel,
@@ -137,7 +136,6 @@ export const AGENT_WORK_KINDS = {
         payload: taskRunZodModel,
         result: taskRunResultZodModel,
     },
-    "terminal.open": { document: false, provisional: false, capability: "terminal", payload: terminalOpenZodModel },
     update: { document: false, provisional: false, capability: "update", payload: updateZodModel },
     "volume.clone": {
         document: false,

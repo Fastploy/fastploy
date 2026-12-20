@@ -55,7 +55,7 @@ vi.mock("@/web/components/custom/logs-overlay", () => ({
         </>
     ),
 }));
-vi.mock("./terminal-overlay", () => ({ TerminalDialog: ({ children }: { children: ReactNode }) => children }));
+vi.mock("./shell-dialog", () => ({ ShellDialog: ({ children }: { children: ReactNode }) => children }));
 
 import Logs from "./logs";
 
@@ -111,7 +111,7 @@ describe("App Logs replica refresh", () => {
         // The next read comes 30 s after the last one, the status-triggered one.
         await tick(16_000);
         expect(screen.getByTestId("live-logs").textContent).toBe("postgres-running=Replica 1@server-1");
-        expect(screen.getByRole("button", { name: "Terminal" })).toBeTruthy();
+        expect(screen.getByRole("button", { name: "Open shell" })).toBeTruthy();
     });
 
     it("refreshes after a slow stale request consumed the status-triggered refreshes", async () => {
@@ -169,7 +169,7 @@ describe("App Logs replica refresh", () => {
         expect(screen.getByTestId("live-logs")).toBeTruthy();
     });
 
-    it("lists several Replicas, one on a lost Server as such, and keeps the terminal from readers", async () => {
+    it("lists several Replicas, one on a lost Server as such, and keeps the shell from readers", async () => {
         mocks.replicas.mockResolvedValue([
             {
                 replicaId: "api-1",
@@ -195,17 +195,17 @@ describe("App Logs replica refresh", () => {
         expect(screen.getByRole("combobox", { name: "Replica: All 2 Replicas" })).toBeTruthy();
         expect(screen.getByTestId("live-logs").textContent).toBe("api-1=Replica 1@server-1,api-2=Replica 2@server-1");
         expect(screen.getByRole("button", { name: "Fullscreen logs" })).toBeTruthy();
-        expect(screen.queryByRole("button", { name: "Terminal" })).toBeNull();
+        expect(screen.queryByRole("button", { name: "Open shell" })).toBeNull();
     });
 
-    it("reads all Replicas at first, then the one picked with its terminal, and all again once it goes away", async () => {
+    it("reads all Replicas at first, then the one picked with its shell, and all again once it goes away", async () => {
         vi.useRealTimers();
         const replica = (replicaId: string, serverName: string) => ({ ...live[0], replicaId, serverName });
         mocks.replicas.mockResolvedValue([replica("api-1", "fsn-1"), replica("api-2", "fsn-2")]);
         const view = render(<Logs app={app} role={RolePermissionEnum.READWRITE} />);
         const all = await screen.findByRole("combobox", { name: "Replica: All 2 Replicas" });
         expect(screen.getByTestId("live-logs").textContent).toBe("api-1=Replica 1@fsn-1,api-2=Replica 2@fsn-2");
-        expect(screen.queryByRole("button", { name: "Terminal" })).toBeNull();
+        expect(screen.queryByRole("button", { name: "Open shell" })).toBeNull();
 
         act(() => {
             all.focus();
@@ -217,7 +217,7 @@ describe("App Logs replica refresh", () => {
         });
         expect(screen.getByRole("combobox", { name: "Replica: Replica 2 · Running · fsn-2" })).toBeTruthy();
         expect(screen.getByTestId("live-logs").textContent).toBe("api-2=Replica 2@fsn-2");
-        expect(screen.getByRole("button", { name: "Terminal" })).toBeTruthy();
+        expect(screen.getByRole("button", { name: "Open shell" })).toBeTruthy();
 
         mocks.replicas.mockResolvedValue([replica("api-1", "fsn-1"), replica("api-3", "fsn-3")]);
         await act(async () => {
@@ -235,7 +235,7 @@ describe("App Logs replica refresh", () => {
         render(<Logs app={app} role={RolePermissionEnum.READWRITE} />);
         await tick(0);
         expect(screen.queryByRole("combobox")).toBeNull();
-        expect(screen.getByRole("button", { name: "Terminal" })).toBeTruthy();
+        expect(screen.getByRole("button", { name: "Open shell" })).toBeTruthy();
     });
 
     it("says Replicas could not be loaded, without a toast, and keeps polling until they load", async () => {

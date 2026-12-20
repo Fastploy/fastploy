@@ -170,7 +170,7 @@ are easy to lose:
   the Deploy Webhook and watch paths; traffic rules; Zeeli Vault key selection; Jobs, Commands and Runs.
 - **Stacks:** the Stack page, with its Plan and File.
 - **Databases:** Connect, Extensions, pooling, and the browser tools.
-- **Compute:** Updates, Lockdown, the Server terminal, and the blocking map.
+- **Compute:** Updates, Lockdown, and the blocking map.
 - **Settings:** Notification Webhooks, API keys, and usage alert rules.
 - **Organization-wide:** the Organization switcher, `/docs`, variable requests, route authorization, and device
   sign-in.

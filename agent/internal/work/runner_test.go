@@ -334,9 +334,8 @@ func TestItemsTheAgentCannotRunAreAnsweredFailedWithTheReason(t *testing.T) {
 		reason string
 	}{
 		{item("0a1b2c3d-0001-4000-8000-000000000001", "volumes.shrink", `{}`), `unknown work kind "volumes.shrink"`},
-		{item("0a1b2c3d-0002-4000-8000-000000000002", v1.KindTerminalOpen,
-			`{"sessionId":"0a1b2c3d-0003-4000-8000-000000000003"}`),
-			`work kind "terminal.open" needs the capability "terminal", which this Agent does not have`},
+		{item("0a1b2c3d-0002-4000-8000-000000000002", v1.KindVolumesGrow, `{"sizeBytes":null}`),
+			`work kind "volumes.grow" needs the capability "volumes", which this Agent does not have`},
 		{item("0a1b2c3d-0004-4000-8000-000000000004", v1.KindSecurityOperation, `{"action":"UPDATE_ALL","kernel":null}`),
 			`this Agent cannot run work kind "security.operation" yet`},
 		{item("0a1b2c3d-0005-4000-8000-000000000005", v1.KindSecurityReport, `{"extra":1}`), `work kind "security.report"`},
@@ -425,7 +424,6 @@ func TestTheHandlerRefusesWhatIsNotAWorkItem(t *testing.T) {
 		{http.MethodPost, "/v1/work", `{"id":"x"}`, http.StatusBadRequest},
 		{http.MethodPost, "/v1/work", strings.Repeat("x", maxWorkBytes+1), http.StatusRequestEntityTooLarge},
 		{http.MethodGet, "/v1/work", ``, http.StatusNotFound},
-		{http.MethodPost, "/v1/terminal/x", `{}`, http.StatusNotFound},
 	} {
 		response := httptest.NewRecorder()
 		h.runner.Handler().ServeHTTP(response, httptest.NewRequest(check.method, check.path, strings.NewReader(check.body)))

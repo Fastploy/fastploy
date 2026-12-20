@@ -231,11 +231,6 @@ type RuntimeCheck struct{}
 // SecurityReportRequest asks for a fresh security report.
 type SecurityReportRequest struct{}
 
-// TerminalOpen asks the Agent to accept the browser's terminal stream on agent:80/v1/terminal/{sessionId}.
-type TerminalOpen struct {
-	SessionID string `json:"sessionId"`
-}
-
 // Update is a signed Agent update: Release is the release manifest in base64 and ReleaseSignature Fastploy's Ed25519
 // signature over it, both checked before anything is downloaded.
 type Update struct {

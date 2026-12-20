@@ -5,7 +5,6 @@ import { createTestRouter } from "@/__tests__/router-test.utils";
 import type { ComputeLockdownView } from "@/shared/model/compute-lockdown.model";
 import type { ServerAccessView } from "@/shared/model/server-access.model";
 import type { ComputeSecurityView } from "@/shared/model/server-security.model";
-import type { ServerTerminalView } from "@/shared/model/server-terminal.model";
 import { TooltipProvider } from "@/web/components/ui/tooltip";
 
 /** What `GET /computes/:computeId/security` answers, with every part empty unless given. */
@@ -13,7 +12,6 @@ export function computeSecurity(
     parts: {
         security?: Partial<ComputeSecurityView>;
         lockdown?: Partial<ComputeLockdownView>;
-        terminal?: Partial<ServerTerminalView>;
         access?: Partial<ServerAccessView>;
     } = {},
 ) {
@@ -26,7 +24,6 @@ export function computeSecurity(
             ...parts.security,
         },
         lockdown: { lockdown: "STANDARD" as const, servers: [], rules: [], serverOptions: [], ...parts.lockdown },
-        terminal: { enabled: false, servers: [], sessions: [], ...parts.terminal },
         access: { servers: [], keys: [], removals: [], ...parts.access },
     };
 }

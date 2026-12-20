@@ -2,8 +2,7 @@
 
 Fastploy watches the operating system of every Server it manages, locks it down, and shows what needs
 fixing on the Compute's **Security** tab. The design is in [ADR 0013](adr/0013-server-security.md). This page
-covers the security report, the outside scan, the lockdown, the firewall, system updates and the Server
-terminal.
+covers the security report, the outside scan, the lockdown, the firewall, system updates, sign-ins and SSH keys.
 
 ## What the Agent reports
 
@@ -157,7 +156,7 @@ plane forgets the revision the Server applied and sends it again. A Server whose
 
 A rule opens a TCP or UDP port or range, to anyone or to one IPv4 or IPv6 address or range, on every Server
 or on one. No rule exists until someone adds one, so SSH (22) is closed to the internet on a new Compute;
-reach Servers over Tailscale, the private network or the Server terminal, or add a rule for SSH. Rules
+reach Servers over Tailscale or the private network, or add a rule for SSH. Rules
 cannot open the private network's port, and a Compute holds at most 200 rules.
 
 A rule stays open for 1 hour, 24 hours, 7 days or always (`expiresAt`). A temporary rule leaves the desired
@@ -341,44 +340,10 @@ itself looked healthy.
 - **Older Agents** (before 0.7.0) restart into whatever GRUB picks; their Servers are still checked, and one
   that fails stays closed to Apps.
 
-## Server terminal
-
-Owners and admins open a root shell on a Server from the Security tab, without SSH. Each Compute has an
-**Allow the Server terminal** switch, on by default. Opening a terminal takes three things:
-
-- **A reason**, 8 to 500 characters, kept with the session and in the audit log.
-- **A fresh two-factor code.** The user must have two-factor authentication on; Fastploy checks the code
-  with Better Auth's `verifyTOTP`. Five wrong codes in 15 minutes lock the user out of the terminal for the
-  rest of that window, counted from `server.terminal.verify` denials in the platform audit log.
-- **An active, connected Server** of the Compute.
-
-Opening creates a `ServerTerminalSession` in `PENDING` and sends the Server a `terminal.open` work item with the
-session ID. The Agent then accepts the session over its own connection to the gateway
-([Agent protocol](agent-protocol.md#work-and-results)). The control plane accepts one connection per session, from that session's Server, within two
-minutes; the session becomes `ACTIVE`. Sessions the Server never connects to end as "The Server did not
-connect." The Agent runs `bash -l` in `/root` as a transient systemd unit (`systemd-run --pty`, unit
-`fastploy-terminal-<id>`, at most four hours), since its own unit's sandbox hides home directories and
-private temporary files.
-
-The browser attaches to its own session through the `/server-terminal` Socket.IO namespace. The control
-plane relays keystrokes and window sizes to the Agent and output back, and ends the session when:
-
-- either side closes, or the other side does not connect within a minute;
-- nobody types for 15 minutes;
-- it has run for four hours;
-- the user signs out or stops being an owner or admin of the Organization, checked every 30 seconds.
-
-Only output is recorded, never keystrokes, so a password typed at a hidden prompt stays out of the
-recording. The recording is asciicast v2, gzipped into the session row, and stops at 5 MB of output. The
-Security tab lists the latest 20 sessions with who opened each, why, how long it ran and how it ended;
-**Recording** replays the output and downloads it as a `.cast` file that `asciinema play` can replay with
-its timing. Opening and closing a session are audited as `server.terminal.open` and `server.terminal.close`.
-
 ## Sign-ins
 
 The Security tab shows each Server's latest sign-in ("root from 203.0.113.4 by SSH key, 2 days ago") and the
-rest of the last 30 days behind it. The Server terminal never appears: its shell runs under `systemd-run`, which
-neither sshd nor `login` records. Tailscale SSH runs `login -f`, so its sessions are in wtmp too, under their
+rest of the last 30 days behind it. Tailscale SSH runs `login -f`, so its sessions are in wtmp too, under their
 tailnet address.
 
 The records are only as complete as the Server keeps them. Without a persistent journal (`/var/log/journal`
@@ -403,10 +368,12 @@ report it sends at start already covers what came before.
 
 The Security tab lists every key once, with each Server, account and file that accepts it and what limits it
 (`from=`, `command=`), so a key shared across Servers stands out. **Remove** asks an owner or admin for the
-account's name, typed again, and a fresh two-factor code, the same bar and the same lockout counter as the
-Server terminal. Fastploy refuses to remove an account's last key while OpenSSH runs, the account has no
-password sign-in over SSH, and the Server terminal is off: nothing Fastploy can see would still let anyone in.
-Tailscale SSH does not count, because the tailnet's policy is not visible to Fastploy.
+account's name, typed again, and a fresh two-factor code; the user must have two-factor authentication on, and
+Fastploy checks the code with Better Auth's `verifyTOTP`. Five wrong codes in 15 minutes lock the user out for the
+rest of that window, counted from `server.sshKeyRemoval.verify` denials in the platform audit log. Fastploy refuses to
+remove an account's last key while OpenSSH runs and the account has no password sign-in over SSH: nothing Fastploy
+can see would still let anyone in. Tailscale SSH does not count, because the tailnet's policy is not visible to
+Fastploy.
 
 A removal is an `SshKeyRemoval` row the Agent receives as a `security.keyRemoval` work item. It runs its own
 binary with `--remove-ssh-key` as a transient systemd unit (`fastploy-ssh-key-removal-*`) and reports the
@@ -423,8 +390,7 @@ gets it expired with that reason; a late result still counts. Cloud images can a
 
 Each Compute keeps a history of what changed its security and who did it: lockdown changes and Re-apply,
 firewall rules added (with how long they stay open) and removed, temporary rules Fastploy closed, system
-update settings and runs, the Server terminal switch and sessions, SSH key removals
-and their results, and sign-ins. The Security tab lists it newest first, and
+update settings and runs, SSH key removals and their results, and sign-ins. The Security tab lists it newest first, and
 `GET /api/v1/computes/:computeId/security/activity?before=&limit=` (`before` is the ID of the previous page's last entry; entries are ordered by time, then ID, so none is skipped at a page boundary) returns it to owners and admins with a key
 not limited to Projects. Entries older than a year are deleted by daily maintenance. Code adds an entry with
 `securityActivityService.record` (`src/server/compute/security-activity.service.ts`); keys of `details` that

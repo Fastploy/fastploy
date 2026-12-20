@@ -165,19 +165,10 @@ const steps = {
         });
         return {};
     },
-    /** A browser terminal waiting for the Server, sent to its Agent as the worker sends new work. */
-    async "v1/work/terminal"(input: Input) {
-        const serverId = text(input, "serverId");
-        await dataAccess.client.serverTerminalSession.create({
-            data: { nodeId: serverId, userId: "user-1", userEmail: "owner@fastploy.test", reason: "contract" },
-        });
-        await agentWorkService.deliver(serverId);
-        return {};
-    },
     /** What the control plane holds about the Server's work and its sources. */
     async "v1/work/state"(input: Input) {
         const serverId = text(input, "serverId");
-        const [work, keyRemovals, removedActivities, server, terminals, openSessions] = await Promise.all([
+        const [work, keyRemovals, removedActivities, server, openSessions] = await Promise.all([
             dataAccess.client.agentWork.findMany({
                 where: { serverId },
                 select: { kind: true, state: true, output: true, error: true },
@@ -198,10 +189,6 @@ const steps = {
                     agentUpdates: { select: { status: true, lastError: true } },
                 },
             }),
-            dataAccess.client.serverTerminalSession.findMany({
-                where: { nodeId: serverId },
-                select: { state: true, endReason: true },
-            }),
             dataAccess.client.agentSession.count({ where: { serverId, closedAt: null } }),
         ]);
         return {
@@ -213,7 +200,6 @@ const steps = {
             updates: server.agentUpdates,
             appliedRevision: server.securityAppliedRevision,
             reportReceivedAt: server.securityReport?.receivedAt.toISOString() ?? null,
-            terminals,
             openSessions,
         };
     },

@@ -39,7 +39,7 @@ const UPDATE_AGENT = "Sign-ins and SSH keys arrive with the next Fastploy OS upd
 const SIGN_INS_SHOWN = 5;
 const KEYS_SHOWN = 5;
 
-/** Every sign-in on the Servers in the last 30 days, newest first, other than the Server terminal. */
+/** Every sign-in on the Servers in the last 30 days, newest first. */
 export function ServerSignIns({ view }: { view: ServerAccessView }) {
     const signIns = view.servers
         .filter((server) => server.status === "REPORTED")
@@ -53,7 +53,7 @@ export function ServerSignIns({ view }: { view: ServerAccessView }) {
             <SecuritySubHead
                 title="Sign-ins"
                 count={signIns.length > 0 ? `${signIns.length} in the last 30 days` : undefined}
-                help="Who signed in to each Server in the last 30 days, other than the Server terminal."
+                help="Who signed in to each Server in the last 30 days."
             />
             <div className="list-group">
                 {signIns.length === 0 && reported > 0 && (

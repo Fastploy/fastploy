@@ -18,7 +18,6 @@ import (
 
 	"github.com/fastploy/fastploy/agent/internal/initproc"
 	v1 "github.com/fastploy/fastploy/agent/internal/proto/v1"
-	"github.com/fastploy/fastploy/agent/internal/terminal"
 	"github.com/fastploy/fastploy/agent/internal/volumes"
 )
 
@@ -395,13 +394,16 @@ func (w channelWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
+// terminalType is the TERM of an exec with a terminal: what the dashboard's terminal, xterm.js, emulates.
+const terminalType = "xterm-256color"
+
 func (e *execSession) run(ctx context.Context, cancel context.CancelFunc, runtime Runtime, id string,
 	exec v1.ExecRequest) v1.ExecExit {
 	stdinReader, stdinWriter := io.Pipe()
 	defer stdinWriter.Close()
 	process := ExecProcess{Command: exec.Command, TTY: exec.TTY, Stdout: channelWriter{e, v1.ExecStdout}}
 	if exec.TTY {
-		process.Env = []initproc.Variable{{Name: "TERM", Value: terminal.Type}}
+		process.Env = []initproc.Variable{{Name: "TERM", Value: terminalType}}
 	} else {
 		process.Stderr = channelWriter{e, v1.ExecStderr}
 	}

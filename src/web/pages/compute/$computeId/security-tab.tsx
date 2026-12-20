@@ -3,9 +3,9 @@ import {
     IconFlameFilled,
     IconGaugeFilled,
     IconHistory,
+    IconKeyFilled,
     IconLockFilled,
     IconMapFilled,
-    IconTerminal2Filled,
 } from "@tabler/icons-react";
 import FirewallRules from "./firewall-rules";
 import LockdownSettings from "./lockdown-settings";
@@ -15,7 +15,6 @@ import { Loaded, useComputeSecurity } from "./security-queries";
 import SecuritySummary from "./security-summary";
 import { ServerSignIns, SshKeys } from "./server-access";
 import { SecurityFindings } from "./server-security-details";
-import TerminalSessions from "./terminal-sessions";
 import TrafficBlocking from "./traffic-blocking";
 
 /** The Security tab: the summary, the findings, lockdown, firewall, blocking, Server access and the activity. */
@@ -23,7 +22,7 @@ export function ComputeSecurityTab({ computeId }: { computeId: string }) {
     const query = useComputeSecurity(computeId);
     return (
         <Loaded query={query}>
-            {({ security, lockdown, terminal, access }) => {
+            {({ security, lockdown, access }) => {
                 const findings = security.servers.reduce((sum, server) => sum + server.findings.length, 0);
                 const rules = lockdown.rules.filter((rule) => !rule.locked).length;
                 const nav: SecurityNavItem[] = [
@@ -38,7 +37,7 @@ export function ComputeSecurityTab({ computeId }: { computeId: string }) {
                     { id: "lockdown", title: "Lockdown", icon: <IconLockFilled /> },
                     { id: "firewall", title: "Firewall", icon: <IconFlameFilled />, meta: rules || undefined },
                     { id: "blocking", title: "Blocking", icon: <IconMapFilled /> },
-                    { id: "access", title: "Server access", icon: <IconTerminal2Filled /> },
+                    { id: "access", title: "Server access", icon: <IconKeyFilled /> },
                     { id: "activity", title: "Activity", icon: <IconHistory /> },
                 ];
                 return (
@@ -58,7 +57,6 @@ export function ComputeSecurityTab({ computeId }: { computeId: string }) {
                         <FirewallRules computeId={computeId} view={lockdown} reported={security.servers} />
                         <TrafficBlocking computeId={computeId} />
                         <SecuritySection id="access" title="Server access">
-                            <TerminalSessions computeId={computeId} view={terminal} />
                             <ServerSignIns view={access} />
                             <SshKeys computeId={computeId} view={access} />
                         </SecuritySection>

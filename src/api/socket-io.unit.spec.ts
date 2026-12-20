@@ -13,7 +13,6 @@ vi.mock("@/server/utils/stream-access.utils", () => ({
     recheckStreamAccess: vi.fn(() => () => undefined),
     recheckTerminals: vi.fn(),
 }));
-vi.mock("@/server/compute/server-terminal-bridge", () => ({ default: { attach: vi.fn(), serveBrowser: vi.fn() } }));
 
 import { liveChanges } from "@/server/utils/live-changes.utils";
 import { recheckTerminals } from "@/server/utils/stream-access.utils";

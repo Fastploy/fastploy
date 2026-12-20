@@ -56,11 +56,6 @@ func TestTheHelloIsProtocolOnesWithTheCapabilitiesOfTheWorkThisAgentRuns(t *test
 	if !slices.Equal(hello.Capabilities, want) {
 		t.Fatalf("capabilities %v", hello.Capabilities)
 	}
-	for _, kind := range []v1.Kind{v1.KindTerminalOpen} {
-		if slices.Contains(hello.Capabilities, kind.Capability()) {
-			t.Errorf("names %s before the item that builds it", kind.Capability())
-		}
-	}
 	// Only a Server whose firewall holds the hub's forwarding can be made a hub.
 	if slices.Contains(want, v1.CapabilityMeshHub) {
 		t.Fatal("names mesh.hub without the hub's forwarding")
