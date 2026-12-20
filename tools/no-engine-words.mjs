@@ -259,7 +259,9 @@ export function engineLines(file, source) {
 
 /** The tracked files that name an engine, by whether the rule allows them for now. */
 export function engineFindings() {
+    // go.sum holds only checksums beside module paths that go.mod names too, and a base64 checksum can spell `k8s`.
     const kept = (file) =>
+        path.basename(file) === "go.sum" ||
         HISTORY.some((prefix) => file === prefix || (prefix.endsWith("/") && file.startsWith(prefix)));
     const named = trackedTextFiles()
         .filter(([file]) => !kept(file))
