@@ -2180,6 +2180,8 @@ model AppJobRun {
   /// task runs, which names its Server, and once that Server is gone.
   serverId          String?
   server            ComputeNode? @relation(fields: [serverId], references: [id], onDelete: SetNull)
+  /// A scheduled run's container address while it runs, which the Compute's Traffic rules name.
+  address           String?
   exitCode          Int?
   failureReason     String? // see AppJobRunFailureReason
   failure           String?

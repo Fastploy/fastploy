@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -229,6 +230,7 @@ func TestACronJobFiresOnTimeOnceAndItsRunEnds(t *testing.T) {
 	}
 	c.at(0)
 	c.running("run-1")
+	c.addressed("run-1")
 	container, _ := c.fake.container("run-1")
 	if container.labels[LabelCronJob] != "backup" || container.labels[LabelTask] != "run-1" {
 		t.Fatalf("labels %v", container.labels)
@@ -555,10 +557,27 @@ func TestADocumentRefusesACronJobItDoesNotOwnOrCannotRun(t *testing.T) {
 	}
 }
 
+// addressed waits until the Run id in progress carries its container's address, and answers it.
+func (c *cronTest) addressed(id string) string {
+	c.t.Helper()
+	var address string
+	eventually(c.t, id+" has its address", func() bool {
+		for _, run := range c.runs() {
+			if run.ID == id && run.Address != nil {
+				address = *run.Address
+				return true
+			}
+		}
+		return false
+	})
+	return address
+}
+
 func TestAHeartbeatCarriesTheRunsUntilTheControlPlaneTookThem(t *testing.T) {
 	c := newCronTest(t)
 	c.at(0)
 	c.running("run-1")
+	c.addressed("run-1")
 	journal := openJournal(t, t.TempDir(), nil)
 	recorder := &Recorder{Journal: journal, Observe: func() v1.RuntimeContainers { return v1.RuntimeContainers{} }}
 	var carried [][]v1.CronRun
@@ -601,6 +620,200 @@ func TestAHeartbeatCarriesTheRunsUntilTheControlPlaneTookThem(t *testing.T) {
 	if last := carried[len(carried)-1]; len(last) != 1 || last[0].State != v1.CronRunSucceeded ||
 		len(c.cron.state.Runs) != 0 {
 		t.Fatalf("%+v %+v", last, c.cron.state.Runs)
+	}
+}
+
+func TestAStartedRunsAddressGoesOutWithAHeartbeatAtOnce(t *testing.T) {
+	c := newCronTest(t)
+	journal := openJournal(t, t.TempDir(), nil)
+	recorder := &Recorder{Journal: journal, Observe: func() v1.RuntimeContainers { return v1.RuntimeContainers{} }}
+	var mu sync.Mutex
+	var carried [][]v1.CronRun
+	reporter := &Reporter{Journal: journal, Recorder: recorder, Runs: c.cron, Every: time.Hour,
+		Post: func(_ context.Context, body []byte) ([]byte, error) {
+			var report v1.RuntimeReport
+			if err := v1.Decode(body, &report); err != nil {
+				return nil, err
+			}
+			if report.Kind == v1.RuntimeReportHeartbeat {
+				mu.Lock()
+				carried = append(carried, report.CronRuns)
+				mu.Unlock()
+			}
+			return v1.Encode(v1.RuntimeRecorded{Sequence: report.Sequence})
+		}}
+	welcomed := make(chan struct{})
+	close(welcomed)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		reporter.Run(ctx, welcomed)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		<-done
+	})
+	eventually(t, "the first heartbeat", func() bool { mu.Lock(); defer mu.Unlock(); return len(carried) == 1 })
+	c.at(0)
+	c.running("run-1")
+	container, _ := c.fake.container("run-1")
+	if address := c.addressed("run-1"); address == "" || address != container.labels[LabelAddress] {
+		t.Fatalf("the Run carries %q, its container has %q", address, container.labels[LabelAddress])
+	}
+	// The heartbeat period is an hour: only the started Run asks for this one, and the ended Run for the next.
+	carries := func(what string, match func(v1.CronRun) bool) {
+		t.Helper()
+		eventually(t, "a heartbeat with "+what, func() bool {
+			mu.Lock()
+			defer mu.Unlock()
+			for _, runs := range carried[1:] {
+				for _, run := range runs {
+					if run.ID == "run-1" && match(run) {
+						return true
+					}
+				}
+			}
+			return false
+		})
+	}
+	carries("the Run's address", func(run v1.CronRun) bool {
+		return run.Address != nil && *run.Address == container.labels[LabelAddress]
+	})
+	c.fake.exitTask("run-1", 0, false)
+	carries("the Run's end", func(run v1.CronRun) bool { return run.State == v1.CronRunSucceeded })
+}
+
+func TestAHeartbeatThatWasNotTakenIsSentAgainWithTheRetry(t *testing.T) {
+	c := newCronTest(t)
+	journal := openJournal(t, t.TempDir(), nil)
+	recorder := &Recorder{Journal: journal, Observe: func() v1.RuntimeContainers { return v1.RuntimeContainers{} }}
+	var mu sync.Mutex
+	var carried [][]v1.CronRun
+	refused := false
+	reporter := &Reporter{Journal: journal, Recorder: recorder, Runs: c.cron, Every: time.Hour,
+		Retry: 50 * time.Millisecond,
+		Post: func(_ context.Context, body []byte) ([]byte, error) {
+			var report v1.RuntimeReport
+			if err := v1.Decode(body, &report); err != nil {
+				return nil, err
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if report.Kind != v1.RuntimeReportHeartbeat {
+				return v1.Encode(v1.RuntimeRecorded{Sequence: report.Sequence})
+			}
+			carried = append(carried, report.CronRuns)
+			// The heartbeat the started Run asked for is lost once.
+			if len(report.CronRuns) == 1 && report.CronRuns[0].Address != nil && !refused {
+				refused = true
+				return nil, context.DeadlineExceeded
+			}
+			return v1.Encode(v1.RuntimeRecorded{Sequence: report.Sequence})
+		}}
+	welcomed := make(chan struct{})
+	close(welcomed)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		reporter.Run(ctx, welcomed)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		<-done
+	})
+	eventually(t, "the first heartbeat", func() bool { mu.Lock(); defer mu.Unlock(); return len(carried) == 1 })
+	c.at(0)
+	c.running("run-1")
+	eventually(t, "the heartbeat sent again after the refused one", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		if !refused {
+			return false
+		}
+		last := carried[len(carried)-1]
+		return len(carried) >= 3 && len(last) == 1 && last[0].Address != nil
+	})
+	eventually(t, "the Run recorded", func() bool { return len(c.runs()) == 0 })
+}
+
+func TestARestartedAgentSendsTheAddressItHadNotKept(t *testing.T) {
+	c := newCronTest(t)
+	c.at(0)
+	c.running("run-1")
+	address := c.addressed("run-1")
+	// The previous Agent stopped before it kept the address.
+	c.cron.mu.Lock()
+	record := c.cron.state.Runs["run-1"]
+	record.Run.Address = nil
+	c.cron.state.Runs["run-1"] = cronRecord{Run: record.Run, Recorded: true}
+	c.cron.keep()
+	c.cron.mu.Unlock()
+	c.restart()
+	if adopted := c.addressed("run-1"); adopted != address {
+		t.Fatalf("the adopted Run carries %q, not %q", adopted, address)
+	}
+}
+
+func TestAnAgentReadsTheCronStateOfTheAgentBeforeIt(t *testing.T) {
+	c := newCronTest(t)
+	c.at(0)
+	c.running("run-1")
+	address := c.addressed("run-1")
+	c.cancel()
+	c.tasks.Wait()
+	// The Agent before it kept its Runs without their addresses.
+	path := c.cron.path()
+	body, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var kept map[string]any
+	if err := json.Unmarshal(body, &kept); err != nil {
+		t.Fatal(err)
+	}
+	for _, record := range kept["runs"].(map[string]any) {
+		delete(record.(map[string]any)["run"].(map[string]any), "address")
+	}
+	if body, err = json.Marshal(kept); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, body, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c.restart()
+	if !c.cron.from.IsZero() {
+		t.Fatal("the state of the Agent before it was taken for damaged")
+	}
+	if adopted := c.addressed("run-1"); adopted != address {
+		t.Fatalf("the adopted Run carries %q, not %q", adopted, address)
+	}
+}
+
+func TestARunTheControlPlaneTookWithItsAddressIsNotSentAgain(t *testing.T) {
+	c := newCronTest(t)
+	c.at(0)
+	c.running("run-1")
+	address := c.addressed("run-1")
+	c.cron.Recorded(c.runs())
+	c.cron.startedAt("run-1", address)
+	if runs := c.runs(); len(runs) != 0 {
+		t.Fatalf("sent again: %s", states(runs))
+	}
+}
+
+func TestAnEndedRunKeepsTheAddressItRanAt(t *testing.T) {
+	c := newCronTest(t)
+	c.at(0)
+	c.running("run-1")
+	c.addressed("run-1")
+	c.fake.exitTask("run-1", 0, false)
+	run := c.ended("run-1")
+	c.cron.startedAt("run-1", "10.42.0.99")
+	if again := c.ended("run-1"); again.State != v1.CronRunSucceeded || again.Address == nil ||
+		*again.Address != *run.Address {
+		t.Fatalf("%+v", again)
 	}
 }
 

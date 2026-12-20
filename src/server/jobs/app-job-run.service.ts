@@ -12,7 +12,9 @@ import {
 import { appPath } from "@/shared/utils/dashboard-paths.utils";
 import dataAccess from "../adapters/db.client";
 import alertService, { type AlertInput } from "../alerts/alert.service";
+import { ContainerCidrUtils } from "../compute/container-cidr.utils";
 import { signalNodeWork } from "../compute/node-work-signal.utils";
+import netConfigService from "../runtime/net-config.service";
 import taskService, { cancelWork } from "../runtime/task.service";
 import { liveChanges } from "../utils/live-changes.utils";
 import { eachApart, runSteps } from "../utils/pass.utils";
@@ -62,7 +64,15 @@ function fromStoredRun(run: StoredRun): AppJobRun {
 
 export const followedUntil = (now = Date.now()) => new Date(now + FOLLOWED_RUN_SILENCE_MS);
 
-type RecordedRun = { id: string; appId: string; environmentId: string; ended: boolean; output: boolean };
+/** `network` says the run's address joined or left the Compute's Traffic rules. */
+type RecordedRun = {
+    id: string;
+    appId: string;
+    environmentId: string;
+    ended: boolean;
+    output: boolean;
+    network: boolean;
+};
 
 function cronRunEnd(run: AgentCronRun, cancelRequestedAt: Date | null) {
     if (run.state === "SKIPPED") return { status: "SKIPPED", failureReason: null, failure: run.error };
@@ -187,22 +197,32 @@ class AppJobRunService {
                 taskId: null,
                 OR: [{ serverId: null }, { startedAt: { lt: new Date(now.getTime() - LOST_AFTER_MS) } }],
             },
-            select: { id: true, appId: true, cancelRequestedAt: true },
+            select: {
+                id: true,
+                appId: true,
+                cancelRequestedAt: true,
+                address: true,
+                app: { select: { environment: { select: { computeId: true } } } },
+            },
         });
-        for (const { id, appId, cancelRequestedAt } of lost) {
+        const addressed = new Set<string>();
+        for (const { id, appId, cancelRequestedAt, address, app } of lost) {
             await dataAccess.client.appJobRun.updateMany({
                 where: { id, status: "RUNNING" },
                 data: cancelRequestedAt
-                    ? { status: "CANCELLED", finishedAt: now }
+                    ? { status: "CANCELLED", address: null, finishedAt: now }
                     : {
                           status: "FAILED",
+                          address: null,
                           failureReason: LOST_RUN.reason,
                           failure: LOST_RUN.message,
                           finishedAt: now,
                       },
             });
+            if (address) addressed.add(app.environment.computeId);
             liveChanges.publish({ topic: "run", id, appId });
         }
+        for (const computeId of addressed) await netConfigService.publish(computeId);
     }
 
     /**
@@ -213,9 +233,9 @@ class AppJobRunService {
      */
     async recordCronRuns(tx: Prisma.TransactionClient, serverId: string, runs: AgentCronRun[]): Promise<RecordedRun[]> {
         if (runs.length === 0) return [];
-        const { computeId } = await tx.computeNode.findUniqueOrThrow({
+        const { computeId, containerSubnet } = await tx.computeNode.findUniqueOrThrow({
             where: { id: serverId },
-            select: { computeId: true },
+            select: { computeId: true, containerSubnet: true },
         });
         const ofCompute = { environment: { computeId } };
         const [apps, jobs] = await Promise.all([
@@ -236,7 +256,10 @@ class AppJobRunService {
             if (!app) continue;
             const job = jobsById.get(run.job);
             const cronJobId = job?.appId === app.id ? job.id : null;
-            if (!(await this.recordCronRun(tx, serverId, run, cronJobId, job?.name ?? null))) continue;
+            const address =
+                run.state === "RUNNING" ? ContainerCidrUtils.ownAddress(containerSubnet, run.address ?? null) : null;
+            const stored = await this.recordCronRun(tx, serverId, { ...run, address }, cronJobId, job?.name ?? null);
+            if (!stored) continue;
             const ended = run.state !== "RUNNING";
             recorded.push({
                 id: run.id,
@@ -244,6 +267,7 @@ class AppJobRunService {
                 environmentId: app.environmentId,
                 ended,
                 output: ended && run.state !== "SKIPPED" && !run.lost,
+                network: stored.address !== address,
             });
         }
         return recorded;
@@ -255,23 +279,24 @@ class AppJobRunService {
         run: AgentCronRun,
         cronJobId: string | null,
         cronJobName: string | null,
-    ): Promise<boolean> {
+    ): Promise<{ address: string | null } | undefined> {
         const stored = await tx.appJobRun.findUnique({
             where: { id: run.id },
-            select: { status: true, serverId: true, appId: true, cancelRequestedAt: true },
+            select: { status: true, serverId: true, appId: true, cancelRequestedAt: true, address: true },
         });
-        if (stored && (stored.serverId !== serverId || stored.appId !== run.app)) return false;
-        if (stored && stored.status !== "RUNNING" && run.state === "RUNNING") return false;
+        if (stored && (stored.serverId !== serverId || stored.appId !== run.app)) return undefined;
+        if (stored && stored.status !== "RUNNING" && run.state === "RUNNING") return undefined;
         const dueAt = new Date(run.dueAt);
         if (cronJobId && run.state === "SKIPPED") {
             // A run of the due time, or another Server's skipped record of it (both skip it across a move), is kept.
             const recorded = await tx.appJobRun.count({ where: { cronJobId, dueAt, id: { not: run.id } } });
-            if (recorded > 0) return false;
+            if (recorded > 0) return undefined;
         } else if (cronJobId) {
             await tx.appJobRun.deleteMany({ where: { cronJobId, dueAt, status: "SKIPPED", id: { not: run.id } } });
         }
         const columns = {
             ...cronRunEnd(run, stored?.cancelRequestedAt ?? null),
+            address: run.address ?? null,
             exitCode: run.exitCode,
             finishedAt: run.finishedAt ? new Date(run.finishedAt) : null,
         };
@@ -291,7 +316,7 @@ class AppJobRunService {
             },
             update: columns,
         });
-        return true;
+        return { address: stored?.address ?? null };
     }
 
     /** The Server keeps a run's output a day. */

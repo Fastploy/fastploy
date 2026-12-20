@@ -326,6 +326,8 @@ const cronRunZodModel = z.strictObject({
     state: z.enum(["RUNNING", "SUCCEEDED", "FAILED", "SKIPPED"]),
     skipped: z.number().int().min(0),
     startedAt: timestampZodModel.nullable(),
+    /** Its container's once it started, for the Traffic rules; missing from an Agent that waits for its update. */
+    address: z.ipv4().nullable().optional(),
     finishedAt: timestampZodModel.nullable(),
     timeoutSeconds: secondsZodModel,
     exitCode: z.number().int().nullable(),

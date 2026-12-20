@@ -253,7 +253,7 @@ describe("appJobRunService.sweep of a run being cancelled", () => {
         await appJobRunService.sweep(now);
         expect(mocks.db.appJobRun.updateMany).toHaveBeenCalledWith({
             where: { id: runId, status: "RUNNING" },
-            data: { status: "CANCELLED", finishedAt: now },
+            data: { status: "CANCELLED", address: null, finishedAt: now },
         });
     });
 });

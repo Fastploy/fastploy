@@ -109,9 +109,10 @@ func (r *Recorder) Sync() v1.RuntimeContainers {
 	return observed
 }
 
-// Reporter sends report.runtime: the journal's events as they come, a heartbeat every 15 seconds and whenever a Cron
-// run waits for a fresh round trip (Lease.RoundTripWanted), and a snapshot when the control plane answers 409 (a gap
-// or an epoch it does not hold), asks for one, or the journal lost events.
+// Reporter sends report.runtime: the journal's events as they come, a heartbeat every 15 seconds, whenever a Cron
+// run waits for a fresh round trip (Lease.RoundTripWanted) and whenever one started or ended (CronRuns.Moved), and a
+// snapshot when the control plane answers 409 (a gap or an epoch it does not hold), asks for one, or the journal lost
+// events.
 type Reporter struct {
 	Journal  *Journal
 	Recorder *Recorder
@@ -137,6 +138,7 @@ type Reporter struct {
 type CronRuns interface {
 	Pending() []v1.CronRun
 	Recorded(sent []v1.CronRun)
+	Moved() <-chan struct{}
 }
 
 // Run reports once the session's first welcome arrived, until ctx ends.
@@ -157,14 +159,19 @@ func (s *Reporter) Run(ctx context.Context, welcomed <-chan struct{}) {
 				return
 			}
 			slog.Warn("the runtime report was not taken; trying again", "error", err)
+			// A heartbeat that was not taken is sent again with the retry, and so are the Runs it carried.
 			wait = time.After(retry)
+		} else {
+			beat = false
 		}
-		beat = false
 		// A Cron run waiting for a fresh round trip gets a heartbeat now, unless the last report failed: the retry
 		// comes first.
-		var wanted <-chan struct{}
+		var wanted, moved <-chan struct{}
 		if s.Lease != nil && wait == nil {
 			wanted = s.Lease.RoundTripWanted()
+		}
+		if s.Runs != nil && wait == nil {
+			moved = s.Runs.Moved()
 		}
 		select {
 		case <-ctx.Done():
@@ -173,6 +180,8 @@ func (s *Reporter) Run(ctx context.Context, welcomed <-chan struct{}) {
 		case <-heartbeat.C:
 			beat = true
 		case <-wanted:
+			beat = true
+		case <-moved:
 			beat = true
 		case <-wait:
 		}

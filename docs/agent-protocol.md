@@ -1102,12 +1102,21 @@ after a restart ends `FAILED` with `lost`, and is never started again.
 
 **Reporting.** A heartbeat carries `cronRuns` (`report.runtime.heartbeat.json`), empty in the other kinds: up to 200
 runs the control plane has not recorded, each its ID, job, App, the epoch it fired under, command, `dueAt`, state
-(`RUNNING`, `SUCCEEDED`, `FAILED` or `SKIPPED`), `skipped`, its start and end, `timeoutSeconds`, exit code, whether
-the kernel killed it for memory, timed out, was cancelled, was fenced or was lost, and the error (why it failed or was
+(`RUNNING`, `SUCCEEDED`, `FAILED` or `SKIPPED`), `skipped`, its start, its container's `address` once it started, its
+end, `timeoutSeconds`, exit code, whether the kernel killed it for memory, timed out, was cancelled, was fenced or was lost, and the error (why it failed or was
 skipped). An Agent without `cancelled` in its reports is still read. The control plane records them by ID in the
 heartbeat's transaction, those of Apps on the Server's Compute, and changes a recorded run only for the Server that
 started it; once the heartbeat is answered, the Agent forgets the
 ended ones and keeps running ones marked recorded until they end. A run's output is read from `tasks/{id}/logs`.
+
+**Its address.** A run's container is admitted on its own Server before its process starts, but another Server drops
+its connections until `net.config` names its address ("Isolation and Traffic rules"). So the Agent sends a heartbeat
+as soon as a run's container started (or a restarted Agent adopted it) and again once it ended, and a heartbeat that
+was not taken goes again with the retry. The control plane keeps the address on the run (`AppJobRun.address`, only an
+address of the Server's container subnet) while it runs, lists it in `net.config` as a task of its App, and publishes
+the document when a run's address arrives or its run ends, also a run it ends as lost. A command that connects at once
+to another Server's container waits for that document, about a second, through TCP's retransmissions. An Agent without
+`address` in its runs reaches only its own Server's containers from them.
 
 **Cancels.** A run is a task whose ID is the run's, so `task.cancel` with that ID stops it like any other task, also one an
 Agent adopted after a restart. It ends `FAILED` with `cancelled`, and the job's next due time fires as usual.
@@ -1280,9 +1289,9 @@ and each App's Traffic rules narrow what it admits and reaches within its own.
 `outbound`, each `ALLOW_ALL`, `ENVIRONMENT_ONLY`, `INTERNET_ONLY` or `DENY_ALL`, from `App.inboundTraffic` and
 `App.outboundTraffic`; `peers`, the App IDs of `networkPolicyPeerAppIds` in its own Environment, or null for the whole
 Environment; its TCP and UDP ports; a public database's port for the proxy; and a pooled PostgreSQL's pooler), every
-container of the Compute with its App, Environment and role (`APP` for a Replica, `TASK`, `POOLER`, `BACKUP` or
-`BUILD`), the Servers' gateways, and the registry builds push to. A Replica's address counts from its report, one meant
-to run over a stopped one at the same address. Saving the rules, the peers, a TCP or UDP port, pooling or public access
+container of the Compute with its App, Environment and role (`APP` for a Replica, `TASK` for a task or a Cron job's
+running run ("Cron jobs"), `POOLER`, `BACKUP` or `BUILD`), the Servers' gateways, and the registry builds push to. A
+Replica's address counts from its report, one meant to run over a stopped one at the same address. Saving the rules, the peers, a TCP or UDP port, pooling or public access
 publishes the document; the rules apply without a deploy. A PostgreSQL App with pooling on gets a second private
 address, its pooler's (`PrivateAddress.role` `POOLER`), named `svc-pgb-<appId>`, which its pooled connection URLs use.
 The Agent refuses a document whose IDs cannot name a set (letters, digits, `_` and `-`), with an unknown rule or role,
