@@ -19,9 +19,6 @@ export function securityFixtures(ids: OrganizationIds) {
         addBlockedAddress: { ...compute, body: { address: "203.0.113.7", note: "", expiry: "DAY" } },
         removeBlockedAddress: { ...compute, body: { addressId: "address-1" } },
         saveCloudflareOnly: { ...compute, body: { enabled: false, confirmed: true } },
-        openServerTerminal: { ...compute, body: { serverId: "node-1", reason: "Check the disk", code: "123456" } },
-        setServerTerminalEnabled: { ...compute, body: { enabled: false } },
-        getServerTerminalRecording: { ...compute, body: { sessionId: "session-1" } },
         removeSshKey: {
             ...compute,
             body: { nodeId: "node-1", account: "root", fingerprint: KEY, confirmation: "root", code: "123456" },

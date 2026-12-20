@@ -16,7 +16,7 @@ FakeAgent where a Server is involved), T3 multi-Server drills, T4 the bare Serve
 | 1 | No user sees an orchestrator's words (pod, node for a machine, namespace, manifest and the others `tools/no-engine-words.mjs` lists) in the dashboard, the REST API v1 schema, CLI output (human or `--json`), `/schema/v1.json`, the agent skill or `public/docs`, outside the operator console and "Technical details". | `tools/no-engine-words.test.mjs` over those artifacts; the guard's engine rule over the repository |
 | 2 | Status words come only from `src/shared/status/registry.ts`, and API enums use the same words. | the registry's unit spec; an OpenAPI enum test |
 | 3 | A failure's first line is a product sentence; raw runtime text follows under "Technical details". | `decide()` unit specs over the scenario corpus; alert detail specs |
-| 4 | Each log line, terminal and event names a Replica by its stable short ID, never by a runtime object name. | route and CLI specs; App events spec |
+| 4 | Each log line, shell and event names a Replica by its stable short ID, never by a runtime object name. | route and CLI specs; App events spec |
 
 ### Deploying
 
@@ -40,7 +40,7 @@ FakeAgent where a Server is involved), T3 multi-Server drills, T4 the bare Serve
 | --- | --- | --- |
 | 16 | Replicas of an App spread across Servers; Build Servers never run Apps; a Server is never overbooked by reservations. | `placement` unit and property tests |
 | 17 | Containers keep running, restart after a crash, keep passing health checks and fire their cron jobs while the control plane is unreachable, on a one-Server Compute as on any other; after a reboot every App starts from its persisted sealed bundles; the proxy and private addresses keep serving. | DR-25, DR-34, DR-2 |
-| 18 | A container's command and arguments expand `$(NAME)` from its variables, and every process exec'd in it (terminal, `postgres-exec`, command checks) sees its variables. | T1: Redis authenticates with its real password; `env` in the terminal |
+| 18 | A container's command and arguments expand `$(NAME)` from its variables, and every process exec'd in it (the shell, `postgres-exec`, command checks) sees its variables. | T1: Redis authenticates with its real password; `env` in the shell |
 | 19 | Restarting or updating the Agent, or the Fastploy OS, restarts no container. | DR-26; DR-5 |
 | 20 | An App on an unreachable Compute reads Unknown ("Can't reach N Apps"), never Failed; a partly ready App reads "Running · n of m Replicas ready". A Replica on a Server that can't be reached or was declared lost never counts as ready: the App reads "Running · n of m Replicas ready" naming that Server, or Unknown once no ready Replica is left, and its Replicas list says "Server offline" or "Server lost". | FakeAgent specs (`live-status.integration.spec.ts`) |
 | 21 | A Replica's previous run's output is available after a crash, and "keeps restarting" texts stay true (restart backoff 10 s doubling to 300 s). | T1 logs and backoff tests |
@@ -87,7 +87,7 @@ FakeAgent where a Server is involved), T3 multi-Server drills, T4 the bare Serve
 | # | Invariant | Tested by |
 | --- | --- | --- |
 | 44 | `fastploy logs --follow` never prints a line twice or skips one, across polls and Replica restarts. | FakeAgent and CLI specs |
-| 45 | The App terminal opens in a live Replica for people with the read-write role, rechecks access every 5 s, and can never reach a container of another Environment. | T1 and FakeAgent |
+| 45 | The App shell opens in a live Replica for people with the read-write role, rechecks access every 5 s, and can never reach a container of another Environment. | T1 and FakeAgent |
 | 46 | Every database, of all six engines, is reachable from any local client through `fastploy db connect` without Public access, and the CLI never prints a credential; the Connect tab shows its connection strings and the command. | T1 per engine; Connect tab spec |
 | 47 | A live page makes no request to the Compute per event; its state comes from PostgreSQL within seconds. | live status spy |
 | 48 | Every Alert kind in `alert.model.ts` opens and resolves, with at most one open Alert per subject and kind. | FakeAgent per kind |

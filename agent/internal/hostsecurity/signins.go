@@ -36,8 +36,7 @@ const (
 	MethodRemote      = "REMOTE"
 )
 
-// SignIns are the latest sign-ins to the Server. The Fastploy Server terminal never appears: it starts its
-// shell with systemd-run, which neither sshd nor login records.
+// SignIns are the latest sign-ins to the Server.
 type SignIns struct {
 	Entries []SignIn `json:"entries"`
 	// Sources says which records could be read. Without a persistent journal, sshd's and Tailscale's lines

@@ -119,7 +119,7 @@ is slowed by the CI VM and the pipeline, which [ADR 0029](0029-engineering-workf
 
 - **CSRF:** cookie-authenticated routes accept only JSON bodies, check `Origin` and `Sec-Fetch-Site`, and rely on
   `SameSite` cookies. Socket.IO and every WebSocket upgrade check the `Origin`, as Socket.IO's `allowRequest` does
-  today. The terminal is a root shell on a customer Server.
+  today. The App shell is a shell in a customer's container.
 - **Sessions:** Better Auth keeps them in PostgreSQL, and every request reads its session from there: the cookie
   cache is off (`better-auth.ts`), so a revoked session or a suspension is refused, and an Organization switch counts,
   on the very next request, Better Auth's own `/api/auth` routes included. Amended on 2026-12-16: the cache had been
@@ -261,7 +261,7 @@ Checked on 2026-11-24:
 
 | Used by this ADR | Version |
 | --- | --- |
-| Fastify, `@fastify/static`, `@fastify/websocket` (the Server terminal and the CLI's database tunnel) | 5.12, 10.1, 11.3 |
+| Fastify, `@fastify/static`, `@fastify/websocket` (the CLI's database tunnel) | 5.12, 10.1, 11.3 |
 | Vite, `@vitejs/plugin-react` | 8.3, 6.3 |
 | TanStack Router, its Vite plugin, TanStack Query | 1.170, 1.169, 5.108 |
 | Playwright, `@axe-core/playwright` | 1.65, 4.14 |

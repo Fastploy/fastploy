@@ -10,10 +10,7 @@ const EMBEDDED_CIPHERTEXT = "v1:[A-Za-z0-9+/]{16}:[A-Za-z0-9+/]{22}==:";
 type Column = { table: string; column: string };
 
 /** Columns that held plaintext before secrets were encrypted at rest. */
-const FORMERLY_PLAINTEXT: Column[] = [
-    { table: "App", column: "encryptedHealthCheckHttpHeadersJson" },
-    { table: "ServerTerminalSession", column: "encryptedRecording" },
-];
+const FORMERLY_PLAINTEXT: Column[] = [{ table: "App", column: "encryptedHealthCheckHttpHeadersJson" }];
 
 /** Only columns where a pass found something are reported. */
 type ColumnReport = Column & {

@@ -23,12 +23,6 @@ export function useComputeSecurity(computeId: string, settling?: (data: ComputeS
     );
 }
 
-/** The Servers a terminal can open on: none while the Server terminal is off. */
-export function useTerminalServers(computeId: string) {
-    const { data } = useComputeSecurity(computeId);
-    return data?.terminal.enabled ? data.terminal.servers : [];
-}
-
 /** A section's content once its read arrived: a placeholder while it loads, the problem when it failed. */
 export function Loaded<T>({
     query,

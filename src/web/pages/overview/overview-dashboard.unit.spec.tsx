@@ -300,7 +300,7 @@ it("takes a read Alert off Needs attention while the line under the answer keeps
         id: "a1",
         kind: "SERVER_SIGN_IN",
         subjectName: "Server test-bed-1 on Compute internal-compute",
-        detail: "Someone signed in to this Server without the Fastploy Server terminal.",
+        detail: "Someone signed in to this Server.",
         path: "/compute/c1?tabName=security",
         appId: null,
     });

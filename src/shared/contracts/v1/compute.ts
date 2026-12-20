@@ -23,7 +23,7 @@ export const computeContracts = {
         method: "GET",
         path: "/computes/:computeId/security/activity",
         summary:
-            "A Compute's Security activity history, newest first: lockdown and firewall changes, Server terminal sessions, SSH key removals and sign-ins. Pass the id of a page's last entry as before for the next page.",
+            "A Compute's Security activity history, newest first: lockdown and firewall changes, SSH key removals and sign-ins. Pass the id of a page's last entry as before for the next page.",
         params: z.object({ computeId: z.string() }),
         query: z.object({
             before: z.string().min(1).optional(),

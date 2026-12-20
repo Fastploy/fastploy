@@ -63,7 +63,6 @@ const policySelect = {
     restartHour: true,
     timeZone: true,
     restartNoticeSentFor: true,
-    terminalEnabled: true,
 } satisfies Prisma.ComputeSecurityPolicySelect;
 
 type SecurityPolicy = Omit<Prisma.ComputeSecurityPolicyGetPayload<{ select: typeof policySelect }>, "lockdown"> & {

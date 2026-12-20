@@ -11,8 +11,6 @@ const mocks = vi.hoisted(() => ({
     restartingFor: vi.fn(),
     removalPendingFor: vi.fn(),
     recordRemovalFor: vi.fn(),
-    terminalPendingFor: vi.fn(),
-    refuseTerminal: vi.fn(),
     taskFor: vi.fn(),
     leaseTaskFor: vi.fn(),
     completeTaskFor: vi.fn(),
@@ -111,10 +109,6 @@ vi.mock("./server-access.service", () => ({
     default: { pendingFor: mocks.removalPendingFor, recordRemovalFor: mocks.recordRemovalFor },
     KEY_REMOVAL_WAIT_MS: 15 * 60_000,
 }));
-vi.mock("./server-terminal.service", () => ({
-    default: { pendingFor: mocks.terminalPendingFor, refuse: mocks.refuseTerminal },
-    TERMINAL_CONNECT_MS: 2 * 60_000,
-}));
 vi.mock("./compute-decommission.service", () => ({
     default: {
         taskFor: mocks.taskFor,
@@ -205,7 +199,6 @@ describe("the sources of protocol 1's work", () => {
             "storage.credentials",
             "task.cancel",
             "task.run",
-            "terminal.open",
             "update",
             "volume.clone",
             "volume.create",
@@ -906,33 +899,6 @@ describe("the sources of protocol 1's work", () => {
             expect(mocks.recordRemovalFor.mock.calls).toEqual([
                 [server, { id: "removal-1", state: "SUCCEEDED", removed: 2, error: undefined }],
                 [server, { id: "removal-1", state: "FAILED", removed: 0, error: "The key could not be removed." }],
-            ]);
-        });
-    });
-
-    describe("terminal.open", () => {
-        const source = sourceOf("terminal.open");
-
-        it("asks the Agent to accept a waiting terminal, and ends it with the reason when it cannot", async () => {
-            mocks.terminalPendingFor.mockResolvedValueOnce({ id: "0a1b2c3d-0003-4000-8000-000000000003" });
-            const [item] = (await source?.pending(server, context)) ?? [];
-            expect(item).toMatchObject({
-                kind: "terminal.open",
-                source: "0a1b2c3d-0003-4000-8000-000000000003",
-                payload: { sessionId: "0a1b2c3d-0003-4000-8000-000000000003" },
-                deadline: new Date(NOW.getTime() + 2 * 60_000),
-            });
-            expect(item && asProtocolItem(item).kind).toBe("terminal.open");
-            mocks.terminalPendingFor.mockResolvedValueOnce(null);
-            expect(await source?.pending(server, context)).toEqual([]);
-
-            const made = { kind: "terminal.open", source: "session-1", revision: null, payload: {} };
-            await source?.record(server, made, succeeded);
-            await source?.record(server, made, failed("no PTY"));
-            await source?.record(server, made, failed(null));
-            expect(mocks.refuseTerminal.mock.calls).toEqual([
-                ["session-1", "no PTY"],
-                ["session-1", "The Server could not open the terminal."],
             ]);
         });
     });

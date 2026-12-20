@@ -11,7 +11,7 @@ const password = "a-long-enough-password-1234";
 const REPLICA = "rweb000000001";
 
 /**
- * A member's terminal on a Replica, through the real Socket.IO namespace, Better Auth session and LISTEN connection, to
+ * A member's shell on a Replica, through the real Socket.IO namespace, Better Auth session and LISTEN connection, to
  * the FakeAgent's exec stream.
  */
 describe("Replica terminal", () => {
@@ -112,9 +112,18 @@ describe("Replica terminal", () => {
         const disconnected = new Promise<string>((resolve) => socket.on("disconnect", resolve));
         const answer = await socket
             .timeout(10_000)
-            .emitWithAck("openTerminal", { replicaId: REPLICA, terminalType: "sh", terminalSessionKey: "shell" });
+            .emitWithAck("openTerminal", { replicaId: REPLICA, terminalSessionKey: "shell" });
         expect(answer).toEqual({ status: "success" });
         expect(exec).toHaveBeenCalledOnce();
+        await vi.waitFor(async () =>
+            expect(await db().activityEvent.findMany({ where: { organizationId, action: "app.shell.open" } })).toEqual([
+                expect.objectContaining({
+                    actorId: member.id,
+                    actorName: email,
+                    summary: `Opened a shell in the Replica ${REPLICA}`,
+                }),
+            ]),
+        );
         return {
             organizationId,
             userId: member.id,

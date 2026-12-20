@@ -6,12 +6,9 @@ const mocks = vi.hoisted(() => ({
     deleteRule: vi.fn(),
     getSecurity: vi.fn(),
     getLockdown: vi.fn(),
-    getTerminal: vi.fn(),
     getAccess: vi.fn(),
     listActivity: vi.fn(),
     getBlocking: vi.fn(),
-    openTerminal: vi.fn(),
-    getRecording: vi.fn(),
     removeKey: vi.fn(),
     setCloudflareOnly: vi.fn(),
 }));
@@ -26,9 +23,6 @@ vi.mock("@/server/compute/security-policy.service", () => ({
     },
 }));
 vi.mock("@/server/compute/server-security.service", () => ({ default: { getComputeSecurity: mocks.getSecurity } }));
-vi.mock("@/server/compute/server-terminal.service", () => ({
-    default: { getView: mocks.getTerminal, open: mocks.openTerminal, getRecording: mocks.getRecording },
-}));
 vi.mock("@/server/compute/server-access.service", () => ({
     default: { getView: mocks.getAccess, requestKeyRemoval: mocks.removeKey },
 }));
@@ -99,7 +93,7 @@ describe("Server security on /api/app", () => {
         expect((await get("/me/address", { "cf-connecting-ip": "203.0.113.7" })).status).toBe(403);
     });
 
-    it("reads the summary, lockdown, terminal and access at once, and the activity without its details", async () => {
+    it("reads the summary, lockdown and access at once, and the activity without its details", async () => {
         mocks.getSecurity.mockResolvedValue({
             servers: [],
             score: null,
@@ -107,7 +101,6 @@ describe("Server security on /api/app", () => {
             counts: { critical: 0, high: 0, medium: 0, low: 0 },
         });
         mocks.getLockdown.mockResolvedValue({ lockdown: "STANDARD", servers: [], rules: [], serverOptions: [] });
-        mocks.getTerminal.mockResolvedValue({ enabled: false, servers: [], sessions: [] });
         mocks.getAccess.mockResolvedValue({ servers: [], keys: [], removals: [] });
         mocks.listActivity.mockResolvedValue([
             {
@@ -124,7 +117,7 @@ describe("Server security on /api/app", () => {
         expect(security.status).toBe(200);
         expect(await security.json()).toMatchObject({
             lockdown: { lockdown: "STANDARD" },
-            terminal: { enabled: false },
+            access: { servers: [] },
         });
         expect(mocks.getSecurity).toHaveBeenCalledWith("compute-1");
 
@@ -223,32 +216,7 @@ describe("Server security on /api/app", () => {
         );
     });
 
-    it("opens a terminal on a Server of the Compute with the session and the request's headers", async () => {
-        mocks.openTerminal.mockResolvedValue({ sessionId: "session-1" });
-        const response = await post("/computes/compute-1/terminal", {
-            serverId: "node-1",
-            reason: "Check the disk space",
-            code: "123456",
-        });
-        expect(await response.json()).toEqual({ sessionId: "session-1" });
-        expect(mocks.openTerminal).toHaveBeenCalledWith(
-            expect.objectContaining({
-                computeId: "compute-1",
-                nodeId: "node-1",
-                reason: "Check the disk space",
-                code: "123456",
-                session: identity?.session,
-                requestHeaders: expect.any(Headers),
-            }),
-        );
-    });
-
-    it("answers a recording only to a POST, and asks a Server to remove a key", async () => {
-        mocks.getRecording.mockResolvedValue('{"version":2}');
-        const recording = await post("/computes/compute-1/terminal-sessions/recording", { sessionId: "s-1" });
-        expect(await recording.json()).toEqual({ recording: '{"version":2}' });
-        expect(mocks.getRecording).toHaveBeenCalledWith("compute-1", "s-1");
-
+    it("asks a Server to remove a key", async () => {
         mocks.removeKey.mockResolvedValue({ removalId: "r-1", server: { id: "node-1", name: "test-bed-1" } });
         const key = { nodeId: "node-1", account: "root", fingerprint: KEY, confirmation: "root", code: "123456" };
         expect((await post("/computes/compute-1/ssh-keys/remove", key)).status).toBe(200);

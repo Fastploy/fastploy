@@ -131,7 +131,7 @@ Arbitrary values are fine for one-off sizes (`w-[200px]`, `min-h-[360px]`); the 
 - `useDialog().openDialog(<Content />, { maxWidth })` for custom dialogs; close from inside with `useDialogContext().closeDialog(result)`.
 - `useConfirmDialog().openConfirmDialog({...})` and `useInputDialog().openInputDialog({...})` for simple prompts (one shared store).
 - Live status: `useAppStatus` / `useDeploymentActivity`, fed by `AppLiveStatusProvider` over `EventSource`.
-- Log streams use `useReplicaLogStream` (`TextStream` + `readSseData`); Replica terminals use `replicaTerminalSocket`, Server terminals `serverTerminalSocket`. Clean up every stream in the effect's return.
+- Log streams use `useReplicaLogStream` (`TextStream` + `readSseData`); Replica terminals use `replicaTerminalSocket`. Clean up every stream in the effect's return.
 
 ## End-To-End Tests
 

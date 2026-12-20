@@ -44,7 +44,6 @@ const (
 	KindStorageCredentials   Kind = "storage.credentials"
 	KindTaskCancel           Kind = "task.cancel"
 	KindTaskRun              Kind = "task.run"
-	KindTerminalOpen         Kind = "terminal.open"
 	KindUpdate               Kind = "update"
 	KindVolumeClone          Kind = "volume.clone"
 	KindVolumeCreate         Kind = "volume.create"
@@ -95,8 +94,7 @@ var kinds = map[Kind]kindSpec{
 	KindTaskCancel: {provisional: true, capability: CapabilityTasks, payload: func() any { return new(TaskCancel) }},
 	KindTaskRun: {provisional: true, capability: CapabilityTasks, payload: func() any { return new(TaskRun) },
 		result: func() any { return new(TaskResult) }},
-	KindTerminalOpen: {capability: CapabilityTerminal, payload: func() any { return new(TerminalOpen) }},
-	KindUpdate:       {capability: CapabilityUpdate, payload: func() any { return new(Update) }},
+	KindUpdate: {capability: CapabilityUpdate, payload: func() any { return new(Update) }},
 	KindVolumeClone: {provisional: true, capability: CapabilityVolumeSnapshots,
 		payload: func() any { return new(VolumeClone) }, result: func() any { return new(VolumeResult) }},
 	KindVolumeCreate: {provisional: true, capability: CapabilityVolumeImages,

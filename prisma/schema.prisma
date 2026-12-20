@@ -462,7 +462,6 @@ model ComputeNode {
   firewallRules            ComputeFirewallRule[]
   systemUpdateSteps        SystemUpdateStep[]
   maintenanceSteps         MaintenanceStep[]
-  terminalSessions         ServerTerminalSession[]
   sshKeyRemovals           SshKeyRemoval[]
   requestNonces            AgentRequestNonce[]
   agentSessions            AgentSession[]
@@ -632,9 +631,9 @@ model AgentSession {
 }
 
 /// One work item for a generation 2 Server's Agent (ADR 0031; docs/agent-protocol.md, "Work and results"). Each source
-/// of work (the lockdown, a report request, a system update step, an SSH key removal, a terminal, a cleanup) makes one
-/// item per state it wants, found again by its `source`; the item carries what was sent and the latest result, and its
-/// source keeps the state the product shows. Kinds without a table of their own (mesh.config, bundle.apply, cluster.*,
+/// of work (the lockdown, a report request, a system update step, an SSH key removal, a cleanup) makes one item per
+/// state it wants, found again by its `source`; the item carries what was sent and the latest result, and its source
+/// keeps the state the product shows. Kinds without a table of their own (mesh.config, bundle.apply, cluster.*,
 /// volumes.*) will keep their state here.
 model AgentWork {
   id            String      @id @default(uuid())
@@ -791,8 +790,6 @@ model ComputeSecurityPolicy {
   timeZone                 String    @default("UTC")
   /// The window the day-before notice of a planned restart was sent for.
   restartNoticeSentFor     DateTime?
-  /// Owners and admins may open a browser terminal to the Servers, after two-factor verification.
-  terminalEnabled          Boolean   @default(true)
   updatedAt                DateTime  @updatedAt
 }
 
@@ -1007,27 +1004,6 @@ model ComputeFailedKernel {
   failedAt  DateTime @default(now())
 
   @@id([computeId, release])
-}
-
-/// A browser terminal to a Server's host, opened by an owner or admin after two-factor verification, with its
-/// output recorded (ADR 0013).
-model ServerTerminalSession {
-  id                 String      @id @default(uuid())
-  nodeId             String
-  node               ComputeNode @relation(fields: [nodeId], references: [id], onDelete: Cascade)
-  userId             String
-  userEmail          String
-  reason             String
-  state              String      @default("PENDING") // PENDING | ACTIVE | ENDED
-  endReason          String?
-  createdAt          DateTime    @default(now())
-  startedAt          DateTime?
-  endedAt            DateTime?
-  /// What the terminal showed, as gzip-compressed asciicast v2 in base64, encrypted with CryptoUtils.
-  recording          String?     @map("encryptedRecording")
-  recordingTruncated Boolean     @default(false)
-
-  @@index([nodeId, state])
 }
 
 /// Removing one SSH key from an account on a Server, asked for on the Security tab after a two-factor code. The

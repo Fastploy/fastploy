@@ -6,7 +6,9 @@ Superseded in part by [ADR 0034](0034-fastploy-runtime.md) (2026-12-04), which r
 Agent per Server, the protocol rules, identity, the signed Server release, the Go installer, the firewall table, the
 volume filesystem, the mesh, entrances, Rebuild and the product changes. Superseded: the Kubernetes proxy, the k3s
 token and its escrow, the CSI driver, pod routing, high availability by Control Server count, the database operators
-and Barman, the cluster, the fixed-at-install list, and the order.
+and Barman, the cluster, the fixed-at-install list, and the order. The Server terminal this ADR gives the Agent (its
+terminal socket and the `terminal` capability) was removed on 2026-12-20; see the note in
+[ADR 0013](0013-server-security.md). The browser's terminal below is the App shell, which stays.
 
 The owner decided on 2026-11-24 that this is the long-term design, not a first version:
 

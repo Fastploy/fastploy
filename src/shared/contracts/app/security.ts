@@ -6,7 +6,6 @@ import { firewallRuleFormZodModel, lockdownZodModel } from "@/shared/model/compu
 import { securityActivityZodModel } from "@/shared/model/security-activity.model";
 import { removeSshKeyZodModel } from "@/shared/model/server-access.model";
 import { signInZodModel } from "@/shared/model/server-security-report.model";
-import { openServerTerminalZodModel } from "@/shared/model/server-terminal.model";
 import { blockedAddressFormZodModel, blockedCountriesZodModel } from "@/shared/model/traffic-blocking.model";
 
 const severity = z.enum(["critical", "high", "medium", "low"]);
@@ -76,26 +75,6 @@ const lockdownView = z.object({
         }),
     ),
     serverOptions: z.array(named),
-});
-
-const terminalView = z.object({
-    enabled: z.boolean(),
-    servers: z.array(named),
-    sessions: z.array(
-        z.object({
-            id: z.string(),
-            serverName: z.string(),
-            userEmail: z.string(),
-            reason: z.string(),
-            state: z.enum(["PENDING", "ACTIVE", "ENDED"]),
-            endReason: z.string().nullable(),
-            createdAt: z.string(),
-            startedAt: isoDate,
-            endedAt: isoDate,
-            hasRecording: z.boolean(),
-            recordingTruncated: z.boolean(),
-        }),
-    ),
 });
 
 const accessView = z.object({
@@ -190,7 +169,7 @@ export const securityContracts = {
         surface: "app",
         method: "GET",
         path: "/computes/:computeId/security",
-        summary: "A Compute's security: the summary and findings, the lockdown and firewall, the terminal and access",
+        summary: "A Compute's security: the summary and findings, the lockdown and firewall, and access",
         params: computeParams,
         response: z.object({
             security: z.object({
@@ -200,7 +179,6 @@ export const securityContracts = {
                 counts: z.record(severity, z.number()),
             }),
             lockdown: lockdownView,
-            terminal: terminalView,
             access: accessView,
         }),
         access: computeRead,
@@ -333,43 +311,6 @@ export const securityContracts = {
             body.enabled ? "Accepted web traffic only through Cloudflare" : "Accepted web traffic from everyone again",
         ),
         invalidates: securityOfCompute,
-    }),
-    openServerTerminal: defineContract({
-        surface: "app",
-        method: "POST",
-        path: "/computes/:computeId/terminal",
-        summary: "Open a recorded root shell on one of the Compute's Servers, with a reason and a two-factor code",
-        params: computeParams,
-        body: openServerTerminalZodModel.extend({ serverId: z.string().min(1) }),
-        response: z.object({ sessionId: z.string() }),
-        access: computeAdmin,
-        destructive: true,
-        activity: onCompute(
-            "serverTerminal.open",
-            (body) => `Opened a terminal on Server ${String(body.serverId)}: ${String(body.reason)}`,
-        ),
-        invalidates: securityOfCompute,
-    }),
-    setServerTerminalEnabled: defineContract({
-        surface: "app",
-        method: "POST",
-        path: "/computes/:computeId/terminal-enabled",
-        summary: "Allow or refuse the Server terminal on the Compute",
-        params: computeParams,
-        body: z.object({ enabled: z.boolean() }),
-        response: z.undefined(),
-        access: computeAdmin,
-        invalidates: securityOfCompute,
-    }),
-    getServerTerminalRecording: defineContract({
-        surface: "app",
-        method: "POST",
-        path: "/computes/:computeId/terminal-sessions/recording",
-        summary: "A terminal session's recording as asciicast text; a POST, since it must never be cached",
-        params: computeParams,
-        body: z.object({ sessionId: z.string().min(1) }),
-        response: z.object({ recording: z.string() }),
-        access: computeAdmin,
     }),
     removeSshKey: defineContract({
         surface: "app",

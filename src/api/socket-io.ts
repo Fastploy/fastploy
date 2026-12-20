@@ -2,7 +2,6 @@ import type http from "node:http";
 import { type Namespace, Server } from "socket.io";
 import terminalService from "@/server/apps/terminal.service";
 import userSessionService from "@/server/auth/user-session.service";
-import serverTerminalBridge from "@/server/compute/server-terminal-bridge";
 import { toWebHeaders } from "@/server/utils/http-headers.utils";
 import { liveChanges } from "@/server/utils/live-changes.utils";
 import { serveLiveChanges } from "@/server/utils/live-changes-socket.utils";
@@ -34,10 +33,6 @@ class SocketIoServer {
         replicaTerminals.on("connection", (socket) => {
             terminalService.streamTerminal(socket);
         });
-
-        this.authenticated(io.of("/server-terminal")).on("connection", (socket) =>
-            serverTerminalBridge.serveBrowser(socket),
-        );
 
         const liveChangesNamespace = this.authenticated(io.of("/live-changes"));
         liveChangesNamespace.on("connection", serveLiveChanges);

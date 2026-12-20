@@ -442,7 +442,7 @@ paths:
                 additionalProperties: false
   /api/v1/computes/{computeId}/security/activity:
     get:
-      summary: "A Compute's Security activity history, newest first: lockdown and firewall changes, Server terminal sessions, SSH key removals and sign-ins. Pass the id of a page's last entry as before for the next page."
+      summary: "A Compute's Security activity history, newest first: lockdown and firewall changes, SSH key removals and sign-ins. Pass the id of a page's last entry as before for the next page."
       security:
         - bearerAuth: []
       parameters:

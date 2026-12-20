@@ -22,6 +22,9 @@ vi.mock("@/web/lib/permissions/use-permissions", () => ({
     usePermissions: () => ({ permissions: { canWriteApp: () => access.write, canDeleteApp: () => access.remove } }),
 }));
 vi.mock("./app-events-dialog", () => ({ AppEventsDialog: () => null }));
+vi.mock("./overview/shell-dialog", () => ({
+    ShellDialog: ({ children }: { children: React.ReactNode }) => children,
+}));
 
 let api = createTestApi();
 let routing = createTestRouter();
@@ -127,6 +130,22 @@ describe("App lifecycle controls", () => {
             expect(screen.getByRole("button", { name: "Deploy" }).hasAttribute("disabled")).toBe(false);
         },
     );
+    it("offers a shell to writers of a running App only", () => {
+        const shell = () => screen.queryByRole("button", { name: "Open shell" });
+        renderButtons(<AppActionButtons app={app} />);
+        expect(shell()).toBeNull();
+        cleanup();
+        useAppStatus.getState().setAppStatus([{ ...status, deploymentStatus: "DEPLOYED", hasDeployment: true }]);
+        renderButtons(<AppActionButtons app={app} />);
+        expect(shell()).toBeTruthy();
+        cleanup();
+        renderButtons(<AppActionButtons app={{ ...app, desiredState: "STOPPED" }} />);
+        expect(shell()).toBeNull();
+        cleanup();
+        access.write = false;
+        renderButtons(<AppActionButtons app={app} />);
+        expect(shell()).toBeNull();
+    });
     it("restores state and reports failed activity when deployment admission fails", async () => {
         api.answer(appContracts.deployApp, offline());
         renderButtons(<AppActionButtons app={app} />);

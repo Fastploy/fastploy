@@ -8,6 +8,7 @@ import {
     IconPlayerPlayFilled as Play,
     IconRefresh as Redeploy,
     IconRotateClockwise as Restart,
+    IconTerminal2Filled as ShellIcon,
     IconPlayerStopFilled as Square,
     IconTrashFilled as Trash,
 } from "@tabler/icons-react";
@@ -41,6 +42,7 @@ import { cn } from "@/web/lib/utils/utils";
 import { useCreateAppFlow } from "../../$projectId/edit-app-dialog";
 import { AppEventsDialog } from "./app-events-dialog";
 import { deployButton } from "./deploy-button.utils";
+import { ShellDialog } from "./overview/shell-dialog";
 import { useCancelDeployment } from "./use-cancel-deployment";
 
 const STOPPABLE = ["BUILDING", "DEPLOYED", "ERROR", "DEPLOYING", "PENDING"];
@@ -229,8 +231,8 @@ function useConfirmStoppedDeploy() {
 }
 
 /**
- * Start a stopped App, stop or restart a running one: only once it has a Deployment and for writers. A stopped App
- * offers Start whatever its live status says, such as a deploy that keeps it stopped.
+ * Start a stopped App, stop, restart or open a shell in a running one: only once it has a Deployment and for writers.
+ * A stopped App offers Start whatever its live status says, such as a deploy that keeps it stopped.
  */
 function lifecycleActions(deploymentStatus: string, deployed: boolean, stopped: boolean) {
     const canStart = deployed && (stopped || deploymentStatus === "SHUTDOWN");
@@ -238,6 +240,8 @@ function lifecycleActions(deploymentStatus: string, deployed: boolean, stopped: 
         canStart,
         canStop: deployed && !canStart && STOPPABLE.includes(deploymentStatus),
         canRestart: deployed && !stopped && deploymentStatus === "DEPLOYED",
+        // A shell needs a running Replica, which a stopped App doesn't have.
+        canOpenShell: deployed && !stopped,
     };
 }
 
@@ -357,6 +361,18 @@ export default function AppActionButtons({
             )}
             {hasWriteAccess && !cancel && (
                 <DeployButton app={app} actions={actions} secondary={emphasis === "secondary"} compact={compact} />
+            )}
+            {actions.canOpenShell && !isDeleting(app) && (
+                <Tooltip>
+                    <ShellDialog appId={app.id} appName={app.name}>
+                        <TooltipTrigger asChild>
+                            <Button variant="outline" size={compact ? "icon-sm" : "icon"} aria-label="Open shell">
+                                <ShellIcon />
+                            </Button>
+                        </TooltipTrigger>
+                    </ShellDialog>
+                    <TooltipContent>Shell: run commands in the App's container</TooltipContent>
+                </Tooltip>
             )}
             <DropdownMenu modal={false}>
                 <DropdownMenuTrigger asChild>

@@ -37,7 +37,7 @@ Failures are JSON problems with a status and, except for `401`, a `detail` sente
 | --- | --- |
 | `GET /whoami` | The key's user, Organization, role and reach |
 | `GET /computes` | The Organization's Computes, to create Projects on |
-| `GET /computes/:computeId/security/activity?before=&limit=` | The Compute's Security activity, newest first, up to 200 at a time: lockdown and firewall changes, Server terminal sessions, SSH key removals and sign-ins, each with who did it. Pass the `id` of a page's last entry as `before` for the next page; entries of the same instant are never skipped. Owners and admins, with a key not limited to Projects |
+| `GET /computes/:computeId/security/activity?before=&limit=` | The Compute's Security activity, newest first, up to 200 at a time: lockdown and firewall changes, SSH key removals and sign-ins, each with who did it. Pass the `id` of a page's last entry as `before` for the next page; entries of the same instant are never skipped. Owners and admins, with a key not limited to Projects |
 | `GET /projects`, `GET /projects/:id` | Projects the key can read |
 | `POST /projects`, `DELETE /projects/:id?confirmationName=` | Create a Project on a Compute with `{ "name", "computeId" }`, or rename one with `{ "id", "name" }`; delete one by repeating its name. Deletion continues in the background: its Apps first, then the Project, and `GET /projects/:id` returns `404` once it is done |
 | `GET /environments?projectId=`, `POST /environments` | A Project's Environments, and creating one |

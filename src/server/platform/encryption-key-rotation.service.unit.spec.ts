@@ -165,23 +165,19 @@ describe("re-encrypting stored values after a key rotation", () => {
         expect(queries).toHaveBeenCalledTimes(tables.size + 3);
     });
 
-    it("encrypts health check headers and terminal recordings stored before they were encrypted", async () => {
+    it("encrypts health check headers stored before they were encrypted", async () => {
         const headers = JSON.stringify([{ name: "Authorization", value: "Bearer probe-token" }]);
         const encrypted = CryptoUtils.encrypt("[]");
         seed("App", "encryptedHealthCheckHttpHeadersJson", headers);
         seed("App", "encryptedHealthCheckHttpHeadersJson", encrypted);
         seed("App", "encryptedHealthCheckHttpHeadersJson", null);
-        seed("ServerTerminalSession", "encryptedRecording", "H4sIAAAAAAAAA8tIzcnJBwCGphA2BQAAAA==");
 
-        await expect(encryptionKeyRotationService.encryptFormerPlaintext()).resolves.toBe(2);
+        await expect(encryptionKeyRotationService.encryptFormerPlaintext()).resolves.toBe(1);
 
         const stored = valuesOf("App", "encryptedHealthCheckHttpHeadersJson");
         expect(stored).toContain(encrypted);
         expect(stored).toContain(null);
         expect(stored.filter(Boolean).map((value) => CryptoUtils.decrypt(value ?? ""))).toEqual([headers, "[]"]);
-        expect(CryptoUtils.decrypt(valuesOf("ServerTerminalSession", "encryptedRecording")[0] ?? "")).toBe(
-            "H4sIAAAAAAAAA8tIzcnJBwCGphA2BQAAAA==",
-        );
         await expect(encryptionKeyRotationService.encryptFormerPlaintext()).resolves.toBe(0);
     });
 });

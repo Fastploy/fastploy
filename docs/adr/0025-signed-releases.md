@@ -48,9 +48,8 @@ signed release newer than itself. The deploy action no longer runs the control p
   signature, and from then on every update is signature-checked. The release that ships it must be signed, so
   the owner adds the public key and the secret before it.
 - A compromised control plane can no longer replace the binaries on Servers or the CLI in a pinned deploy action.
-  It still controls what the Agents do for it: the Server terminal is a root login shell, and the control plane
-  tells each Agent which images to run and with what, so it can still run code on Servers through those
-  paths. Signing closes the binary supply chain, not those.
+  It still controls what the Agents do for it: the control plane tells each Agent which images to run and with
+  what, so it can still run code on Servers through that path. Signing closes the binary supply chain, not that.
 - First installs still trust the control plane: the Server installer and `install.sh` come from it. A person can
   verify a CLI install with `install-cli.mjs` from the pinned deploy action instead.
 - A leaked key matters only together with a compromised control plane. Rotation ships Agents trusting both keys

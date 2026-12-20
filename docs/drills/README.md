@@ -60,7 +60,7 @@ runner lives on the test bed.
 | --- | --- | --- | --- |
 | DR-1 | install, repair, uninstall on a named device and loop files, with each role, and on a Server running Docker | T3, T4 | refusals shown; repair changes nothing; after a day of pulls, images are pruned before the threshold |
 | DR-2 | reboot with the control plane down | T4 | firewall, `wg0`, volumes, containerd, the Agent and the proxy come up; Apps serve |
-| DR-3 | a dropped session | T3 | work, the report journal and the terminal resume; nothing runs twice |
+| DR-3 | a dropped session | T3 | work and the report journal resume; nothing runs twice |
 | DR-4 | NAT-to-public and NAT-to-NAT through the hub, with containers | T3 | every pair reaches the other's containers on the expected path at a 1,340 underlay |
 | DR-5 | Agent update and rollback | T3, T4 | a bad update rolls back at 90 s; no container restarts |
 | DR-6 | firewall reboot | T4 | ports filtered before containerd starts |

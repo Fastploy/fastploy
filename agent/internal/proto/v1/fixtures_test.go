@@ -312,7 +312,7 @@ func TestDecodePayloadRefusesAMismatchedItem(t *testing.T) {
 		"an operation with a revision":    {Kind: KindReboot, Revision: &revision, Payload: json.RawMessage(`{"kernel":null,"fallbackKernel":null}`)},
 		"a document without one":          {Kind: KindMeshConfig, Payload: json.RawMessage(`{"self":null,"peers":[]}`)},
 		"a payload with an unknown field": {Kind: KindCleanup, Payload: json.RawMessage(`{"mode":"UNINSTALL","eraseData":false,"networkMode":"MANAGED"}`)},
-		"a payload of another kind":       {Kind: KindTerminalOpen, Payload: json.RawMessage(`{"member":"test-bed-2"}`)},
+		"a payload of another kind":       {Kind: KindVolumesGrow, Payload: json.RawMessage(`{"member":"test-bed-2"}`)},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := work.DecodePayload(); err == nil {

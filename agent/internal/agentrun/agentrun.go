@@ -692,8 +692,8 @@ func Hello(ctx context.Context, host facts.Host, id *identity.Identity, serverID
 // filesystem's growth, the mesh and its outside probe, the hub's forwarding where the firewall can hold it, its own
 // update and the Server's restart once install wrote the units systemd runs it with, the proxy document and its
 // upgrade once install step 10 put fastploy-proxy's unit in place, and the workloads and network documents and the
-// runtime check once install step 8 put Fastploy's containerd's unit in place. Terminal and the rest join with the
-// items that build them, so the control plane sends this Agent nothing it cannot run.
+// runtime check once install step 8 put Fastploy's containerd's unit in place, so the control plane sends this Agent
+// nothing it cannot run.
 func Capabilities(installed, hub, ingress, containers bool) []v1.Capability {
 	capabilities := append(slices.Clone(securitywork.Capabilities), v1.CapabilityBundle, v1.CapabilityCleanup,
 		v1.CapabilityVolumes, v1.CapabilityVolumeImages, v1.CapabilityMesh, v1.CapabilityMeshProbe)

@@ -191,7 +191,7 @@ function signInsDetail(signIns: { summary: string; createdAt: Date }[]) {
         .map(({ summary, createdAt }) => `${summary.replace(/^Sign-in: /, "")} at ${formatDateTime(createdAt)}`);
     const more = signIns.length - SIGN_INS_PER_ALERT;
     return [
-        "Someone signed in to this Server without the Fastploy Server terminal. If nobody on your team expected it, check the Server and remove keys you do not know on the Security tab.",
+        "Someone signed in to this Server. If nobody on your team expected it, check the Server and remove keys you do not know on the Security tab.",
         ...shown,
         ...(more > 0 ? [`And ${more} more on the Security tab.`] : []),
     ].join("\n");
@@ -268,7 +268,7 @@ class AlertDetectionService {
         await Promise.all(Array.from(problems, ([kind, list]) => alertService.reconcile(kind, list, covers)));
     }
 
-    /** The Fastploy Server terminal never shows up as a sign-in, so each of these came in some other way. */
+    /** Fastploy never signs in to a Server, so each of these came from someone outside it. */
     async checkServerSignIns(now = new Date()): Promise<void> {
         const signIns = await dataAccess.client.securityActivity.findMany({
             where: {

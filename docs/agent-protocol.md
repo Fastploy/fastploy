@@ -29,7 +29,7 @@ it may still change; after that gate it is frozen too.
 | Enrollment, its request and its answer | |
 | The hello, its facts, the facts report and the capabilities; the welcome and the refusal | `mesh.config` and the mesh report |
 | The security report (schema 1) | `volumes.copy`, `volumes.grow`, the `volume.*` kinds and the storage report |
-| The kinds already built: `security.desired`, `security.keyRemoval`, `security.operation`, `security.report`, `terminal.open`, `cleanup`, `update`, `bundle.apply` | `workloads.desired`, the runtime's streams and `report.runtime` ("The runtime") |
+| The kinds already built: `security.desired`, `security.keyRemoval`, `security.operation`, `security.report`, `cleanup`, `update`, `bundle.apply` | `workloads.desired`, the runtime's streams and `report.runtime` ("The runtime") |
 | `POST /v1/installed` (`installed.json`) and `GET /v1/releases/{version}/{file}` | |
 
 `kinds.json` lists the provisional kinds, and both suites hold their lists to it (`provisional` in
@@ -130,7 +130,6 @@ document (`bundle.apply`, `mesh.config`, `security.desired`) carries the revisio
 | `security.operation` | `UPDATE_SECURITY`, `UPDATE_ALL`, or `SET_BOOT_KERNEL` with its kernel | none; `kernel.choice` for `SET_BOOT_KERNEL` | frozen |
 | `security.report` | nothing: send a fresh security report | `security.report` | frozen |
 | `storage.credentials` | the storage credentials document ("Storage credentials"): each credential's id, consumer (`REGISTRY` or `WAL`), subject, bucket, endpoint, region, addressing, prefix, expiry or `null`, and its key sealed to the Server | `storage.credentials` | provisional |
-| `terminal.open` | the terminal session the Agent accepts on `agent:80/v1/terminal/{sessionId}` | `terminal` | frozen |
 | `update` | the release manifest in base64, its signature, the version, SHA-256 and size (ADR 0025) | `update` | frozen |
 | `volume.create` | the volume (its image's name), its size, the owner of its root or `null`, its extent size hint or `null`; answered with the size made | `volume.images` | provisional |
 | `volume.delete` | the volume | `volume.images` | provisional |
@@ -453,7 +452,6 @@ state it wants on the Server, found again by its kind and `source`, so an item i
 | A security check someone asked for | `security.report`; deadline a day after the request | the last report is older than the request | nothing: the report arrives on its own |
 | The Server's system update step | `security.operation` (updates, the boot kernel), `reboot` (a restart); one per phase, deadline 6 hours | the step's phase waits for the Server, and for `reboot` also while the Server is away restarting, so the Agent that comes back reports the restart | the step ("Restarts") |
 | An SSH key removal | `security.keyRemoval`; deadline its 15 minutes | the removal waits | the removal and its Security activity |
-| A browser terminal | `terminal.open`; deadline its 2 minutes | the session waits for the Server | ending the session with the reason, when it fails |
 | The Server's cleanup task | `cleanup`, one per lease, at most one at a time | the task waits for a lease, once the Server's drain left nothing on it (a `DRAIN` task is the control plane's alone) and DNS sends it no visitors | the task, whose next step goes out at once |
 | The Server's Agent update | `update`, one per task; deadline 6 hours | a Fastploy OS update queued the task for the Server's step (`AgentUpdateTask`, component `agent`) | the task: `SUCCEEDED` and the Server's Agent version, `FAILED`, or `ROLLED_BACK`, each with the reason ("Updates and the Server bundle") |
 | The Server bundle | `bundle.apply`, one per bundle (its SHA-256), again 10 minutes after the last one ended unless the Agent lacks `bundle`; deadline 7 days | the bundle the Server installed is not the one the running release pins, and the Server installed none, runs that version, or its Fastploy OS update step updates its runtime | the Server's `bundleVersion` and `bundleSha256`; a failure fails that step |
@@ -494,7 +492,7 @@ again: without its keys the Server has to be installed again.
 needs (`requiredCapabilities`: its kind's, and those its payload uses). Otherwise it is made `FAILED` at once, never
 sent, with `This Server's Agent cannot do this: it lacks the "<capability>" capability. Update the Agent on this Server,
 then try again.`, and that reason goes to its source, where the dashboard shows it: the lockdown's error, the removal's,
-the terminal's end reason, the cleanup's (whose attempts it uses up, until Retry). An item still waiting to be sent is
+the Agent update's, the cleanup's (whose attempts it uses up, until Retry). An item still waiting to be sent is
 refused the same way when a later hello no longer names what it needs. Until a Server's first session, its capabilities
 are unknown and no item is made: its work waits at its sources. The Agent names `update` and `reboot` (a System update's
 restart) once install wrote the update's units, since systemd must start it again after the boot to report the
@@ -514,7 +512,7 @@ revision, so each document is sent again: a newer Agent may not read what an old
 2. After every welcome, when `POST agent:80/v1/wake` asks, and every 5 minutes, the Agent asks for its pending work
    (`GET /v1/work`, signed), the API makes it from its sources first and answers every item without a final state,
    oldest first, at most 1,000 (`work-list.json`). So a Server that was away gets all of it when it is back; the
-   sources' own expiry (a key removal's 15 minutes, a terminal's 2) still applies.
+   sources' own expiry (a key removal's 15 minutes) still applies.
 3. Every 5 minutes the worker tells their sources the states it could not tell them before (below), fails each item no
    Agent took within 10 minutes of its deadline, two of the Agent's pulls (`The Server's Agent did not take this
    before its deadline.`, on its source too), and each one it started but did not finish within a day of its deadline
@@ -622,9 +620,8 @@ after its first welcome and every 6 hours. It writes each welcomed session's ID 
 runtime directory), which the install's `session` step waits for. Its hello names `bundle`, `cleanup`, `kernel.choice`, `mesh`,
 `mesh.probe`, `runtime.streams`, `security.blocking`, `security.countryRanges`, `security.keyRemoval`,
 `security.report`, `update`, `volume.images`, `volumes` and `workloads`, `proxy` once install step 10 wrote `fastploy-proxy.service`,
-`mesh.hub` on a Server whose firewall holds the hub's forwarding, and the bundle it installed; `terminal` joins
-with the item that builds it, and until then the control plane sends it
-none of that work. `cleanup` runs `fastploy-agent uninstall` outside the sandbox ("Install, repair and uninstall"):
+`mesh.hub` on a Server whose firewall holds the hub's forwarding, and the bundle it installed; the control plane
+sends it no work whose capability it does not name. `cleanup` runs `fastploy-agent uninstall` outside the sandbox ("Install, repair and uninstall"):
 `UNINSTALL` with `--keep-agent` (and `--erase-data` when asked) in a transient unit named after the work item, once
 the Agent retired: it writes `/var/lib/fastploy/agent/retired`, ends every loop that changes the Server (the runtime,
 the private addresses and resolver, Docker's accepts, housekeeping, the lease, Cron jobs, the mesh, the proxy and the
@@ -801,9 +798,8 @@ the command and arguments (`$$` is `$`, an unknown name stays as written), finds
 the resulting `PATH` and executes it in its place, so the App's program is PID 1 and gets its signals. Values never reach
 the OCI spec, which containerd keeps on disk: only the mounts' paths do. Every exec'd process (the terminal, command
 checks) gets the variables from the tmpfs in its process spec, which lives in the shim's state under `/run`; one with a
-TTY also gets `TERM=xterm-256color`, what the dashboard's terminal emulates, as a Server terminal does. The pull of a
-private image uses the bundle's credential in memory (plain HTTP only on the loopback). The tmpfs directory goes with
-the container.
+TTY also gets `TERM=xterm-256color`, what the dashboard's terminal emulates. The pull of a private image uses the
+bundle's credential in memory (plain HTTP only on the loopback). The tmpfs directory goes with the container.
 
 **Logs.** containerd's shim starts `fastploy-agent logger /var/lib/fastploy/logs` for each run (binary logging), which
 writes the container's stdout and stderr as JSON lines (`log.entry.json`, lines over 16 KiB split) to

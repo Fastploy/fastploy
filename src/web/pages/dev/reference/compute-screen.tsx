@@ -16,7 +16,7 @@ const SECURITY = [
     { title: "Firewall", line: "Lockdown Standard · 2 open ports: 80, 443" },
     { title: "Blocking", line: "3 countries blocked · 1,240 attempts turned away today" },
     { title: "Server access", line: "SSH keys only · 2 keys on every Server" },
-    { title: "Activity", line: "Maya Chen opened a terminal on fra-1 2 days ago" },
+    { title: "Activity", line: "Maya Chen removed an SSH key on fra-1 2 days ago" },
 ];
 
 function Header() {

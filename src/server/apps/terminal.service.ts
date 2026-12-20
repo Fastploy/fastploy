@@ -2,9 +2,13 @@ import { StringDecoder } from "node:string_decoder";
 import type { DefaultEventsMap, Socket } from "socket.io";
 import * as z from "zod";
 import type { AgentExecExit } from "@/shared/agent-protocol/v1/runtime";
-import { terminalInputZodModel } from "@/shared/model/server-terminal.model";
+import { ApiNotFoundException, ServerOfflineException, ServiceException } from "@/shared/model/service.exception.model";
 import type { UserSession } from "../../shared/model/sim-session.model";
-import { type TerminalSetupInfoModel, terminalSetupInfoZodModel } from "../../shared/model/terminal-setup-info.model";
+import {
+    type TerminalSetupInfoModel,
+    terminalInputZodModel,
+    terminalSetupInfoZodModel,
+} from "../../shared/model/terminal-setup-info.model";
 import { StreamUtils } from "../../shared/utils/stream.utils";
 import dataAccess from "../adapters/db.client";
 import userSessionService from "../auth/user-session.service";
@@ -27,6 +31,8 @@ interface TerminalStrean {
     appId?: string;
 }
 
+type OpenedApp = { id: string; projectId: string; environmentId: string };
+
 type TerminalOpenResult = { status: "success" } | { status: "error"; message: string };
 
 /** What a shell may leave unread before its client, which floods it, loses the socket. */
@@ -38,20 +44,35 @@ const terminalSizeZodModel = z.object({
     rows: z.number().int().min(1).max(1000),
 });
 
+/** The image's bash when it has one, else its sh: a shell opens in one click, with nothing to pick. */
+const SHELL = ["/bin/sh", "-c", "if command -v bash >/dev/null 2>&1; then exec bash; fi; exec sh"];
+
+const dim = (text: string) => `\r\n\x1b[2m${text}\x1b[0m\r\n`;
+const red = (text: string) => `\r\n\x1b[31m${text}\x1b[0m\r\n`;
+
+/** What the browser shows when the shell ends; nothing for `exit`, which the person typed. */
 function exitMessage(exit: AgentExecExit) {
-    if (exit.error) return `\r\n[ERROR] ${exit.error}\r\n`;
-    if (exit.oomKilled) return "\r\n[ERROR] The shell was killed: the container ran out of memory.\r\n";
-    if (exit.code === 0) return "\r\n[INFO] Terminal session closed\r\n";
+    if (exit.error && /no such file or directory|executable file not found/.test(exit.error))
+        return red("This App's image has no shell: a shell needs /bin/sh in the image.");
+    if (exit.error) return red(exit.error);
+    if (exit.oomKilled) return red("The shell was killed: the container ran out of memory.");
+    if (exit.code === 0) return "";
     const signal = exit.signal ? ` (${exit.signal})` : "";
-    return `\r\n[INFO] The shell exited with code ${exit.code}${signal}\r\n`;
+    return dim(`The shell exited with code ${exit.code}${signal}.`);
+}
+
+/** Why a shell didn't open, in words for the person: what Fastploy says about it, else that it didn't. */
+function openFailure(error: unknown) {
+    if (error instanceof ApiNotFoundException) return "This Replica is no longer running. Open the shell again.";
+    if (error instanceof ServerOfflineException) return "The Replica's Server isn't answering. Try again in a moment.";
+    if (error instanceof ServiceException) return error.message;
+    return "The shell couldn't start. Try again.";
 }
 
 export class TerminalService {
     streamTerminal(
         socket: Socket<DefaultEventsMap, DefaultEventsMap, DefaultEventsMap, { userSession?: UserSession }>,
     ) {
-        console.log("[NEW] Client connected:", socket.id);
-
         const original = socket.data.userSession;
         if (!original) {
             socket.disconnect(true);
@@ -91,17 +112,13 @@ export class TerminalService {
             const answer = (result: TerminalOpenResult) => {
                 if (typeof acknowledge === "function") acknowledge(result);
             };
-            let streamOutputKey: string | undefined;
             try {
                 const terminalInfo = terminalSetupInfoZodModel.parse(podInfo);
-                if (!terminalInfo.terminalSessionKey) {
-                    console.warn("terminalSessionKey not provided. Setting as undefined.");
-                }
                 const streamInputKey = StreamUtils.getInputStreamName(terminalInfo);
                 const outputKey = StreamUtils.getOutputStreamName(terminalInfo);
-                streamOutputKey = outputKey;
-                const target = await this.resolveTerminalTarget(terminalInfo, await currentSession());
-                if (disconnected) throw new Error("Access ended while the terminal was opening.");
+                const session = await currentSession();
+                const { target, app } = await this.resolveTerminalTarget(terminalInfo, session);
+                if (disconnected) throw new ServiceException("Access ended while the shell was opening.");
                 const appId = target.appId;
                 const socketStreamInfo: TerminalStrean = {
                     terminalSessionKey: terminalInfo.terminalSessionKey ?? "",
@@ -110,11 +127,12 @@ export class TerminalService {
                     socket,
                     appId,
                 };
-                if (streamsOfSocket.size >= MAX_TERMINALS) throw new Error("Too many terminals are open.");
+                if (streamsOfSocket.size >= MAX_TERMINALS)
+                    throw new ServiceException("Too many shells are open. Close one, then try again.");
                 streamsOfSocket.add(socketStreamInfo);
                 const exec = await runtimeClient
                     .exec(target, {
-                        command: [terminalInfo.terminalType === "sh" ? "/bin/sh" : "/bin/bash"],
+                        command: SHELL,
                         tty: true,
                         stdin: true,
                         columns: terminalInfo.columns,
@@ -139,7 +157,8 @@ export class TerminalService {
                     socket.emit(outputKey, decoder.write(chunk));
                 });
                 void exec.exited.then((exit) => {
-                    if (!socketStreamInfo.closed) socket.emit(outputKey, exitMessage(exit));
+                    const message = exitMessage(exit);
+                    if (!socketStreamInfo.closed && message) socket.emit(outputKey, message);
                     this.cleanupLogStream(socketStreamInfo);
                 });
                 socketStreamInfo.inputListener = (data) => {
@@ -156,15 +175,10 @@ export class TerminalService {
                 socket.on(socketStreamInfo.resizeEvent ?? "", socketStreamInfo.resizeListener);
 
                 answer({ status: "success" });
-                socket.emit(outputKey, `\r\n[INFO] ${terminalInfo.terminalType} session connected\r\n`);
-
-                console.log(`Client ${socket.id} joined terminal stream for:`);
-                console.log(`Input:  ${streamInputKey}`);
-                console.log(`Output: ${streamOutputKey}`);
+                await this.recordOpened(session, app, target.replicaId, socket.id);
             } catch (error) {
-                console.error("Error while initializing terminal session", podInfo, error);
-                if (streamOutputKey) socket.emit(streamOutputKey, "\r\n[ERROR] Unable to start terminal session.\r\n");
-                answer({ status: "error", message: "Unable to start terminal session." });
+                console.error("A shell couldn't start", podInfo, error);
+                answer({ status: "error", message: openFailure(error) });
             }
         });
 
@@ -188,11 +202,34 @@ export class TerminalService {
         const target = await runtimeClient.target(terminalInfo.replicaId);
         const app = await dataAccess.client.app.findFirst({
             where: { id: target.appId, project: { organizationId: session.organizationId } },
-            select: { id: true },
+            select: { id: true, projectId: true, environmentId: true },
         });
-        if (!app) throw new Error("App not found.");
+        if (!app) throw new ApiNotFoundException("Replica not found.");
         await ensureWriteApp({ type: "session", session }, app.id);
-        return target;
+        return { target, app };
+    }
+
+    /** A shell runs any command in the App, so the Organization's Activity says who opened one, and where. */
+    private async recordOpened(session: UserSession, app: OpenedApp, replicaId: string, requestId: string) {
+        await dataAccess.client.activityEvent
+            .create({
+                data: {
+                    organizationId: session.organizationId,
+                    actorType: "USER",
+                    actorId: session.userId,
+                    actorName: session.email,
+                    action: "app.shell.open",
+                    targetType: "app",
+                    targetId: app.id,
+                    projectId: app.projectId,
+                    environmentId: app.environmentId,
+                    appId: app.id,
+                    outcome: "SUCCESS",
+                    summary: `Opened a shell in the Replica ${replicaId}`,
+                    requestId,
+                },
+            })
+            .catch((error: unknown) => console.error("A shell's opening could not be recorded in Activity:", error));
     }
 
     private cleanupLogStream(stream: TerminalStrean) {
@@ -203,7 +240,6 @@ export class TerminalService {
         if (stream.resizeEvent && stream.resizeListener) stream.socket?.off(stream.resizeEvent, stream.resizeListener);
         stream.flow?.stop();
         stream.exec?.close();
-        console.log(`Stopped terminal stream for ${stream.terminalSessionKey}.`);
     }
 }
 

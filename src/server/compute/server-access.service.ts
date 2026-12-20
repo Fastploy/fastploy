@@ -13,16 +13,20 @@ import { ServiceException } from "@/shared/model/service.exception.model";
 import type { UserSession } from "@/shared/model/sim-session.model";
 import { describeSignIn, shortFingerprint, signInKey } from "@/shared/utils/server-access.utils";
 import dataAccess from "../adapters/db.client";
+import { auth } from "../auth/better-auth";
+import platformAuditService from "../platform/platform-audit.service";
 import { signalNodeWork } from "./node-work-signal.utils";
 import securityActivityService from "./security-activity.service";
-import securityPolicyService from "./security-policy.service";
-import { verifyCode } from "./server-terminal.service";
 
 /** The Server is most likely offline. */
 export const KEY_REMOVAL_WAIT_MS = 15 * 60_000;
 /** Sign-ins and report times both come from the Server's clock; this covers one sign-in written as it reported. */
 const REPORT_OVERLAP_MS = 10 * 60_000;
 const REMOVALS_SHOWN = 20;
+const VERIFY_WINDOW_MS = 15 * 60_000;
+const MAX_FAILED_CODES = 5;
+/** A wrong two-factor code for an SSH key removal, counted to lock out guessing. */
+const VERIFY_ACTION = "server.sshKeyRemoval.verify";
 
 type ReportingNode = { id: string; name: string; computeId: string };
 
@@ -106,8 +110,7 @@ class ServerAccessService {
         if (!keys.some(({ fingerprint }) => fingerprint === request.fingerprint)) {
             throw new ServiceException("That key is not on the Server any more. Check again for the current keys.");
         }
-        const { terminalEnabled } = await securityPolicyService.getPolicy(request.computeId);
-        const lockout = lockoutReason(report, request.account, keys, request.fingerprint, terminalEnabled);
+        const lockout = lockoutReason(report, request.account, keys, request.fingerprint);
         if (lockout) throw new ServiceException(lockout);
         const waiting = await dataAccess.client.sshKeyRemoval.findFirst({
             where: { nodeId: node.id, state: "PENDING" },
@@ -278,20 +281,50 @@ function groupKeys(servers: { node: { id: string; name: string }; keys: ServerSs
 }
 
 /** Tailscale SSH does not count: Fastploy cannot see whether the tailnet's policy lets anyone in. */
-function lockoutReason(
-    report: ServerSecurityReport,
-    account: string,
-    keys: ServerSshKey[],
-    fingerprint: string,
-    terminalEnabled: boolean,
-) {
+function lockoutReason(report: ServerSecurityReport, account: string, keys: ServerSshKey[], fingerprint: string) {
     const lastKey = keys.every((key) => key.fingerprint === fingerprint);
     const passwordSignIn =
         report.ssh.passwordAuthentication === "yes" &&
         report.accounts.passwordAccounts.includes(account) &&
         (account !== "root" || report.ssh.permitRootLogin === "yes");
-    if (!lastKey || !report.ssh.active || passwordSignIn || terminalEnabled) return null;
-    return `This is ${account}'s last SSH key, and OpenSSH is the only way in: ${account} cannot sign in with a password and the Server terminal is off. Add another key or turn on the Server terminal first.`;
+    if (!lastKey || !report.ssh.active || passwordSignIn) return null;
+    return `This is ${account}'s last SSH key, and OpenSSH is the only way in: ${account} cannot sign in with a password. Add another key first.`;
+}
+
+/** Five wrong codes in 15 minutes lock the user out for the rest of that window. */
+async function verifyCode(session: UserSession, code: string, requestHeaders: Headers, nodeId: string) {
+    const user = await dataAccess.client.user.findUnique({
+        where: { id: session.userId },
+        select: { twoFactorEnabled: true },
+    });
+    if (!user?.twoFactorEnabled) {
+        throw new ServiceException("Turn on two-factor authentication in your profile to do this.");
+    }
+    const failures = await dataAccess.client.platformAuditEvent.count({
+        where: {
+            actorUserId: session.userId,
+            action: VERIFY_ACTION,
+            outcome: "DENIED",
+            createdAt: { gt: new Date(Date.now() - VERIFY_WINDOW_MS) },
+        },
+    });
+    if (failures >= MAX_FAILED_CODES) {
+        throw new ServiceException("Too many verification attempts. Try again in 15 minutes.");
+    }
+    try {
+        await auth.api.verifyTOTP({ body: { code, trustDevice: false }, headers: requestHeaders });
+    } catch {
+        await platformAuditService.record({
+            action: VERIFY_ACTION,
+            targetType: "SERVER",
+            targetId: nodeId,
+            organizationId: session.organizationId,
+            actor: { userId: session.userId, email: session.email, role: session.organizationRole },
+            outcome: "DENIED",
+            metadata: {},
+        });
+        throw new ServiceException("That authenticator code is not valid.");
+    }
 }
 
 const serverAccessService = new ServerAccessService();

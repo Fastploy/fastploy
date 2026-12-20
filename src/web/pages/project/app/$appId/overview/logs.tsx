@@ -1,4 +1,4 @@
-import { IconMaximize as Expand, IconTerminal2Filled as Terminal } from "@tabler/icons-react";
+import { IconMaximize as Expand, IconTerminal2Filled as ShellIcon } from "@tabler/icons-react";
 import { useMemo, useState } from "react";
 import type { AppExtendedModel } from "@/shared/model/app-extended.model";
 import { type ReplicaInfoModel, replicaLabel } from "@/shared/model/replica-info.model";
@@ -13,14 +13,14 @@ import { Skeleton } from "@/web/components/ui/skeleton";
 import { presentFailure } from "@/web/lib/api/problem-ui";
 import { useLiveReplicas } from "@/web/lib/hooks/use-live-replicas";
 import type { LogSource } from "@/web/lib/hooks/use-replica-log-stream";
-import { TerminalDialog } from "./terminal-overlay";
+import { ShellDialog } from "./shell-dialog";
 
 /** The picker's choice that reads every Replica as one log. */
 const ALL_REPLICAS = "all";
 
 /**
  * The App's console: its Replicas' output as it arrives, all of them in time order or one picked, with that Replica's
- * terminal and the full screen on the console's own bar, as the design's panel draws it.
+ * shell and the full screen on the console's own bar, as the design's panel draws it.
  */
 export default function Logs({ app, role }: { app: AppExtendedModel; role: RolePermissionEnum }) {
     const [choice, setChoice] = useState(ALL_REPLICAS);
@@ -40,13 +40,14 @@ export default function Logs({ app, role }: { app: AppExtendedModel; role: RoleP
         () =>
             sources.length > 0 && (
                 <ReplicaTools
+                    app={app}
                     role={role}
-                    terminalReplicaId={single?.replicaId}
+                    shellReplicaId={single?.replicaId}
                     sources={sources}
                     onFullscreenChange={setFullscreen}
                 />
             ),
-        [role, single?.replicaId, sources],
+        [app, role, single?.replicaId, sources],
     );
 
     return (
@@ -124,27 +125,29 @@ function ReplicaPicker({
     );
 }
 
-/** Open the picked Replica's terminal, or read the logs full screen. */
+/** Open a shell in the picked Replica, or read the logs full screen. */
 function ReplicaTools({
+    app,
     role,
-    terminalReplicaId,
+    shellReplicaId,
     sources,
     onFullscreenChange,
 }: {
+    app: AppExtendedModel;
     role: RolePermissionEnum;
-    /** A terminal opens in one Replica, so it shows only while one is read. */
-    terminalReplicaId?: string;
+    /** A shell opens in one Replica, so it shows only while one is read. */
+    shellReplicaId?: string;
     sources: readonly LogSource[];
     onFullscreenChange: (open: boolean) => void;
 }) {
     return (
         <span className="ml-auto flex items-center gap-1">
-            {role === RolePermissionEnum.READWRITE && terminalReplicaId && (
-                <TerminalDialog terminalInfo={{ replicaId: terminalReplicaId }}>
-                    <Button variant="ghost" size="icon" aria-label="Terminal" title="Open a terminal in this Replica">
-                        <Terminal />
+            {role === RolePermissionEnum.READWRITE && shellReplicaId && (
+                <ShellDialog appId={app.id} appName={app.name} replicaId={shellReplicaId}>
+                    <Button variant="ghost" size="icon" aria-label="Open shell" title="Open a shell in this Replica">
+                        <ShellIcon />
                     </Button>
-                </TerminalDialog>
+                </ShellDialog>
             )}
             <LogsDialog replicas={sources} onOpenChange={onFullscreenChange}>
                 <Button variant="ghost" size="icon" aria-label="Fullscreen logs" title="Fullscreen">

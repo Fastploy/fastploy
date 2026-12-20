@@ -25,7 +25,6 @@
         "tasks",
         "tasks.sidecarVolumes",
         "tasks.sidecars",
-        "terminal",
         "update",
         "volume.images",
         "volume.snapshots",
