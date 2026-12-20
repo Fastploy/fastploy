@@ -557,16 +557,16 @@ func TestADocumentRefusesACronJobItDoesNotOwnOrCannotRun(t *testing.T) {
 	}
 }
 
-// addressed waits until the Run id in progress carries its container's address, and answers it.
+// addressed waits until the Run id carries its container's address, sent or not, and answers it.
 func (c *cronTest) addressed(id string) string {
 	c.t.Helper()
 	var address string
 	eventually(c.t, id+" has its address", func() bool {
-		for _, run := range c.runs() {
-			if run.ID == id && run.Address != nil {
-				address = *run.Address
-				return true
-			}
+		c.cron.mu.Lock()
+		defer c.cron.mu.Unlock()
+		if run := c.cron.state.Runs[id].Run; run.Address != nil {
+			address = *run.Address
+			return true
 		}
 		return false
 	})
@@ -754,6 +754,9 @@ func TestARestartedAgentSendsTheAddressItHadNotKept(t *testing.T) {
 	if adopted := c.addressed("run-1"); adopted != address {
 		t.Fatalf("the adopted Run carries %q, not %q", adopted, address)
 	}
+	if runs := c.runs(); len(runs) != 1 || runs[0].Address == nil || *runs[0].Address != address {
+		t.Fatalf("the adopted Run's address is not sent: %+v", runs)
+	}
 }
 
 func TestAnAgentReadsTheCronStateOfTheAgentBeforeIt(t *testing.T) {
@@ -788,6 +791,9 @@ func TestAnAgentReadsTheCronStateOfTheAgentBeforeIt(t *testing.T) {
 	}
 	if adopted := c.addressed("run-1"); adopted != address {
 		t.Fatalf("the adopted Run carries %q, not %q", adopted, address)
+	}
+	if runs := c.runs(); len(runs) != 1 || runs[0].Address == nil || *runs[0].Address != address {
+		t.Fatalf("the adopted Run's address is not sent: %+v", runs)
 	}
 }
 
