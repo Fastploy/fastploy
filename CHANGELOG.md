@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.91.0](https://github.com/Fastploy/fastploy/compare/v0.90.15...v0.91.0) (2026-12-20)
+
+### ⚠ BREAKING CHANGES
+
+* **apps:** remove the Server terminal and make the App shell one click ([#193](https://github.com/Fastploy/fastploy/issues/193)) ([89afbfa](https://github.com/Fastploy/fastploy/commit/89afbfabc116b8b14500ee6c2074c31d6544645e))
+
+### Features
+
+* **apps:** remove the Server terminal and make the App shell one click ([#193](https://github.com/Fastploy/fastploy/issues/193)) ([89afbfa](https://github.com/Fastploy/fastploy/commit/89afbfabc116b8b14500ee6c2074c31d6544645e))
+
 ## [0.90.15](https://github.com/Fastploy/fastploy/compare/v0.90.14...v0.90.15) (2026-12-20)
 
 ### Bug Fixes
