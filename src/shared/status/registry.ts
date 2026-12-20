@@ -26,13 +26,7 @@ const entry = (label: string, tone: StatusTone, description: string, busy?: true
 
 /** A Deployment as an event in a history: AppDeployment.status. */
 export type DeploymentRecordStatus =
-    | "PENDING"
-    | "BUILDING"
-    | "DEPLOYING"
-    | "APPLIED"
-    | "SUPERSEDED"
-    | "ERROR"
-    | "CANCELLED";
+    "PENDING" | "BUILDING" | "DEPLOYING" | "APPLIED" | "SUPERSEDED" | "ERROR" | "CANCELLED";
 const deployment = {
     PENDING: entry("Queued", "info", "Waiting for its turn to build or roll out.", true),
     BUILDING: entry("Building", "info", "Its image is being built.", true),
@@ -98,15 +92,7 @@ const replica = {
 
 /** A Stack's lifecycle: Stack.lifecycleStatus. */
 type StackStatus =
-    | "IDLE"
-    | "DEPLOYING"
-    | "RUNNING"
-    | "STARTING"
-    | "STOPPING"
-    | "STOPPED"
-    | "RESTARTING"
-    | "DELETING"
-    | "ERROR";
+    "IDLE" | "DEPLOYING" | "RUNNING" | "STARTING" | "STOPPING" | "STOPPED" | "RESTARTING" | "DELETING" | "ERROR";
 const stack = {
     IDLE: entry("Not deployed", "neutral", "Nothing of it has been deployed yet.", undefined),
     DEPLOYING: entry("Deploying", "info", "Its services are rolling out.", true),
@@ -190,14 +176,7 @@ const appDomain = {
 
 /** A run of a Backup schedule, a restore and a verification share these states (BackupRun, RestoreRun). */
 type RunStatus =
-    | "PREPARING"
-    | "PENDING"
-    | "RUNNING"
-    | "FINALIZING"
-    | "CANCELLING"
-    | "COMPLETED"
-    | "FAILED"
-    | "CANCELLED";
+    "PREPARING" | "PENDING" | "RUNNING" | "FINALIZING" | "CANCELLING" | "COMPLETED" | "FAILED" | "CANCELLED";
 const backupRun = {
     PREPARING: entry("Queued", "info", "Waiting for its turn.", true),
     PENDING: entry("Queued", "info", "Waiting for its turn.", true),

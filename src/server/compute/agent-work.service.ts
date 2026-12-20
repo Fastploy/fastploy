@@ -726,9 +726,7 @@ function claimed(claim: string | null, now: Date) {
 }
 
 type GatewayAnswer =
-    | { kind: "result"; result: AgentResult }
-    | { kind: "refused"; reason: string }
-    | { kind: "unreachable" };
+    { kind: "result"; result: AgentResult } | { kind: "refused"; reason: string } | { kind: "unreachable" };
 
 /** No redirect is followed: the request carries the gateway key. */
 async function sendThroughGateway(base: string, key: string, serverId: string, item: AgentWorkItem) {

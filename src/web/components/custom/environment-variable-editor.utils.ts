@@ -1,7 +1,5 @@
 type EnvironmentLine =
-    | { kind: "assignment"; prefix: string; name: string }
-    | { kind: "literal"; text: string }
-    | { kind: "hidden" };
+    { kind: "assignment"; prefix: string; name: string } | { kind: "literal"; text: string } | { kind: "hidden" };
 
 /** Quotes have no escapes in the dotenv format Fastploy reads: the next matching quote closes the value. */
 function closingQuote(value: string, quote: string) {
