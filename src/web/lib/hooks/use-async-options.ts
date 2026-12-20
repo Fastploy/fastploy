@@ -1,8 +1,7 @@
 import { type SetStateAction, useCallback, useEffect, useRef, useState } from "react";
 
 type OptionsState<T> =
-    | { status: "ready" | "loading"; items: T[]; error: null }
-    | { status: "error"; items: T[]; error: string };
+    { status: "ready" | "loading"; items: T[]; error: null } | { status: "error"; items: T[]; error: string };
 
 export function useAsyncOptions<T>(fallbackError: string) {
     const [state, setState] = useState<OptionsState<T>>({ status: "ready", items: [], error: null });

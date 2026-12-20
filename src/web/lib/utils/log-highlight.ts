@@ -6,17 +6,7 @@
  * quoted string keeps the numbers inside it.
  */
 export type LogTokenKind =
-    | "url"
-    | "string"
-    | "time"
-    | "error"
-    | "warning"
-    | "info"
-    | "muted"
-    | "step"
-    | "tag"
-    | "success"
-    | "number";
+    "url" | "string" | "time" | "error" | "warning" | "info" | "muted" | "step" | "tag" | "success" | "number";
 
 type LogToken = { text: string; kind?: LogTokenKind };
 

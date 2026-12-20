@@ -82,8 +82,7 @@ export type RestoreImageWork =
 
 type VolumeRestore = RestoreRun & { replacementHandle: string; targetVolumeId: string; volumePhase: Phase };
 type RestoreSource =
-    | { artifactId: string; recoveryMode?: RecoveryMode; recoveryTargetTime?: Date }
-    | { sourceSnapshotId: string };
+    { artifactId: string; recoveryMode?: RecoveryMode; recoveryTargetTime?: Date } | { sourceSnapshotId: string };
 
 /**
  * Until the swap transaction nothing about the Volume changed, and a failure deletes the new image. Whatever can be
