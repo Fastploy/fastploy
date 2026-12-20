@@ -1,5 +1,7 @@
 # Changelog
 
+## [0.90.13](https://github.com/Fastploy/fastploy/compare/v0.90.12...v0.90.13) (2026-12-20)
+
 ## [0.90.12](https://github.com/Fastploy/fastploy/compare/v0.90.11...v0.90.12) (2026-12-20)
 
 ### Bug Fixes
