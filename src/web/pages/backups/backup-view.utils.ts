@@ -300,15 +300,49 @@ export function backupsHeadline(
 }
 
 /**
- * The failed Backups among those the page lists, newest first, and how many finished: each schedule lists its latest
- * 50. Copies saved before a restore and cancelled Backups count in neither.
+ * The schedules whose latest finished Backup failed, newest failure first: a failure a later Backup made up for is
+ * over. Copies saved before a restore, and cancelled Backups, count as neither.
  */
-export function recentFailures(rows: BackupPolicyRow[]) {
-    const runs = rows.flatMap((policy) =>
-        policy.runs.filter((run) => !isSafetyBackup(policy, run)).map((run) => ({ policy, run })),
-    );
-    const failed = runs
-        .filter(({ run }) => run.status === "FAILED")
+export function failingSchedules(rows: BackupPolicyRow[]) {
+    return rows
+        .flatMap((policy) => {
+            const run = policy.runs.find(
+                (item) => ["COMPLETED", "FAILED"].includes(item.status) && !isSafetyBackup(policy, item),
+            );
+            return run?.status === "FAILED" ? [{ policy, run }] : [];
+        })
         .sort((a, b) => Number(b.run.createdAt > a.run.createdAt) - Number(b.run.createdAt < a.run.createdAt));
-    return { failed, total: runs.filter(({ run }) => ["COMPLETED", "FAILED"].includes(run.status)).length };
+}
+
+/** Activity shows two weeks; older Backups that still restore stay on their schedule. */
+export const ACTIVITY_WINDOW_DAYS = 14;
+
+/** An Activity line from the last two weeks, or one still under way. */
+export const inActivityWindow = (at: string, status: string, now: number) =>
+    isActiveStatus(status) || now - Date.parse(at) <= ACTIVITY_WINDOW_DAYS * DAY_MS;
+
+type Foldable = { run: Pick<BackupRunRow, "status" | "errorMessage">; restore?: unknown };
+
+/**
+ * A day's lines, with the Backups that failed for the same reason, such as while no Server was connected, folded into
+ * the newest of them, which lists the others.
+ */
+export function foldFailures<T extends Foldable>(events: readonly T[]): (T & { alsoFailed: T[] })[] {
+    const lines: (T & { alsoFailed: T[] })[] = [];
+    const byReason = new Map<string, T & { alsoFailed: T[] }>();
+    for (const event of events) {
+        const reason =
+            !event.restore && event.run.status === "FAILED"
+                ? (event.run.errorMessage?.split("\n")[0] ?? "")
+                : undefined;
+        const first = reason === undefined ? undefined : byReason.get(reason);
+        if (first) {
+            first.alsoFailed.push(event);
+            continue;
+        }
+        const line = { ...event, alsoFailed: [] };
+        if (reason !== undefined) byReason.set(reason, line);
+        lines.push(line);
+    }
+    return lines;
 }

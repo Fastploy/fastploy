@@ -696,7 +696,17 @@ describe("Backup recovery actions", () => {
 
 describe("Backup schedules", () => {
     beforeEach(() => vi.clearAllMocks());
-    afterEach(cleanup);
+    afterEach(() => {
+        cleanup();
+        vi.useRealTimers();
+        mocks.tab = "schedules";
+    });
+    /** Activity shows two weeks: these Backups are from 10 to 20 Sep. */
+    const openActivityOn23Sep = () => {
+        vi.useFakeTimers({ toFake: ["Date"] });
+        vi.setSystemTime(new Date("2026-09-23T12:00:00.000Z"));
+        mocks.tab = "activity";
+    };
 
     it("tells a database's two default schedules apart by their kind and what each backs up", () => {
         const daily = { ...policy, id: "policy-daily", name: "Daily", kind: "DATABASE_LOGICAL", runs: [] };
@@ -764,7 +774,7 @@ describe("Backup schedules", () => {
         expect(screen.getAllByText("Saved before restore")).toHaveLength(1);
         cleanup();
         // Activity marks it too.
-        mocks.tab = "activity";
+        openActivityOn23Sep();
         render(
             <BackupsTable
                 canChange={() => true}
@@ -979,7 +989,7 @@ describe("Backup schedules", () => {
     });
 
     it("lists every Backup under Activity, newest first across schedules", () => {
-        mocks.tab = "activity";
+        openActivityOn23Sep();
         const run = { ...completedRun, artifact: artifact({}) };
         const nightly = {
             ...policy,
@@ -1021,7 +1031,7 @@ describe("Backup schedules", () => {
     });
 
     it("lists each restore under Activity beside its Backup, saying where it went and why one failed", () => {
-        mocks.tab = "activity";
+        openActivityOn23Sep();
         const restore = (id: string, status: string, rest: object) => ({
             id,
             status,
@@ -1054,7 +1064,9 @@ describe("Backup schedules", () => {
             ({ textContent }) => textContent,
         );
         expect(lines).toHaveLength(4);
-        expect(screen.getByText(/^Activity holds each schedule's latest 50 Backups/)).toBeTruthy();
+        expect(
+            screen.getByText("Activity shows the last 14 days. Each schedule keeps the Backups that still restore."),
+        ).toBeTruthy();
         expect(lines.slice(0, 3)).toEqual([
             expect.stringMatching(/Restored · into orders-copy · from the Backup of /),
             expect.stringMatching(/Restore failed · into Replacement · from the Backup of .*Disk full\./),
@@ -1119,7 +1131,7 @@ describe("Backup schedules", () => {
     });
 
     it("shows Activity a week of days at a time, and each day's first 6 events, then Show all", () => {
-        mocks.tab = "activity";
+        openActivityOn23Sep();
         const backup = (id: string, createdAt: string) => ({ ...completedRun, id, createdAt, artifact: artifact({}) });
         // Eight Backups on 20 Sep, and one on each of the eight days from 10 Sep: nine days.
         const runs = [
@@ -1146,6 +1158,53 @@ describe("Backup schedules", () => {
         fireEvent.click(within(busyDay).getByRole("button", { name: "Show all 8 events" }));
         expect(busyDay.querySelectorAll(".bk-tl-item")).toHaveLength(8);
         mocks.tab = "schedules";
+    });
+
+    it("folds a day's Backups that failed for the same reason into one line, and leaves out what is older than two weeks", () => {
+        openActivityOn23Sep();
+        const offline = "No Server of this Compute can run it now.";
+        const failed = (id: string, createdAt: string, errorMessage = offline) => ({
+            ...completedRun,
+            id,
+            createdAt,
+            status: "FAILED",
+            errorMessage,
+            artifact: undefined,
+        });
+        render(
+            <BackupsTable
+                canChange={() => true}
+                databases={databases}
+                environments={environments}
+                data={[
+                    {
+                        ...policy,
+                        runs: [
+                            failed("f-1", "2026-09-20T23:00:00.000Z"),
+                            failed("f-2", "2026-09-20T22:00:00.000Z"),
+                            failed("f-3", "2026-09-20T21:00:00.000Z", "Disk full."),
+                            failed("f-old", "2026-09-01T22:00:00.000Z"),
+                        ],
+                    },
+                    {
+                        ...policy,
+                        id: "policy-2",
+                        appName: "shop-db",
+                        runs: [failed("f-4", "2026-09-20T22:00:00.000Z")],
+                    },
+                ]}
+            />,
+        );
+        const lines = [...screen.getByLabelText("Backup activity").querySelectorAll(".bk-tl-item")].map(
+            ({ textContent }) => textContent,
+        );
+        expect(lines).toEqual([
+            expect.stringMatching(
+                /^3 Backups failed.*\(.*\), .*\(.*\), shop-db \(.*\)No Server of this Compute can run it now\./,
+            ),
+            expect.stringMatching(/Failed.*Disk full\./),
+        ]);
+        expect(screen.queryByRole("list", { name: "1 Sep 2026" })).toBeNull();
     });
 
     it("searches and filters many schedules by Project, under each Project's name", () => {

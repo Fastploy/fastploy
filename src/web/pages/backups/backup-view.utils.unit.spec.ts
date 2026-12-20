@@ -2,9 +2,11 @@ import type { BackupPolicyRow } from "@/shared/model/backup-policy-row.model";
 import {
     backupsHeadline,
     describeLastRun,
+    failingSchedules,
+    foldFailures,
+    inActivityWindow,
     needsAttention,
     nextRunLabel,
-    recentFailures,
     recoveryPointFacts,
     recoveryPointWait,
     retentionLabel,
@@ -256,28 +258,61 @@ describe("the Backups page's summary", () => {
         );
     });
 
-    it("counts the failed Backups among the finished ones listed, newest first", () => {
-        const { failed, total } = recentFailures([
+    it("names the schedules failing now, newest failure first, and not those a later Backup made up for", () => {
+        const failing = failingSchedules([
             schedule({
-                runs: [run("RUNNING", "2026-09-12T00:00:00Z"), run("FAILED", "2026-09-11T00:00:00Z"), run("COMPLETED")],
+                id: "recovered",
+                runs: [run("COMPLETED", "2026-09-12T00:00:00Z"), run("FAILED", "2026-09-11T00:00:00Z")],
             }),
-            schedule({ id: "q", runs: [run("FAILED", "2026-09-12T01:00:00Z")] }),
+            schedule({
+                id: "older",
+                runs: [run("RUNNING", "2026-09-12T02:00:00Z"), run("FAILED", "2026-09-11T00:00:00Z"), run("COMPLETED")],
+            }),
+            schedule({ id: "newer", runs: [run("FAILED", "2026-09-12T01:00:00Z")] }),
         ]);
-        expect(total).toBe(3);
-        // A copy saved before a restore, and a cancelled Backup, count in neither.
+        expect(failing.map(({ policy }) => policy.id)).toEqual(["newer", "older"]);
+        // A copy saved before a restore, and a cancelled Backup, are neither a failure nor a success.
         const safety = { ...run("COMPLETED", "2026-09-13T00:00:00Z"), artifact: { id: "safe", restores: [] } };
         const restored = {
-            ...run("COMPLETED"),
+            ...run("FAILED"),
             id: "r",
             artifact: { id: "a", restores: [{ preRestoreArtifactId: "safe" }] },
         };
-        const withSafety = recentFailures([
-            schedule({ runs: [safety, restored, run("CANCELLED")] as unknown as BackupPolicyRow["runs"] }),
+        const behindSafety = failingSchedules([
+            schedule({ runs: [run("CANCELLED"), safety, restored] as unknown as BackupPolicyRow["runs"] }),
         ]);
-        expect([withSafety.failed.length, withSafety.total]).toEqual([0, 1]);
-        expect(failed.map(({ run: { createdAt } }) => createdAt)).toEqual([
-            "2026-09-12T01:00:00Z",
-            "2026-09-11T00:00:00Z",
+        expect(behindSafety).toHaveLength(1);
+    });
+});
+
+describe("Backup activity", () => {
+    const now = Date.parse("2026-12-19T12:00:00Z");
+    it("shows two weeks, and whatever is still under way", () => {
+        expect(inActivityWindow("2026-12-06T00:00:00Z", "FAILED", now)).toBe(true);
+        expect(inActivityWindow("2026-12-04T00:00:00Z", "COMPLETED", now)).toBe(false);
+        expect(inActivityWindow("2026-11-01T00:00:00Z", "RUNNING", now)).toBe(true);
+    });
+
+    it("folds a day's Backups that failed for the same reason into the newest, and leaves the rest alone", () => {
+        const line = (id: string, status: string, errorMessage: string | null = null, restore?: object) => ({
+            id,
+            run: { status, errorMessage },
+            restore,
+        });
+        const offline = "No Server of this Compute can run it now.\nThe Agent's words";
+        const lines = foldFailures([
+            line("a", "FAILED", offline),
+            line("b", "COMPLETED"),
+            line("c", "FAILED", "No Server of this Compute can run it now.\nOther words"),
+            line("d", "FAILED", "The database didn't answer."),
+            line("e", "FAILED", offline, { status: "FAILED" }),
+            line("f", "FAILED", offline),
+        ]);
+        expect(lines.map(({ id, alsoFailed }) => [id, alsoFailed.map((other) => other.id)])).toEqual([
+            ["a", ["c", "f"]],
+            ["b", []],
+            ["d", []],
+            ["e", []],
         ]);
     });
 });

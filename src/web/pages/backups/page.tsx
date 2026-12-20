@@ -13,10 +13,9 @@ import { Skeleton } from "@/web/components/ui/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/web/components/ui/tooltip";
 import { presentFailure } from "@/web/lib/api/problem-ui";
 import { useApiQuery } from "@/web/lib/api/use-api";
-import { useDateFormat } from "@/web/lib/hooks/use-date-format";
 import { NoAccess } from "@/web/lib/permissions/can";
 import { type Permissions, usePermissions } from "@/web/lib/permissions/use-permissions";
-import { backupsHeadline, recentFailures, restoreDatabasesOf } from "./backup-view.utils";
+import { backupsHeadline, failingSchedules, restoreDatabasesOf } from "./backup-view.utils";
 import BackupsTable from "./backups-table";
 import NewBackupSchedule from "./new-backup-schedule";
 
@@ -104,16 +103,17 @@ function BackupsHead({ title, description, actions }: { title: string; descripti
     );
 }
 
-/** The line under the title: when the last Backup was, how many schedules run, and the failures among those listed. */
+/**
+ * The line under the title: when the last Backup was, how many schedules run, and the schedules failing now, each with
+ * why on hover. A failure a later Backup made up for is not one.
+ */
 function BackupsSummary({ rows }: { rows: BackupPolicyRow[] }) {
-    const { formatDateTime } = useDateFormat();
     const latest = rows
         .flatMap(({ runs }) => runs.filter(({ status }) => status === "COMPLETED"))
         .map(({ finishedAt, createdAt }) => finishedAt ?? createdAt)
         .sort()
         .at(-1);
-    const { failed, total } = recentFailures(rows);
-    const newest = failed[0];
+    const failing = failingSchedules(rows);
     return (
         <span className="bk-sub">
             <span>
@@ -126,18 +126,19 @@ function BackupsSummary({ rows }: { rows: BackupPolicyRow[] }) {
                 )}
             </span>
             <span>{rows.length === 1 ? "1 schedule" : `${rows.length} schedules`}</span>
-            {newest && (
+            {failing.length > 0 && (
                 <Tooltip>
                     <TooltipTrigger asChild>
-                        <button type="button" className="bk-dotted">
-                            {failed.length} of the {total} Backups listed failed
+                        <button type="button" className="bk-dotted text-danger">
+                            {failing.length === 1 ? "1 schedule failing" : `${failing.length} schedules failing`}
                         </button>
                     </TooltipTrigger>
                     <TooltipContent>
-                        {newest.policy.appName} · {formatDateTime(newest.run.createdAt)}
-                        {newest.run.errorMessage && (
-                            <span className="block">{newest.run.errorMessage.split("\n")[0]}</span>
-                        )}
+                        {failing.map(({ policy, run }) => (
+                            <span key={policy.id} className="block">
+                                {policy.appName} ({policy.projectName}) · {run.errorMessage?.split("\n")[0] ?? "Failed"}
+                            </span>
+                        ))}
                     </TooltipContent>
                 </Tooltip>
             )}
