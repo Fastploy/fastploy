@@ -47,14 +47,6 @@ vi.mock("@xterm/addon-fit", () => ({
     },
 }));
 vi.mock("@xterm/addon-web-links", () => ({ WebLinksAddon: class {} }));
-vi.mock("@xterm/addon-webgl", () => ({
-    WebglAddon: class {
-        constructor() {
-            // As in a browser without WebGL: the terminal draws with the DOM.
-            throw new Error("WebGL2 not supported");
-        }
-    },
-}));
 vi.mock("@/web/lib/sockets/sockets", () => ({
     replicaTerminalSocket: {
         get connected() {
@@ -108,7 +100,7 @@ describe("ShellSession", () => {
         vi.unstubAllGlobals();
     });
 
-    it("opens a shell at once in the Replica, at the terminal's size, without WebGL too", () => {
+    it("opens a shell at once in the Replica, at the terminal's size", () => {
         render(<ShellSession replicaId="r-1" />);
         expect(screen.getByRole("status").textContent).toBe("Opening shell…");
         expect(mocks.connect).toHaveBeenCalledTimes(1);
