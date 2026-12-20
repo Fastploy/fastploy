@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.90.12](https://github.com/Fastploy/fastploy/compare/v0.90.11...v0.90.12) (2026-12-20)
+
+### Bug Fixes
+
+* **security:** keep release keys on main only and patch vulnerable dependencies ([#81](https://github.com/Fastploy/fastploy/issues/81)) ([0258175](https://github.com/Fastploy/fastploy/commit/02581755c028227b2fcc84fcedc5dddf068b8dcf))
+
 ## [0.90.11](https://github.com/Fastploy/fastploy/compare/v0.90.10...v0.90.11) (2026-12-20)
 
 ### Bug Fixes
