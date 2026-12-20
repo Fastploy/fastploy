@@ -119,14 +119,15 @@ class RuntimeReportService {
             void appJobRunService.afterCronRuns(serverId, runs).catch((error: unknown) => {
                 console.warn(`[Runtime] The runs of Cron jobs Server ${serverId} reported were not completed:`, error);
             });
+        // Until the other Servers have a Cron run's address, they drop its connections to their containers.
+        const networkChanged = runs?.some(({ network }) => network) ?? false;
         // A heartbeat that renewed nothing, as one held up too long, answers none.
         if (outcome.status === 200 && renewed) outcome.lease = await serverLeaseService.answer(serverId);
-        if (changed.length) {
-            await this.announce(serverId, changed);
+        if (changed.length) await this.announce(serverId, changed);
+        if (changed.length || networkChanged)
             await netConfigService.publishForServer(serverId).catch((error: unknown) => {
                 console.warn(`[Runtime] The network document of Server ${serverId} was not published:`, error);
             });
-        }
         return outcome;
     }
 

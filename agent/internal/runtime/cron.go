@@ -84,7 +84,10 @@ type Cron struct {
 	// runs twice.
 	from time.Time
 	wake chan struct{}
-	once sync.Once
+	// moved tells the Reporter of a Run whose container started or ended, so the other Servers admit its address at
+	// once and stop admitting it soon after.
+	moved chan struct{}
+	once  sync.Once
 }
 
 // cronState is Directory/cron.json.
@@ -109,6 +112,7 @@ type cronRecord struct {
 func (c *Cron) init() {
 	c.once.Do(func() {
 		c.wake = make(chan struct{}, 1)
+		c.moved = make(chan struct{}, 1)
 		if c.Now == nil {
 			c.Now = time.Now
 		}
@@ -372,9 +376,10 @@ func (c *Cron) fenceReason(workload string) string {
 	return "it does not hold the job"
 }
 
-// steps keep how the Run id's task ended, and once nothing of it is left, tell it.
+// steps keep the address of the Run id's container, how its task ended, and once nothing of it is left, tell it.
 func (c *Cron) steps(id string) steps {
 	return steps{
+		started: func(address string) { c.startedAt(id, address) },
 		ending: func(outcome work.Outcome) error {
 			c.mu.Lock()
 			defer c.mu.Unlock()
@@ -385,9 +390,40 @@ func (c *Cron) steps(id string) steps {
 			c.mu.Lock()
 			defer c.mu.Unlock()
 			c.end(id, outcome)
+			c.signal()
 			return c.save()
 		},
 	}
+}
+
+// startedAt gives the Run id in progress its container's address and asks for a heartbeat to carry it: until the
+// control plane puts the address in net.config, the other Servers drop the Run's connections to their containers
+// ("Isolation and Traffic rules" in docs/agent-protocol.md).
+func (c *Cron) startedAt(id, address string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	record, ok := c.state.Runs[id]
+	if !ok || address == "" || record.Run.State != v1.CronRunRunning ||
+		(record.Run.Address != nil && *record.Run.Address == address) {
+		return
+	}
+	record.Run.Address = &address
+	c.put(record.Run)
+	c.keep()
+	c.signal()
+}
+
+func (c *Cron) signal() {
+	select {
+	case c.moved <- struct{}{}:
+	default:
+	}
+}
+
+// Moved signals each time a Run's container started or ended: a heartbeat should carry the Run at once.
+func (c *Cron) Moved() <-chan struct{} {
+	c.init()
+	return c.moved
 }
 
 // end records that a Run in progress ended, as ending kept it or with outcome.

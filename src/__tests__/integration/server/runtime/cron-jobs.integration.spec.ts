@@ -26,10 +26,12 @@ import appJobService from "@/server/jobs/app-job.service";
 import appJobRunService from "@/server/jobs/app-job-run.service";
 import cronJobPlacementService from "@/server/runtime/cron-job-placement.service";
 import drainService from "@/server/runtime/drain.service";
+import netConfigService from "@/server/runtime/net-config.service";
 import rolloutService from "@/server/runtime/rollout.service";
 import serverLeaseService from "@/server/runtime/server-lease.service";
 import { MOVE_WAIT_MS, VOUCHED_AFTER_MS } from "@/server/runtime/server-loss.utils";
 import { closeListenConnection } from "@/server/signals/notify";
+import { netConfigZodModel } from "@/shared/agent-protocol/v1/net";
 import {
     type AgentContainerStatus,
     type AgentCronRun,
@@ -551,6 +553,58 @@ describe("Cron jobs on the runtime", { timeout: 60_000 }, () => {
             cronRuns: [cronRun({ job: jobId, app: appId })],
         });
         expect(events.status).not.toBe(200);
+    });
+
+    it("lets a running run reach the other Servers' containers from its address, and no longer once it ended", async () => {
+        const { appId, jobId, workload, servers } = await seed();
+        const server = byId(servers, (await owner(workload)).serverId);
+        const other = servers.find(({ id }) => id !== server.id) as FakeServer;
+        await server.report(server.journal.snapshot());
+        const runs = (...cronRuns: AgentCronRun[]) => server.report(server.journal.heartbeat(undefined, cronRuns));
+        /** The run addresses the other Server's latest net.config admits as a task of the App. */
+        const admitted = async () => {
+            await agentWorkService.deliver(other.id);
+            const document = other.latest("net.config");
+            const { members } = netConfigZodModel.parse(document?.payload).isolation;
+            return members.filter(({ role, app }) => role === "TASK" && app === appId).map(({ address }) => address);
+        };
+        const address = server.addressOf("cron-run");
+
+        const published = vi.spyOn(netConfigService, "publishForServer");
+        const running = cronRun({ job: jobId, app: appId });
+        await runs(running);
+        expect(await admitted()).toEqual([]);
+        expect(published).not.toHaveBeenCalled();
+        // The heartbeat that brings the address wakes the Servers whose document changed.
+        await runs({ ...running, address });
+        expect(published).toHaveBeenCalledWith(server.id);
+        expect(await admitted()).toEqual([address]);
+        // An address outside the Server's container subnet is not the Server's to give.
+        const stray = cronRun({ job: jobId, app: appId, dueAt: "2026-12-08T03:05:00.000Z", address: "10.42.200.9" });
+        await runs(stray);
+        expect(await admitted()).toEqual([address]);
+
+        published.mockClear();
+        await runs({ ...running, address, state: "SUCCEEDED", exitCode: 0, finishedAt: "2026-12-08T03:00:09.000Z" });
+        expect(published).toHaveBeenCalledWith(server.id);
+        expect(await admitted()).toEqual([]);
+        expect(await db().appJobRun.findUniqueOrThrow({ where: { id: running.id } })).toMatchObject({
+            status: "SUCCEEDED",
+            address: null,
+        });
+
+        // A run its Server never ended, lost with it, leaves the Traffic rules as it ends.
+        const lost = cronRun({ job: jobId, app: appId, dueAt: "2026-12-08T03:10:00.000Z", address });
+        await runs(lost);
+        expect(await admitted()).toEqual([address]);
+        const computePublished = vi.spyOn(netConfigService, "publish");
+        await appJobRunService.sweep(new Date("2026-12-09T05:00:00.000Z"));
+        expect(computePublished).toHaveBeenCalledWith(fake?.computeId);
+        expect(await db().appJobRun.findUniqueOrThrow({ where: { id: lost.id } })).toMatchObject({
+            status: "FAILED",
+            address: null,
+        });
+        expect(await admitted()).toEqual([]);
     });
 
     it("keeps the name a run's job had through a rename, a deletion and a new job of that name", async () => {

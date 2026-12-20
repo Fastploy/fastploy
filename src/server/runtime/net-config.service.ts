@@ -93,7 +93,7 @@ const IPV4_AND_PORT = /^\d{1,3}(?:\.\d{1,3}){3}:\d{1,5}$/;
 class NetConfigService {
     async desiredFor(computeId: string): Promise<NetworkPlan> {
         const apps = await this.ensureAddresses(computeId);
-        const [aliases, replicas, tasks, compute] = await Promise.all([
+        const [aliases, replicas, tasks, cronRuns, compute] = await Promise.all([
             dataAccess.client.stackMember.findMany({
                 where: { app: { environment: { computeId } } },
                 select: { appId: true, serviceName: true, createdAt: true },
@@ -115,6 +115,11 @@ class NetConfigService {
                 where: { server: { computeId }, finishedAt: null, address: { not: null }, appId: { not: null } },
                 select: { appId: true, address: true, source: true },
             }),
+            // A scheduled run of a Cron job is a task its Server's Agent started itself.
+            dataAccess.client.appJobRun.findMany({
+                where: { server: { computeId }, status: "RUNNING", address: { not: null } },
+                select: { appId: true, address: true },
+            }),
             this.computeOf(computeId),
         ]);
         return networkPlan(
@@ -128,9 +133,14 @@ class NetConfigService {
                 ready: replica.ready && server.endpointsWithdrawnAt === null && server.lostAt === null,
             })),
             compute,
-            tasks.flatMap(({ appId, address, source }) =>
-                appId && address ? [{ appId, address, role: taskRole(source) }] : [],
-            ),
+            [
+                ...tasks.flatMap(({ appId, address, source }) =>
+                    appId && address ? [{ appId, address, role: taskRole(source) }] : [],
+                ),
+                ...cronRuns.flatMap(({ appId, address }) =>
+                    address ? [{ appId, address, role: "TASK" as const }] : [],
+                ),
+            ],
         );
     }
 

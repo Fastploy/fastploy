@@ -1,0 +1,1 @@
+ALTER TABLE "AppJobRun" ADD COLUMN "address" TEXT;

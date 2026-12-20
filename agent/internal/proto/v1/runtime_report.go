@@ -42,8 +42,10 @@ const (
 // carries until the control plane took it: it records each in one transaction with the heartbeat, by ID, so a Run sent
 // twice is still one. Epoch is the job's ownership epoch when it fell due. A SKIPPED record stands for Skipped due
 // times from DueAt on, and Error says why; a RUNNING one has started; a SUCCEEDED or FAILED one ended, ExitCode null
-// when its command never ran. Cancelled says a task.cancel that named it stopped it, Fenced that the Server's lease did,
-// and Lost that the Agent found no container of it after a restart, so how it ended is unknown.
+// when its command never ran. Address is its container's once it started: the control plane puts it in net.config, so
+// the other Servers admit its connections; it is left out until then, so an Agent reads the cron.json of the Agent
+// before it. Cancelled says a task.cancel that named it stopped it, Fenced that the Server's lease did, and Lost that
+// the Agent found no container of it after a restart, so how it ended is unknown.
 type CronRun struct {
 	ID             string     `json:"id"`
 	Job            string     `json:"job"`
@@ -54,6 +56,7 @@ type CronRun struct {
 	State          string     `json:"state"`
 	Skipped        int        `json:"skipped"`
 	StartedAt      *time.Time `json:"startedAt"`
+	Address        *string    `json:"address,omitempty"`
 	FinishedAt     *time.Time `json:"finishedAt"`
 	TimeoutSeconds int        `json:"timeoutSeconds"`
 	ExitCode       *int       `json:"exitCode"`
