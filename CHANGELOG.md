@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.92.0](https://github.com/Fastploy/fastploy/compare/v0.91.1...v0.92.0) (2026-12-20)
+
+### Features
+
+* **deploy:** run the control plane on PostgreSQL 19 ([#195](https://github.com/Fastploy/fastploy/issues/195)) ([3aa802b](https://github.com/Fastploy/fastploy/commit/3aa802b4634e92a74aeb920da1707155fdea6c36))
+
 ## [0.91.1](https://github.com/Fastploy/fastploy/compare/v0.91.0...v0.91.1) (2026-12-20)
 
 ### Bug Fixes
