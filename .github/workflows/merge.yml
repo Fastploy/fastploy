@@ -4,8 +4,8 @@ name: Merge
 # checkout: no pull request's code runs beside the key. It merges as the App,
 # whose merge starts the Release workflow (a merge with GITHUB_TOKEN would start nothing), only the head that run
 # checked, and only when that head contains main as it is now, or main gained only release commits since; else it
-# updates the branch, and that push runs CI again. A draft, the label "merge: hold", another author or a Dependabot
-# update that is a major or not grouped leaves the merge to a person. A push straight to main deploys untested code: never push to main.
+# updates the branch, and that push runs CI again. A draft, the label "merge: hold" or another author, Dependabot
+# included, leaves the merge to a person. A push straight to main deploys untested code: never push to main.
 on:
   workflow_run:
     workflows: [CI]
@@ -20,6 +20,8 @@ jobs:
     if: github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    # Holds the App's key, for runs on main only.
+    environment: merge
     permissions:
       contents: read
       pull-requests: read
@@ -57,19 +59,9 @@ jobs:
             --jq '[.state, (.isDraft | tostring), .author.login, .headRefOid] | join(" ")')
           [ "$state" = OPEN ] || none 'Not open' "#$PR is $state."
           [ "$draft" = false ] || none 'Draft' "#$PR is a draft."
-          # gh names an App author app/<slug>.
-          if [ "$author" = app/dependabot ]; then
-            # Dependabot's commit message carries its metadata: only a grouped update with no major merges itself.
-            message=$(gh api "repos/$GH_REPO/commits/$SHA" --jq .commit.message)
-            if ! grep -q '^ *dependency-group: ' <<<"$message"; then
-              none 'Merge left to a person' 'Only grouped updates merge themselves.'
-            fi
-            if grep -q 'update-type: version-update:semver-major' <<<"$message"; then
-              none 'Merge left to a person' 'A major update waits for a person.'
-            fi
-          elif [ "$author" != "$OWNER" ]; then
-            none 'Merge left to a person' "#$PR is by $author."
-          fi
+          # Only the owner's pull requests merge themselves. Dependabot's runs read only Dependabot secrets, and the App's
+          # key is none, so a dependency update ships only once a person merged it.
+          [ "$author" = "$OWNER" ] || none 'Merge left to a person' "#$PR is by $author."
           [ "$head" = "$SHA" ] || none 'Head moved' "#$PR moved on since this run; its own run decides."
           if grep -qx 'merge: hold' <<<"$(gh pr view "$PR" --json labels --jq '.labels[].name')"; then
             none 'Merge held' 'The pull request has the label merge: hold.'
