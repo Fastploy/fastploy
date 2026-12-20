@@ -916,7 +916,8 @@ func TestAHeartbeatAskedForAfterAFailedReportWaitsForTheRetry(t *testing.T) {
 	})
 	// The run asks again at once; the Reporter sends nothing before its retry.
 	c.at(100 * time.Millisecond)
-	eventually(t, "the heartbeat after the retry", func() bool { return posts.count() == 3 })
+	// The refused heartbeat goes again with the retry; the run's ask may bring one more right after it.
+	eventually(t, "the heartbeat after the retry", func() bool { return posts.count() >= 3 })
 	posts.mu.Lock()
 	gap := posts.at[2].Sub(posts.at[1])
 	posts.mu.Unlock()
