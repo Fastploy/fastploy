@@ -145,3 +145,26 @@ it("lets a person change the Backups of the Apps they can change", async () => {
     renderPage({ rows, me: { ...member, can: { ...member.can, accessBackups: true } } });
     expect(await screen.findByText("Changes Own")).toBeTruthy();
 });
+
+it("says how many schedules are failing now, not the failures a later Backup made up for", async () => {
+    const run = (id: string, status: string, createdAt: string) => ({
+        id,
+        status,
+        createdAt,
+        trigger: "SCHEDULED",
+        errorMessage: status === "FAILED" ? "No Server of this Compute can run it now." : null,
+        attemptCount: 1,
+    });
+    renderPage({
+        rows: [
+            {
+                ...schedule,
+                id: "recovered",
+                runs: [run("ok", "COMPLETED", "2026-09-12T02:00:00Z"), run("old", "FAILED", "2026-09-11T02:00:00Z")],
+            },
+            { ...schedule, id: "failing", runs: [run("no", "FAILED", "2026-09-12T02:00:00Z")] },
+        ],
+    });
+    expect(await screen.findByRole("button", { name: "1 schedule failing" })).toBeTruthy();
+    expect(screen.queryByText(/Backups listed failed/)).toBeNull();
+});

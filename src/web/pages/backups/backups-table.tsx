@@ -21,8 +21,11 @@ import { cn } from "@/web/lib/utils/utils";
 import { dayLabel, groupByDay } from "@/web/pages/deployments/deployment-history.utils";
 import { BackupScheduleCard, type ScheduleApp } from "./backup-schedule-card";
 import {
+    ACTIVITY_WINDOW_DAYS,
     BACKUP_KIND_LABELS,
     type BackupRunRow,
+    foldFailures,
+    inActivityWindow,
     isSafetyBackup,
     needsAttention,
     recoveryPointFacts,
@@ -279,7 +282,10 @@ function eventFacts(
     return [target && `into ${target}`, `from the Backup of ${when(run.createdAt)}`].filter((part) => !!part);
 }
 
-/** Every Backup across schedules, and every restore taken from one, newest first, under its day. */
+/**
+ * Every Backup across schedules of the last two weeks, and every restore taken from one, newest first, under its day.
+ * Backups that failed for the same reason on a day show as one line.
+ */
 function BackupActivity({
     events,
     environmentName,
@@ -292,14 +298,18 @@ function BackupActivity({
     const { formatDate, formatTime, formatDateTime } = useDateFormat();
     const now = new Date();
     const days = groupByDay(
-        events.map((item) => ({ ...item, createdAt: new Date(item.at) })),
+        events
+            .filter((item) => inActivityWindow(item.at, (item.restore ?? item.run).status, now.getTime()))
+            .map((item) => ({ ...item, createdAt: new Date(item.at) })),
         (date) => dayLabel(date, now, formatDate),
     );
     const shownDays = useLoadMore(days, { step: ACTIVITY_DAYS, noun: "days" });
-    if (events.length === 0)
+    if (days.length === 0)
         return (
             <section aria-label="Backup activity">
-                <p className="bk-empty">No Backups yet.</p>
+                <p className="bk-empty">
+                    {events.length === 0 ? "No Backups yet." : `No Backups in the last ${ACTIVITY_WINDOW_DAYS} days.`}
+                </p>
             </section>
         );
     return (
@@ -312,7 +322,11 @@ function BackupActivity({
                             item
                             limit={DAY_EVENTS_SHOWN}
                             noun="events"
-                            rows={dayEvents.map((event) => {
+                            rows={foldFailures(dayEvents).map((event) => {
+                                if (event.alsoFailed.length > 0)
+                                    return (
+                                        <FailureBurst key={event.id} event={event} formatDateTime={formatDateTime} />
+                                    );
                                 const { policy, run, restore, at } = event;
                                 const { label, tone } = restore
                                     ? describeStatus("restoreRun", restore.status)
@@ -351,8 +365,36 @@ function BackupActivity({
             ))}
             {shownDays.foot}
             <p className="bk-activity-note">
-                Activity holds each schedule's latest 50 Backups and each Backup's latest 5 restores.
+                Activity shows the last {ACTIVITY_WINDOW_DAYS} days. Each schedule keeps the Backups that still restore.
             </p>
         </section>
+    );
+}
+
+/** Backups that failed for the same reason on one day, as one line: how many, which, and why. */
+function FailureBurst({
+    event,
+    formatDateTime,
+}: {
+    event: ActivityEvent & { alsoFailed: ActivityEvent[] };
+    formatDateTime: (at: string) => string;
+}) {
+    const { formatTime } = useDateFormat();
+    const all = [event, ...event.alsoFailed];
+    const names = all.map(({ policy }) => `${policy.appName} (${policy.projectName})`);
+    return (
+        <li className="bk-tl-item">
+            <Glyph tone="destructive" restore={false} />
+            <div className="bk-tl-main">
+                <p className="bk-tl-title">
+                    <span className="text-heading-14">{all.length} Backups failed</span>
+                </p>
+                <p className="bk-tl-desc">{names.join(", ")}</p>
+                {event.run.errorMessage && <p className="bk-tl-problem">{event.run.errorMessage}</p>}
+            </div>
+            <time className="bk-tl-end" dateTime={event.at} title={formatDateTime(event.at)}>
+                {formatTime(event.at)}
+            </time>
+        </li>
     );
 }
