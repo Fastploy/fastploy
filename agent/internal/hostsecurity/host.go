@@ -20,8 +20,14 @@ type Host interface {
 	Glob(pattern string) ([]string, error)
 	// Run executes a program with a C locale and returns its standard output.
 	Run(ctx context.Context, name string, args ...string) ([]byte, error)
+	// DiskUsedPercent is how full path's filesystem is, leaving out the volume filesystem's loop file.
 	DiskUsedPercent(path string) (int, error)
 }
+
+// VolumeLoopFile is the file the volume filesystem lives in when no device was named (volumes.SystemPaths().LoopFile).
+// Install preallocates it whole, so on the root it counts as used from the start; how full the Volumes are is not how
+// full the system disk is.
+const VolumeLoopFile = "/var/lib/fastploy/volumes.img"
 
 // commandTimeout bounds each program the report runs; a package simulation on a slow disk takes seconds.
 const commandTimeout = 90 * time.Second
@@ -60,11 +66,25 @@ func (systemHost) DiskUsedPercent(path string) (int, error) {
 	if err := syscall.Statfs(path, &stat); err != nil {
 		return 0, err
 	}
-	total := stat.Blocks
-	if total == 0 {
+	if stat.Blocks == 0 {
 		return 0, fmt.Errorf("%s reports no blocks", path)
 	}
-	// Like df, space reserved for root counts as used: ordinary programs cannot write there.
-	used := total - stat.Bavail
-	return int(used * 100 / total), nil
+	var loop uint64
+	var file, dir syscall.Stat_t
+	if syscall.Stat(VolumeLoopFile, &file) == nil && syscall.Stat(path, &dir) == nil && file.Dev == dir.Dev &&
+		stat.Bsize > 0 {
+		loop = uint64(file.Blocks) * 512 / uint64(stat.Bsize)
+	}
+	return usedPercent(stat.Blocks, stat.Bavail, loop), nil
+}
+
+// usedPercent is how full a filesystem of total blocks with available free is, like df: space reserved for root
+// counts as used, as ordinary programs cannot write there. The loop file's blocks count as neither used nor size.
+func usedPercent(total, available, loop uint64) int {
+	used := total - min(available, total)
+	loop = min(loop, used)
+	if total-loop == 0 {
+		return 0
+	}
+	return int((used - loop) * 100 / (total - loop))
 }

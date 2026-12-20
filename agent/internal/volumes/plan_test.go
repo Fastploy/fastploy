@@ -2,6 +2,8 @@ package volumes
 
 import (
 	"testing"
+
+	"github.com/fastploy/fastploy/agent/internal/hostsecurity"
 )
 
 // A 40 GB root is refused, 80 GB and 500 GB roots are not, and the Builds role keeps a larger reserve.
@@ -70,5 +72,12 @@ func TestADeviceIsNamedDirectlyInDiskByID(t *testing.T) {
 		if err := CheckDevicePath(device); err == nil {
 			t.Errorf("%s passed", device)
 		}
+	}
+}
+
+// The security report leaves the loop file out of the system disk by this path; hostsecurity cannot import volumes.
+func TestSecurityReportNamesTheLoopFile(t *testing.T) {
+	if hostsecurity.VolumeLoopFile != SystemPaths().LoopFile {
+		t.Fatalf("hostsecurity.VolumeLoopFile = %q, want %q", hostsecurity.VolumeLoopFile, SystemPaths().LoopFile)
 	}
 }

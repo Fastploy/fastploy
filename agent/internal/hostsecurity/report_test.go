@@ -346,3 +346,22 @@ func TestCompareVersionsOrdersKernelReleases(t *testing.T) {
 		}
 	}
 }
+
+// A 96 GiB root with a 66 GiB loop file and 20 GiB beside it reads 90% full to df, and 66% without the loop file.
+func TestUsedPercentLeavesOutTheLoopFile(t *testing.T) {
+	cases := []struct {
+		total, available, loop uint64
+		want                   int
+	}{
+		{96, 10, 0, 89},
+		{96, 10, 66, 66},
+		{100, 100, 0, 0},
+		{100, 0, 100, 0},
+		{100, 150, 0, 0},
+	}
+	for _, c := range cases {
+		if got := usedPercent(c.total, c.available, c.loop); got != c.want {
+			t.Errorf("usedPercent(%d, %d, %d) = %d, want %d", c.total, c.available, c.loop, got, c.want)
+		}
+	}
+}

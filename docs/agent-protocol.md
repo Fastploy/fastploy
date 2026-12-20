@@ -865,8 +865,9 @@ The Agent sends `POST /v1/reports/runtime`, signed, once its session's first wel
 | `heartbeat` | every 15 seconds, after comparing every container with the journal | the journal's last `sequence` and its state's `digest` |
 
 Every report also carries the epoch, the applied workloads revision, whether containerd answers, and `pressure`: what
-the Server runs short of (`memory` under 100 MiB available, `disk` under 10% free on the
-filesystem holding `/var/lib/fastploy`, `pids` over 90% of `pid_max` taken; a reading that fails counts as none). `digest` is the
+the Server runs short of (`memory` under 100 MiB available, `disk` when the root's free space
+falls under a quarter of its reserve, where the Agent's image collection starts, or the volume filesystem has under 10%
+free, `pids` over 90% of `pid_max` taken; a reading that fails counts as none). `digest` is the
 SHA-256 of the containers' state in protocol 1's encoding, sorted by Replica. The answer (`report.runtime.answer.json`)
 is the sequence the control plane holds and whether it wants a snapshot. The API (`src/api/agent/v1/reports.ts`,
 `src/server/runtime/runtime-report.service.ts`) applies each report in one transaction that holds the Server's
