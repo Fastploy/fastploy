@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.91.1](https://github.com/Fastploy/fastploy/compare/v0.91.0...v0.91.1) (2026-12-20)
+
+### Bug Fixes
+
+* **apps:** draw the shell with the DOM renderer, not WebGL ([#194](https://github.com/Fastploy/fastploy/issues/194)) ([ba0bb92](https://github.com/Fastploy/fastploy/commit/ba0bb9267f757fdbb6033fbdff28bff8b2834598))
+
 ## [0.91.0](https://github.com/Fastploy/fastploy/compare/v0.90.15...v0.91.0) (2026-12-20)
 
 ### ⚠ BREAKING CHANGES
