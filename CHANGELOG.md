@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.90.14](https://github.com/Fastploy/fastploy/compare/v0.90.13...v0.90.14) (2026-12-20)
+
+### Bug Fixes
+
+* **agent:** judge a Server's disk by its reserve, not the loop file's share ([#191](https://github.com/Fastploy/fastploy/issues/191)) ([8d96456](https://github.com/Fastploy/fastploy/commit/8d9645693f10631e720ea3aa6b59b87b52d02e47))
+
 ## [0.90.13](https://github.com/Fastploy/fastploy/compare/v0.90.12...v0.90.13) (2026-12-20)
 
 ## [0.90.12](https://github.com/Fastploy/fastploy/compare/v0.90.11...v0.90.12) (2026-12-20)
