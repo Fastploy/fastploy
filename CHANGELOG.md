@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.90.11](https://github.com/Fastploy/fastploy/compare/v0.90.10...v0.90.11) (2026-12-20)
+
+### Bug Fixes
+
+* **backups:** show failing schedules, not old failures, and prune Backup history ([#186](https://github.com/Fastploy/fastploy/issues/186)) ([f733ad4](https://github.com/Fastploy/fastploy/commit/f733ad4859092fe33b058cd671751d966c21427e))
+
 ## [0.90.10](https://github.com/Fastploy/fastploy/compare/v0.90.9...v0.90.10) (2026-12-19)
 
 ### Bug Fixes
