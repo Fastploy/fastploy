@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.90.15](https://github.com/Fastploy/fastploy/compare/v0.90.14...v0.90.15) (2026-12-20)
+
+### Bug Fixes
+
+* **cron:** let a Cron job's run reach Apps on the other Servers ([#192](https://github.com/Fastploy/fastploy/issues/192)) ([90d9e28](https://github.com/Fastploy/fastploy/commit/90d9e2807ba6094edc24957dc10fd6f0da733778))
+
 ## [0.90.14](https://github.com/Fastploy/fastploy/compare/v0.90.13...v0.90.14) (2026-12-20)
 
 ### Bug Fixes
