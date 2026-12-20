@@ -299,9 +299,24 @@ flock deploy.lock ./backup.sh restore '2026-12-08 03:00 UTC'
 compose up --detach --wait
 ```
 
-`backup.sh restore TIME` takes the newest backup at or before TIME, restores its base backup and the data volume, replays the archive to TIME, and prints the last commit it restored. The data directory it replaces stays in the volume as `18/docker.before-restore-<time>`; delete it once the restore is good. Without TIME it replays the archive to its end, as `deploy.sh --restore` does on a new host.
+`backup.sh restore TIME` takes the newest backup at or before TIME, restores its base backup and the data volume, replays the archive to TIME, and prints the last commit it restored. The data directory it replaces stays in the volume as `19/docker.before-restore-<time>`; delete it once the restore is good. Without TIME it replays the archive to its end, as `deploy.sh --restore` does on a new host.
 
 The control plane's migrate step sees that the database was restored (its cluster's timeline changed) and holds every Compute: no workloads, network or volume documents go out, a Server's lease renewal answers with no epochs, and no Cron Job is placed. Each Server's next heartbeat (every 15 seconds) reports its ownership epochs and the generation of the workloads document it runs; the control plane adopts both, so a Cron Job moved in the lost time stays with its new Server and its old copy stays fenced. Once every Server of a Compute reported, the worker releases the Compute and its documents go out again with a generation above the Servers'. An Agent refuses a workloads document older than the one it runs, so a release never rolls a Server back. A Server that will not come back keeps its Compute held, and the worker logs `[Restore] Compute … stays held until these Servers report since the restore`: remove that Server from the Compute. Volume images the restored database does not know are quarantined after the release, never deleted ([agent protocol](../docs/agent-protocol.md), "Volumes").
+
+### PostgreSQL major versions
+
+The control plane's PostgreSQL image (`infra/postgres`) names its major version in `PG_MAJOR`, and its data directory is `/var/lib/postgresql/<major>/docker` in the `postgres-data` volume. A release whose image is a newer major than the running data directory moves the database during `deploy.sh`, after the usual backup:
+
+1. The API and the worker stop, so nothing writes, and the script counts the rows of every table.
+2. `pg_dump` of the running PostgreSQL, every row, usage history included, to `/opt/fastploy/postgres-upgrade`.
+3. The old PostgreSQL stops, a temporary one of the new image with no network makes a new cluster in the new major's directory beside the old one, and `pg_restore` loads the dump in one transaction.
+4. Every table's row count must match. The new images start, the WAL archive starts a new cluster's folder in the bucket, and a backup runs at once, so the point-in-time restore has a base backup of the new major.
+
+A failure at any step removes the new directory and starts the old containers on the old directory, as they were: the release fails and production keeps running on the old major. Deploy a release with the old image to carry on. The disk needs free space of about three times the database.
+
+The old data directory stays in the volume after a successful move, for a rollback: deploy the release before it, after pointing `PGDATA` back if the compose file changed, and the old major starts on its own data as of the moment of the move. Delete `/var/lib/docker/volumes/fastploy_postgres-data/_data/<old major>` once the new one runs well; the deployment prints the path.
+
+Base backups start only on their own major. Each backup is tagged `postgres-<major>`; `backup.sh restore` refuses one of another major, and older backups restore through their dump instead: restore it with `pg_restore` into an empty database of the running image, as the scheduled test restore does. Their WAL stays in the archive under the old cluster's folder until it is 8 days old.
 
 ### Offsite copy
 

@@ -3,7 +3,7 @@
 Fastploy development uses two layers on the developer machine plus a remote test Server:
 
 - The custom Fastploy server and Agent gateway run on the host with hot reload.
-- Docker Compose runs PostgreSQL 18 and the Cloudflare Tunnel for `https://dev.fastploy.com`.
+- Docker Compose runs PostgreSQL 19 and the Cloudflare Tunnel for `https://dev.fastploy.com`.
 - A live VPS (or any other fresh VM, such as a Proxmox VM) acts as customer Compute. It is connected with the same one-command onboarding flow customers use, which installs the Agent, and the Agent the Server bundle: containerd, runc, `fastploy-proxy`, `fastploy-init` and the volume filesystem.
 
 ## Requirements
@@ -165,7 +165,9 @@ yarn dev:stack:logs   # follow the Docker services' logs
 
 ### Database
 
-The local database is PostgreSQL 18 in Docker at `127.0.0.1:55432` (`DATABASE_URL` in `.env.development`). `dev:stack` and `dev:migrate` run `prisma migrate deploy` against it, which applies the migrations in `prisma/migrations` that it has not applied yet. To change the schema, edit `prisma/schema.prisma` and, with `yarn dev:infra` running, create a migration with `yarn prisma migrate dev --name <what_changed>`; existing migrations use descriptive names, while `yarn prisma-migrate` uses the generic name `migration`. Then update the matching Zod model in `src/shared/model/prisma.model.ts`. The integration tests apply every migration to their own database, so a schema change needs its migration before those tests pass.
+The local database is PostgreSQL 19 in Docker at `127.0.0.1:55432` (`DATABASE_URL` in `.env.development`). `dev:stack` and `dev:migrate` run `prisma migrate deploy` against it, which applies the migrations in `prisma/migrations` that it has not applied yet. To change the schema, edit `prisma/schema.prisma` and, with `yarn dev:infra` running, create a migration with `yarn prisma migrate dev --name <what_changed>`; existing migrations use descriptive names, while `yarn prisma-migrate` uses the generic name `migration`. Then update the matching Zod model in `src/shared/model/prisma.model.ts`. The integration tests apply every migration to their own database, so a schema change needs its migration before those tests pass.
+
+A database volume made by an older PostgreSQL major does not start on the new image, which refuses to set up its own directory beside the old one: run `yarn dev:reset` once after a major version change, or carry the data over as production does ([deploy/README.md](../deploy/README.md), "PostgreSQL major versions").
 
 ## Production build in Docker
 
@@ -200,7 +202,7 @@ In this mode only the app gateway is published on loopback port 3850; app ports
 | Agent gateway: Agent tunnel, and a proxy to the Fastploy server | `http://127.0.0.1:3850` | all interfaces under `dev:stack` (the default listen address `:3850`); loopback only under `dev:build` |
 | Fastploy server (API, dashboard and Socket.IO) | `http://127.0.0.1:3851` | all interfaces under `dev:stack`; inside the app container under `dev:build` |
 | Gateway Compute proxy | `http://127.0.0.1:3901` | loopback + bearer key |
-| PostgreSQL 18 | `postgresql://127.0.0.1:55432/fastploy` | loopback |
+| PostgreSQL 19 | `postgresql://127.0.0.1:55432/fastploy` | loopback |
 
 Test Servers never reach the developer machine directly. The Agent connects out through the Cloudflare Tunnel, and Servers in one Compute communicate over their private network.
 
@@ -217,7 +219,7 @@ yarn playwright show-report e2e/.output/report   # the last report, with a trace
 
 How it runs:
 
-- `e2e/global-setup.ts` starts PostgreSQL 18 (the integration tests' image) and [Mailpit](https://mailpit.axllent.org) with Testcontainers, applies the migrations, seeds the database (`e2e/support/seed/`), and starts the production build, `node dist/server.js` with `NODE_ENV=production`, as production runs it: the one-shot migrate step (`FP_ROLE=migrate`), then the API on a free loopback port (`FP_ROLE=api`) and the worker (`FP_ROLE=worker`) as two processes that reach each other only through PostgreSQL. Their logs are `e2e/.output/migrate.log`, `api.log` and `worker.log`. The worker runs with `e2e/support/worker-without-socket-io.mjs` preloaded, which ends it if it ever loads Socket.IO, which only the API serves. The production build rather than `yarn dev`: every route is compiled already, so a first visit takes milliseconds instead of seconds of compiling, and production's own rules apply, such as required email verification and the startup configuration check.
+- `e2e/global-setup.ts` starts PostgreSQL 19 (the integration tests' image) and [Mailpit](https://mailpit.axllent.org) with Testcontainers, applies the migrations, seeds the database (`e2e/support/seed/`), and starts the production build, `node dist/server.js` with `NODE_ENV=production`, as production runs it: the one-shot migrate step (`FP_ROLE=migrate`), then the API on a free loopback port (`FP_ROLE=api`) and the worker (`FP_ROLE=worker`) as two processes that reach each other only through PostgreSQL. Their logs are `e2e/.output/migrate.log`, `api.log` and `worker.log`. The worker runs with `e2e/support/worker-without-socket-io.mjs` preloaded, which ends it if it ever loads Socket.IO, which only the API serves. The production build rather than `yarn dev`: every route is compiled already, so a first visit takes milliseconds instead of seconds of compiling, and production's own rules apply, such as required email verification and the startup configuration check.
 - Nothing leaves the machine. Compute and Zeeli Vault point at loopback ports nothing listens on, and the Agent gateway does not start. Mailpit receives every email, and tests open the links in it. `e2e/support/outbound-network-stub.mjs`, preloaded into the server with `node --import`, refuses every `fetch` to another host and answers Have I Been Pwned's range API with "not breached". That stub is the suite's only test seam, and it lives outside `src/`.
 - The seed: Acme with an owner, an admin and a Member, its Storefront Project whose App has four Deployments (reserved through the app's own services, so each carries its settings snapshot), a Checkout Project for the test that stages a change, a Domain, a second Domain in a zone of a Cloudflare connection that Cloudflare refuses, and a Notification Webhook; Globex, a second Organization of Acme's owner; and a platform operator. Every account's password is `PASSWORD` in `e2e/support/seed/accounts.ts`. Each area's records live in their own file in `e2e/support/seed/` (accounts, projects, deployments, compute, domains, settings), and an area adds its records only to its own file; `index.ts` calls them. Every date the dashboard shows is a fixed distance before the seed's "now", 2026-11-24 10:00 UTC (`SEEDED_AT`), so a page whose clock is frozen there reads the same dates on every run.
 - On CI (`CI` set) every worker's pages open in Chromium of the pinned Playwright image (`e2e/support/browser-server.ts`), as the visual tests' do. On a VM where containers start beside the browser, each one adds an interface; Chromium on the VM takes each as a network change and fails the requests in flight with `net::ERR_NETWORK_CHANGED`. In the container's own network namespace it sees none of them. Locally the suite uses the Chromium Playwright installed.

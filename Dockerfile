@@ -87,9 +87,9 @@ RUN find dist node_modules/.prisma -type f \( -name '*.map' -o -name '*.d.ts' \)
     && rm node_modules/.prisma/client/edge.js node_modules/.prisma/client/index-browser.js \
         node_modules/.prisma/client/query_compiler_fast_bg.wasm
 
-# The PostgreSQL 18 client tools come from the official image, pinned by digest, rather than from an apk version that
+# The PostgreSQL 19 client tools come from the official image, pinned by digest, rather than from an apk version that
 # Alpine removes when it moves to the next one. That image and the Node.js image must share an Alpine release.
-FROM postgres:18.7-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71 AS postgresql-client
+FROM postgres:19.0-alpine3.24@sha256:aa5f1dbf672ed8bedc75f350272ce9614808adb0891aeed17ddcc7178b210cb4 AS postgresql-client
 
 # Production image: the built dashboard and server code, the production dependencies, and the files read at runtime
 FROM base AS runner

@@ -17,7 +17,7 @@ cleanup() {
   printf 'Local image proof logs: %s\n' "$SMOKE_DIR"
 }
 trap cleanup EXIT
-POSTGRES_IMAGE=postgres:18.7-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71
+POSTGRES_IMAGE=postgres:19.0-alpine3.24@sha256:aa5f1dbf672ed8bedc75f350272ce9614808adb0891aeed17ddcc7178b210cb4
 # The registries sometimes drop a connection; every image is pulled, with retries, before anything starts. An image
 # this machine already has, such as the one the nightly images job just built, is used as it is.
 for image in "$POSTGRES_IMAGE" "$IMAGE" ${FP_TEST_PREVIOUS_IMAGE:+"$FP_TEST_PREVIOUS_IMAGE"}; do

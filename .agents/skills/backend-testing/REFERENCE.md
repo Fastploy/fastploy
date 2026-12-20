@@ -47,7 +47,7 @@ Rules:
 `createPrismaTestContext(label)` from `src/__tests__/prisma-test.utils.ts`:
 
 - Registers `beforeAll` (creates a database for the file from the schema template, sets `DATABASE_URL`, replaces `dataAccess.client`), `beforeEach` (truncates every table), and `afterAll`.
-- The integration projects' `globalSetup` (`src/__tests__/postgres-global-setup.ts`) starts one `postgres:18.7-alpine` server per project per run and runs `prisma migrate deploy` into the template database once. Tests therefore see every check constraint and partial index the migrations add, and a model change needs its migration before its tests pass.
+- The integration projects' `globalSetup` (`src/__tests__/postgres-global-setup.ts`) starts one `postgres:19.0-alpine3.24` server per project per run and runs `prisma migrate deploy` into the template database once. Tests therefore see every check constraint and partial index the migrations add, and a model change needs its migration before its tests pass.
 - Returns `getDataAccess()` and `databaseUrl`.
 
 The pattern (a real one: `src/__tests__/integration/server/projects/environment.service.integration.spec.ts`):

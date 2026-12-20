@@ -100,7 +100,7 @@ services:
       - ALL
 
   postgres:
-    image: fastploy/postgres:18.7-alpine-hardened
+    image: fastploy/postgres:19.0-alpine-hardened
     build:
       context: infra/postgres
     restart: unless-stopped
@@ -108,7 +108,7 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:?Run Compose through the yarn dev commands}
       POSTGRES_USER: ${POSTGRES_USER:?Run Compose through the yarn dev commands}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run Compose through the yarn dev commands}
-      PGDATA: /var/lib/postgresql/18/docker
+      PGDATA: /var/lib/postgresql/19/docker
     ports:
       - "127.0.0.1:${POSTGRES_PORT:-55432}:5432/tcp"
     volumes:

@@ -100,8 +100,82 @@ for attempt in 1 2 3 4 5; do
   sleep $((attempt * 15))
 done
 
+# A release whose PostgreSQL is a newer major than the data directory carries the database over: the control plane
+# stops, a dump of the running PostgreSQL is restored into a new data directory of the new major beside the old one,
+# and every table's row count must match before the new image starts on it. A failure starts the old containers
+# again on the old directory, which is kept for a rollback either way (deploy/README.md, "PostgreSQL major versions").
+upgraded_major='' old_pgdata=''
+postgres_major() {
+  local image old new pgdata volume work tables before after status=0
+  image="$(sed -n 's/^POSTGRES_IMAGE=//p' "$root/images.env")"
+  old="$(container_of postgres)"
+  pgdata="$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$old" | sed -n 's/^PGDATA=//p')"
+  new="$(docker run --rm --network none --entrypoint sh "$image" -c 'echo "$PG_MAJOR"')"
+  [ "$pgdata" != "/var/lib/postgresql/$new/docker" ] || return 0
+  volume="$(docker volume inspect --format '{{.Mountpoint}}' fastploy_postgres-data)"
+  [ ! -e "$volume/$new/docker" ] ||
+    fail "PostgreSQL $new's data directory exists already beside the running one: move $volume/$new/docker away first."
+  # The dump and the new directory together take about twice the database.
+  [ "$(df --output=avail -B1 "$volume" | tail -1)" -gt "$(($(du -sb "$volume${pgdata#/var/lib/postgresql}" | cut -f1) * 3))" ] ||
+    fail "The disk has less free space than three times the database, which the move to PostgreSQL $new needs."
+  echo "Moving the database from $pgdata to PostgreSQL $new."
+  work="$root/postgres-upgrade"
+  rm -rf "$work"
+  install -d -m 0700 "$work"
+  # Every table's exact row count, as a sorted list to compare.
+  tables="SELECT string_agg(format('SELECT %L, count(*) FROM %I.%I', table_name, table_schema, table_name), ' UNION ALL ')
+    FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE'"
+  counts() { docker exec "$1" psql --username=fastploy --dbname=fastploy -tA -F ' ' -c "$(docker exec "$1" psql \
+    --username=fastploy --dbname=fastploy -tAc "$tables")" | sort; }
+  "${compose[@]}" stop fastploy fastploy-worker
+  {
+    before="$(counts "$old")" &&
+      docker exec "$old" pg_dump --username=fastploy --format=custom fastploy >"$work/fastploy.dump" &&
+      "${compose[@]}" stop postgres &&
+      # The new major's first start makes its cluster with the installation's user, database and password. The image
+      # refuses to make one at its own data directory while another major's lies beside it, so the volume is mounted
+      # a second time and the cluster made through that path, into the same directory.
+      docker run --detach --name fastploy-postgres-upgrade --network none --volumes-from "$old" \
+        --volume fastploy_postgres-data:/srv/postgresql -e "PGDATA=/srv/postgresql/$new/docker" \
+        -e POSTGRES_USER=fastploy -e POSTGRES_DB=fastploy -e POSTGRES_PASSWORD_FILE=/run/secrets/postgres-password \
+        "$image" >/dev/null &&
+      ready fastploy-postgres-upgrade &&
+      docker exec -i fastploy-postgres-upgrade pg_restore --username=fastploy --dbname=fastploy --no-owner \
+        --exit-on-error --single-transaction <"$work/fastploy.dump" &&
+      docker exec fastploy-postgres-upgrade psql --username=fastploy --dbname=fastploy -qc 'ANALYZE' &&
+      after="$(counts fastploy-postgres-upgrade)" &&
+      { [ "$before" = "$after" ] || { diff <(echo "$before") <(echo "$after") >&2; false; }; }
+  } || status=$?
+  docker stop --timeout 60 fastploy-postgres-upgrade >/dev/null 2>&1 || true
+  docker rm --volumes fastploy-postgres-upgrade >/dev/null 2>&1 || true
+  rm -rf "$work"
+  if [ "$status" -ne 0 ]; then
+    rm -rf "${volume:?}/$new/docker"
+    docker start "$old" "$(container_of fastploy-worker)" "$(container_of fastploy)" >/dev/null
+    fail "Moving the database to PostgreSQL $new failed; the control plane runs again on $pgdata, as it was."
+  fi
+  upgraded_major="$new"
+  old_pgdata="$volume${pgdata#/var/lib/postgresql}"
+}
+container_of() {
+  docker ps --all --quiet --filter label=com.docker.compose.project=fastploy \
+    --filter "label=com.docker.compose.service=$1" | head -n 1
+}
+# Over TCP: the image's first start answers on its socket while it still sets the cluster up.
+ready() {
+  for _ in $(seq 1 120); do
+    docker exec "$1" pg_isready --host=127.0.0.1 --username=fastploy >/dev/null 2>&1 && return 0
+    sleep 1
+  done
+  docker logs --tail 30 "$1" >&2
+  return 1
+}
+
 case "$mode" in
-  upgrade) "$root/backup.sh" ;;
+  upgrade)
+    "$root/backup.sh"
+    postgres_major
+    ;;
   --restore)
     # The newest base backup and the WAL archive to its end, into the new PostgreSQL before its first start.
     "${compose[@]}" create
@@ -110,6 +184,13 @@ case "$mode" in
 esac
 
 "${compose[@]}" up --detach --wait --wait-timeout 600 --remove-orphans
+# The backups before this one hold the old major's base backups, which PostgreSQL $upgraded_major cannot start: a base
+# backup of the new cluster makes the point-in-time restore whole again at once.
+if [ -n "$upgraded_major" ]; then
+  "$root/backup.sh"
+  echo "The database runs on PostgreSQL $upgraded_major. The old data directory stays for a rollback: delete" \
+    "$old_pgdata once the control plane runs well."
+fi
 
 # Public traffic reaches this host only once its control plane runs, so a new host never answers empty.
 token=/etc/cloudflared/fastploy-tunnel-token
