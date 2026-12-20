@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	v1 "github.com/fastploy/fastploy/agent/internal/proto/v1"
+	"github.com/fastploy/fastploy/agent/internal/volumes"
 )
 
 func TestMemAvailable(t *testing.T) {
@@ -28,6 +29,32 @@ func TestDiskShort(t *testing.T) {
 		if got := diskShort(c.available, c.total); got != c.want {
 			t.Errorf("diskShort(%d, %d) = %v, want %v", c.available, c.total, got, c.want)
 		}
+	}
+}
+
+// A 96 GiB root in loop mode keeps a 24 GiB reserve; image collection starts under a quarter of it, 6 GiB free. The
+// loop file makes such a root read 90% full while 9.5 GiB are free, which is no pressure.
+func TestRootShort(t *testing.T) {
+	const gib = int64(1) << 30
+	reserve := volumes.Reserve(96*gib, false)
+	cases := []struct {
+		free int64
+		want bool
+	}{{gib * 19 / 2, false}, {6 * gib, false}, {6*gib - 1, true}, {0, true}}
+	for _, c := range cases {
+		if got := rootShort(c.free, reserve); got != c.want {
+			t.Errorf("rootShort(%d, %d) = %v, want %v", c.free, reserve, got, c.want)
+		}
+	}
+}
+
+func TestVolumesShortWithoutAVolumeFilesystem(t *testing.T) {
+	dir := t.TempDir()
+	if volumesShort(volumes.Paths{Root: dir, Mount: dir}) {
+		t.Fatal("a volume directory on the root's own filesystem reported pressure")
+	}
+	if volumesShort(volumes.Paths{Root: dir, Mount: dir + "/missing"}) {
+		t.Fatal("a missing volume filesystem reported pressure")
 	}
 }
 
