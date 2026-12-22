@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.92.1](https://github.com/Fastploy/fastploy/compare/v0.92.0...v0.92.1) (2026-12-22)
+
+### Bug Fixes
+
+* **web:** keep the canvas's Internet lines after a deletion, and open long logs at their end ([#196](https://github.com/Fastploy/fastploy/issues/196)) ([8b04c48](https://github.com/Fastploy/fastploy/commit/8b04c48c73a46704e1b5725192bca8b9ca26c9d7))
+
 ## [0.92.0](https://github.com/Fastploy/fastploy/compare/v0.91.1...v0.92.0) (2026-12-20)
 
 ### Features
