@@ -10,6 +10,7 @@ import {
     BackgroundVariant,
     type Edge,
     type EdgeProps,
+    Handle,
     MiniMap,
     type Node,
     Position,
@@ -158,6 +159,8 @@ const InternetNode = memo(function InternetNode({ data }: { data: InternetData }
                     <InternetRowItem key={row.key} row={row} />
                 ))}
             </ul>
+            {/* React Flow reads where lines start from this whenever the card's size changes, as when a domain goes. */}
+            <Handle type="source" position={Position.Right} className="!invisible" />
         </div>
     );
 });
@@ -324,6 +327,7 @@ export default function ProjectNetworkGraph({
                     maxZoom={1.75}
                     nodesDraggable
                     nodesConnectable={false}
+                    edgesFocusable={false}
                     elementsSelectable
                     selectionOnDrag={false}
                     selectionMode={SelectionMode.Partial}
@@ -602,7 +606,7 @@ function trafficView(
     const routes = cachedRoutes(cache.routes, apps, nodes, internet, lines, links);
     return {
         canvasNodes: [...frames, ...(internet ? [internet] : []), ...appNodes],
-        edges: trafficEdges(lines, links, selectedAppId, routes),
+        edges: trafficEdges(lines, links, selectedAppId, routes, new Map(apps.map(({ id, name }) => [id, name]))),
     };
 }
 
@@ -725,8 +729,8 @@ function internetNode(
             width: card.width,
             height: card.height,
         },
-        // Rebuilt from the Apps on every render, so React Flow never measures it; its size and the handle React Flow
-        // needs to draw its lines are given.
+        // Rebuilt from the Apps on every render, so its size and handle are given: its lines draw before React Flow
+        // measures it.
         width: card.width,
         height: card.height,
         measured: { width: card.width, height: card.height },

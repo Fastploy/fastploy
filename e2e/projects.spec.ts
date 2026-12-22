@@ -80,6 +80,93 @@ test("the App panel's Settings filter finds a rare setting, and Show all setting
     await expect(settings.getByRole("spinbutton", { name: "User ID" })).toHaveCount(0);
 });
 
+test("deleting an App keeps the canvas's traffic lines to the Apps that stay", async ({
+    page,
+    freshOwner,
+    db,
+    uniqueName,
+}) => {
+    const compute = await createCompute(db, freshOwner.organizationId, new Date());
+    const web = await createProjectWithApp(db, freshOwner.organizationId, compute.id, {
+        projectName: `Lines ${uniqueName}`,
+        appName: "web",
+        createdAt: new Date(),
+    });
+    const { projectId, environmentId } = web;
+    // Its deletion is under way, as after Delete App, so the canvas reads itself again until the App is gone.
+    const relay = await db.app.create({
+        data: {
+            name: "relay",
+            projectId,
+            environmentId,
+            sourceType: "CONTAINER",
+            containerImageSource: "nginx:1.29",
+            deletionStatus: "RUNNING",
+        },
+    });
+    for (const [name, appId] of [
+        ["web", web.appId],
+        ["relay", relay.id],
+    ])
+        await db.appDomain.create({
+            data: { hostname: `${name}-${uniqueName}.example.com`, port: 80, appId, status: "ACTIVE" },
+        });
+
+    await page.goto(environmentPath({ projectId, environmentId }));
+    const canvas = page.getByRole("application");
+    const line = (name: string) => canvas.getByRole("img", { name: `Traffic from the Internet to ${name}` });
+    await expect(line("web")).toBeAttached();
+    await expect(line("relay")).toBeAttached();
+
+    await db.app.delete({ where: { id: relay.id } });
+    await expect(canvas.getByRole("list", { name: "Public domains" }).getByRole("listitem")).toHaveCount(1);
+    await expect(line("relay")).toHaveCount(0);
+    // The card has its new size a frame after its row left; the line stays through it.
+    await page.evaluate(
+        () => new Promise((settled) => requestAnimationFrame(() => requestAnimationFrame(() => settled(undefined)))),
+    );
+    await expect(line("web")).toBeAttached();
+});
+
+test("a log of long lines opens at its newest line, and Jump to latest returns there", async ({ page, seed }) => {
+    // No Server runs here, so the App's Replica and its log are answered in place of the API.
+    await page.route("**/api/app/apps/*/replicas", (route) =>
+        route.fulfill({
+            json: [
+                {
+                    replicaId: "replica-1",
+                    serverName: "server-1",
+                    phase: "RUNNING",
+                    ready: true,
+                    draining: false,
+                    restarts: 0,
+                    serverReach: "CONNECTED",
+                },
+            ],
+        }),
+    );
+    const text = Array.from({ length: 100 }, (_, index) => {
+        const time = new Date(Date.UTC(2026, 0, 1, 10, index)).toISOString();
+        return `${time} checkpoint ${index + 1} complete: ${"wrote 1 buffers (0.0%), wrote 1 SLRU buffers; ".repeat(8)}\n`;
+    }).join("");
+    await page.route("**/api/replica-logs", (route) =>
+        route.fulfill({ contentType: "text/event-stream", body: `data: ${JSON.stringify(text)}\n\n` }),
+    );
+    await page.goto(appPath({ ...seed.acme, tab: "logs" }));
+    const log = page.getByRole("log", { name: "Application logs" });
+    const newest = log.getByText(/^checkpoint 100 complete/);
+    await expect(newest).toBeInViewport({ ratio: 0.9 });
+
+    const latest = page.getByRole("button", { name: "Jump to latest" });
+    await expect(latest).toHaveCount(0);
+    await log.hover();
+    await page.mouse.wheel(0, -600);
+    await expect(newest).not.toBeInViewport();
+    await latest.click();
+    await expect(newest).toBeInViewport({ ratio: 0.9 });
+    await expect(latest).toHaveCount(0);
+});
+
 /** A reference to the worker App's host, spelled out so it isn't mistaken for a template placeholder. */
 const WORKER_HOST = `$${"{{"}worker.HOST}}`;
 

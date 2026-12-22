@@ -400,13 +400,14 @@ const internalEdgeId = (source: string, target: string) => `internal-${source}-$
 
 /**
  * A line from each of the Internet card's rows to the App it reaches, and one for every call between Apps, each on its
- * route. With an App open, its own lines stand out and the others fade.
+ * route and named for a screen reader. With an App open, its own lines stand out and the others fade.
  */
 export function trafficEdges(
     lines: InternetLine[],
     links: TrafficLink[],
     selectedAppId: string | undefined,
     routes: Map<string, Route>,
+    names: Map<string, string>,
 ): Edge<TrafficEdgeData>[] {
     const edge = (id: string, source: string, target: string, kind: "public" | "private") => {
         const onPath = source === selectedAppId || target === selectedAppId;
@@ -416,6 +417,10 @@ export function trafficEdges(
             source,
             target,
             type: "traffic",
+            ariaLabel:
+                kind === "public"
+                    ? `Traffic from the Internet to ${names.get(target)}`
+                    : `Traffic from ${names.get(source)} to ${names.get(target)}`,
             data: { route: routes.get(id) },
             className: `fastploy-edge-${kind}${focus}`,
         };

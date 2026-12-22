@@ -126,38 +126,41 @@ const LogLine = memo(function LogLine({
             )}
         >
             <span aria-hidden="true" className={cn("w-0.5 shrink-0 self-stretch rounded-full", style.rail)} />
-            {dates && (
-                <span
-                    className="w-[112px] shrink-0 select-none tabular-nums text-muted-foreground"
-                    title={dates.formatDateTime(line.timestamp, true) || undefined}
-                >
-                    {line.timestamp ? formatLogTime(line.timestamp, dates.timeZone) : "—"}
-                </span>
-            )}
-            <span
-                className={cn(
-                    "mt-px inline-flex h-[18px] w-[60px] shrink-0 select-none items-center justify-center rounded-sm text-label-12",
-                    style.tag,
+            {/* A narrow log, as on a phone, reads the time and level above the line, which keeps the width. */}
+            <div className="flex min-w-0 flex-1 flex-wrap items-start gap-x-3 gap-y-1 @md:flex-nowrap">
+                {dates && (
+                    <span
+                        className="w-[15ch] shrink-0 select-none whitespace-nowrap tabular-nums text-muted-foreground"
+                        title={dates.formatDateTime(line.timestamp, true) || undefined}
+                    >
+                        {line.timestamp ? formatLogTime(line.timestamp, dates.timeZone) : "—"}
+                    </span>
                 )}
-            >
-                {style.label}
-            </span>
-            {line.source && (
                 <span
-                    className="shrink-0 select-none whitespace-nowrap text-muted-foreground"
-                    title={line.source.detail ? `${line.source.name} · ${line.source.detail}` : undefined}
+                    className={cn(
+                        "mt-px inline-flex h-[18px] w-[60px] shrink-0 select-none items-center justify-center rounded-sm text-label-12",
+                        style.tag,
+                    )}
                 >
-                    {line.source.name}
+                    {style.label}
                 </span>
-            )}
-            {/* Long lines wrap, so the end of an error, which usually says why, is never off-screen. */}
-            <span className="min-w-0 flex-1 whitespace-pre-wrap wrap-anywhere text-foreground">
-                {technical === undefined ? (
-                    <LogMessage message={line.message} />
-                ) : (
-                    <TechnicalDetails>{technical}</TechnicalDetails>
+                {line.source && (
+                    <span
+                        className="shrink-0 select-none whitespace-nowrap text-muted-foreground"
+                        title={line.source.detail ? `${line.source.name} · ${line.source.detail}` : undefined}
+                    >
+                        {line.source.name}
+                    </span>
                 )}
-            </span>
+                {/* Long lines wrap, so the end of an error, which usually says why, is never off-screen. */}
+                <span className="min-w-0 basis-full whitespace-pre-wrap wrap-anywhere text-foreground @md:flex-1">
+                    {technical === undefined ? (
+                        <LogMessage message={line.message} />
+                    ) : (
+                        <TechnicalDetails>{technical}</TechnicalDetails>
+                    )}
+                </span>
+            </div>
         </div>
     );
 });

@@ -1,7 +1,6 @@
-import { memo, useMemo, useRef, useState } from "react";
+import { memo, useMemo, useState } from "react";
 import { Label } from "@/web/components/ui/label";
 import { Switch } from "@/web/components/ui/switch";
-import { useAutoScroll } from "@/web/lib/hooks/use-auto-scroll";
 import {
     connectionLabels,
     friendlyLines,
@@ -12,6 +11,7 @@ import { cn } from "@/web/lib/utils/utils";
 import { CONSOLE_SURFACE_STYLE } from "./console-surface";
 import { CopyButton } from "./copy-button";
 import { LogLines } from "./log-lines";
+import { LogScroller } from "./log-scroller";
 
 /** Its props are all primitives, so a Deployment's ticking clock does not render the whole log again. */
 export default memo(function BuildLogsStreamed({
@@ -24,28 +24,23 @@ export default memo(function BuildLogsStreamed({
     compact?: boolean;
 }) {
     const { log, connection } = useDeploymentLogStream(deploymentId);
-    const logRef = useRef<HTMLDivElement>(null);
     const [technical, setTechnical] = useState(false);
     const parsed = useMemo(() => (log.tail ? [...log.lines, log.tail] : log.lines), [log]);
     const lines = useMemo(() => (technical ? parsed : friendlyLines(parsed)), [parsed, technical]);
 
-    const onScroll = useAutoScroll(logRef, parsed.length > 0 ? parsed : undefined);
-
     return (
         <div className={cn("flex min-h-0 flex-col gap-2", fullHeight && "h-full flex-1")}>
-            <div
-                ref={logRef}
-                onScroll={onScroll}
+            <LogScroller
+                label="Deployment logs"
+                newest={parsed.length > 0 ? parsed : undefined}
                 style={CONSOLE_SURFACE_STYLE}
-                role="log"
-                aria-label="Deployment logs"
                 className={cn(
                     "console-surface min-h-0 overflow-auto rounded-lg border border-border p-3 font-mono text-copy-13 leading-relaxed",
                     fullHeight ? "flex-1" : compact ? "h-[280px]" : "h-[400px]",
                 )}
             >
                 <LogLines lines={lines} placeholder="Waiting for logs…" />
-            </div>
+            </LogScroller>
 
             <LogStreamFooter
                 connection={connection}

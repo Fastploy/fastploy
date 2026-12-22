@@ -5,7 +5,7 @@ import {
     IconPlayerPauseFilled as PauseIcon,
     IconPlayerPlayFilled as PlayIcon,
 } from "@tabler/icons-react";
-import { memo, type ReactNode, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { memo, type ReactNode, useDeferredValue, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { formatNumber } from "@/shared/format/number";
 import { type AppLogLevel, appLogLevels } from "@/shared/utils/app-log.utils";
@@ -22,12 +22,12 @@ import { Label } from "@/web/components/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/web/components/ui/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/web/components/ui/select";
 import { Switch } from "@/web/components/ui/switch";
-import { useAutoScroll } from "@/web/lib/hooks/use-auto-scroll";
 import { type LogSource, type StreamedLogLine, useReplicaLogStream } from "@/web/lib/hooks/use-replica-log-stream";
 import { downloadLogs } from "@/web/lib/utils/log-download";
 import { cn } from "@/web/lib/utils/utils";
 import { CONSOLE_SURFACE_STYLE } from "./console-surface";
 import { LogLines } from "./log-lines";
+import { LogScroller } from "./log-scroller";
 
 const LEVEL_NAMES: Record<AppLogLevel, string> = {
     error: "Error",
@@ -83,9 +83,6 @@ export default memo(function LogsStreamed({
         () => filterLogs(lines, deferredSearch, filters.selectedLevels),
         [lines, deferredSearch, filters.selectedLevels],
     );
-    const consoleRef = useRef<HTMLDivElement>(null);
-    // Keyed on the newest line, not the count: a full buffer keeps its length as lines arrive.
-    const onScroll = useAutoScroll(consoleRef, filteredLogs.at(-1)?.id);
     const exportText = () => textForExport(filteredLogs, showTimestamps);
 
     return (
@@ -123,24 +120,22 @@ export default memo(function LogsStreamed({
                 </div>
             )}
 
-            <div
-                ref={consoleRef}
-                onScroll={onScroll}
+            <LogScroller
+                label="Application logs"
+                // The newest line, not the count: a full buffer keeps its length as lines arrive.
+                newest={filteredLogs.at(-1)?.id}
                 style={CONSOLE_SURFACE_STYLE}
                 className={cn(
                     "console-surface min-h-0 overflow-auto rounded-lg border border-border p-3 font-mono text-copy-13 leading-relaxed",
                     fullHeight ? "flex-1" : "h-[400px]",
                 )}
-                aria-live="polite"
-                aria-label="Application logs"
-                role="log"
             >
                 <LogLines
                     lines={filteredLogs}
                     showTimestamps={showTimestamps}
                     placeholder={stream.isLoading ? "Connecting to log stream…" : "No logs match these filters."}
                 />
-            </div>
+            </LogScroller>
             <LogStreamStatus stream={stream} visibleLines={filteredLogs.length} />
         </div>
     );

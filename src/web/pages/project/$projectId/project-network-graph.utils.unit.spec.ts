@@ -326,7 +326,12 @@ describe("traffic focus", () => {
             { appId: "api", row: 1 },
             { appId: "api", row: 1 },
         ];
-        const edges = trafficEdges(lines, links, "api", routes);
+        const names = new Map(["web", "api", "db", "worker"].map((id) => [id, `my-${id}`]));
+        const edges = trafficEdges(lines, links, "api", routes, names);
+        expect(edges.map(({ ariaLabel }) => ariaLabel).slice(1, 3)).toEqual([
+            "Traffic from the Internet to my-api",
+            "Traffic from my-web to my-api",
+        ]);
         expect(edges.map(({ id, data, className }) => [id, data?.route?.id, className])).toEqual([
             ["INTERNET-web-0", "INTERNET-web-0", "fastploy-edge-public fastploy-edge-dimmed"],
             ["INTERNET-api-1", "INTERNET-api-1", "fastploy-edge-public fastploy-edge-focused"],
@@ -335,6 +340,6 @@ describe("traffic focus", () => {
             ["internal-worker-db", undefined, "fastploy-edge-private fastploy-edge-dimmed"],
         ]);
         // A line from a row waits for its route; the rows' routes come with the Internet card's position.
-        expect(trafficEdges([{ appId: "web", row: 0 }], [], undefined, new Map())).toEqual([]);
+        expect(trafficEdges([{ appId: "web", row: 0 }], [], undefined, new Map(), names)).toEqual([]);
     });
 });
