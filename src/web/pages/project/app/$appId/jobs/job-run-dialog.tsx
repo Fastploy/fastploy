@@ -4,6 +4,7 @@ import type { AppJobRun } from "@/shared/model/app-job.model";
 import { AppLogParser } from "@/shared/utils/app-log.utils";
 import EmptyState from "@/web/components/custom/empty-state";
 import { LogLines } from "@/web/components/custom/log-lines";
+import { LogScroller } from "@/web/components/custom/log-scroller";
 import { Alert, AlertDescription } from "@/web/components/ui/alert";
 import {
     Dialog,
@@ -103,11 +104,15 @@ function Output({ appId, runId, running }: { appId: string; runId: string; runni
     if (isPending) return <EmptyState title={running ? "Starting the run" : "Loading the output"} />;
     const lines = new AppLogParser().push(data ? `${data.output}\n` : "");
     return (
-        <div className="min-h-0 flex-1 overflow-auto rounded-md bg-surface-input p-3">
+        <LogScroller
+            label="Run output"
+            newest={data?.output || undefined}
+            className="min-h-0 flex-1 overflow-auto rounded-md bg-surface-input p-3"
+        >
             <LogLines
                 lines={lines}
                 placeholder={running ? "Output appears here once it starts." : "This run printed nothing."}
             />
-        </div>
+        </LogScroller>
     );
 }

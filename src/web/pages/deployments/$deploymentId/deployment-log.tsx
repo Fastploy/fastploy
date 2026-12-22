@@ -3,10 +3,10 @@ import { type ReactNode, type RefObject, useMemo, useState } from "react";
 import { formatNumber } from "@/shared/format/number";
 import type { ParsedAppLogLine } from "@/shared/utils/app-log.utils";
 import { LogGridLines } from "@/web/components/custom/log-lines";
+import { LogScroller } from "@/web/components/custom/log-scroller";
 import { SearchInput } from "@/web/components/custom/search-input";
 import { Button } from "@/web/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/web/components/ui/tooltip";
-import { useAutoScroll } from "@/web/lib/hooks/use-auto-scroll";
 import { connectionLabels, MAX_BUILD_LOG_LINES } from "@/web/lib/hooks/use-deployment-log-stream";
 import { downloadLogs } from "@/web/lib/utils/log-download";
 import { cn } from "@/web/lib/utils/utils";
@@ -86,7 +86,6 @@ export function DeploymentLog({
     const count = lines.filter((line) => line.message.trim() !== "").length;
     // While it runs, the connection says whether new lines still arrive; a finished log ends its stream on purpose.
     const state = active ? connectionLabels[connection] : undefined;
-    const onScroll = useAutoScroll(logRef, active && shown.length > 0 ? shown : undefined);
     const download = trimmed ? `Download the last ${formatNumber(MAX_BUILD_LOG_LINES)} lines` : "Download full log";
 
     return (
@@ -113,15 +112,15 @@ export function DeploymentLog({
                     </HeadButton>
                 </div>
             </div>
-            <div
-                ref={logRef}
-                onScroll={onScroll}
+            <LogScroller
+                label={title}
+                newest={shown.length > 0 ? shown : undefined}
+                follow={active}
+                logRef={logRef}
                 className={cn("logs", !wrap && "wrap-off")}
-                role="log"
-                aria-label={title}
             >
                 <LogGridLines lines={shown} placeholder={placeholder(search, connection, active)} />
-            </div>
+            </LogScroller>
         </section>
     );
 }
