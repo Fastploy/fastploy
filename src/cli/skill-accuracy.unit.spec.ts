@@ -59,30 +59,39 @@ function optionType(command: Command, name: string) {
     return option?.type ?? GLOBAL_OPTIONS[name];
 }
 
-function problems(invocation: string) {
-    // A quoted value, such as --project "My project", is one word.
-    const written = invocation.match(/"[^"]*"|'[^']*'|\S+/g) ?? [];
-    const words = written.map((word) => word.replace(/^\[|\]$/g, ""));
-    // Placeholders such as `fastploy COMMAND --help`, and `help` itself, which main handles.
-    if (!/^[a-z]/.test(words[0]) || words[0] === "help") return [];
-    const command =
-        COMMANDS.find(({ name }) => name === `${words[0]} ${words[1]}`) ??
-        COMMANDS.find(({ name }) => name === words[0]);
-    // A bare group, such as `fastploy env` commands, names no command and is no mistake.
-    if (!command)
-        return GROUPS.has(words[0]) && words.length === 1
-            ? []
-            : [`fastploy ${words.slice(0, 2).join(" ")} is no command`];
-    // Under `cron`, `deploy` or `changes`, a lowercase word is a subcommand: the docs write a service as SERVICE,
-    // and a usage line as [service].
-    if (command.name === words[0] && GROUPS.has(words[0]) && /^[a-z]/.test(written[1] ?? ""))
-        return [`fastploy ${words[0]} ${words[1]} is no command`];
+/** An invocation's words as written: a quoted value, such as --project "My project", is one word. */
+const wordsOf = (invocation: string) => invocation.match(/"[^"]*"|'[^']*'|\S+/g) ?? [];
+
+const commandOf = ([first, second]: string[]) =>
+    COMMANDS.find(({ name }) => name === `${first} ${second}`) ?? COMMANDS.find(({ name }) => name === first);
+
+/**
+ * Whether it names a subcommand its group lacks. Under `cron`, `deploy` or `changes`, a lowercase word is a
+ * subcommand: the docs write a service as SERVICE, and a usage line as [service].
+ */
+const lacksSubcommand = (command: Command, [group, word = ""]: string[]) =>
+    command.name === group && GROUPS.has(group) && /^[a-z]/.test(word);
+
+function argumentProblems(command: Command, words: string[], invocation: string) {
     const { unknown, positionals } = argumentsOf(command, words.slice(command.name.split(" ").length));
     const tooMany = positionals > positionalLimit(command);
     return [
         ...unknown.map((name) => `fastploy ${command.name} has no --${name}`),
         ...(tooMany ? [`fastploy ${command.name} takes no ${positionals} arguments: fastploy ${invocation}`] : []),
     ];
+}
+
+function problems(invocation: string) {
+    const written = wordsOf(invocation);
+    const words = written.map((word) => word.replace(/^\[|\]$/g, ""));
+    // Placeholders such as `fastploy COMMAND --help`, and `help` itself, which main handles.
+    if (!/^[a-z]/.test(words[0]) || words[0] === "help") return [];
+    const command = commandOf(words);
+    const refused = [`fastploy ${words.slice(0, 2).join(" ")} is no command`];
+    // A bare group, such as `fastploy env` commands, names no command and is no mistake.
+    if (!command) return GROUPS.has(words[0]) && words.length === 1 ? [] : refused;
+    if (lacksSubcommand(command, written)) return refused;
+    return argumentProblems(command, words, invocation);
 }
 
 /** The words after the command: unknown options, and how many positionals, past each string option's value. */
