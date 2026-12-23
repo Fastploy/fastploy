@@ -13,6 +13,7 @@ import { CatchUtils } from "@/shared/utils/catch.utils";
 import { PAGE_SCROLL_ID } from "./components/custom/page-viewport";
 import { createDashboardClients, type DashboardClients } from "./lib/api/dashboard-clients";
 import { type PageRead, read, readPages, readQuery, startPageData } from "./lib/api/page-data";
+import { SignInForm } from "./lib/api/sign-in-dialog";
 import { LOAD_MORE_STEP } from "./lib/utils/list-limit.utils";
 import { docsMarkdownQuery } from "./pages/docs/docs-pages";
 import PageError from "./pages/error";
@@ -451,10 +452,11 @@ const whenIdle = (work: () => void) =>
 /**
  * Once the first page shows, the sidebar's other pages and a Project's canvas load their code, one at a time while
  * the browser is idle. A switch to one then waits only for its first reads, at most `page-data.ts`'s wait, rather than
- * for its code's chunks over a slow connection, while the page left behind stays on screen.
+ * for its code's chunks over a slow connection, while the page left behind stays on screen. The sign-in prompt's form
+ * comes last, ready for a session that ends.
  */
 function warmFramePages() {
-    const pending = [...framePageCode, canvasCode];
+    const pending = [...framePageCode, canvasCode, () => SignInForm.preload?.()];
     const next = () => {
         const code = pending.shift();
         if (!code) return;
