@@ -8,6 +8,11 @@ import proxyConfigService from "./proxy-config.service";
 /** How long a rollout waits for every entrance to apply the new endpoints before it goes on without the late ones. */
 const ACK_BOUND_MS = 10_000;
 const POLL_MS = 200;
+/**
+ * Every other second the documents are made again: one that changed since the wait began, or went back to what an
+ * entrance runs, is then recognised even while no entrance applies anything.
+ */
+const POLLS_PER_DOCUMENT = 10;
 
 const ENTRANCE = {
     id: true,
@@ -23,11 +28,50 @@ const ENTRANCE = {
 } satisfies Prisma.ComputeNodeSelect;
 type Entrance = Prisma.ComputeNodeGetPayload<{ select: typeof ENTRANCE }>;
 
-/** An applied revision among them carries the change. */
-type Seen = { proxy: Map<string, Set<string>>; net: Set<string> };
+/** Each revision desired since the change; an applied one among them carries it. */
+class Desired {
+    private readonly net = new Set<string>();
+    private readonly proxy = new Map<string, Set<string>>();
 
-const remember = (seen: Map<string, Set<string>>, id: string, revision: string) =>
-    seen.set(id, (seen.get(id) ?? new Set()).add(revision));
+    /** What each entrance had applied when the documents were last made. */
+    private readonly known = new Set<string>();
+
+    async refresh(computeId: string, entrances: Entrance[]) {
+        await Promise.all([
+            entrances.some(({ capabilities }) => capabilities.includes("net")) ? this.addNet(computeId) : undefined,
+            ...entrances
+                .filter(({ capabilities }) => capabilities.includes("proxy"))
+                .map((entrance) => this.addProxy(entrance)),
+        ]);
+        for (const entrance of entrances) for (const applied of this.behind(entrance)) this.known.add(applied);
+    }
+
+    private async addNet(computeId: string) {
+        this.net.add((await netConfigService.desiredFor(computeId)).revision);
+    }
+
+    /** An entrance without a proxy document, for want of a sealing key, has none to apply. */
+    private async addProxy(entrance: Entrance) {
+        const desired = await proxyConfigService.desiredFor(entrance);
+        if (desired) this.proxy.set(entrance.id, (this.proxy.get(entrance.id) ?? new Set()).add(desired.revision));
+        else this.proxy.delete(entrance.id);
+    }
+
+    /** What the entrance applied without the change; empty once it has the change in both documents. */
+    behind({ id, capabilities, proxyAppliedRevision, netAppliedRevision }: Entrance): string[] {
+        const proxy = this.proxy.get(id);
+        const behind = [];
+        if (proxy && !proxy.has(proxyAppliedRevision ?? "")) behind.push(`${id} proxy ${proxyAppliedRevision}`);
+        if (capabilities.includes("net") && !this.net.has(netAppliedRevision ?? ""))
+            behind.push(`${id} net ${netAppliedRevision}`);
+        return behind;
+    }
+
+    /** One applied a revision not desired when the documents were last made: they changed meanwhile. */
+    outdated(entrances: Entrance[]): boolean {
+        return entrances.flatMap((entrance) => this.behind(entrance)).some((applied) => !this.known.has(applied));
+    }
+}
 
 /**
  * Only ACTIVE Servers count: one OFFLINE or declared lost is out of the Compute's DNS. A late entrance keeps routing to
@@ -41,11 +85,12 @@ class EndpointsPort {
     /** Answers the names of those that did not apply in time. */
     async changed(computeId: string): Promise<string[]> {
         const deadline = Date.now() + this.boundMs;
-        const seen: Seen = { proxy: new Map(), net: new Set() };
+        const desired = new Desired();
         let waiting = await this.entrances({ computeId, status: "ACTIVE", lostAt: null });
         for (const { id } of waiting) signalNodeWork(id);
-        for (;;) {
-            waiting = await this.unapplied(computeId, waiting, seen);
+        for (let poll = 0; ; poll++) {
+            if (poll % POLLS_PER_DOCUMENT === 0 || desired.outdated(waiting)) await desired.refresh(computeId, waiting);
+            waiting = waiting.filter((entrance) => desired.behind(entrance).length > 0);
             if (waiting.length === 0 || Date.now() >= deadline) return waiting.map(({ name }) => name).sort();
             await delay(POLL_MS);
             waiting = await this.entrances({ id: { in: waiting.map(({ id }) => id) }, status: "ACTIVE", lostAt: null });
@@ -55,26 +100,6 @@ class EndpointsPort {
     private async entrances(where: Prisma.ComputeNodeWhereInput): Promise<Entrance[]> {
         const servers = await dataAccess.client.computeNode.findMany({ where, select: ENTRANCE });
         return servers.filter(({ capabilities }) => capabilities.includes("proxy") || capabilities.includes("net"));
-    }
-
-    private async unapplied(computeId: string, servers: Entrance[], seen: Seen) {
-        if (servers.some(({ capabilities }) => capabilities.includes("net")))
-            seen.net.add((await netConfigService.desiredFor(computeId)).revision);
-        const late: Entrance[] = [];
-        for (const server of servers) {
-            if (await this.proxyLate(server, seen)) late.push(server);
-            else if (server.capabilities.includes("net") && !seen.net.has(server.netAppliedRevision ?? ""))
-                late.push(server);
-        }
-        return late;
-    }
-
-    private async proxyLate(server: Entrance, seen: Seen) {
-        if (!server.capabilities.includes("proxy")) return false;
-        const desired = await proxyConfigService.desiredFor(server);
-        if (!desired) return false;
-        remember(seen.proxy, server.id, desired.revision);
-        return !seen.proxy.get(server.id)?.has(server.proxyAppliedRevision ?? "");
     }
 }
 
