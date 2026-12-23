@@ -8,9 +8,9 @@ import {
 } from "@tanstack/react-query";
 import { useContext } from "react";
 import { toast } from "sonner";
-import type { ApiClient, InputOf, OutputOf } from "@/shared/api/client";
+import type { InputOf, OutputOf } from "@/shared/api/client";
 import type { Contract, SentInput } from "@/shared/api/contract";
-import { type KeyPrefix, keys } from "@/shared/api/keys";
+import type { KeyPrefix } from "@/shared/api/keys";
 import { ApiProblem } from "@/shared/api/problem";
 import { useAnnounce } from "@/web/lib/accessibility/live-announcer";
 import { useApiContext } from "./api-provider";

@@ -1,5 +1,6 @@
-import type { InputOf } from "@/shared/api/client";
-import type { Contract } from "@/shared/api/contract";
+import type { InputOf, OutputOf } from "@/shared/api/client";
+import type { Contract, SentInput } from "@/shared/api/contract";
+import { keys } from "@/shared/api/keys";
 import { apiPages, apiQuery, type PagedContract } from "./api-queries";
 import type { DashboardClients } from "./dashboard-clients";
 
@@ -21,6 +22,19 @@ export function read<C extends Contract>(contract: C, input: InputOf<C> = {} as 
         const options = apiQuery(client, contract, input);
         if (queryClient.getQueryData(options.queryKey) !== undefined) return Promise.resolve();
         return queryClient.query(options);
+    };
+}
+
+/** A read, then the one its answer names, such as a Deployment and then its App. */
+export function readThen<C extends Contract>(
+    contract: C,
+    input: InputOf<C>,
+    next: (answer: OutputOf<C>) => PageRead,
+): PageRead {
+    return async (clients) => {
+        await read(contract, input)(clients);
+        const answer = clients.queryClient.getQueryData<OutputOf<C>>(keys.of(contract, input as SentInput));
+        if (answer !== undefined) await next(answer)(clients);
     };
 }
 

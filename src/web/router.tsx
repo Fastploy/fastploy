@@ -12,7 +12,7 @@ import { appContracts as api } from "@/shared/contracts/app";
 import { CatchUtils } from "@/shared/utils/catch.utils";
 import { PAGE_SCROLL_ID } from "./components/custom/page-viewport";
 import { createDashboardClients, type DashboardClients } from "./lib/api/dashboard-clients";
-import { type PageRead, read, readPages, readQuery, startPageData } from "./lib/api/page-data";
+import { type PageRead, read, readPages, readQuery, readThen, startPageData } from "./lib/api/page-data";
 import { SignInForm } from "./lib/api/sign-in-dialog";
 import { LOAD_MORE_STEP } from "./lib/utils/list-limit.utils";
 import { docsMarkdownQuery } from "./pages/docs/docs-pages";
@@ -257,7 +257,9 @@ const routeTree = rootRoute.addChildren([
         root,
         "deployments/$deploymentId",
         () => import("./pages/deployments/$deploymentId/page"),
-        ({ params }) => [read(api.getDeployment, { params })],
+        ({ params }) => [
+            readThen(api.getDeployment, { params }, ({ app }) => read(api.getApp, { params: { appId: app.id } })),
+        ],
         { fullPanel: true },
     ),
     pageRoute(root, "dev/gallery", () => import("./pages/dev/gallery/page")),

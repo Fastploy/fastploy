@@ -329,3 +329,25 @@ it("says when there is no such Deployment", async () => {
     });
     expect(await screen.findByText("Deployment not found.")).toBeTruthy();
 });
+
+it("reads its App again when that read failed", async () => {
+    renderPage(deployment());
+    cleanup();
+    const answers = api;
+    const routing = createTestRouter();
+    answers.answer(appContracts.getApp, new ApiProblem(409, { title: "The App couldn't be read" }));
+    answers.queryClient.clear();
+    render(<DeploymentPage deploymentId={ids.this} />, {
+        wrapper: ({ children }) => (
+            <routing.wrapper>
+                <answers.wrapper>{children}</answers.wrapper>
+            </routing.wrapper>
+        ),
+    });
+    expect(await screen.findByText("The App couldn't be read")).toBeTruthy();
+    const reads = answers.calls.filter(({ contract }) => contract === appContracts.getApp).length;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() =>
+        expect(answers.calls.filter(({ contract }) => contract === appContracts.getApp)).toHaveLength(reads + 1),
+    );
+});

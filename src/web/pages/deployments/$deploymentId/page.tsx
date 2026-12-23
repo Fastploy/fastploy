@@ -17,7 +17,6 @@ import {
 import { type ReactNode, type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type { OutputOf } from "@/shared/api/client";
-import { ApiProblem } from "@/shared/api/problem";
 import { appContracts } from "@/shared/contracts/app";
 import { dateParts, formatDuration } from "@/shared/format/date";
 import type { AppExtendedModel } from "@/shared/model/app-extended.model";
@@ -45,7 +44,7 @@ import { Loader } from "@/web/components/ui/loader";
 import { Skeleton } from "@/web/components/ui/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/web/components/ui/tooltip";
 import { useAnnounce } from "@/web/lib/accessibility/live-announcer";
-import { presentFailure, presentProblem } from "@/web/lib/api/problem-ui";
+import { presentFailure } from "@/web/lib/api/problem-ui";
 import { useApiQuery } from "@/web/lib/api/use-api";
 import { useDateFormat } from "@/web/lib/hooks/use-date-format";
 import { friendlyLines, useDeploymentLogStream } from "@/web/lib/hooks/use-deployment-log-stream";
@@ -98,25 +97,23 @@ const shortId = (deployment: Other) =>
 
 /**
  * One Deployment on its own page: the change it shipped as the title, where it is between Queued and Live, its whole
- * log, and what it runs and replaced. It reads again whenever its App changes, so its steps follow the rollout.
+ * log, and what it runs and replaced. A link to it reads both the Deployment and its App ahead (router.tsx). It reads again whenever its App changes, so its steps follow the rollout.
  */
 export default function DeploymentPage({ deploymentId }: { deploymentId: string }) {
     const page = useApiQuery(appContracts.getDeployment, { params: { deploymentId } });
     const appId = page.data?.app.id;
     const app = useApiQuery(appContracts.getApp, { params: { appId: appId ?? "" } }, { enabled: Boolean(appId) });
-    const error = page.error ?? app.error;
+    // Both reads are needed, so either one that failed is what trying again reads.
+    const failed = [page, app].find(({ isLoadingError }) => isLoadingError);
     return (
         <div className="page deployment">
             {!page.data || !app.data ? (
                 <>
                     <BreadcrumbSetter items={CRUMBS} />
-                    {error ? (
+                    {failed ? (
                         <ErrorBlock
-                            presentation={
-                                error instanceof ApiProblem
-                                    ? presentProblem(error, { thing: "Deployment" })
-                                    : presentFailure(error)
-                            }
+                            presentation={presentFailure(failed.error, { thing: "Deployment" })}
+                            onRetry={failed.refetch}
                         />
                     ) : (
                         <LoadingPage />
