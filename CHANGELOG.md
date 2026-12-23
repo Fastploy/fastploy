@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.93.0](https://github.com/Fastploy/fastploy/compare/v0.92.1...v0.93.0) (2026-12-23)
+
+### Features
+
+* make the dashboard and control plane faster, and match the docs to the code ([#199](https://github.com/Fastploy/fastploy/issues/199)) ([7a05368](https://github.com/Fastploy/fastploy/commit/7a053688ea707af1c241b8bbffa20f32aa86ce74))
+
 ## [0.92.1](https://github.com/Fastploy/fastploy/compare/v0.92.0...v0.92.1) (2026-12-22)
 
 ### Bug Fixes
