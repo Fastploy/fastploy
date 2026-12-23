@@ -58,8 +58,3 @@ export function runDuration(run: Pick<AppJobRun, "startedAt" | "finishedAt">, no
     const end = run.finishedAt ? new Date(run.finishedAt).getTime() : now;
     return formatDuration((end - new Date(run.startedAt).getTime()) / 1000);
 }
-
-/** Keep asking while a run goes on, or until a run someone just started shows up. */
-export function needsRefresh(runs: AppJobRun[], watching?: string) {
-    return runs.some(({ status }) => status === "RUNNING") || (!!watching && !runs.some(({ id }) => id === watching));
-}

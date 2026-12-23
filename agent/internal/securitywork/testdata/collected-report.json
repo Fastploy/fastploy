@@ -44,7 +44,7 @@
         { "protocol": "udp", "address": "127.0.0.53", "port": 53, "processes": ["systemd-resolve"], "scope": "local" }
     ],
     "firewall": {
-        "nftablesTables": ["inet fastploy", "inet fastploy_access"],
+        "nftablesTables": ["inet fastploy"],
         "ufwActive": false,
         "filtering": true,
         "blockedDrops": { "DE": 12, "addresses": 3 }

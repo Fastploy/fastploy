@@ -1,6 +1,7 @@
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { createTestApp } from "@/__tests__/app-test.utils";
-import type { PendingAppChange } from "@/shared/contracts/app/projects";
+import { createTestRouter } from "@/__tests__/router-test.utils";
+import type { PendingAppChange, ProjectStackSummary } from "@/shared/contracts/app/projects";
 import type { AppExtendedModel } from "@/shared/model/app-extended.model";
 import { useAppStatus } from "@/web/lib/states/zustand.states";
 import { MobileAppList, SelectionDock } from "./mobile-app-list";
@@ -55,12 +56,30 @@ vi.mock("@/web/components/custom/app-status-indicator", () => ({ default: () => 
 const api = createTestApp({ id: "api", name: "API" });
 const web = createTestApp({ id: "web", name: "Web" });
 
+const draft = (status: string) => ({ status, updatedAt: new Date("2026-12-01T00:00:00Z") });
+const stack = (overrides: Partial<ProjectStackSummary> = {}): ProjectStackSummary => ({
+    id: "stack-1",
+    name: "shop",
+    projectId: "project-1",
+    environmentId: "demo-environment",
+    sourceType: "GIT",
+    configurationMode: "FILE",
+    lifecycleStatus: "IDLE",
+    lifecycleError: null,
+    drafts: [],
+    deployments: [],
+    members: [],
+    ...overrides,
+});
+
 function List({
     apps,
+    stacks = [],
     pendingChanges = [],
     onSelectApp = vi.fn(),
 }: {
     apps: AppExtendedModel[];
+    stacks?: ProjectStackSummary[];
     pendingChanges?: PendingAppChange[];
     onSelectApp?: (id: string) => void;
 }) {
@@ -74,7 +93,7 @@ function List({
             )}
             <MobileAppList
                 apps={apps}
-                stacks={[]}
+                stacks={stacks}
                 pendingChanges={pendingChanges}
                 projectId="project-1"
                 environmentId="demo-environment"
@@ -121,6 +140,16 @@ describe("MobileAppList", () => {
         expect(onSelectApp).toHaveBeenCalledTimes(1);
         expect(card("Gone").tagName).toBe("DIV");
         expect(screen.getByText("Deleting…")).toBeTruthy();
+    });
+
+    it.each([
+        ["what it is going through", "Deleting", { lifecycleStatus: "DELETING", deployments: [{ status: "ERROR" }] }],
+        ["how its last deploy went", "Failed", { deployments: [{ status: "ERROR" }], drafts: [draft("READY")] }],
+        ["how its draft stands before the first deploy", "Ready", { drafts: [draft("READY")] }],
+        ["that it is a draft before Fastploy has read it", "Draft", {}],
+    ])("says of a Stack %s", (_what, label, overrides) => {
+        render(<List apps={[]} stacks={[stack(overrides)]} />, { wrapper: createTestRouter().wrapper });
+        expect(within(card("shop")).getByText(label)).toBeTruthy();
     });
 
     it("says why a deletion failed", () => {

@@ -343,7 +343,11 @@ export function trafficPath(appId: string, links: TrafficLink[], reachedFromInte
     return path;
 }
 
-export type TrafficEdgeData = { route?: Route };
+export type TrafficEdgeData = {
+    route?: Route;
+    /** With an App open: whether the line is one of its own. */
+    onPath?: boolean;
+};
 /** One line the Internet card sends: from a domain row, the `row`-th, to the App it reaches. */
 export type InternetLine = { appId: string; row: number };
 
@@ -421,7 +425,7 @@ export function trafficEdges(
                 kind === "public"
                     ? `Traffic from the Internet to ${names.get(target)}`
                     : `Traffic from ${names.get(source)} to ${names.get(target)}`,
-            data: { route: routes.get(id) },
+            data: { route: routes.get(id), onPath: selectedAppId ? onPath : undefined },
             className: `fastploy-edge-${kind}${focus}`,
         };
     };

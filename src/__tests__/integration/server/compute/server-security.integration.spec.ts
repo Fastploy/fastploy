@@ -35,10 +35,9 @@ describe("Server security with PostgreSQL", () => {
                 id: nodeId,
                 computeId: compute.id,
                 name: "test-bed-1",
-                privateIp: "10.206.140.1",
+                identityPublicKey: `ed25519:${crypto.randomUUID()}`,
                 observedPublicIpv4: "127.0.0.1",
-                networkInterface: "wg0",
-                agentCredentialHash: crypto.randomUUID(),
+                sealingPublicKey: "age1test",
                 status: "ACTIVE",
                 agentVersion: "0.3.0",
             },
@@ -126,7 +125,7 @@ describe("Server security with PostgreSQL", () => {
 
         const desired = await desiredFor(nodeId);
 
-        expect(desired).toMatchObject({ lockdown: "STANDARD", trustedInterfaces: ["wg0"] });
+        expect(desired).toMatchObject({ lockdown: "STANDARD", trustedInterfaces: [] });
         expect(desired.rules.some(({ portStart }) => portStart === 22)).toBe(false);
         expect(await dataAccess.client.computeFirewallRule.count({ where: { computeId: compute.id } })).toBe(0);
     });

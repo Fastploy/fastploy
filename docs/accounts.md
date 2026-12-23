@@ -81,7 +81,7 @@ the control plane and a client cannot; elsewhere also `x-real-ip` from a local p
 | `/change-email` | 3 per minute |
 | Anything else | 100 per minute |
 
-Registration uses its own limit of 10 per minute. Both keep their counters in the memory of each Fastploy process: a restart resets them, and running several processes multiplies the effective limit. The limits are per address, so they do not stop many addresses from sending reset emails to one inbox; each email only offers a link, and the password stays unchanged until the inbox owner uses it.
+Better Auth keeps these counters in the memory of each Fastploy process: a restart resets them, and running several processes multiplies the effective limit. Registration has its own limit of 5 per minute, counted in PostgreSQL, so every process shares it. The limits are per address, so they do not stop many addresses from sending reset emails to one inbox; each email only offers a link, and the password stays unchanged until the inbox owner uses it.
 
 ## Response headers
 

@@ -13,7 +13,7 @@ afterEach(cleanup);
 
 function renderView(url: string) {
     const api = createTestApi();
-    api.answer(appContracts.listProjects, { projects: [], computes: [] });
+    api.answer(appContracts.listProjectNames, { projects: [], computes: [] });
     const routing = createTestRouter(url);
     const preload = vi.spyOn(routing.router, "preloadRoute").mockResolvedValue(undefined);
     const wrapper = ({ children }: { children: ReactNode }) => (

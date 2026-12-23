@@ -127,11 +127,7 @@ func New(config Config) (*Server, error) {
 		opening:        make(chan struct{}, config.MaxOpening),
 	}
 	server.webProxy = httputil.NewSingleHostReverseProxy(appURL)
-	server.webProxy.ModifyResponse = func(response *http.Response) error {
-		// React hydration requires the origin HTML to reach the browser unchanged.
-		response.Header.Add("Cache-Control", "no-transform")
-		return nil
-	}
+	server.webProxy.ModifyResponse = keepPagesUnchanged
 	originalDirector := server.webProxy.Director
 	server.webProxy.Director = func(request *http.Request) {
 		originalDirector(request)
@@ -141,6 +137,15 @@ func New(config Config) (*Server, error) {
 		http.Error(response, "Fastploy application is unavailable.", http.StatusBadGateway)
 	}
 	return server, nil
+}
+
+// keepPagesUnchanged keeps Cloudflare from rewriting a page, such as an email address on it. Only pages: Cloudflare
+// compresses nothing that says no-transform, and the dashboard's scripts and styles are over a megabyte without it.
+func keepPagesUnchanged(response *http.Response) error {
+	if strings.HasPrefix(response.Header.Get("Content-Type"), "text/html") {
+		response.Header.Add("Cache-Control", "no-transform")
+	}
+	return nil
 }
 
 func (s *Server) PublicHandler() http.Handler {

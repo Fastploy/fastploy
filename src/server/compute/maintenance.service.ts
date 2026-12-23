@@ -24,7 +24,7 @@ const MAX_RUNS = 4;
 const RUNS_SHOWN = 20;
 const ACTIVE_STEP_STATES = ["PENDING", "DRAINING", "UPDATING"] as const;
 const FAILED_WORK = ["FAILED", "ROLLED_BACK"];
-const MAINTAINED_SERVERS = { status: "ACTIVE", generation: 2 } satisfies Prisma.ComputeNodeWhereInput;
+const MAINTAINED_SERVERS = { status: "ACTIVE" } satisfies Prisma.ComputeNodeWhereInput;
 
 const stepSelect = {
     id: true,
@@ -104,7 +104,6 @@ class MaintenanceService {
         const computes = await dataAccess.client.compute.findMany({
             where: {
                 status: "READY",
-                generation: 2,
                 maintenanceRuns: { none: { bundleVersion: target.bundleVersion } },
             },
             select: {

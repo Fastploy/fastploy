@@ -210,17 +210,15 @@ async function listProjectCards(session: UserSession, projects: ProjectExtendedM
 
 async function readCanvas(session: UserSession, project: { id: string; name: string }, environmentId?: string) {
     const { organizationId } = session;
-    const [apps, environments, computes, githubInstallations] = await Promise.all([
-        appService.getAllAppsByProjectID(project.id),
-        environmentService.getAllForProject(organizationId, project.id),
+    const [environments, computes, githubInstallations] = await Promise.all([
+        environmentService.getAllForProjectWithAppCounts(organizationId, project.id),
         computeService.getAllForOrganization(organizationId),
         githubAppService.getInstallations(organizationId),
     ]);
     const selected = environments.find(({ id }) => id === environmentId) ?? openingEnvironment(environments);
+    const apps = selected ? await appService.getAllAppsByProjectID(project.id, selected.id) : [];
     const readable = apps
-        .filter(
-            (app) => app.environmentId === selected?.id && UserGroupUtils.sessionHasReadAccessForApp(session, app.id),
-        )
+        .filter((app) => UserGroupUtils.sessionHasReadAccessForApp(session, app.id))
         .map((app) => appForViewer(session, app));
     const ids = readable.map(({ id }) => id);
     const writable = ids.filter((id) => UserGroupUtils.sessionHasWriteAccessForApp(session, id));
@@ -237,10 +235,7 @@ async function readCanvas(session: UserSession, project: { id: string; name: str
         : [[], null, [], new Map<string, AppConnection[]>(), [], []];
     return {
         environmentId: selected?.id ?? null,
-        environments: environments.map((environment) => ({
-            ...environment,
-            appCount: apps.filter((app) => app.environmentId === environment.id).length,
-        })),
+        environments,
         apps: readable,
         connections: between(new Set(ids), selected ? connections.get(selected.id) : undefined),
         stacks,
@@ -260,6 +255,13 @@ export const projectsRoutes = [
             computeService.getAllForOrganization(session.organizationId),
         ]);
         return { projects: await listProjectCards(session, projects), computes: computes.map(toComputeOption) };
+    }),
+    bind(projectsContracts.listProjectNames, async ({ identity: { session } }) => {
+        const [projects, computes] = await Promise.all([
+            projectService.getReadable(session),
+            computeService.getAllForOrganization(session.organizationId),
+        ]);
+        return { projects, computes: computes.map(toComputeOption) };
     }),
     bind(projectsContracts.getProjectCanvas, async ({ identity: { session }, resolved: { project }, query }) => ({
         project: { id: project.id, name: project.name, deletionRequested: project.deletionRequestedAt !== null },

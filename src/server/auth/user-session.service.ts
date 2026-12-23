@@ -1,6 +1,6 @@
-import type { Member } from "@prisma/client";
+import type { Prisma } from "@prisma/client";
 import type { AuthenticatedIdentity } from "@/shared/model/platform-session.model";
-import type { UserGroupExtended, UserSession } from "@/shared/model/sim-session.model";
+import type { UserSession } from "@/shared/model/sim-session.model";
 import dataAccess from "../adapters/db.client";
 import { noteLogContext } from "../utils/log-context.utils";
 import { auth } from "./better-auth";
@@ -11,6 +11,14 @@ import userGroupService from "./user-group.service";
  * need no query of their own.
  */
 type AuthSession = NonNullable<Awaited<ReturnType<typeof auth.api.getSession>>>;
+
+type Membership = NonNullable<Awaited<ReturnType<typeof userGroupService.getMembership>>>;
+
+/** Neither a suspended Organization nor a banned person gives a session anything. */
+const ACTIVE_MEMBER = {
+    organization: { platformStatus: "ACTIVE" },
+    user: { banned: false },
+} satisfies Prisma.MemberWhereInput;
 
 type SessionOptions = { recheck?: boolean };
 
@@ -86,42 +94,28 @@ class UserSessionService {
         if (!session || session.user.banned) return null;
         const organizationId = session.session.activeOrganizationId;
         if (organizationId) {
-            // The role does not depend on the membership, so both load at once.
-            const [member, userGroup] = await Promise.all([
-                dataAccess.client.member.findFirst({
-                    where: {
-                        organizationId,
-                        userId: session.user.id,
-                        organization: { platformStatus: "ACTIVE" },
-                        user: { banned: false },
-                    },
-                }),
-                userGroupService.getRoleByUserMail(session.user.email, organizationId),
-            ]);
-            if (member) return toUserSession(session, member, userGroup);
+            const member = await userGroupService.getMembership({
+                organizationId,
+                userId: session.user.id,
+                ...ACTIVE_MEMBER,
+            });
+            if (member) return toUserSession(session, member);
         }
         if (recheck) return null;
         const member = await switchToOldestMembership(session);
-        if (!member) return null;
-        const userGroup = await userGroupService.getRoleByUserMail(session.user.email, member.organizationId);
-        return toUserSession(session, member, userGroup);
+        return member && toUserSession(session, member);
     }
 
     async inOrganization(session: UserSession, organizationId: string): Promise<UserSession | null> {
         if (session.organizationId === organizationId) return session;
-        const [member, userGroup] = await Promise.all([
-            dataAccess.client.member.findFirst({
-                where: {
-                    organizationId,
-                    userId: session.userId,
-                    organization: { platformStatus: "ACTIVE" },
-                    user: { banned: false },
-                },
-            }),
-            userGroupService.getRoleByUserMail(session.email, organizationId),
-        ]);
+        const member = await userGroupService.getMembership({
+            organizationId,
+            userId: session.userId,
+            ...ACTIVE_MEMBER,
+        });
         if (!member) return null;
-        return { ...session, organizationId, organizationRole: member.role, userGroup: userGroup ?? undefined };
+        const { role: organizationRole, userGroup } = member;
+        return { ...session, organizationId, organizationRole, userGroup: userGroup ?? undefined };
     }
 }
 
@@ -129,11 +123,8 @@ class UserSessionService {
  * Only while the session still names what this read saw: a switch that landed meanwhile must not be overwritten.
  */
 async function switchToOldestMembership(session: AuthSession) {
-    const active = { organization: { platformStatus: "ACTIVE" as const }, user: { banned: false } };
-    const member = await dataAccess.client.member.findFirst({
-        where: { userId: session.user.id, ...active },
-        orderBy: { createdAt: "asc" },
-    });
+    const own = { userId: session.user.id, ...ACTIVE_MEMBER };
+    const member = await userGroupService.getMembership(own, { createdAt: "asc" });
     if (!member) return null;
     const { count } = await dataAccess.client.session.updateMany({
         where: { token: session.session.token, activeOrganizationId: session.session.activeOrganizationId ?? null },
@@ -145,17 +136,14 @@ async function switchToOldestMembership(session: AuthSession) {
         select: { activeOrganizationId: true },
     });
     if (!current?.activeOrganizationId) return member;
-    const switched = await dataAccess.client.member.findFirst({
-        where: { organizationId: current.activeOrganizationId, userId: session.user.id, ...active },
-    });
-    return switched ?? member;
+    return (await userGroupService.getMembership({ organizationId: current.activeOrganizationId, ...own })) ?? member;
 }
 
 function platformRoleOf(session: AuthSession) {
     return session.user.role ?? "user";
 }
 
-function toUserSession(session: AuthSession, member: Member, userGroup: UserGroupExtended | null): UserSession {
+function toUserSession(session: AuthSession, member: Membership): UserSession {
     const role = platformRoleOf(session);
     noteLogContext({ organizationId: member.organizationId });
     return {
@@ -164,7 +152,7 @@ function toUserSession(session: AuthSession, member: Member, userGroup: UserGrou
         organizationId: member.organizationId,
         organizationRole: member.role,
         platformRole: role === "user" ? undefined : role,
-        userGroup: userGroup ?? undefined,
+        userGroup: member.userGroup ?? undefined,
     };
 }
 

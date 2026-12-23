@@ -26,7 +26,6 @@ describe("ComputeService authoritative reads", () => {
         expect(findMany).toHaveBeenCalledTimes(2);
         expect(findMany).toHaveBeenCalledWith({
             where: { organizationId: "organization-1" },
-            omit: { agentCredentialHash: true },
             orderBy: { createdAt: "asc" },
         });
     });

@@ -3397,29 +3397,6 @@ paths:
                             status:
                               default: CONNECTING
                               type: string
-                            privateNetworkCidr:
-                              type:
-                                - string
-                                - "null"
-                            agentVersion:
-                              type:
-                                - string
-                                - "null"
-                            agentEnrolledAt:
-                              anyOf:
-                                - type: string
-                                  format: date-time
-                                - type: "null"
-                            agentLastSeenAt:
-                              anyOf:
-                                - type: string
-                                  format: date-time
-                                - type: "null"
-                            agentRevokedAt:
-                              anyOf:
-                                - type: string
-                                  format: date-time
-                                - type: "null"
                             registryHost:
                               type:
                                 - string
@@ -4835,29 +4812,6 @@ paths:
                           status:
                             default: CONNECTING
                             type: string
-                          privateNetworkCidr:
-                            type:
-                              - string
-                              - "null"
-                          agentVersion:
-                            type:
-                              - string
-                              - "null"
-                          agentEnrolledAt:
-                            anyOf:
-                              - type: string
-                                format: date-time
-                              - type: "null"
-                          agentLastSeenAt:
-                            anyOf:
-                              - type: string
-                                format: date-time
-                              - type: "null"
-                          agentRevokedAt:
-                            anyOf:
-                              - type: string
-                                format: date-time
-                              - type: "null"
                           registryHost:
                             type:
                               - string
@@ -5836,29 +5790,6 @@ paths:
                           status:
                             default: CONNECTING
                             type: string
-                          privateNetworkCidr:
-                            type:
-                              - string
-                              - "null"
-                          agentVersion:
-                            type:
-                              - string
-                              - "null"
-                          agentEnrolledAt:
-                            anyOf:
-                              - type: string
-                                format: date-time
-                              - type: "null"
-                          agentLastSeenAt:
-                            anyOf:
-                              - type: string
-                                format: date-time
-                              - type: "null"
-                          agentRevokedAt:
-                            anyOf:
-                              - type: string
-                                format: date-time
-                              - type: "null"
                           registryHost:
                             type:
                               - string

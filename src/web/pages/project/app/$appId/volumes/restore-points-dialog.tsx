@@ -96,7 +96,11 @@ function RestorePointList({
     volume: Pick<AppVolume, "id" | "containerMountPath">;
     readonly: boolean;
 }) {
-    const { data: points, error } = useApiQuery(
+    const {
+        data: points,
+        error,
+        refetch,
+    } = useApiQuery(
         appContracts.listRestorePoints,
         { params: { volumeId: volume.id } },
         {
@@ -105,7 +109,7 @@ function RestorePointList({
                 state.data?.some((point) => point.state === "PENDING") ? SAVING_REFRESH_MS : false,
         },
     );
-    if (error) return <ErrorBlock presentation={presentFailure(error)} className="m-6" />;
+    if (error && !points) return <ErrorBlock presentation={presentFailure(error)} onRetry={refetch} className="m-6" />;
     if (!points) return <SkeletonRows className="m-6" label="Loading restore points" />;
     if (points.length === 0)
         return <EmptyState size="sm" icon={HistoryIcon} title="No restore points yet" className="m-6" />;

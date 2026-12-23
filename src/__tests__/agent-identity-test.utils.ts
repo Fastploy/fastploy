@@ -1,6 +1,5 @@
 import { createHash, createHmac, generateKeyPairSync, randomBytes, sign } from "node:crypto";
 import { protocolV1Fixture } from "@/__tests__/agent-protocol.utils";
-import { createTestOrganizationAndCompute } from "@/__tests__/prisma-test.utils";
 import dataAccess from "@/server/adapters/db.client";
 import { AgeRecipientUtils } from "@/server/compute/age-recipient.utils";
 import { AgentIdentityUtils } from "@/server/compute/agent-identity.utils";
@@ -113,7 +112,7 @@ export function testWireGuardKey(serverId: string) {
     return createHash("sha256").update(serverId).digest("base64");
 }
 
-/** A setup code for a generation 2 Server of `computeId`, valid for an hour unless told otherwise. */
+/** A setup code for a Server of `computeId`, valid for an hour unless told otherwise. */
 export async function issueTestSetupCode(
     computeId: string,
     expiresAt = new Date(Date.now() + 3_600_000),
@@ -124,12 +123,6 @@ export async function issueTestSetupCode(
         data: { computeId, serverRoles, tokenHash: ComputeRegistrationTokenUtils.hash(setupCode), expiresAt },
     });
     return setupCode;
-}
-
-export async function createGenerationTwoCompute(label: string) {
-    const { organization, compute } = await createTestOrganizationAndCompute(label);
-    await dataAccess.client.compute.update({ where: { id: compute.id }, data: { generation: 2 } });
-    return { organization, compute };
 }
 
 /** A Server of `computeId` named `hostname`, enrolled with a new identity as `fastploy-agent install` does, and active. */

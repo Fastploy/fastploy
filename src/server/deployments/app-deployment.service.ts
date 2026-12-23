@@ -53,7 +53,8 @@ const RECENT_REQUESTS = 20;
 export const OPEN_DEPLOYMENTS = ["PENDING", "BUILDING", "DEPLOYING"];
 /** A run may still be working on them. */
 const UNSTARTED = ["PENDING", "BUILDING"];
-const KEPT_SNAPSHOTS = 20;
+/** The newest of an App, which Roll back lists. */
+export const KEPT_SNAPSHOTS = 20;
 /** How long a request that keeps failing with an error that may pass is tried again before it fails. */
 const RETRY_MINUTES = 10;
 

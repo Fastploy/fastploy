@@ -15,7 +15,7 @@ beforeEach(() => {
     Element.prototype.scrollIntoView = vi.fn();
     api = createTestApi();
     api.answer(appContracts.getMe, testMe());
-    api.answer(appContracts.listProjects, { projects: [], computes: ONE_COMPUTE });
+    api.answer(appContracts.listProjectNames, { projects: [], computes: ONE_COMPUTE });
     api.answer(appContracts.createProject, ({ body }) => ({
         id: "p1",
         name: (body as { name: string }).name,
@@ -69,8 +69,19 @@ describe("NewProjectButton", () => {
         expect(madeProjects()[0]?.body).toEqual({ name: "Storefront", computeId: "c1" });
     });
 
+    it("reads the Computes again on a press after that read failed, then opens", async () => {
+        api.answer(appContracts.listProjectNames, new ApiProblem(503, { title: "Unavailable" }));
+        renderButton();
+        await openDialog();
+        await waitFor(() => expect(api.calls).toHaveLength(2));
+        expect(screen.queryByRole("dialog")).toBeNull();
+        api.answer(appContracts.listProjectNames, { projects: [], computes: ONE_COMPUTE });
+        await openDialog();
+        expect(await screen.findByRole("dialog", { name: "New Project" })).toBeTruthy();
+    });
+
     it("asks which Compute the Project runs on while the Organization has several", async () => {
-        api.answer(appContracts.listProjects, {
+        api.answer(appContracts.listProjectNames, {
             projects: [],
             computes: [...ONE_COMPUTE, { id: "c2", name: "Edge" }],
         });

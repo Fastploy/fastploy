@@ -27,7 +27,7 @@ describe("computeStatusService.refresh", () => {
         await computeStatusService.refresh(undefined, now);
 
         expect(mocks.findMany).toHaveBeenCalledWith(
-            expect.objectContaining({ where: { generation: 2, status: { in: ["READY", "UNREACHABLE"] } } }),
+            expect.objectContaining({ where: { status: { in: ["READY", "UNREACHABLE"] } } }),
         );
         expect(mocks.updateMany.mock.calls).toEqual([
             [{ where: { id: "away", status: "READY" }, data: { status: "UNREACHABLE" } }],

@@ -1,5 +1,8 @@
-import { createGenerationTwoCompute } from "@/__tests__/agent-identity-test.utils";
-import { createPrismaTestContext, createTestProjectAndEnvironment } from "@/__tests__/prisma-test.utils";
+import {
+    createPrismaTestContext,
+    createTestOrganizationAndCompute,
+    createTestProjectAndEnvironment,
+} from "@/__tests__/prisma-test.utils";
 import backupVerificationReconcilerService from "@/server/backups/backup-verification-reconciler.service";
 
 describe("a Test restore compared with the one before it", () => {
@@ -7,7 +10,7 @@ describe("a Test restore compared with the one before it", () => {
 
     async function schedule() {
         const db = ctx.getDataAccess().client;
-        const { organization, compute } = await createGenerationTwoCompute("verify");
+        const { organization, compute } = await createTestOrganizationAndCompute("verify");
         const { project, environment } = await createTestProjectAndEnvironment("verify", organization.id, compute.id);
         const app = await db.app.create({
             data: { name: "Postgres", appType: "POSTGRES", projectId: project.id, environmentId: environment.id },
@@ -89,7 +92,6 @@ describe("a Test restore compared with the one before it", () => {
                 computeId: setup.compute.id,
                 name: `server-${current.verification.id}`,
                 status: "ACTIVE",
-                generation: 2,
                 identityPublicKey: `ed25519:${crypto.randomUUID()}`,
                 sealingPublicKey: `age1${crypto.randomUUID()}`,
             },

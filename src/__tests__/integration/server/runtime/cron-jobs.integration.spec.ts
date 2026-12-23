@@ -243,6 +243,32 @@ describe("Cron jobs on the runtime", { timeout: 60_000 }, () => {
         expect(next).not.toBe(firstImage);
     });
 
+    it("places the jobs of a Compute with one, forgets those of a Server that still owns one, and skips the others", async () => {
+        const { appId, jobId, workload, servers } = await seed();
+        const { computeId } = required(fake);
+        const compute = await db().compute.findUniqueOrThrow({ where: { id: computeId } });
+        await db().compute.create({
+            data: { organizationId: compute.organizationId, name: "No Cron job", status: "READY" },
+        });
+        const reconcile = vi.spyOn(cronJobPlacementService, "reconcile");
+        const placedBy = async () => {
+            reconcile.mockClear();
+            const { queries } = await ctx.recordQueries(() => cronJobPlacementService.reconcileAll());
+            return { computes: reconcile.mock.calls.flat(), statements: queries.length };
+        };
+
+        await db().workloadOwnership.delete({ where: { workload } });
+        expect((await placedBy()).computes).toEqual([computeId]);
+        expect(servers.map(({ id }) => id)).toContain((await owner(workload)).serverId);
+
+        // Its App is being deleted: the job is placed nowhere, and its Server still owns it until the next pass.
+        await db().app.update({ where: { id: appId }, data: { deletionStatus: "DELETING" } });
+        expect((await placedBy()).computes).toEqual([computeId]);
+        expect(await db().workloadOwnership.findUnique({ where: { workload } })).toBeNull();
+        expect(await placedBy()).toEqual({ computes: [], statements: 1 });
+        expect(await db().appCronJob.count({ where: { id: jobId } })).toBe(1);
+    });
+
     it("moves a job off a drained Server only once that Server applied a document without it, at a raised epoch", async () => {
         const { workload, servers } = await seed();
         const reconcile = () => cronJobPlacementService.reconcile(required(fake).computeId);

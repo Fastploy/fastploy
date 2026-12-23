@@ -64,7 +64,10 @@ export function MoveVolumeDialog({
     );
 }
 
-/** Mounted only while the dialog is open, so each opening reads the Servers as they are now. */
+/**
+ * Mounted only while the dialog is open. Each opening waits for the Servers as they are now, and shows a failed read
+ * instead of an earlier answer.
+ */
 function MoveVolumeBody({
     volumeId,
     form,
@@ -74,21 +77,22 @@ function MoveVolumeBody({
     form: ReturnType<typeof useForm<ServerTargetValues>>;
     onClose: () => void;
 }) {
-    const { data: options, error } = useApiQuery(
-        appContracts.getVolumeMoveOptions,
-        { params: { volumeId } },
-        { refetchOnMount: "always" },
-    );
+    const {
+        data: options,
+        error,
+        isFetchedAfterMount,
+        refetch,
+    } = useApiQuery(appContracts.getVolumeMoveOptions, { params: { volumeId } }, { refetchOnMount: "always" });
     if (error)
         return (
             <>
                 <DialogBody>
-                    <ErrorBlock presentation={presentFailure(error)} />
+                    <ErrorBlock presentation={presentFailure(error)} onRetry={refetch} />
                 </DialogBody>
                 <CloseFooter onClose={onClose} />
             </>
         );
-    if (!options)
+    if (!options || !isFetchedAfterMount)
         return (
             <DialogBody>
                 <SkeletonRows label="Loading the Servers" />

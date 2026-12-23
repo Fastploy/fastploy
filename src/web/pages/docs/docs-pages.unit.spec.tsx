@@ -120,7 +120,7 @@ describe("docs pages", () => {
         window.history.replaceState(null, "", window.location.pathname);
     });
 
-    it("says when a page didn't load, and loads it again on Retry", async () => {
+    it("says when a page didn't load, and loads it again on Try again", async () => {
         let failing = true;
         vi.stubGlobal("fetch", (url: RequestInfo | URL) =>
             failing ? Promise.resolve(new Response("", { status: 503 })) : serveDocs(url),
@@ -129,7 +129,7 @@ describe("docs pages", () => {
         expect(await screen.findByText("This page didn't load.")).toBeTruthy();
         expect(screen.getByRole("heading", { level: 1, name: "Quickstart" })).toBeTruthy();
         failing = false;
-        await act(async () => screen.getByRole("button", { name: "Retry" }).click());
+        await act(async () => screen.getByRole("button", { name: "Try again" }).click());
         await waitFor(() => expect(document.querySelector(".dc-copy")).toBeTruthy());
         expect(screen.queryByText("This page didn't load.")).toBeNull();
     });

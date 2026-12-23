@@ -14,6 +14,7 @@ import dataAccess from "../adapters/db.client";
 import appService from "../apps/app.service";
 import stackService from "../stacks/stack.service";
 import appDeploymentService, { decodeComparableSnapshot } from "./app-deployment.service";
+import { lastDeliveredIds, newestDeployments } from "./newest-deployment.utils";
 
 const DEPLOY_CONCURRENCY = 4;
 /** Why an App added without a source can't deploy, as its own Deploy button says. */
@@ -46,10 +47,10 @@ class ProjectDeploymentService {
         });
         if (apps.length === 0) return [];
         const appIds = apps.map(({ id }) => id);
-        const [{ snapshots, problems }, delivered, failed] = await Promise.all([
+        const [{ snapshots, problems }, delivered, newest] = await Promise.all([
             appService.getSnapshotsForEnvironment(environmentId, appIds),
             this.getLastDelivered(appIds),
-            this.getLatestFailed(appIds),
+            newestDeployments(appIds),
         ]);
         const currentById = new Map(snapshots.map((snapshot) => [snapshot.id, snapshot]));
         return apps.flatMap((app): PendingAppChange[] => {
@@ -65,7 +66,7 @@ class ProjectDeploymentService {
             const changes = appPendingChanges(current, before);
             if (zeeliVaultValuesChanged(app.vaultDigest, previous)) changes.push(ZEELI_VAULT_PENDING_CHANGE);
             // Deploy retries a failed deploy even when nothing changed since, as a fix may be on the branch.
-            if (failed.has(app.id)) changes.push(FAILED_DEPLOY_CHANGE);
+            if (newest.get(app.id)?.status === "ERROR") changes.push(FAILED_DEPLOY_CHANGE);
             if (changes.length === 0) return [];
             const needsBuild = pendingChangesNeedBuild(changes, current, before);
             const variables = changes.includes("Variables") ? changedVariableNames(current, before) : [];
@@ -100,41 +101,9 @@ class ProjectDeploymentService {
         return keepsRunningCommit(changes) ? await appDeploymentService.getRunningRevision(appId) : undefined;
     }
 
-    private async getLatestFailed(appIds: string[]) {
-        const latest = await dataAccess.client.appDeployment.findMany({
-            where: { appId: { in: appIds } },
-            orderBy: { sequence: "desc" },
-            distinct: ["appId"],
-            select: { appId: true, status: true },
-        });
-        return new Set(latest.filter(({ status }) => status === "ERROR").map(({ appId }) => appId));
-    }
-
-    /**
-     * A failed stack reservation never runs, so it does not count. An open one whose last attempt hit an error that may
-     * pass still counts until it gives up and ends as ERROR.
-     */
     private async getLastDelivered(appIds: string[]) {
-        const failedReservations = await dataAccess.client.stackDeploymentApp.findMany({
-            where: { appId: { in: appIds }, stackDeployment: { status: "ERROR" } },
-            select: { deploymentId: true },
-        });
-        // Prisma applies distinct in memory, so it picks the IDs first and loads the snapshots of those only.
-        const newest = await dataAccess.client.appDeployment.findMany({
-            where: {
-                appId: { in: appIds },
-                status: { in: ["APPLIED", "DEPLOYING", "PENDING", "BUILDING"] },
-                NOT: {
-                    status: { in: ["PENDING", "BUILDING"] },
-                    id: { in: failedReservations.map(({ deploymentId }) => deploymentId) },
-                },
-            },
-            orderBy: { sequence: "desc" },
-            distinct: ["appId"],
-            select: { id: true, appId: true },
-        });
         const deployments = await dataAccess.client.appDeployment.findMany({
-            where: { id: { in: newest.map(({ id }) => id) } },
+            where: { id: { in: await lastDeliveredIds(appIds) } },
         });
         return new Map(deployments.map((deployment) => [deployment.appId, deployment]));
     }

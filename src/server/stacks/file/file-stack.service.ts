@@ -21,6 +21,7 @@ import { entranceAddresses } from "../../compute/entrance.utils";
 import githubAppService, { type GitHubRepositorySelection } from "../../connections/github-app.service";
 import objectStorageConnectionService from "../../connections/object-storage-connection.service";
 import imagePullService from "../../deployments/image-pull.service";
+import { newestDeployments } from "../../deployments/newest-deployment.utils";
 import projectDeploymentService from "../../deployments/project-deployment.service";
 import { reachesCompute, resolveDnsTarget } from "../../domains/dns-target.utils";
 import domainService from "../../domains/domain.service";
@@ -358,7 +359,7 @@ class FileStackService {
         if (!commitSha || !built.length) return services;
         const appIds = built.map(({ appId }) => appId);
         const [latest, pending] = await Promise.all([
-            this.latestDeployments(appIds),
+            newestDeployments(appIds),
             projectDeploymentService.getPending(stack.organizationId, stack.environmentId, appIds),
         ]);
         const kept = async (app: CurrentService) => {
@@ -379,16 +380,6 @@ class FileStackService {
             const running = runs.get(plan.service);
             return running ? { ...plan, runs: running } : plan;
         });
-    }
-
-    private async latestDeployments(appIds: string[]) {
-        const latest = await dataAccess.client.appDeployment.findMany({
-            where: { appId: { in: appIds } },
-            orderBy: { sequence: "desc" },
-            distinct: ["appId"],
-            select: { appId: true, status: true, gitCommitHash: true },
-        });
-        return new Map(latest.map((deployment) => [deployment.appId, deployment]));
     }
 
     /** So a plan says before anything changes when a Server could not pull one. */
@@ -565,7 +556,7 @@ class FileStackService {
     ) {
         const ids = [...appIds.values()];
         const [latest, pending] = await Promise.all([
-            this.latestDeployments(ids),
+            newestDeployments(ids),
             projectDeploymentService.getPending(stack.organizationId, stack.environmentId, ids),
         ]);
         const saved = new Set(pending.map(({ appId }) => appId));

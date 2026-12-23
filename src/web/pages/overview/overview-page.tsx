@@ -23,15 +23,14 @@ export default function OverviewPage() {
     const overview = useApiQuery(appContracts.getOverview, {}, { refetchInterval: USAGE_REFRESH_MS });
     const alerts = useAlerts();
     useDeployChanges(DEPLOY_STALE);
-    const alertsSettled = alerts.data !== undefined || alerts.error !== null;
     return (
         // The Overview's parts lay out on its own width (design-pages.css), which the sidebar's width changes.
         <div className="overview">
             <BreadcrumbSetter items={CRUMBS} />
-            {overview.data && alertsSettled ? (
+            {overview.data && alerts.isFetched ? (
                 <OverviewDashboard data={overview.data.data} />
             ) : overview.error ? (
-                <ErrorBlock presentation={presentFailure(overview.error)} />
+                <ErrorBlock presentation={presentFailure(overview.error)} onRetry={overview.refetch} />
             ) : (
                 <OverviewSkeleton />
             )}

@@ -7,7 +7,7 @@ This guide deploys an application from a GitHub repository with `fastploy.yaml` 
 You need four things in Fastploy and one on your computer:
 
 - **An account.** Sign up on Fastploy Cloud at [app.fastploy.com](https://app.fastploy.com).
-- **Compute with a Server.** In the dashboard, open Compute and choose Add Compute. Run the command it shows as root on a fresh Server, and paste the one-time setup code when the installer asks. The Server needs Ubuntu 24.04 or 26.04 on amd64 or arm64, 2 CPUs, 4 GB memory, 40 GiB free disk, outbound HTTPS, and public TCP 80 and 443 if it serves web traffic. It needs no Docker: Fastploy installs everything Apps run on. The dialog's **Requirements** lists the rest, and the installer checks all of it before it changes anything.
+- **Compute with a Server.** In the dashboard, open Compute and choose Add Server. Run the command it shows as root on a fresh Server, and paste the one-time setup code when the installer asks. The Server needs Ubuntu 24.04 or 26.04 on amd64 or arm64, 2 CPUs, 4 GB memory, 40 GiB free disk, outbound HTTPS, and public TCP 80 and 443 if it serves web traffic. It needs no Docker: Fastploy installs everything Apps run on. The page's **Requirements** lists the rest, and the installer checks all of it before it changes anything.
 - **A Project.** Open Projects, choose **New Project** and name it; that creates the Project, with a Production Environment on your Compute. `fastploy link` below can also create it.
 - **The Fastploy GitHub App on your repository.** Open Settings, then Integrations, choose **Add GitHub account**, and give the GitHub App the repository, or all of them. [What the GitHub App can access](dashboard.md#what-the-github-app-can-access) lists its permissions.
 - **Node.js 22.12 or later with npm**, which the CLI runs on.
@@ -86,8 +86,8 @@ The CLI plans the file against what runs, shows the plan, and asks before it cha
 
 ```text
 Deployed 3f9c2a1 to Production.
-  db                   DEPLOYED
-  web                  DEPLOYED   https://shop-web.northwind.fastploy.app
+  db                   Deployed
+  web                  Deployed   https://shop-web.northwind.fastploy.app
 ```
 
 A service with a TCP port and no `domains` gets a generated domain below its Compute's built-in domain, named after the repository and the service, like `shop-web.northwind.fastploy.app` for `web` in the repository `shop`. It is live over HTTPS as soon as the service runs, and stays when you later add custom domains with `domains`; `public: false` removes it.
@@ -106,5 +106,5 @@ fastploy env set STRIPE_SECRET_KEY --service web
 
 - **Every push plans.** A push to the linked branch plans `fastploy.yaml` at that commit and deploys it by itself, in Production too, when the plan is safe: the file is valid, nothing is blocked and no secret is missing. Any other plan waits for you to apply it, with `fastploy deploy` or in the dashboard. `fastploy link --no-auto-deploy` makes an Environment only plan on push.
 - **Pull requests get a check** that shows what merging would change.
-- **Check any commit** with `fastploy status --commit HEAD --wait`, which exits 0 only when that commit runs everywhere.
+- **Check any commit** with `fastploy status --commit HEAD --wait`, which exits 0 only when that commit deployed in every service, and says when a later one has replaced it.
 - **Read logs** with `fastploy logs web --follow`.

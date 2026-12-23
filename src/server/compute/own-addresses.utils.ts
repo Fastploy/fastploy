@@ -5,13 +5,9 @@ export const CONTAINER_NETWORK = "10.42.0.0/16";
 export async function ownAddresses(computeId: string): Promise<string[]> {
     const nodes = await dataAccess.client.computeNode.findMany({
         where: { computeId },
-        select: { observedPublicIpv4: true, entranceAddress: true, privateIp: true },
+        select: { observedPublicIpv4: true, entranceAddress: true },
     });
-    const servers = nodes.flatMap(({ observedPublicIpv4, entranceAddress, privateIp }) => [
-        observedPublicIpv4,
-        entranceAddress,
-        privateIp,
-    ]);
+    const servers = nodes.flatMap(({ observedPublicIpv4, entranceAddress }) => [observedPublicIpv4, entranceAddress]);
     // Sorted: the firewall's desired state is hashed, and Servers come back from the database in no set order.
     return [CONTAINER_NETWORK, ...[...new Set(servers.filter((address): address is string => !!address))].sort()];
 }

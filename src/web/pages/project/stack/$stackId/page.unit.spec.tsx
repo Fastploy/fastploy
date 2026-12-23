@@ -63,7 +63,13 @@ describe("StackPage", () => {
         expect(screen.queryByRole("alert")).toBeNull();
         cleanup();
         show({ error: new ApiProblem(404, { detail: "Stack not found." }) });
-        expect(screen.getByRole("alert").textContent).toContain("Not found.");
+        expect(screen.getByRole("alert").textContent).toContain("Stack not found.");
+    });
+
+    it("keeps the Stack on screen when a later read of it fails", () => {
+        show({ data: page(), error: new ApiProblem(500, {}) });
+        expect(screen.getByText("tabs of shop")).toBeTruthy();
+        expect(screen.queryByRole("alert")).toBeNull();
     });
 
     it("moves an unknown tab to the overview", () => {

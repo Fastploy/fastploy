@@ -8,13 +8,12 @@ import {
 import { SettingsFormCard } from "@/web/components/custom/settings-form-card";
 import { FormControl, FormField, FormItem, FormMessage } from "@/web/components/ui/form";
 import { Input } from "@/web/components/ui/input";
-import { useApiMutation } from "@/web/lib/api/use-api";
-import { saveThrough } from "@/web/lib/api/use-api-form";
 import { useSavedValuesForm } from "@/web/lib/hooks/use-saved-values-form";
 import type { AppSettingsProps } from "../app-settings.types";
 import { FieldLabel, SwitchField } from "../general/setting-fields";
 import { useFileGuardedSave } from "../managed-by-file";
 import { changedFields } from "../managed-by-file.utils";
+import { useAppSettingSave } from "../use-app-setting-save";
 
 const POOLER = {
     connectionPooling: ["connectionPooling", "connectionPoolSize"],
@@ -29,18 +28,15 @@ export default function ConnectionPooling({ app, readonly }: AppSettingsProps) {
         { resolver: zodResolver(connectionPoolingZodModel), disabled: readonly },
     );
     const enabled = form.watch("connectionPooling");
-    const pooling = useApiMutation(appContracts.saveConnectionPooling, { problems: "caller" });
-    const save = saveThrough({
-        mutateAsync: (body: ConnectionPoolingModel) => pooling.mutateAsync({ params: { appId: app.id }, body }),
-    });
+    const save = useAppSettingSave(appContracts.saveConnectionPooling, app.id);
 
     return (
         <SettingsFormCard
             title="Connection pooling"
             form={form}
-            save={(state, values) =>
+            save={(_state, values) =>
                 // fastploy.yaml's pooler key manages both settings.
-                guarded(changedFields(form.formState.dirtyFields, POOLER), () => save(state, values))
+                guarded(changedFields(form.formState.dirtyFields, POOLER), () => save(values))
             }
             saved="Connection pooling saved"
             editable={!readonly}

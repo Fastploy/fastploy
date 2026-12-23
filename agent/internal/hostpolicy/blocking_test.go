@@ -1,9 +1,7 @@
 package hostpolicy
 
 import (
-	"context"
 	"fmt"
-	"os"
 	"strings"
 	"testing"
 )
@@ -28,12 +26,37 @@ func blockedState() Desired {
 	return desired
 }
 
+// renderLockdown declares the lockdown's part of a table the way agent/internal/firewall does.
+func renderLockdown(desired Desired) string {
+	sets, chains := AccessChains("inet fastploy", []string{"lo", "tailscale0"}, nil, desired)
+	return sets + "table inet fastploy {\n" + chains + "}\n"
+}
+
+func TestStandardOpensOnlyItsRules(t *testing.T) {
+	want := `table inet fastploy {
+	chain inbound {
+		type filter hook prerouting priority -150; policy accept;
+		fib daddr type != local accept
+		iifname { "lo", "tailscale0", "wg0" } accept
+		ct state established,related accept
+		meta l4proto { icmp, icmpv6 } accept
+		udp dport { 68, 546 } accept
+		tcp dport 80 accept
+		ip saddr 198.51.100.7/32 tcp dport 22 accept
+		udp dport 51821 accept
+		ip6 saddr 2001:db8::/32 tcp dport 30000-30010 accept
+		counter drop
+	}
+}
+`
+	if rendered := renderLockdown(standard); rendered != want {
+		t.Fatalf("firewall =\n%s", rendered)
+	}
+}
+
 func TestBlockingDropsVisitorsBeforeAnyOpenedPortExceptWebOnPort80(t *testing.T) {
-	rendered := renderFirewall(blockedState())
-	want := `# Managed by Fastploy. Change these rules on the Compute's Security tab.
-table inet fastploy_access {}
-flush table inet fastploy_access
-table inet fastploy_access {
+	rendered := renderLockdown(blockedState())
+	want := `table inet fastploy {
 	counter drops_addresses {}
 	counter drops_de {}
 	counter drops_us {}
@@ -44,19 +67,19 @@ table inet fastploy_access {
 	map countries4 { type ipv4_addr : counter; flags interval; }
 	map countries6 { type ipv6_addr : counter; flags interval; }
 }
-flush set inet fastploy_access exempt4
-flush set inet fastploy_access exempt6
-flush set inet fastploy_access blocked4
-flush set inet fastploy_access blocked6
-flush map inet fastploy_access countries4
-flush map inet fastploy_access countries6
-add element inet fastploy_access exempt4 { 104.16.0.0-104.23.255.255, 198.51.100.10 }
-add element inet fastploy_access exempt6 { 2606:4700::-2606:4700:ffff:ffff:ffff:ffff:ffff:ffff }
-add element inet fastploy_access blocked4 { 203.0.113.0-203.0.113.200 }
-add element inet fastploy_access blocked6 { 2001:db8::-2001:db8:0:ffff:ffff:ffff:ffff:ffff }
-add element inet fastploy_access countries4 { 3.0.0.0-3.0.1.255 : "drops_us", 5.0.0.0 : "drops_de" }
-add element inet fastploy_access countries6 { 2600::-2600::ffff:ffff:ffff:ffff:ffff : "drops_us", 2a00::-2a00::ff : "drops_de" }
-table inet fastploy_access {
+flush set inet fastploy exempt4
+flush set inet fastploy exempt6
+flush set inet fastploy blocked4
+flush set inet fastploy blocked6
+flush map inet fastploy countries4
+flush map inet fastploy countries6
+add element inet fastploy exempt4 { 104.16.0.0-104.23.255.255, 198.51.100.10 }
+add element inet fastploy exempt6 { 2606:4700::-2606:4700:ffff:ffff:ffff:ffff:ffff:ffff }
+add element inet fastploy blocked4 { 203.0.113.0-203.0.113.200 }
+add element inet fastploy blocked6 { 2001:db8::-2001:db8:0:ffff:ffff:ffff:ffff:ffff }
+add element inet fastploy countries4 { 3.0.0.0-3.0.1.255 : "drops_us", 5.0.0.0 : "drops_de" }
+add element inet fastploy countries6 { 2600::-2600::ffff:ffff:ffff:ffff:ffff : "drops_us", 2a00::-2a00::ff : "drops_de" }
+table inet fastploy {
 	chain blocks {
 		tcp dport 80 return
 		ip saddr @exempt4 return
@@ -69,7 +92,7 @@ table inet fastploy_access {
 	chain inbound {
 		type filter hook prerouting priority -150; policy accept;
 		fib daddr type != local accept
-		iifname { "lo", "cni0", "flannel.1", "tailscale0", "wg0" } accept
+		iifname { "lo", "tailscale0", "wg0" } accept
 		ct state established,related accept
 		meta l4proto { icmp, icmpv6 } accept
 		udp dport { 68, 546 } accept
@@ -85,32 +108,18 @@ table inet fastploy_access {
 	if rendered != want {
 		t.Fatalf("firewall =\n%s", rendered)
 	}
-	if path := os.Getenv("FASTPLOY_RENDER_FIREWALL"); path != "" {
-		// For checking the output with a real `nft -c -f` on Linux.
-		_ = os.WriteFile(path, []byte(rendered), 0o600)
-	}
 }
 
 func TestEmptyBlockingEmptiesTheSetsAndDropsNothing(t *testing.T) {
 	desired := standard
 	desired.Blocking = &Blocking{}
-	rendered := renderFirewall(desired)
+	rendered := renderLockdown(desired)
 	if strings.Contains(rendered, "jump blocks") || strings.Contains(rendered, "chain blocks") ||
 		strings.Contains(rendered, "add element") {
 		t.Fatalf("firewall =\n%s", rendered)
 	}
-	if !strings.Contains(rendered, "flush map inet fastploy_access countries4\n") {
+	if !strings.Contains(rendered, "flush map inet fastploy countries4\n") {
 		t.Fatalf("a set from an earlier block is not emptied:\n%s", rendered)
-	}
-}
-
-func TestApplyLoadsBlockingWithTheFirewall(t *testing.T) {
-	host := serverWithKey()
-	if result := Apply(context.Background(), host, blockedState(), AccessFirewall); result.Error != "" {
-		t.Fatalf("result = %+v", result)
-	}
-	if !strings.Contains(host.files[firewallFile], "jump blocks") || !host.ranCommand("/usr/sbin/nft -c -f /etc/fastploy/access.nft") {
-		t.Fatalf("blocking was not loaded:\n%s", host.files[firewallFile])
 	}
 }
 

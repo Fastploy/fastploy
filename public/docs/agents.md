@@ -53,14 +53,14 @@ It writes the skill once to `~/.agents/skills/fastploy` and links it into each a
 | One JSON document | Every command takes `--json` and prints exactly one JSON document on standard output. Progress goes to standard error. |
 | Errors name the fix | A failure prints `{"error": {"code", "message"}}`; the message says what to run next. |
 | Exit codes | `0` success, `1` failure, `2` a person must confirm, `3` not logged in, or the login or key was refused, `4` a deployment's build or image failed, `5` its pre-deploy command failed, `6` its Replicas never became ready, `7` waiting ran out. |
-| Negative answers | `validate`, `doctor`, `plan`, `status --commit` and a failed deployment exit non-zero with the command's usual document, such as `"valid": false`, `"status": "ERROR"` with each service's `failedStage`, or `replacedBy` for a commit a later one replaced, not `error`. |
+| Negative answers | `validate`, `doctor`, `plan`, `status --commit` and a failed deployment exit non-zero with the command's usual document, such as `"valid": false`, `"status": "ERROR"` with each service's `failedStage`, not `error`. A commit that deployed and that a later one has since replaced exits `0`, with `replacedBy` naming the commit that runs. |
 | Safe to run again | An Environment runs one deployment at a time: `deploy` waits for the one that runs. `deploy --idempotency-key KEY` run again with the same key follows the deployment the first run started, and the CLI resends its apply after a dropped connection without starting a second one. |
 | Commands keep their exit code | `fastploy run web -- CMD` exits with the exit code of `CMD`, which runs once in web's current Deployment, and `fastploy cron run web JOB` with a cron job's. A run that never got an exit code exits `1` with `run_failed`. Stopping `fastploy run` cancels the run on the Server, at once or, when it was killed or lost its connection, within about six minutes. |
 | Cron jobs leave a record | `fastploy cron SERVICE --json` shows each cron job's next and latest run; `fastploy cron runs SERVICE JOB --json` its runs of the last 7 days with `failureReason`, and `fastploy logs SERVICE --run ID --json` a run's output. A failed cron job opens an Alert that `fastploy doctor` lists. `fastploy cron cancel SERVICE ID` stops a run in progress. |
 | Known commands | `fastploy help --json` lists every command with its options and `changes`, whether it can change anything; read-only commands are safe to run without asking. |
 | No hidden prompts | Without a terminal, or when CI or a coding agent runs it, nothing waits for input. `--yes` confirms ordinary changes. |
 | Deleting data takes a name | A service removed from the file is only released. Deleting it with its data needs `--confirm-delete SERVICE`. |
-| Proof, not hope | `deploy` and `status --commit SHA --wait` exit 0 only when every service runs that commit, and no later commit replaced it. A merge or a push proves nothing. A protected address answers a request without a login with a sign-in redirect or 401, so prove it with these commands, not curl. |
+| Proof, not hope | `deploy` and `status --commit SHA --wait` exit 0 only when that commit deployed in every service; `replacedBy` in the document says when a later commit has replaced it since. A merge or a push proves nothing. A protected address answers a request without a login with a sign-in redirect or 401, so prove it with these commands, not curl. |
 | Databases stay private | `fastploy db connect db -- psql -c '…'` runs a command on this computer through a tunnel to the database, with `DATABASE_URL` in its environment only. `fastploy backups run db --json` backs up before a risky change, and `predeploy: { command, backup: true }` before every migration. `fastploy backups restore db --backup ID` replaces data, so it exits `2` until a person agrees and it runs with `--yes`. |
 | Builds on the Compute | A service built from the repository builds on its Compute when its commit deploys, whichever way the deployment started, so a pipeline is optional. Builds wait their turn in the order they were queued; a queued build is not a failure. See [Builds](builds.md). |
 | Secrets stay with people | No command prints a value or takes one as an argument. |
@@ -80,7 +80,7 @@ Fastploy supports every common way of deploying, and the agent uses the one your
 
 ## Keys for CI and cloud agents
 
-An agent without a browser, such as a cloud agent or a CI job, uses a key instead of `fastploy login`, and so does a pipeline that runs `fastploy deploy`. Both are normal ways to use Fastploy. Create the key in Settings, Account and security, under API keys: choose the Deploy role and limit it to the Projects it works on. Store it as `FASTPLOY_TOKEN` in the CI's or the cloud agent's secret settings yourself: a key never goes into a prompt, a chat or a file, so the agent never sees one. The agent can write the workflow that reads `FASTPLOY_TOKEN` and tell you where to store it. See [CI and GitHub Actions](ci.md).
+An agent without a browser, such as a cloud agent or a CI job, uses a key instead of `fastploy login`, and so does a pipeline that runs `fastploy deploy`. Both are normal ways to use Fastploy. Create the key in Settings, Account and security, under API keys: choose the role **Deploy only** and limit it to the Projects it works on. Store it as `FASTPLOY_TOKEN` in the CI's or the cloud agent's secret settings yourself: a key never goes into a prompt, a chat or a file, so the agent never sees one. The agent can write the workflow that reads `FASTPLOY_TOKEN` and tell you where to store it. See [CI and GitHub Actions](ci.md).
 
 ## Software factories
 
@@ -90,8 +90,8 @@ When many agents change code across many repositories, keep each step behind its
 | --- | --- |
 | Change code and infrastructure | The agent edits the code and `fastploy.yaml`; `fastploy validate` runs with the repository's checks. |
 | Review | Each pull request gets a check with the plan of its head commit. |
-| Merge | Merging deploys by itself only in Environments that deploy on push, and only a plan that is valid, blocks nothing and misses no secret. |
-| Deploy, under its own policy | Production applies plans on request: `fastploy deploy --json` for the merged commit. |
+| Merge | Merging deploys by itself in every Environment that deploys on push, as each does unless it was linked with `--no-auto-deploy`, and only a plan that is valid, blocks nothing and misses no secret. |
+| Deploy, under its own policy | Link Production with `fastploy link --no-auto-deploy`, so it applies plans on request: `fastploy deploy --json` for the merged commit. |
 | Verify live | `fastploy status --commit SHA --wait --json`; exit 0 is the proof. |
 | Promote | `fastploy promote --from staging --to production --json` deploys the commit and exact image digests Staging runs. |
 | Recover | `fastploy rollback --json` brings back the Environment's earlier deployment, `fastploy rollback SERVICE --json` one service's, and both wait until it runs. |

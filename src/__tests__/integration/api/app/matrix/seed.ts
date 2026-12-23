@@ -35,9 +35,8 @@ async function seedChildren(db: PrismaClient, organizationId: string, computeId:
             computeId,
             name: `server-${appId}`,
             status: "ACTIVE",
-            privateIp: "10.0.0.9",
-            networkInterface: "eth0",
-            agentCredentialHash: `hash-${appId}`,
+            identityPublicKey: `ed25519:${crypto.randomUUID()}`,
+            sealingPublicKey: "age1test",
         },
     });
     const snapshot = await db.volumeSnapshot.create({

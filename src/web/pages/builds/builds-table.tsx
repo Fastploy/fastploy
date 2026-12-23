@@ -377,15 +377,7 @@ export default function BuildsTable({ filters, onClear }: { filters: Filters; on
         if (activityKey) void refetch();
     }, [activityKey, refetch]);
 
-    if (!data && error)
-        return (
-            <div className="grid justify-items-start gap-3">
-                <ErrorBlock presentation={presentFailure(error)} className="w-full" />
-                <Button size="sm" variant="outline" onClick={() => void refetch()}>
-                    Try again
-                </Button>
-            </div>
-        );
+    if (!data && error) return <ErrorBlock presentation={presentFailure(error)} onRetry={refetch} />;
     if (!data) return <BuildsSkeleton />;
     if (!data.available)
         return (

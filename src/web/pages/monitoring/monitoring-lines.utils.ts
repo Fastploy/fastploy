@@ -42,7 +42,8 @@ type LineRows = {
 export function lineRows(lines: ServerLine[], stat: ShareStat, stepMs: number, gapMs = stepMs): LineRows {
     const rows = new Map<number, ChartPoint>();
     const stretches = new Map<string, number>();
-    for (const { key, points = [] } of lines) {
+    for (const { key, points: read } of lines) {
+        const points = read ?? [];
         const times = snappedTimes(
             points.map(({ at }) => at),
             stepMs,

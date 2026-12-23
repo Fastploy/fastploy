@@ -61,14 +61,14 @@ fastploy metrics web --range 24h
 ```text
 web, the last 24h (96 of 96 points, 15 min each)
 
-CPU        now 0.42 cores · avg 0.36 cores · peak 0.94 cores (94% of 0.5 cores per Replica)
+CPU        now 0.42 CPU · avg 0.36 CPU · peak 0.94 CPU (94% of 0.5 CPU per Replica)
 Memory     now 820 MB · avg 760 MB · peak 996 MB (97% of 512 MB per Replica)
 Network    in 12 KB/s · out 85 KB/s on average
 Replicas   2 ready · 3 restarts
 Requests   340/min · 489,600 in all · 0.4% 5xx · 2.1% 4xx
 Responses  95th percentile 420 ms (slowest 2.3 s) · average 95 ms
 
-Deployments: 3f2a9c1 2026-10-23 14:02 UTC (APPLIED)
+Deployments: 3f2a9c1 23 Oct 2026, 14:02 UTC (APPLIED)
 
 warn  Memory peaked at 97% of its 512 MB limit per Replica, and averaged 74%. A Replica that reaches the limit is stopped and restarted: raise resources.memoryLimit, or find what keeps growing.
 warn  3 restarts in this range. The logs before each say why; memory at its limit and a failing health check are the usual causes.

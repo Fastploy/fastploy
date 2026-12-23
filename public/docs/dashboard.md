@@ -117,5 +117,5 @@ The Environment chip beside the Project name switches between a Project's Enviro
 
 ## Navigation
 
-The sidebar has seven destinations. **Monitoring** holds Usage and Alerts, and shows how many open Alerts you have not read. **Infrastructure**, for owners and admins, holds Compute and Domains. **Settings** holds your account with its API keys, and the CLI, and, for owners and admins, the Organization's General, Team, Integrations and Notifications.
+The sidebar starts with **Overview**, **Projects**, **Deployments**, **Monitoring** and **Alerts**, which shows how many open Alerts you have not read. **Infrastructure** holds Compute and Domains, for owners and admins, and Backups, for everyone who may open them. **Settings** and **Docs** are at the foot. **Settings** holds your account with its API keys, and the CLI, and, for owners and admins, the Organization's General, Team, Integrations and Notifications.
 

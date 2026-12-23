@@ -602,10 +602,10 @@ describe("Deployments timeline", () => {
         expect(screen.getByRole("status", { name: "Loading deployments" })).toBeTruthy();
         expect(await screen.findByText("Compute unreachable")).toBeTruthy();
         mocks.history.mockResolvedValueOnce(new ApiProblem(502, { title: "Bad Gateway" }));
-        fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+        fireEvent.click(screen.getByRole("button", { name: "Try again" }));
         expect(await screen.findByText("Something failed on our side. Try again.")).toBeTruthy();
         mocks.history.mockResolvedValueOnce([]);
-        fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+        fireEvent.click(screen.getByRole("button", { name: "Try again" }));
         expect(await screen.findByText("No deployments yet")).toBeTruthy();
     });
 

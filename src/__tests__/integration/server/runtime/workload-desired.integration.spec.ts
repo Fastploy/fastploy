@@ -1,19 +1,30 @@
+import { createHash } from "node:crypto";
 import { protocolV1Fixture } from "@/__tests__/agent-protocol.utils";
 import { createTestApp } from "@/__tests__/app-test.utils";
 import { startFakeAgent } from "@/__tests__/fake-agent.utils";
 import { createPrismaTestContext, createTestProjectAndEnvironment } from "@/__tests__/prisma-test.utils";
 import { ownTlsSpec } from "@/server/apps/public-database.utils";
+import { AgeSealUtils } from "@/server/compute/age-seal.utils";
 import agentWorkService from "@/server/compute/agent-work.service";
 import { appRuntimeSpec } from "@/server/runtime/runtime-spec.utils";
 import sealedArtifactService from "@/server/runtime/sealed-artifact.service";
+import serverLeaseService from "@/server/runtime/server-lease.service";
 import workloadDesiredService from "@/server/runtime/workload-desired.service";
 import { nodeWorkSignal } from "@/server/signals/node-work.signal";
 import { CryptoUtils } from "@/server/utils/crypto.utils";
 import type { SealedBundle } from "@/shared/agent-protocol/v1/artifacts";
-import { workloadsDesiredZodModel } from "@/shared/agent-protocol/v1/runtime";
+import { type AgentWorkloadsDesired, workloadsDesiredZodModel } from "@/shared/agent-protocol/v1/runtime";
 
 const IMAGE = `redis:8@sha256:${"e".repeat(64)}`;
 const bundle = protocolV1Fixture<SealedBundle>("sealed-bundle.json");
+
+/** The revision of a document whose one served certificate has this fingerprint, hashed from its bytes. */
+function revisionOf(document: AgentWorkloadsDesired, fingerprint: string) {
+    const { generation, ...content } = structuredClone(document);
+    for (const { spec } of content.replicas) if (spec.certificate) spec.certificate.sealedKey = fingerprint;
+    const sha256 = (text: string) => `sha256:${createHash("sha256").update(text).digest("hex")}`;
+    return sha256(`${sha256(JSON.stringify(content))}#${generation}`);
+}
 
 /**
  * Each Server's workloads document against PostgreSQL: made from its Replica rows, the Deployments' specs
@@ -200,7 +211,7 @@ describe("the workloads documents", () => {
         });
 
         // No certificate issued yet: the Replica could not start as its spec says, so the Server gets none of it.
-        expect((await workloadDesiredService.desiredFor(serverId)).document.replicas).toEqual([]);
+        expect((await workloadDesiredService.desiredFor(serverId)).document().replicas).toEqual([]);
 
         const delegation = await db().acmeDelegation.create({
             data: {
@@ -229,6 +240,16 @@ describe("the workloads documents", () => {
         });
         expect(replica?.spec.certificate?.reload.length).toBeGreaterThan(0);
 
+        // The Server's next heartbeat is answered with the revision it applied, from the rows and without sealing a key.
+        const sealing = vi.spyOn(AgeSealUtils, "seal");
+        onTestFinished(() => sealing.mockRestore());
+        const { result: answer, queries } = await ctx.recordQueries(() => serverLeaseService.answer(serverId));
+        expect(answer).toEqual({ revision: issued?.revision, epochs: [] });
+        expect(sealing).not.toHaveBeenCalled();
+        expect(queries.filter((query) => query.includes('"runtime_spec"'))).toEqual([]);
+        const document = (await workloadDesiredService.desiredFor(serverId)).document();
+        expect(answer.revision).toBe(revisionOf(document, "a".repeat(64)));
+
         // The renewed certificate reaches the Server as a new revision of the same spec: the Agent reloads, not restarts.
         await db().certificate.update({
             where: { id: certificate.id },
@@ -237,9 +258,11 @@ describe("the workloads documents", () => {
                 fingerprint: "b".repeat(64),
             },
         });
+        const { revision: expected } = await serverLeaseService.answer(serverId);
+        expect(expected).not.toBe(issued?.revision);
         await agentWorkService.deliver(serverId);
         const renewed = server.latest("workloads.desired");
-        expect(renewed?.revision).not.toBe(issued?.revision);
+        expect(renewed?.revision).toBe(expected);
         expect(workloadsDesiredZodModel.parse(renewed?.payload).replicas[0]?.spec.certificate?.chain).toContain("MIIC");
         expect((await db().appDeployment.findUniqueOrThrow({ where: { id: deployment.id } })).runtimeSpecHash).toBe(
             specHash,

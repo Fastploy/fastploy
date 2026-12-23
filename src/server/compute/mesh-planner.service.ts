@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { PRIVATE_NETWORK_PORT } from "@/shared/utils/private-network.utils";
 
 /**
  * Pure, and imports nothing but `node:crypto`, so the drills run it with plain `node`.
@@ -101,7 +102,6 @@ type MeshPlanInput = {
 
 export type PlannedDocument = { revision: string; payload: MeshDocument };
 
-const MESH_LISTEN_PORT = 51820;
 const MESH_KEEPALIVE_SECONDS = 25;
 const SWAP_REVERT_SECONDS = 15;
 const MOVE_REVERT_SECONDS = 30;
@@ -614,7 +614,7 @@ function replaceHub(input: MeshPlanInput, servers: MeshServer[], current: MeshSe
 function endpointFor(self: MeshServer, peer: MeshServer, path: MeshPath): string | null {
     if (path === "LAN") {
         const lan = sharedLan(self, peer);
-        return lan ? `${lan.b}:${MESH_LISTEN_PORT}` : null;
+        return lan ? `${lan.b}:${PRIVATE_NETWORK_PORT}` : null;
     }
     if (path === "DIRECT") return isPublic(peer) ? peer.publicEndpoint : null;
     return null;
@@ -739,7 +739,7 @@ function documentFor(self: MeshServer, context: DocumentContext): PlannedDocumen
     const payload: MeshDocument = {
         self: {
             address: self.meshAddress,
-            listenPort: MESH_LISTEN_PORT,
+            listenPort: PRIVATE_NETWORK_PORT,
             containerSubnet: self.containerSubnet,
             forward: forwardsOf(self, context),
         },

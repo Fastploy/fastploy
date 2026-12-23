@@ -30,12 +30,10 @@ const volume = (id: string, appId: string, patch: Partial<GroupVolume> = {}): Gr
 const server = (patch: Partial<MoveTarget> = {}): MoveTarget => ({
     id: "server-b",
     name: "server-b",
-    generation: 2,
     status: "ACTIVE",
     roles: ["general"],
     schedulable: true,
     lostAt: null,
-    sealingPublicKey: "age1key",
     meshAddress: "10.192.37.5/24",
     capabilities: ["volumes", "volume.images"],
     roomBytes: 100 * GIB,
@@ -118,8 +116,7 @@ describe("a target's refusal", () => {
 
     it.each([
         ["the Server the Volumes are on", server({ id: "server-a" }), /is on server-b already/],
-        ["an older Agent", server({ generation: 1 }), /runs an older Agent/],
-        ["a Server without a sealing key", server({ sealingPublicKey: null }), /runs an older Agent/],
+        ["an older Agent", server({ meshAddress: null }), /runs an older Agent/],
         ["a Build Server", server({ roles: ["build"] }), /does not run Apps/],
         ["a Server offline", server({ status: "OFFLINE" }), /is not connected/],
         ["a lost Server", server({ lostAt: NOW }), /is not connected/],
@@ -144,7 +141,7 @@ describe("the source's refusal", () => {
     });
 
     it("refuses an older Agent, a Server not connected, and an Agent that cannot send", () => {
-        expect(sourceRefusal(server({ generation: 1 }))).toMatch(/cannot send a Volume/);
+        expect(sourceRefusal(server({ meshAddress: null }))).toMatch(/cannot send a Volume/);
         expect(sourceRefusal(server({ lostAt: NOW }))).toMatch(/is not connected/);
         expect(sourceRefusal(server({ status: "OFFLINE" }))).toMatch(/is not connected/);
         expect(sourceRefusal(server({ capabilities: ["volume.images"] }))).toMatch(/cannot send a Volume yet/);

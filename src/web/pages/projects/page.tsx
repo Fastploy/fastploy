@@ -25,7 +25,7 @@ const followDeletions = (projects: ProjectSummary[] | undefined) =>
 
 export default function ProjectsPage() {
     const { permissions } = usePermissions();
-    const { data, error } = useApiQuery(
+    const { data, error, refetch } = useApiQuery(
         appContracts.listProjects,
         {},
         {
@@ -41,12 +41,7 @@ export default function ProjectsPage() {
         // The cards lay out on the page's own width (design-pages.css), which the sidebar's width changes.
         <div className="projects">
             <BreadcrumbSetter items={CRUMBS} />
-            {error ? (
-                <>
-                    <ProjectsHead isAdmin={isAdmin} />
-                    <ErrorBlock presentation={presentFailure(error)} />
-                </>
-            ) : data ? (
+            {data ? (
                 <>
                     <ProjectsHead
                         isAdmin={isAdmin}
@@ -54,6 +49,11 @@ export default function ProjectsPage() {
                     />
                     <ZeeliVaultConnectNotice />
                     <ProjectsList data={data.projects} apps={appsOf} isAdmin={isAdmin} computes={data.computes} />
+                </>
+            ) : error ? (
+                <>
+                    <ProjectsHead isAdmin={isAdmin} />
+                    <ErrorBlock presentation={presentFailure(error)} onRetry={refetch} />
                 </>
             ) : (
                 <ProjectsSkeleton isAdmin={isAdmin} />

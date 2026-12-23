@@ -56,7 +56,8 @@ export type ProxyPlanInput = {
 
 export type ProxyPlan = {
     revision: string;
-    payload: ProxyConfig;
+    /** Seals each certificate's key, so only a document that is sent is built. */
+    payload(): ProxyConfig;
     fingerprints: string[];
 };
 
@@ -168,7 +169,7 @@ export function proxyPlan(input: ProxyPlanInput): ProxyPlan {
         .digest("hex");
     return {
         revision: `sha256:${hash}`,
-        payload: document(input.seal),
+        payload: () => document(input.seal),
         fingerprints: used.map(({ fingerprint }) => fingerprint),
     };
 }

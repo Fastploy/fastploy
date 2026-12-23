@@ -73,7 +73,7 @@ async function chosenCompute(context: CliContext, client: Api, input: Input) {
     const computes = await client.call(v1Contracts.listComputes);
     if (!computes.length)
         throw new CliError(
-            "This Organization has no Compute to run on yet. A person connects a Server in the dashboard, under Compute, Add Compute; then run this again.",
+            "This Organization has no Compute to run on yet. A person connects a Server in the dashboard, under Compute, Add Server; then run this again.",
             "no_compute",
         );
     const wanted = text(input, "compute");

@@ -20,13 +20,26 @@ export type PlanReplica = {
     walStream?: string;
 };
 
-type PlanCertificate = { chain: string; fingerprint: string; sealedKey: string };
+type PlanCertificate = {
+    chain: string;
+    fingerprint: string;
+    /** Its key sealed to the Server, different each time. */
+    seal(): string;
+};
 
 type ReplicaRole = AgentWorkloadsDesired["replicas"][number]["role"];
 
-export type WorkloadPlan = { revision: string; document: AgentWorkloadsDesired };
+/** What a document's reader needs without its sealed keys. */
+type PlanSummary = {
+    revision: string;
+    ownership: AgentWorkloadsDesired["ownership"];
+    /** It holds nothing, so a Server that never kept one needs none. */
+    empty: boolean;
+};
+/** `document` seals each served certificate's key, so only what is sent to the Server is built. */
+export type WorkloadPlan = PlanSummary & { document(): AgentWorkloadsDesired };
 /** `revision` hashes its content alone. */
-type WorkloadContent = { revision: string; document: Omit<AgentWorkloadsDesired, "generation"> };
+type WorkloadContent = PlanSummary & { document(): Omit<AgentWorkloadsDesired, "generation"> };
 
 type PlanOwnership = { workload: string; epoch: number };
 
@@ -62,11 +75,6 @@ export function taskSpec(spec: RuntimeSpec, command: string, sealed: string | nu
     };
 }
 
-/** A Server that never kept one needs none. */
-export function isEmptyWorkloads(document: WorkloadContent["document"]): boolean {
-    return document.replicas.length === 0 && document.ownership.length === 0 && document.cronJobs.length === 0;
-}
-
 const byKey =
     <T>(key: (item: T) => string) =>
     (a: T, b: T) =>
@@ -88,7 +96,7 @@ export function workloadPlan(
     ownership: PlanOwnership[] = [],
     cronJobs: PlanCronJob[] = [],
 ): WorkloadContent {
-    const document = (key: (certificate: PlanCertificate) => string): WorkloadContent["document"] => ({
+    const document = (key: (certificate: PlanCertificate) => string): Omit<AgentWorkloadsDesired, "generation"> => ({
         replicas: replicas
             .toSorted((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
             .map((replica) => ({
@@ -116,17 +124,25 @@ export function workloadPlan(
             since: job.since.toISOString(),
         })),
     });
-    const hash = createHash("sha256")
-        .update(JSON.stringify(document(({ fingerprint }) => fingerprint)))
-        .digest("hex");
-    return { revision: `sha256:${hash}`, document: document(({ sealedKey }) => sealedKey) };
+    const unsealed = document(({ fingerprint }) => fingerprint);
+    const hash = createHash("sha256").update(JSON.stringify(unsealed)).digest("hex");
+    return {
+        revision: `sha256:${hash}`,
+        ownership: unsealed.ownership,
+        empty: replicas.length === 0 && ownership.length === 0 && cronJobs.length === 0,
+        document: () => document((certificate) => certificate.seal()),
+    };
 }
 
 /**
  * The same content at another generation is another revision, so an Agent that applied a later generation can tell the
  * older document apart.
  */
-export function withGeneration({ revision, document }: WorkloadContent, generation: number): WorkloadPlan {
-    const hash = createHash("sha256").update(`${revision}#${generation}`).digest("hex");
-    return { revision: `sha256:${hash}`, document: { generation, ...document } };
+export function withGeneration(content: WorkloadContent, generation: number): WorkloadPlan {
+    const hash = createHash("sha256").update(`${content.revision}#${generation}`).digest("hex");
+    return {
+        ...content,
+        revision: `sha256:${hash}`,
+        document: () => ({ generation, ...content.document() }),
+    };
 }

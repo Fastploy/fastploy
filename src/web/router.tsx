@@ -12,7 +12,8 @@ import { appContracts as api } from "@/shared/contracts/app";
 import { CatchUtils } from "@/shared/utils/catch.utils";
 import { PAGE_SCROLL_ID } from "./components/custom/page-viewport";
 import { createDashboardClients, type DashboardClients } from "./lib/api/dashboard-clients";
-import { type PageRead, read, readPages, readQuery, startPageData } from "./lib/api/page-data";
+import { type PageRead, read, readIfAllowed, readPages, readQuery, startPageData } from "./lib/api/page-data";
+import { SignInForm } from "./lib/api/sign-in-form";
 import { LOAD_MORE_STEP } from "./lib/utils/list-limit.utils";
 import { docsMarkdownQuery } from "./pages/docs/docs-pages";
 import PageError from "./pages/error";
@@ -165,6 +166,8 @@ const operatorConsoleLayout = createRoute({
     component: layout(() => import("./pages/operator/console/layout")),
     ...notFoundHere,
 });
+/** A console read, only for someone with a platform role. */
+const readAsOperator: typeof read = (contract, input) => readIfAllowed("operator", read(contract, input));
 const operator = () => operatorConsoleRoute;
 const console_ = () => operatorConsoleLayout;
 
@@ -179,7 +182,7 @@ const canvasReads: PageReads<{ projectId: string; environmentId?: string }> = ({
         query: params.environmentId ? { environmentId: params.environmentId } : {},
     }),
     // The trail's Project switcher.
-    read(api.listProjects),
+    read(api.listProjectNames),
 ];
 /** The canvas's code and its graph's, which loads apart (project-overview.tsx): a switch waits for both, then draws once. */
 const canvasCode = () =>
@@ -192,14 +195,22 @@ const environmentRoute = createRoute({
     ...notFoundHere,
 });
 const environment = () => environmentRoute;
+/** An App's panel on the canvas; its code comes with the canvas's. */
+const appReads: PageReads<{ appId: string }> = ({ params: { appId } }) => [
+    read(api.getApp, { params: { appId } }),
+    read(api.getAppSettings, { params: { appId } }),
+];
 const stackPage = () => import("./pages/project/stack/$stackId/page");
+const stackReads: PageReads<{ stackId: string }> = ({ params: { stackId } }) => [
+    read(api.getStackPage, { params: { stackId } }),
+];
 
 const routeTree = rootRoute.addChildren([
     pageRoute(
         root,
         "/",
         () => import("./pages/page"),
-        () => [read(api.getOverview), read(api.listAlerts)],
+        () => [read(api.getOverview), read(api.listAlerts), read(api.listProjectNames)],
     ),
     pageRoute(root, "accept-invitation", () => import("./pages/accept-invitation/page"), undefined, alone),
     pageRoute(
@@ -216,25 +227,25 @@ const routeTree = rootRoute.addChildren([
         root,
         "backups",
         () => import("./pages/backups/page"),
-        () => [read(api.listBackups)],
+        () => [readIfAllowed("accessBackups", read(api.listBackups))],
     ),
     pageRoute(
         root,
         "compute",
         () => import("./pages/compute/page"),
-        () => [read(api.listComputes)],
+        () => [readIfAllowed("manageCompute", read(api.listComputes))],
     ),
     pageRoute(
         root,
         "compute/add",
         () => import("./pages/compute/add/page"),
-        () => [read(api.listComputes)],
+        () => [readIfAllowed("manageCompute", read(api.listComputes))],
     ),
     pageRoute(
         root,
         "compute/$computeId",
         () => import("./pages/compute/$computeId/page"),
-        ({ params }) => [read(api.getCompute, { params })],
+        ({ params }) => [readIfAllowed("manageCompute", read(api.getCompute, { params }))],
     ),
     pageRoute(
         root,
@@ -243,8 +254,8 @@ const routeTree = rootRoute.addChildren([
         ({ search }) => [
             read(api.getDeploymentsSummary),
             ...(search.view === "builds"
-                ? [read(api.listBuilds), read(api.listProjects)]
-                : [readPages(api.listDeployments, { query: { limit: LOAD_MORE_STEP } }), read(api.listProjects)]),
+                ? [read(api.listBuilds), read(api.listProjectNames)]
+                : [readPages(api.listDeployments, { query: { limit: LOAD_MORE_STEP } }), read(api.listProjectNames)]),
         ],
     ),
     pageRoute(
@@ -271,7 +282,10 @@ const routeTree = rootRoute.addChildren([
         "domains",
         () => import("./pages/domains/page"),
         // Each App domain names its App's Project and Environment; certificate Alerts show on their domain.
-        () => [read(api.listDomains), read(api.listProjects), read(api.listAlerts)],
+        () =>
+            [read(api.listDomains), read(api.listProjectNames), read(api.listAlerts)].map((each) =>
+                readIfAllowed("manageDomains", each),
+            ),
     ),
     pageRoute(root, "error", () => import("./pages/error/page")),
     pageRoute(
@@ -301,81 +315,83 @@ const routeTree = rootRoute.addChildren([
                 console_,
                 "/",
                 () => import("./pages/operator/console/page"),
-                () => [read(api.getOperatorOverview), read(api.listOperatorComputes)],
+                () => [readAsOperator(api.getOperatorOverview), readAsOperator(api.listOperatorComputes)],
             ),
             pageRoute(
                 console_,
                 "audit",
                 () => import("./pages/operator/console/audit/page"),
-                () => [read(api.listOperatorAudit)],
+                () => [readAsOperator(api.listOperatorAudit)],
             ),
             pageRoute(
                 console_,
                 "computes",
                 () => import("./pages/operator/console/computes/page"),
-                () => [read(api.listOperatorComputes)],
+                () => [readAsOperator(api.listOperatorComputes)],
             ),
             pageRoute(
                 console_,
                 "dependencies",
                 () => import("./pages/operator/console/dependencies/page"),
-                () => [read(api.listOperatorDependencies)],
+                () => [readAsOperator(api.listOperatorDependencies)],
             ),
             pageRoute(
                 console_,
                 "health",
                 () => import("./pages/operator/console/health/page"),
-                () => [read(api.getOperatorHealth)],
+                () => [readAsOperator(api.getOperatorHealth)],
             ),
             pageRoute(
                 console_,
                 "maintenance",
                 () => import("./pages/operator/console/maintenance/page"),
-                () => [read(api.getOperatorMaintenance)],
+                () => [readAsOperator(api.getOperatorMaintenance)],
             ),
             pageRoute(
                 console_,
                 "operations",
                 () => import("./pages/operator/console/operations/page"),
                 ({ search }) => [
-                    read(api.listOperatorOperations, { query: search.before ? { before: search.before } : {} }),
+                    readAsOperator(api.listOperatorOperations, {
+                        query: search.before ? { before: search.before } : {},
+                    }),
                 ],
             ),
             pageRoute(
                 console_,
                 "organizations",
                 () => import("./pages/operator/console/organizations/page"),
-                () => [read(api.listOperatorOrganizations)],
+                () => [readAsOperator(api.listOperatorOrganizations)],
             ),
             pageRoute(
                 console_,
                 "organizations/$organizationId",
                 () => import("./pages/operator/console/organizations/$organizationId/page"),
-                ({ params }) => [read(api.getOperatorOrganization, { params })],
+                ({ params }) => [readAsOperator(api.getOperatorOrganization, { params })],
             ),
             pageRoute(
                 console_,
                 "settings",
                 () => import("./pages/operator/console/settings/page"),
-                () => [read(api.getOperatorSettings)],
+                () => [readAsOperator(api.getOperatorSettings)],
             ),
             pageRoute(
                 console_,
                 "team",
                 () => import("./pages/operator/console/team/page"),
-                () => [read(api.getOperatorTeam)],
+                () => [readAsOperator(api.getOperatorTeam)],
             ),
             pageRoute(
                 console_,
                 "users",
                 () => import("./pages/operator/console/users/page"),
-                () => [read(api.listOperatorUsers)],
+                () => [readAsOperator(api.listOperatorUsers)],
             ),
             pageRoute(
                 console_,
                 "users/$userId",
                 () => import("./pages/operator/console/users/$userId/page"),
-                ({ params }) => [read(api.getOperatorUser, { params })],
+                ({ params }) => [readAsOperator(api.getOperatorUser, { params })],
             ),
         ]),
     ]),
@@ -383,7 +399,7 @@ const routeTree = rootRoute.addChildren([
         root,
         "projects",
         () => import("./pages/projects/page"),
-        () => [read(api.listProjects)],
+        () => [read(api.listProjects), read(api.listProjectNames)],
     ),
     pageRoute(root, "route-auth", () => import("./pages/route-auth/page"), undefined, alone),
     settingsRoute.addChildren([
@@ -396,9 +412,27 @@ const routeTree = rootRoute.addChildren([
         ),
         pageRoute(settings, "cli", () => import("./pages/settings/cli/page")),
         pageRoute(settings, "general", () => import("./pages/settings/general/page")),
-        pageRoute(settings, "integrations", () => import("./pages/settings/integrations/page")),
-        pageRoute(settings, "notifications", () => import("./pages/settings/notifications/page")),
-        pageRoute(settings, "team", () => import("./pages/settings/team/page")),
+        pageRoute(
+            settings,
+            "integrations",
+            () => import("./pages/settings/integrations/page"),
+            () =>
+                [read(api.getIntegrations), read(api.getCloudflare), read(api.getZeeliVault)].map((each) =>
+                    readIfAllowed("manageIntegrations", each),
+                ),
+        ),
+        pageRoute(
+            settings,
+            "notifications",
+            () => import("./pages/settings/notifications/page"),
+            () => [readIfAllowed("manageOrganization", read(api.getNotifications))],
+        ),
+        pageRoute(
+            settings,
+            "team",
+            () => import("./pages/settings/team/page"),
+            () => [readIfAllowed("manageTeam", read(api.getTeam))],
+        ),
     ]),
     pageRoute(root, "unauthorized", () => import("./pages/unauthorized/page")),
     pageRoute(
@@ -416,11 +450,11 @@ const routeTree = rootRoute.addChildren([
         ...notFoundHere,
     }),
     environmentRoute.addChildren([
-        createRoute({ getParentRoute: environment, path: "$appId" }),
-        createRoute({ getParentRoute: environment, path: "$appId/$tab" }),
+        createRoute({ getParentRoute: environment, path: "$appId", ...loads(appReads) }),
+        createRoute({ getParentRoute: environment, path: "$appId/$tab", ...loads(appReads) }),
     ]),
-    pageRoute(root, "$projectId/$environmentId/stacks/$stackId", stackPage),
-    pageRoute(root, "$projectId/$environmentId/stacks/$stackId/$tab", stackPage),
+    pageRoute(root, "$projectId/$environmentId/stacks/$stackId", stackPage, stackReads),
+    pageRoute(root, "$projectId/$environmentId/stacks/$stackId/$tab", stackPage, stackReads),
 ]);
 
 export const router = createRouter({
@@ -446,9 +480,11 @@ const whenIdle = (work: () => void) =>
 /**
  * Once the first page shows, the sidebar's other pages and a Project's canvas load their code, one at a time while
  * the browser is idle. A switch to one then waits only for its first reads, at most `page-data.ts`'s wait, rather than
- * for its code's chunks over a slow connection, while the page left behind stays on screen.
+ * for its code's chunks over a slow connection, while the page left behind stays on screen. The sign-in prompt's form
+ * loads beside them, so a page's code that never answers cannot leave a session that ends without it.
  */
 function warmFramePages() {
+    whenIdle(() => CatchUtils.detach(Promise.resolve(SignInForm.preload?.()), "Loading the sign-in form ahead"));
     const pending = [...framePageCode, canvasCode];
     const next = () => {
         const code = pending.shift();

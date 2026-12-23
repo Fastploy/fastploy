@@ -2,6 +2,7 @@ import { useState } from "react";
 import { appContracts } from "@/shared/contracts/app";
 import { EnvironmentReference } from "@/web/components/custom/environment-reference";
 import { EnvironmentVariableEditor } from "@/web/components/custom/environment-variable-editor";
+import { ErrorBlock } from "@/web/components/custom/error-block";
 import { Button } from "@/web/components/ui/button";
 import {
     Dialog,
@@ -39,7 +40,6 @@ export function SharedVariablesDialog({
     const saveVariables = useApiMutation(appContracts.saveSharedVariables, { problems: "caller" });
     const saved = variables.data?.variables;
     const value = edited ?? saved ?? "";
-    const error = variables.error ? presentFailure(variables.error).summary : undefined;
     const pending = saveVariables.isPending;
     const changeOpen = (next: boolean) => {
         if (!next) setEdited(undefined);
@@ -73,10 +73,15 @@ export function SharedVariablesDialog({
                 </DialogHeader>
                 <form onSubmit={Actions.handler(save)} className="contents">
                     <DialogBody>
-                        {error ? (
-                            <p className="text-copy-14 text-danger">{error}</p>
-                        ) : saved === undefined ? (
-                            <FullLoadingSpinner />
+                        {saved === undefined ? (
+                            variables.error ? (
+                                <ErrorBlock
+                                    presentation={presentFailure(variables.error)}
+                                    onRetry={variables.refetch}
+                                />
+                            ) : (
+                                <FullLoadingSpinner />
+                            )
                         ) : (
                             <EnvironmentVariableEditor
                                 value={value}

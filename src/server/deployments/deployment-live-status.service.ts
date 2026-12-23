@@ -4,6 +4,7 @@ import type { AppLiveStatusModel } from "@/shared/model/app-live-status.model";
 import type { UserSession } from "@/shared/model/sim-session.model";
 import { UserGroupUtils } from "@/shared/utils/role.utils";
 import { SERVER_REACH, serverReach } from "../compute/server-connection.utils";
+import { newestRolloutIds } from "../runtime/newest-rollout.utils";
 import { volumeWorkHolds } from "../runtime/volume-work-holds.utils";
 import { appLiveStatus } from "./app-live-status.utils";
 
@@ -135,11 +136,8 @@ const failed = (rollout?: { acceptedAt: Date | null; endedAt: Date | null }) =>
 
 /** The last accepted rollout of each App whose newest one failed: its Replicas are the ones that serve. */
 async function servingRollouts(appIds: string[]) {
-    if (appIds.length === 0) return new Map<string, { id: string; replicas: number }>();
     const rollouts = await dataAccess.client.rollout.findMany({
-        where: { appId: { in: appIds }, acceptedAt: { not: null } },
-        orderBy: { startedAt: "desc" },
-        distinct: ["appId"],
+        where: { id: { in: await newestRolloutIds(dataAccess.client, appIds, "acceptedStart") } },
         select: { id: true, appId: true, replicas: true },
     });
     return new Map(rollouts.map(({ appId, ...rollout }) => [appId, rollout]));

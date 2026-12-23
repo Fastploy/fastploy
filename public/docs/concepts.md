@@ -18,7 +18,7 @@ Your team's account. It owns Projects, Compute, Domains and integrations. People
 
 Each Server has a role. Servers with the **Apps** role run Apps. **Web traffic** Servers receive the public traffic, when you choose some. **Build Servers** run only builds, so builds never slow your Apps, and each one adds a build that can run at the same time. See [Builds and Build Servers](builds.md).
 
-Removing a Server moves its Apps to the other Servers first. Apps without a Volume start on another Server before they stop here. Apps with a Volume stop, their Volumes are copied to the Server with the most room, and they start there. Fastploy refuses while that would leave no Server with the Apps role or the Web traffic role, while no other Server can take a Volume, such as for lack of room, or while a database without a Volume keeps its data on the Server. If the Apps cannot move, removal stops and the Server takes Apps again; a Volume whose copy failed stays where it was, and its Apps start there again. Should it fail to take them again too, its card says Removal failed: **Keep this Server** opens it to Apps and web traffic again, or remove it again.
+Removing a Server moves its Apps to the other Servers first. Apps without a Volume start on another Server before they stop here. Apps with a Volume stop, their Volumes are copied to the Server with the most room, and they start there. Fastploy refuses while that would leave no Server with the Apps role or the Web traffic role, while no other Server can take a Volume, such as for lack of room, or while a database without a Volume keeps its data on the Server. While they move, **Keep Server** stops the removal. If the Apps cannot move, removal stops by itself and the Server takes Apps again; its card says why until you choose **Dismiss**. A Volume whose copy failed stays where it was, and its Apps start there again.
 
 ## Projects and Environments
 
@@ -34,7 +34,7 @@ Every App has a **private domain** inside its Environment, like `svc-<appId>`. A
 
 ## Deployments
 
-A **Deployment** builds an App on its Compute, when it comes from source, and rolls it out without downtime. Its state is one of Queued, Building, Deploying, Deployed, Failed or Replaced, when a newer one replaced it before it finished; the App itself is Running, Stopping or Stopped. A stopped App stays stopped: a deploy updates it without starting it, and its cron jobs pause until you start it again. Rolling back deploys an earlier Deployment again: its commit, with the settings and variables it ran with.
+A **Deployment** builds an App on its Compute, when it comes from source, and rolls it out without downtime. Its state is one of Queued, Building, Deploying, Deployed, Failed, Cancelled or Replaced, when a newer one replaced it; the App itself is Running, Stopping or Stopped. A stopped App stays stopped: a deploy updates it without starting it, and its cron jobs pause until you start it again. Rolling back deploys an earlier Deployment again: its commit, with the settings and variables it ran with.
 
 ## Variables
 
@@ -47,9 +47,9 @@ An Environment can follow a `fastploy.yaml` in a GitHub repository. The file dec
 ## Volumes, cron jobs and backups
 
 - A **Volume** keeps an App's files across Deployments. It lives on one Server, where every Replica that mounts it runs, and its Backups are what bring it back if that Server is lost. A **shared** Volume is mounted by every replica at once.
-- **Server disk.** Every Server keeps 30% of its disk free for the system and container images, so Volumes never take all of it; Monitoring shows that part apart from what is used, and turns a disk amber at 65% and red at 75%. A Server removes container images that no App runs once its disk is 60% full, and any image unused for a week.
+- **Server disk.** Every Server keeps part of its disk for the system and container images, so Volumes never take all of it: 20 GiB or a quarter of the disk, whichever is more, and 40 GiB or 40% on a Server that builds. Monitoring turns a disk amber at 80% and red at 90%. When that part runs low, the Server removes the container images that nothing on it runs, the oldest first.
 - A **cron job** runs a command in an App's current Deployment on a UTC cron schedule.
-- **Backups** copy a database, on a schedule, to **Fastploy Backups**, Fastploy's own storage, or to a **Storage Connection** of yours: S3-compatible storage such as Cloudflare R2 or Amazon S3. Production databases other than Redis are backed up every day without any setup. Every Volume is backed up every day too, kept 7 days. Continuous PostgreSQL backups are yours to add, on the database's Backups or with `backup` and `continuous: true` in `fastploy.yaml`. Fastploy Backups holds 10 GB per connected Server.
+- **Backups** copy a database, on a schedule, to **Fastploy Backups**, Fastploy's own storage, or to a **Storage Connection** of yours: S3-compatible storage such as Cloudflare R2 or Amazon S3. Production databases other than Redis are backed up every day without any setup. The Volumes of Apps are backed up every day too, kept 7 days, except in previews and for a database that has or had a backup schedule of its own. Continuous PostgreSQL backups are yours to add, on the database's Backups or with `backup` and `continuous: true` in `fastploy.yaml`. Fastploy Backups holds 10 GB per connected Server.
 - A **restore point** keeps a Volume as it is now on its Server, for a quick restore from the Storage tab; a Server keeps up to 10 per Volume and deletes the oldest when it runs short of disk space. A backup is the copy that survives losing the Server. Restoring a Volume, from a restore point or a backup, saves it as it was first, so **Undo restore** brings it back; what the App writes after that is not kept.
 
 ## Backups and restores

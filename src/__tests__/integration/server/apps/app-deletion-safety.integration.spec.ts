@@ -13,8 +13,11 @@ vi.mock("@/server/deployments/deployment-logs.service", () => ({
     dlog: vi.fn(),
 }));
 
-import { createGenerationTwoCompute } from "@/__tests__/agent-identity-test.utils";
-import { createPrismaTestContext, createTestProjectAndEnvironment } from "@/__tests__/prisma-test.utils";
+import {
+    createPrismaTestContext,
+    createTestOrganizationAndCompute,
+    createTestProjectAndEnvironment,
+} from "@/__tests__/prisma-test.utils";
 import appDeletionService from "@/server/apps/app-deletion.service";
 
 describe("deleting an App with a database or Volumes", () => {
@@ -22,7 +25,7 @@ describe("deleting an App with a database or Volumes", () => {
 
     async function appWithBackups() {
         const client = ctx.getDataAccess().client;
-        const { organization, compute: target } = await createGenerationTwoCompute("deletion-safety");
+        const { organization, compute: target } = await createTestOrganizationAndCompute("deletion-safety");
         const { project, environment } = await createTestProjectAndEnvironment(
             "deletion-safety",
             organization.id,
@@ -33,7 +36,6 @@ describe("deleting an App with a database or Volumes", () => {
                 computeId: target.id,
                 name: "server-1",
                 status: "ACTIVE",
-                generation: 2,
                 identityPublicKey: `ed25519:${crypto.randomUUID()}`,
                 sealingPublicKey: `age1${crypto.randomUUID()}`,
                 roles: ["general"],

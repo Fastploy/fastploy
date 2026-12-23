@@ -1,8 +1,9 @@
 const mocks = vi.hoisted(() => ({
     findApps: vi.fn(),
     findApp: vi.fn(),
-    findReservations: vi.fn(),
     findDeployments: vi.fn(),
+    newest: vi.fn(),
+    lastDelivered: vi.fn(),
     findMembers: vi.fn(),
     snapshots: vi.fn(),
     requestDeploy: vi.fn(),
@@ -16,7 +17,6 @@ vi.mock("../adapters/db.client", () => ({
     default: {
         client: {
             app: { findMany: mocks.findApps, findFirst: mocks.findApp },
-            stackDeploymentApp: { findMany: mocks.findReservations },
             appDeployment: { findMany: mocks.findDeployments },
             stackMember: { findMany: mocks.findMembers },
         },
@@ -29,6 +29,10 @@ vi.mock("../stacks/stack.service", () => ({ default: { createReleaseAndDeploy: m
 vi.mock("./app-deployment.service", () => ({
     decodeComparableSnapshot: mocks.decode,
     default: { getRunningRevision: mocks.runningRevision },
+}));
+vi.mock("./newest-deployment.utils", () => ({
+    newestDeployments: mocks.newest,
+    lastDeliveredIds: mocks.lastDelivered,
 }));
 vi.mock("@/server/deployments/app-pending-changes.utils", async (importOriginal) => ({
     ...(await importOriginal<typeof import("@/server/deployments/app-pending-changes.utils")>()),
@@ -56,8 +60,7 @@ describe("ProjectDeploymentService.deploy", () => {
         mocks.requestDeploy.mockImplementation(async (id: string) => `deployment-${id}`);
         // Nothing pending unless a test says so.
         mocks.snapshots.mockResolvedValue({ snapshots: [], problems: new Map() });
-        mocks.findReservations.mockResolvedValue([]);
-        mocks.findDeployments.mockResolvedValue([]);
+        storedDeployments([]);
     });
 
     it("deploys complete imported groups together and every other App on its own", async () => {
@@ -190,37 +193,31 @@ type DeploymentRow = {
     errorMessage?: string;
     vaultDigest?: string;
 };
-type DeploymentQuery = {
-    where: {
-        id?: { in: string[] };
-        appId?: { in: string[] };
-        status?: { in: string[] };
-        NOT?: { status: { in: string[] }; id: { in: string[] } };
-    };
-    distinct?: string[];
-};
 
-/** Answers both Deployment reads as PostgreSQL would for these rows. */
+const DELIVERED = ["APPLIED", "DEPLOYING", "PENDING", "BUILDING"];
+
+/** Answers the reads of each App's newest Deployment as PostgreSQL would for these rows. */
 function storedDeployments(rows: DeploymentRow[]) {
-    const stored = rows.map((row) => ({ ...row, encryptedApp: `snapshot-${row.id}` }));
-    const newestFirst = stored.toSorted((a, b) => b.sequence - a.sequence);
-    mocks.findDeployments.mockImplementation(async ({ where, distinct }: DeploymentQuery) => {
-        if (!distinct) return stored.filter(({ id }) => where.id?.in.includes(id));
-        // Each App's latest Deployment, whatever its status.
-        if (!where.status)
-            return newestFirst
-                .filter(({ appId }, index) => newestFirst.findIndex((row) => row.appId === appId) === index)
-                .filter(({ appId }) => where.appId?.in.includes(appId))
-                .map(({ appId, status }) => ({ appId, status }));
-        const matching = stored
-            .filter(({ appId }) => where.appId?.in.includes(appId))
-            .filter(({ status }) => where.status?.in.includes(status))
-            .filter(({ id, status }) => !(where.NOT?.status.in.includes(status) && where.NOT.id.in.includes(id)))
-            .toSorted((a, b) => b.sequence - a.sequence);
-        return matching
-            .filter((row, index) => matching.findIndex(({ appId }) => appId === row.appId) === index)
-            .map(({ id, appId }) => ({ id, appId }));
-    });
+    const newestFirst = rows.toSorted((a, b) => b.sequence - a.sequence);
+    const newestOf = (appIds: string[], candidates: DeploymentRow[]) =>
+        candidates.filter(
+            ({ appId }, index) =>
+                appIds.includes(appId) && candidates.findIndex((row) => row.appId === appId) === index,
+        );
+    mocks.newest.mockImplementation(
+        async (appIds: string[]) => new Map(newestOf(appIds, newestFirst).map((row) => [row.appId, row])),
+    );
+    mocks.lastDelivered.mockImplementation(async (appIds: string[]) =>
+        newestOf(
+            appIds,
+            newestFirst.filter(({ status }) => DELIVERED.includes(status)),
+        ).map(({ id }) => id),
+    );
+    mocks.findDeployments.mockImplementation(async ({ where }: { where: { id: { in: string[] } } }) =>
+        rows
+            .filter(({ id }) => where.id.in.includes(id))
+            .map((row) => ({ ...row, encryptedApp: `snapshot-${row.id}` })),
+    );
 }
 
 /** An App's snapshot as `getPending` compares it, with an image to deploy. */
@@ -242,12 +239,10 @@ describe("ProjectDeploymentService.getPending", () => {
             { id: "new", name: "New" },
             { id: "same", name: "Same" },
         ]);
-        mocks.findReservations.mockResolvedValue([{ deploymentId: "failed-reservation" }]);
         storedDeployments([
             { id: "web-old", appId: "web", sequence: 1, status: "APPLIED" },
             { id: "web-live", appId: "web", sequence: 2, status: "APPLIED" },
             { id: "web-failed", appId: "web", sequence: 3, status: "ERROR", errorMessage: "Rollout failed." },
-            { id: "failed-reservation", appId: "web", sequence: 4, status: "PENDING" },
             { id: "web-superseded", appId: "web", sequence: 5, status: "SUPERSEDED" },
             { id: "same-live", appId: "same", sequence: 6, status: "APPLIED" },
         ]);
@@ -262,14 +257,15 @@ describe("ProjectDeploymentService.getPending", () => {
         expect(mocks.pendingChanges).toHaveBeenCalledWith(snapshot("web"), { encrypted: "snapshot-web-live" });
         expect(mocks.pendingChanges).toHaveBeenCalledWith(snapshot("new"), undefined);
         expect(mocks.snapshots).toHaveBeenCalledExactlyOnceWith("environment-1", ["web", "new", "same"]);
-        expect(mocks.findReservations).toHaveBeenCalledOnce();
-        expect(mocks.findDeployments).toHaveBeenCalledTimes(3);
-        expect(mocks.findDeployments).toHaveBeenLastCalledWith({ where: { id: { in: ["same-live", "web-live"] } } });
+        expect(mocks.newest).toHaveBeenCalledExactlyOnceWith(["web", "new", "same"]);
+        expect(mocks.lastDelivered).toHaveBeenCalledExactlyOnceWith(["web", "new", "same"]);
+        expect(mocks.findDeployments).toHaveBeenCalledExactlyOnceWith({
+            where: { id: { in: ["same-live", "web-live"] } },
+        });
     });
 
     it("names the variables a deploy changes when Variables changed", async () => {
         mocks.findApps.mockResolvedValue([{ id: "web", name: "Web" }]);
-        mocks.findReservations.mockResolvedValue([]);
         storedDeployments([{ id: "web-live", appId: "web", sequence: 1, status: "APPLIED" }]);
         mocks.changedVariables.mockReturnValueOnce(["DATABASE_URL"]);
         mocks.pendingChanges.mockImplementation(() => ["Variables"]);
@@ -292,7 +288,6 @@ describe("ProjectDeploymentService.getPending", () => {
             { id: "web", name: "Web" },
             { id: "reports", name: "Reports" },
         ]);
-        mocks.findReservations.mockResolvedValue([]);
         storedDeployments([{ id: "reports-live", appId: "reports", sequence: 1, status: "APPLIED" }]);
         const problem = "olddb.DATABASE_URL can't be read: Configure the database TCP port in App ports.";
         mocks.snapshots.mockResolvedValue({ snapshots: [snapshot("web")], problems: new Map([["reports", problem]]) });
@@ -312,7 +307,6 @@ describe("ProjectDeploymentService.getPending", () => {
             { id: "web", name: "Web" },
             { id: "empty", name: "New App" },
         ]);
-        mocks.findReservations.mockResolvedValue([]);
         storedDeployments([]);
         mocks.snapshots.mockResolvedValue({
             snapshots: [snapshot("web"), { id: "empty", sourceType: "GIT", gitUrl: null, gitBranch: null }],
@@ -334,7 +328,6 @@ describe("ProjectDeploymentService.getPending", () => {
             { id: "web", name: "Web" },
             { id: "api", name: "Api" },
         ]);
-        mocks.findReservations.mockResolvedValue([]);
         storedDeployments([
             { id: "web-live", appId: "web", sequence: 1, status: "APPLIED" },
             { id: "web-crashed", appId: "web", sequence: 2, status: "ERROR", errorMessage: "A Replica stopped." },
@@ -354,7 +347,6 @@ describe("ProjectDeploymentService.getPending", () => {
 
     it("compares a building Deployment that is still delivering", async () => {
         mocks.findApps.mockResolvedValue([{ id: "web", name: "Web" }]);
-        mocks.findReservations.mockResolvedValue([]);
         storedDeployments([
             { id: "web-live", appId: "web", sequence: 1, status: "APPLIED" },
             { id: "web-building", appId: "web", sequence: 2, status: "BUILDING" },
@@ -369,7 +361,6 @@ describe("ProjectDeploymentService.getPending", () => {
 
     it("compares a queued Deployment whose last attempt hit an error it retries after", async () => {
         mocks.findApps.mockResolvedValue([{ id: "web", name: "Web" }]);
-        mocks.findReservations.mockResolvedValue([]);
         storedDeployments([
             { id: "web-live", appId: "web", sequence: 1, status: "APPLIED" },
             { id: "web-retrying", appId: "web", sequence: 2, status: "PENDING", errorMessage: "The Agent is offline." },
@@ -380,11 +371,6 @@ describe("ProjectDeploymentService.getPending", () => {
             [],
         );
         expect(mocks.pendingChanges).toHaveBeenCalledWith(snapshot("web"), { encrypted: "snapshot-web-retrying" });
-        // The query itself keeps it: an error message on an open Deployment does not take it out.
-        const delivered = mocks.findDeployments.mock.calls
-            .map(([query]) => query as DeploymentQuery)
-            .find(({ where }) => where.status?.in.includes("APPLIED"));
-        expect(delivered?.where).not.toHaveProperty("errorMessage");
     });
 
     it("lists Apps whose running Deployment delivered other Zeeli Vault values, once per App", async () => {
@@ -394,7 +380,6 @@ describe("ProjectDeploymentService.getPending", () => {
             { id: "current", name: "Current", vaultDigest: "same" },
             { id: "building", name: "Building", vaultDigest: "new" },
         ]);
-        mocks.findReservations.mockResolvedValue([]);
         storedDeployments([
             { id: "vault-1", appId: "vault", sequence: 1, status: "APPLIED", vaultDigest: "old" },
             { id: "both-1", appId: "both", sequence: 2, status: "APPLIED", vaultDigest: "old" },
@@ -423,7 +408,6 @@ describe("ProjectDeploymentService.getPending", () => {
 
     it("skips an App deleted while its snapshot was read", async () => {
         mocks.findApps.mockResolvedValue([{ id: "web", name: "Web" }]);
-        mocks.findReservations.mockResolvedValue([]);
         storedDeployments([]);
         mocks.snapshots.mockResolvedValue({ snapshots: [], problems: new Map() });
 
@@ -435,7 +419,6 @@ describe("ProjectDeploymentService.getPending", () => {
     it("names what deploying one App would change, and nothing for an App of another Organization", async () => {
         mocks.findApp.mockResolvedValueOnce({ environmentId: "environment-1" });
         mocks.findApps.mockResolvedValue([{ id: "web", name: "Web" }]);
-        mocks.findReservations.mockResolvedValue([]);
         storedDeployments([{ id: "web-live", appId: "web", sequence: 1, status: "APPLIED" }]);
         mocks.pendingChanges.mockImplementation(() => ["Variables"]);
 

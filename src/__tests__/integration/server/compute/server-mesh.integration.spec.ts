@@ -1,10 +1,5 @@
-import {
-    createGenerationTwoCompute,
-    issueTestSetupCode,
-    testServerIdentity,
-    testWireGuardKey,
-} from "@/__tests__/agent-identity-test.utils";
-import { createPrismaTestContext } from "@/__tests__/prisma-test.utils";
+import { issueTestSetupCode, testServerIdentity, testWireGuardKey } from "@/__tests__/agent-identity-test.utils";
+import { createPrismaTestContext, createTestOrganizationAndCompute } from "@/__tests__/prisma-test.utils";
 import agentWorkService from "@/server/compute/agent-work.service";
 import serverEnrollmentService from "@/server/compute/server-enrollment.service";
 import serverMeshService from "@/server/compute/server-mesh.service";
@@ -23,7 +18,7 @@ const CAPABILITIES = ["mesh", "mesh.hub", "mesh.probe", "security.report"];
 /** A Server as the reachability sweep reads it, its Agent naming mesh.probe. */
 const probed = { observedPublicIpv4: "127.0.0.1", capabilities: CAPABILITIES, reachabilityCheckedAt: null };
 
-describe("the mesh of a generation 2 Compute", () => {
+describe("the mesh of a Compute", () => {
     const ctx = createPrismaTestContext("server-mesh");
     const db = () => ctx.getDataAccess().client;
 
@@ -68,7 +63,7 @@ describe("the mesh of a generation 2 Compute", () => {
     }
 
     it("keeps a Server's key and LAN addresses, and never moves a key another Server holds", async () => {
-        const { compute } = await createGenerationTwoCompute("mesh-facts");
+        const { compute } = await createTestOrganizationAndCompute("mesh-facts");
         const first = await meshServer(compute.id, "first", ["192.168.1.10/24"]);
         const second = await meshServer(compute.id, "second");
         const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
@@ -95,7 +90,7 @@ describe("the mesh of a generation 2 Compute", () => {
         // Install step 7 waits two minutes for it; the worker's own pass comes every five.
         const publish = vi.spyOn(nodeWorkSignal, "publish");
         onTestFinished(() => publish.mockRestore());
-        const { compute } = await createGenerationTwoCompute("mesh-first");
+        const { compute } = await createTestOrganizationAndCompute("mesh-first");
 
         const alone = await meshServer(compute.id, "alone");
 
@@ -109,7 +104,7 @@ describe("the mesh of a generation 2 Compute", () => {
     });
 
     it("sends each Server its document as mesh.config until it applied that revision", async () => {
-        const { compute } = await createGenerationTwoCompute("mesh-work");
+        const { compute } = await createTestOrganizationAndCompute("mesh-work");
         const first = await meshServer(compute.id, "first");
         const second = await meshServer(compute.id, "second");
 
@@ -163,7 +158,7 @@ describe("the mesh of a generation 2 Compute", () => {
 
     it("probes only the Server's Cloudflare-seen address, once a minute, and takes only its own nonce back", async () => {
         agentTakesProbes();
-        const { compute } = await createGenerationTwoCompute("mesh-probe");
+        const { compute } = await createTestOrganizationAndCompute("mesh-probe");
         const hub = await meshServer(compute.id, "hub");
         const other = await meshServer(compute.id, "other", [], "127.0.0.2");
         const now = new Date();
@@ -217,7 +212,7 @@ describe("the mesh of a generation 2 Compute", () => {
 
     it("keeps two Servers' rounds behind one address apart", async () => {
         agentTakesProbes();
-        const { compute } = await createGenerationTwoCompute("mesh-shared-address");
+        const { compute } = await createTestOrganizationAndCompute("mesh-shared-address");
         const first = await meshServer(compute.id, "first");
         const second = await meshServer(compute.id, "second");
         const now = new Date();
@@ -235,7 +230,7 @@ describe("the mesh of a generation 2 Compute", () => {
     });
 
     it("keeps the hub, and replaces a fenced one at once", async () => {
-        const { compute } = await createGenerationTwoCompute("mesh-fence");
+        const { compute } = await createTestOrganizationAndCompute("mesh-fence");
         const publicAt = async (id: string, address: string) =>
             db().computeNode.update({
                 where: { id },
@@ -268,7 +263,7 @@ describe("the mesh of a generation 2 Compute", () => {
     });
 
     it("drops a revoked Server from every other Server's document", async () => {
-        const { compute } = await createGenerationTwoCompute("mesh-revoke");
+        const { compute } = await createTestOrganizationAndCompute("mesh-revoke");
         const first = await meshServer(compute.id, "first");
         const second = await meshServer(compute.id, "second");
         expect((await serverMeshService.desiredFor(first.id))?.payload.peers).toHaveLength(1);
@@ -281,7 +276,7 @@ describe("the mesh of a generation 2 Compute", () => {
     });
 
     it("stores the mesh report's handshakes and advances a probe once both sides shook hands", async () => {
-        const { compute } = await createGenerationTwoCompute("mesh-report");
+        const { compute } = await createTestOrganizationAndCompute("mesh-report");
         const hub = await meshServer(compute.id, "hub");
         await db().computeNode.update({
             where: { id: hub.id },
@@ -339,7 +334,7 @@ describe("the mesh of a generation 2 Compute", () => {
     });
 
     it("judges a path dead only from Servers whose session and applied document are 3 minutes old, twice", async () => {
-        const { compute } = await createGenerationTwoCompute("mesh-dead");
+        const { compute } = await createTestOrganizationAndCompute("mesh-dead");
         const a = await meshServer(compute.id, "pub-a");
         const b = await meshServer(compute.id, "pub-b");
         for (const [server, octet] of [

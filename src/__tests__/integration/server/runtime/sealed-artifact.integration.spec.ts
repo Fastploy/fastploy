@@ -20,13 +20,11 @@ describe("sealed artifacts", () => {
         const db = ctx.getDataAccess().client;
         const { organization, compute } = await createTestOrganizationAndCompute("sealed");
         const { project, environment } = await createTestProjectAndEnvironment("Sealed", organization.id, compute.id);
-        await db.compute.update({ where: { id: compute.id }, data: { generation: 2 } });
         const server = (name: string, sealingPublicKey: string) =>
             db.computeNode.create({
                 data: {
                     computeId: compute.id,
                     name,
-                    generation: 2,
                     sealingPublicKey,
                     identityPublicKey: `ed25519:${name}`,
                 },

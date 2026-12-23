@@ -19,7 +19,7 @@ export default function AlertsPage() {
             ) : alerts.error ? (
                 <div className="page">
                     <h1 className="sr-only">Alerts</h1>
-                    <ErrorBlock presentation={presentFailure(alerts.error)} />
+                    <ErrorBlock presentation={presentFailure(alerts.error)} onRetry={alerts.refetch} />
                 </div>
             ) : (
                 <AlertsSkeleton />

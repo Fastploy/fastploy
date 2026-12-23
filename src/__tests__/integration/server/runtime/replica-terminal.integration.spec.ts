@@ -61,7 +61,7 @@ describe("Replica terminal", () => {
         const { user: member } = await userService.registerInvitedUser(email, password, { emailVerified: true });
         const organizationId = owner.organization.id;
         const compute = await db().compute.create({
-            data: { organizationId, name: "Compute", status: "READY", generation: 2 },
+            data: { organizationId, name: "Compute", status: "READY" },
         });
         fake = await startFakeAgent({ computeId: compute.id, servers: 1 });
         const { project, environment } = await createTestProjectAndEnvironment("Shop", organizationId, compute.id);

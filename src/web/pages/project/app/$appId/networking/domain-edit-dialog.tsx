@@ -9,6 +9,7 @@ import { type AppDomainEditModel, appDomainEditZodModel } from "@/shared/model/a
 import type { AppExtendedModel } from "@/shared/model/app-extended.model";
 import { ActionForm } from "@/web/components/custom/action-form";
 import { DialogFormFooter } from "@/web/components/custom/dialog-form-footer";
+import { ErrorBlock } from "@/web/components/custom/error-block";
 import { InputFormField } from "@/web/components/custom/input-form-field";
 import { NumberFormField } from "@/web/components/custom/number-form-field";
 import SelectFormField from "@/web/components/custom/select-form-field";
@@ -92,9 +93,13 @@ export default function DomainEditDialog({
                     />
                 ) : (
                     <DialogBody>
-                        <p role="status" className="text-copy-13 text-muted-foreground">
-                            {options.error ? presentFailure(options.error).summary : "Loading your domains…"}
-                        </p>
+                        {options.error ? (
+                            <ErrorBlock presentation={presentFailure(options.error)} onRetry={options.refetch} />
+                        ) : (
+                            <p role="status" className="text-copy-13 text-muted-foreground">
+                                Loading your domains…
+                            </p>
+                        )}
                     </DialogBody>
                 )}
             </DialogContent>

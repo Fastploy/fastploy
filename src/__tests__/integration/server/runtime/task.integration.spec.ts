@@ -357,6 +357,7 @@ describe("tasks on the runtime", { timeout: 60_000 }, () => {
         await appJobRunService.cancel(waiting);
         await deliver();
         expect(servers.flatMap((server) => server.operations("task.run"))).toEqual([]);
+        expect(servers.flatMap(cancels)).toEqual([]);
         expect(await appJobService.getRun(appId, waiting)).toMatchObject({ status: "CANCELLED" });
 
         // The Agent's answer was lost, so it may run the task, and only it can say how the run ends.

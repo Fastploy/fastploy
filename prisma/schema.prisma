@@ -354,12 +354,6 @@ model Compute {
   /// Compute renewed its lease since, which adopts its ownership epochs and workloads generation, no Server is sent a
   /// workloads or network document, no Cron job moves, and renewals name no revision.
   restoreHeldSince           DateTime?
-  privateNetworkCidr         String?
-  agentCredentialHash        String?           @unique
-  agentVersion               String?
-  agentEnrolledAt            DateTime?
-  agentLastSeenAt            DateTime?
-  agentRevokedAt             DateTime?
   /// Where the Compute's registry answers now: its Server's wg0 address and port, which every Server's
   /// network document names for pulls and builds.
   registryHost               String?
@@ -377,9 +371,7 @@ model Compute {
   // One label below the platform domain. Generated domains of the Compute's Apps and tools sit under it
   // (web.<label>.<platform domain>), covered by one wildcard record and one wildcard certificate.
   addressLabel               String?           @unique
-  /// 1: the first Compute layer, retired. 2: the Compute layer of ADR 0031, whose Servers enroll with protocol 1.
-  generation                 Int               @default(1)
-  /// Generation 2: the /24 of 10.192.0.0/10 its Servers' wg0 addresses come from, chosen at its first enrollment.
+  /// The /24 of 10.192.0.0/10 its Servers' wg0 addresses come from, chosen at its first enrollment.
   meshCidr                   String?           @unique
   meshPairs                  ComputeMeshPair[]
   /// The mesh's hub: kept while it is PUBLIC and its Agent names mesh.hub. While another replaces it, meshNextHubId
@@ -435,10 +427,7 @@ model ComputeNode {
   computeId                String
   compute                  Compute                 @relation("ComputeNodes", fields: [computeId], references: [id], onDelete: Cascade)
   name                     String
-  privateIp                String? // generation 1 only
-  networkInterface         String? // generation 1 only
   status                   String                  @default("ENROLLING") // ENROLLING | ACTIVE | OFFLINE | DECOMMISSIONING | CLEANED | ERROR
-  agentCredentialHash      String?                 @unique // generation 1 only
   agentVersion             String?
   architecture             String?
   agentUpdates             AgentUpdateTask[]
@@ -481,13 +470,11 @@ model ComputeNode {
   volumeSnapshots          VolumeSnapshot[]
   storageCredentials       ComputeCredential[]
 
-  /// Protocol 1 (ADR 0031). A generation 2 Server has an identity instead of an Agent credential, a private address
-  /// and a network interface: its keys stay on the Server, and only their public halves are stored here.
-  generation               Int                       @default(1)
+  /// Protocol 1 (ADR 0031): a Server's keys stay on it, and only their public halves are stored here.
   /// "ed25519:<base64url>": signed requests and sessions are verified with it.
-  identityPublicKey        String?                   @unique
+  identityPublicKey        String                    @unique
   /// The age X25519 recipient secrets are sealed to, and the identity key's signature over it.
-  sealingPublicKey         String?
+  sealingPublicKey         String
   sealingKeySignature      String?
   protocolVersion          Int?
   /// The setup code the Server enrolled with; a retry must bring both the same code and the same keys.
@@ -586,7 +573,6 @@ model ComputeNode {
   @@unique([computeId, name])
   @@unique([computeId, meshAddress])
   @@unique([computeId, containerSubnet])
-  @@unique([computeId, privateIp])
   @@index([computeId, status])
 }
 
@@ -630,7 +616,7 @@ model AgentSession {
   @@index([closedAt, renewedAt])
 }
 
-/// One work item for a generation 2 Server's Agent (ADR 0031; docs/agent-protocol.md, "Work and results"). Each source
+/// One work item for a Server's Agent (ADR 0031; docs/agent-protocol.md, "Work and results"). Each source
 /// of work (the lockdown, a report request, a system update step, an SSH key removal, a cleanup) makes one item per
 /// state it wants, found again by its `source`; the item carries what was sent and the latest result, and its source
 /// keeps the state the product shows. Kinds without a table of their own (mesh.config, bundle.apply, cluster.*,
@@ -674,7 +660,7 @@ model AgentWork {
   @@index([givenUpAt])
 }
 
-/// The mesh path between two generation 2 Servers of a Compute (ADR 0031), serverA's ID sorting before
+/// The mesh path between two Servers of a Compute (ADR 0031), serverA's ID sorting before
 /// serverB's. `path` is the one in use (LAN | DIRECT | HUB | RELAY); `step` a change under way (SWAP | PROBE | MOVE |
 /// FORWARD) toward `target`, since `stepStartedAt`. A path whose trial was reverted is not tried again until its
 /// FailedUntil.
@@ -729,7 +715,7 @@ model ServerReachabilityAddress {
   probedAt DateTime
 }
 
-/// One generation 2 Server's installation (ADR 0031): one per setup code, which installs one Server. The
+/// One Server's installation (ADR 0031): one per setup code, which installs one Server. The
 /// preflight runs and reports before the Server exists, so the install steps' progress belongs to the installation;
 /// the Server it enrolls is linked to it by `ComputeNode.enrollmentTokenId`.
 model ServerInstallation {
@@ -1877,6 +1863,7 @@ model AppVolume {
   updatedAt DateTime @updatedAt
 
   @@unique([appId, containerMountPath])
+  @@index([serverId])
   @@index([stackVolumeName])
 }
 
@@ -2935,6 +2922,7 @@ model AppDeployment {
   @@index([appId, sequence])
   @@index([status])
   @@index([buildWaitsForId])
+  @@index([runtimeSpecHash])
   @@index([buildState])
   @@index([buildServerId])
   @@index([createdAt, id]) // The console's Operations list pages by time, then ID
@@ -3260,6 +3248,7 @@ model Replica {
   @@index([backupPolicyId])
   @@index([deploymentId])
   @@index([replacesId])
+  @@index([runtimeSpecHash])
   @@index([rolloutId])
   @@map("replica")
 }
@@ -3443,7 +3432,8 @@ model RuntimeSpec {
   specHash      String          @id
   /// The spec's JSON, encrypted with CryptoUtils: its command and its checks' headers may hold values.
   encryptedSpec String
-  createdAt     DateTime        @default(now())
+  /// When a Deployment or a Replica last asked for it: it takes a moment until the row that names it is written.
+  keptAt        DateTime        @default(now())
   deployments   AppDeployment[]
   replicas      Replica[]
 

@@ -4,7 +4,7 @@ import appService from "@/server/apps/app.service";
 import appEventService from "@/server/apps/app-event.service";
 import appGitSshKeyService from "@/server/apps/app-git-ssh-key.service";
 import appVariablesService from "@/server/apps/app-variables.service";
-import { appForViewer } from "@/server/apps/app-view.utils";
+import { appForViewer, appRoleOf } from "@/server/apps/app-view.utils";
 import monitoringService from "@/server/apps/monitoring.service";
 import backupPolicyService from "@/server/backups/backup-policy.service";
 import computeEntityService from "@/server/compute/compute.service";
@@ -30,7 +30,6 @@ import { rolloutSignal } from "@/server/signals/rollout.signal";
 import stackService from "@/server/stacks/stack.service";
 import { appsContracts } from "@/shared/contracts/app/apps";
 import { changesWhatRuns, leftImage, NO_IMAGE_TO_ROLL_BACK_TO } from "@/shared/model/deployment-info.model";
-import { RolePermissionEnum } from "@/shared/model/role-extended.model";
 import { ServiceException } from "@/shared/model/service.exception.model";
 import type { UserSession } from "@/shared/model/sim-session.model";
 import { UserGroupUtils } from "@/shared/utils/role.utils";
@@ -164,9 +163,7 @@ export const appsRoutes = [
         const projectApps = names.filter((item) => UserGroupUtils.sessionHasReadAccessForApp(session, item.id));
         return {
             app: appForViewer(session, app),
-            role: UserGroupUtils.sessionHasWriteAccessForApp(session, appId)
-                ? RolePermissionEnum.READWRITE
-                : RolePermissionEnum.READ,
+            role: appRoleOf(session, appId),
             everDeployed,
             stackMembership: stackMembership ?? null,
             projectApps,

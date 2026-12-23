@@ -7,7 +7,7 @@ branding:
 
 inputs:
   token:
-    description: A Fastploy REST API key, ideally a Deploy key limited to the Environment it deploys. Pass it from a secret.
+    description: A Fastploy REST API key, ideally a Deploy key limited to the Project it deploys. Pass it from a secret.
     required: true
   command:
     description: "deploy (the default), promote, or status, which waits for the deployment a push started."

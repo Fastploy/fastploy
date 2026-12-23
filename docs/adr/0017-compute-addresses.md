@@ -10,6 +10,9 @@ Servers.
 Amended by [ADR 0034](0034-fastploy-runtime.md) (2026-12-04): certificate keys are held by the control
 plane, encrypted, and sealed to the Servers that route each name.
 
+Amended by [ADR 0035](0035-domains-up-front.md) (2026-12-14): a custom Domain is no longer tied to one Compute; each of
+its hostnames points at the Compute of its App's Environment.
+
 ## Problem and evidence
 
 A built-in hostname was one label on the platform domain, `draw-io-northwind.fastploy.app`, with a

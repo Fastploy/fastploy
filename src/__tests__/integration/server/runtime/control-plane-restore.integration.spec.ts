@@ -1,6 +1,9 @@
-import { createGenerationTwoCompute } from "@/__tests__/agent-identity-test.utils";
 import { type FakeServer, startFakeAgent } from "@/__tests__/fake-agent.utils";
-import { createPrismaTestContext, createTestProjectAndEnvironment } from "@/__tests__/prisma-test.utils";
+import {
+    createPrismaTestContext,
+    createTestOrganizationAndCompute,
+    createTestProjectAndEnvironment,
+} from "@/__tests__/prisma-test.utils";
 import agentWorkService from "@/server/compute/agent-work.service";
 import controlPlaneRestoreService from "@/server/runtime/control-plane-restore.service";
 import cronJobPlacementService from "@/server/runtime/cron-job-placement.service";
@@ -58,7 +61,7 @@ describe("A restored control plane", () => {
             .then((items) => items.map(({ kind }) => kind));
 
     it("holds every Compute when the database runs on another cluster or timeline than it recorded", async () => {
-        const { compute } = await createGenerationTwoCompute("held");
+        const { compute } = await createTestOrganizationAndCompute("held");
         expect(await controlPlaneRestoreService.detect()).toBe(false);
         expect(await controlPlaneRestoreService.detect()).toBe(false);
         expect(await held(compute.id)).toBeNull();
@@ -183,7 +186,7 @@ describe("A restored control plane", () => {
         await heartbeat(b);
         vi.spyOn(console, "log").mockImplementation(() => undefined);
         expect(await controlPlaneRestoreService.releaseAdopted()).toEqual([fake.computeId]);
-        expect((await workloadDesiredService.desiredFor(a.id)).document.generation).toBe(41);
+        expect((await workloadDesiredService.desiredFor(a.id)).document().generation).toBe(41);
     });
 
     it("waits for a Server that does not report until it is removed from the Compute", async () => {

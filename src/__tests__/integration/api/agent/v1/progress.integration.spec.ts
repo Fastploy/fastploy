@@ -1,10 +1,6 @@
-import {
-    createGenerationTwoCompute,
-    issueTestSetupCode,
-    testServerIdentity,
-} from "@/__tests__/agent-identity-test.utils";
+import { issueTestSetupCode, testServerIdentity } from "@/__tests__/agent-identity-test.utils";
 import { protocolV1Fixture } from "@/__tests__/agent-protocol.utils";
-import { createPrismaTestContext } from "@/__tests__/prisma-test.utils";
+import { createPrismaTestContext, createTestOrganizationAndCompute } from "@/__tests__/prisma-test.utils";
 import { handleAgentV1Request } from "@/api/agent/v1";
 import computeDecommissionService from "@/server/compute/compute-decommission.service";
 import computeNodeService from "@/server/compute/compute-node.service";
@@ -86,7 +82,7 @@ describe("install progress and downloads", () => {
 
     describe("with the setup code, before enrollment", () => {
         it("stores the preflight with its fsync measurement in its detail, and a failed enrollment", async () => {
-            const { compute } = await createGenerationTwoCompute("by-setup-code");
+            const { compute } = await createTestOrganizationAndCompute("by-setup-code");
             const setupCode = await issueTestSetupCode(compute.id);
 
             expect(await reportBySetupCode(setupCode, preflight)).toEqual(recorded);
@@ -107,7 +103,7 @@ describe("install progress and downloads", () => {
         });
 
         it("records first reports that arrive together, each one, on one installation", async () => {
-            const { compute } = await createGenerationTwoCompute("concurrent");
+            const { compute } = await createTestOrganizationAndCompute("concurrent");
             const setupCode = await issueTestSetupCode(compute.id);
 
             const reports = Array.from({ length: 10 }, (_, attempt) =>
@@ -126,7 +122,7 @@ describe("install progress and downloads", () => {
         });
 
         it("refuses a later step, which only a signed request reports", async () => {
-            const { compute } = await createGenerationTwoCompute("later-step");
+            const { compute } = await createTestOrganizationAndCompute("later-step");
             const setupCode = await issueTestSetupCode(compute.id);
 
             expect(await reportBySetupCode(setupCode, step("packages", "RUNNING"))).toEqual([
@@ -137,7 +133,7 @@ describe("install progress and downloads", () => {
         });
 
         it("refuses the setup code once an enrollment spent it", async () => {
-            const { compute } = await createGenerationTwoCompute("spent");
+            const { compute } = await createTestOrganizationAndCompute("spent");
             const setupCode = await issueTestSetupCode(compute.id);
             await enroll(setupCode);
 
@@ -145,11 +141,11 @@ describe("install progress and downloads", () => {
             expect(await db().serverInstallation.count()).toBe(0);
         });
 
-        it("refuses an expired, unknown, malformed or generation 1 code, and a removed Compute's or suspended Organization's, alike", async () => {
-            const { compute } = await createGenerationTwoCompute("refusals");
-            const removed = await createGenerationTwoCompute("removed");
+        it("refuses an expired, unknown, or malformed code, and a removed Compute's or suspended Organization's, alike", async () => {
+            const { compute } = await createTestOrganizationAndCompute("refusals");
+            const removed = await createTestOrganizationAndCompute("removed");
             await db().compute.update({ where: { id: removed.compute.id }, data: { status: "DECOMMISSIONING" } });
-            const suspended = await createGenerationTwoCompute("suspended");
+            const suspended = await createTestOrganizationAndCompute("suspended");
             await db().organization.update({
                 where: { id: suspended.organization.id },
                 data: { platformStatus: "SUSPENDED" },
@@ -171,7 +167,7 @@ describe("install progress and downloads", () => {
 
     describe("as a signed request, after enrollment", () => {
         it("stores each step on the installation the preflight began, the last report winning", async () => {
-            const { compute } = await createGenerationTwoCompute("signed");
+            const { compute } = await createTestOrganizationAndCompute("signed");
             const setupCode = await issueTestSetupCode(compute.id);
             expect(await reportBySetupCode(setupCode, preflight)).toEqual(recorded);
             const { identity, serverId } = await enroll(setupCode);
@@ -197,7 +193,7 @@ describe("install progress and downloads", () => {
         });
 
         it("refuses a request another key signed, and stores nothing", async () => {
-            const { compute } = await createGenerationTwoCompute("bad-signature");
+            const { compute } = await createTestOrganizationAndCompute("bad-signature");
             const { serverId } = await enroll(await issueTestSetupCode(compute.id));
 
             expect(await reportSigned(testServerIdentity(), serverId, step("session", "RUNNING"))).toEqual([
@@ -209,8 +205,8 @@ describe("install progress and downloads", () => {
     });
 
     it("shows a dialog the install of its own setup code only: the steps in the installer's order, then the Server", async () => {
-        const { compute } = await createGenerationTwoCompute("dialog");
-        const other = await createGenerationTwoCompute("dialog-other");
+        const { compute } = await createTestOrganizationAndCompute("dialog");
+        const other = await createTestOrganizationAndCompute("dialog-other");
         const setupCode = await issueTestSetupCode(compute.id);
         const nothing = { steps: [], serverName: null };
         expect(await serverInstallProgressService.installOf(compute.id, setupCode)).toEqual(nothing);
@@ -236,7 +232,7 @@ describe("install progress and downloads", () => {
     });
 
     it("says on the Compute and its Security tab that an install failed, at which step and why", async () => {
-        const { compute } = await createGenerationTwoCompute("failed");
+        const { compute } = await createTestOrganizationAndCompute("failed");
         const { identity, serverId } = await enroll(await serverEnrollmentService.issueSetupCode(compute.id));
         const installs = async (now?: Date) => {
             const [node] = await computeNodeService.getAllForCompute(compute.organizationId, compute.id);
@@ -271,7 +267,7 @@ describe("install progress and downloads", () => {
     });
 
     it("removes the Compute's only Server after its install failed", async () => {
-        const { compute } = await createGenerationTwoCompute("remove-failed");
+        const { compute } = await createTestOrganizationAndCompute("remove-failed");
         const { identity, serverId } = await enroll(await serverEnrollmentService.issueSetupCode(compute.id));
         await reportSigned(identity, serverId, step("volumes", "FAILED", "No room for the volume filesystem."));
 
@@ -286,7 +282,7 @@ describe("install progress and downloads", () => {
     });
 
     it("makes a Compute ready once its first Server has installed", async () => {
-        const { compute } = await createGenerationTwoCompute("ready");
+        const { compute } = await createTestOrganizationAndCompute("ready");
         await db().compute.update({ where: { id: compute.id }, data: { status: "CONNECTING" } });
         const setupCode = await serverEnrollmentService.issueSetupCode(compute.id);
         const { identity, serverId } = await enroll(setupCode);
@@ -310,7 +306,7 @@ describe("install progress and downloads", () => {
         const notFound = [404, { error: "Not found." }];
 
         it("answer 404 without a setup code, or with a spent one", async () => {
-            const { compute } = await createGenerationTwoCompute("downloads");
+            const { compute } = await createTestOrganizationAndCompute("downloads");
             const setupCode = await issueTestSetupCode(compute.id);
             await enroll(setupCode);
 
@@ -324,7 +320,7 @@ describe("install progress and downloads", () => {
         });
 
         it("answer 503 to a setup code that could enroll while the control plane has no release", async () => {
-            const { compute } = await createGenerationTwoCompute("no-release");
+            const { compute } = await createTestOrganizationAndCompute("no-release");
             const authorization = `Bearer ${await issueTestSetupCode(compute.id)}`;
 
             for (const name of ["release.json", "release.json.sig", "fastploy-agent-linux-arm64"]) {

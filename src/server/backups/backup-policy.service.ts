@@ -28,6 +28,24 @@ const HAD_DATABASE_SCHEDULE = {
     backupPolicies: { some: { kind: { not: "VOLUME" } } },
 } satisfies Prisma.AppWhereInput;
 
+/**
+ * An App made for a pull request and deleted with it: one App's preview, which runs in a persistent Environment, or an
+ * App of an Environment Preview. Its Volumes get no Backup of their own, since their data is the pull request's.
+ */
+const PREVIEW = {
+    OR: [{ previewSourceAppId: { not: null } }, { environment: { type: "PREVIEW" } }],
+} satisfies Prisma.AppWhereInput;
+
+/** A schedule with a Backup a person asked for, or one a restore saved, that is under way or kept. */
+const HAS_REQUESTED_BACKUP = {
+    runs: {
+        some: {
+            trigger: "MANUAL",
+            OR: [{ status: { in: ["PENDING", "RUNNING"] } }, { artifact: { deletedAt: null } }],
+        },
+    },
+} satisfies Prisma.BackupPolicyWhereInput;
+
 type BackupPolicyApp = Prisma.AppGetPayload<{ include: { appVolumes: true; appPorts: true; environment: true } }>;
 type BackupPolicyContext = {
     app: BackupPolicyApp;
@@ -169,14 +187,15 @@ class BackupPolicyService {
 
     /**
      * A Volume has no copy on another Server, so a Backup is what brings it back after a Server loss. A database's
-     * Volume gets none once the database had a database Backup schedule, also after a person turned that off.
+     * Volume gets none once the database had a database Backup schedule, also after a person turned that off, and a
+     * preview's gets none at all.
      */
     async backUpVolumeByDefault(organizationId: string, volumeId: string): Promise<void> {
         const volume = await dataAccess.client.appVolume.findFirst({
             where: {
                 id: volumeId,
                 sharedVolumeId: null,
-                app: { project: { organizationId }, NOT: HAD_DATABASE_SCHEDULE },
+                app: { project: { organizationId }, NOT: [HAD_DATABASE_SCHEDULE, PREVIEW] },
             },
             select: {
                 appId: true,
@@ -203,27 +222,48 @@ class BackupPolicyService {
     }
 
     /** One a person made or saved stays; one a restore still reads goes on a worker pass after the restore. */
-    private async removeCoveredVolumeDefaults(where: Prisma.AppWhereInput = {}): Promise<number> {
+    private async removeVolumeDefaults(
+        app: Prisma.AppWhereInput,
+        except?: Prisma.BackupPolicyWhereInput,
+    ): Promise<number> {
         return backupPolicyRemovalService
-            .remove({ kind: "VOLUME", byDefault: true, app: { ...where, ...DATABASE_BACKED_UP } })
+            .remove({ kind: "VOLUME", byDefault: true, app, NOT: except })
             .catch((error: unknown) => {
-                console.warn(
-                    "[Backups] A default Volume Backup schedule a database Backup covers stays for now.",
-                    error,
-                );
+                console.warn("[Backups] A default Volume Backup schedule that is not needed stays for now.", error);
                 return 0;
             });
+    }
+
+    /**
+     * One a person took a Backup with is turned off instead, so that Backup stays until they delete it or the preview
+     * goes; the schedule follows it.
+     */
+    private async removePreviewDefaults(): Promise<number> {
+        const turnedOff = await dataAccess.client.backupPolicy.updateMany({
+            where: {
+                kind: "VOLUME",
+                byDefault: true,
+                enabled: true,
+                deletedAt: null,
+                app: PREVIEW,
+                ...HAS_REQUESTED_BACKUP,
+            },
+            data: { enabled: false },
+        });
+        return turnedOff.count + (await this.removeVolumeDefaults(PREVIEW, HAS_REQUESTED_BACKUP));
     }
 
     /** A deleted schedule counts as one, so a database or Volume whose schedule a person deleted stays without. */
     async backUpMissingDefaults(): Promise<void> {
         if (!fastployBackupsService.available()) return;
-        if ((await this.removeCoveredVolumeDefaults()) > 0) await backupSchedulesSignal.publish({});
+        // Apart, so a restore that still reads one kind does not hold back the other.
+        const removed = [await this.removeVolumeDefaults(DATABASE_BACKED_UP), await this.removePreviewDefaults()];
+        if (removed.some((count) => count > 0)) await backupSchedulesSignal.publish({});
         const volumes = await dataAccess.client.appVolume.findMany({
             where: {
                 sharedVolumeId: null,
                 backupPolicies: { none: {} },
-                app: { deletionStatus: null, NOT: HAD_DATABASE_SCHEDULE },
+                app: { deletionStatus: null, NOT: [HAD_DATABASE_SCHEDULE, PREVIEW] },
             },
             select: { id: true, app: { select: { name: true, project: { select: { organizationId: true } } } } },
         });
@@ -263,7 +303,8 @@ class BackupPolicyService {
                 if (saved.enabled) await this.startStreaming(saved.id);
                 else if (input.id) await this.stopStreaming(saved.id, input.appId);
             }
-            if (saved.enabled && saved.kind !== "VOLUME") await this.removeCoveredVolumeDefaults({ id: input.appId });
+            if (saved.enabled && saved.kind !== "VOLUME")
+                await this.removeVolumeDefaults({ id: input.appId, ...DATABASE_BACKED_UP });
             await backupSchedulesSignal.publish({});
             return saved;
         });
@@ -282,7 +323,8 @@ class BackupPolicyService {
                 if (enabled) await this.startStreaming(id);
                 else await this.stopStreaming(id, target.appId);
             }
-            if (enabled && target.kind !== "VOLUME") await this.removeCoveredVolumeDefaults({ id: target.appId });
+            if (enabled && target.kind !== "VOLUME")
+                await this.removeVolumeDefaults({ id: target.appId, ...DATABASE_BACKED_UP });
             await backupSchedulesSignal.publish({});
         });
     }

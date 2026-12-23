@@ -8,6 +8,9 @@ its Preview variables, not only `RAILPACK_*` ones.
 Amended by [ADR 0034](0034-fastploy-runtime.md) (2026-12-04): isolation is the Agent's nftables rules
 instead of NetworkPolicy, and traffic between Environments is refused for every App by default.
 
+Amended by [ADR 0024](0024-build-variables.md): a build, a preview's included, reads only the variables Used at build,
+not every variable.
+
 ## Problem and evidence
 
 A pull request preview was a clone of its App in the App's own Environment. `findOrCreatePreview` copied

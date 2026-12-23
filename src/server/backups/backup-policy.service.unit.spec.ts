@@ -294,10 +294,13 @@ describe("BackupPolicyService", () => {
                     backupPolicies: { none: {} },
                     app: {
                         deletionStatus: null,
-                        NOT: {
-                            appType: { in: DATABASE_BACKUP_APP_TYPES },
-                            backupPolicies: { some: { kind: { not: "VOLUME" } } },
-                        },
+                        NOT: [
+                            {
+                                appType: { in: DATABASE_BACKUP_APP_TYPES },
+                                backupPolicies: { some: { kind: { not: "VOLUME" } } },
+                            },
+                            { OR: [{ previewSourceAppId: { not: null } }, { environment: { type: "PREVIEW" } }] },
+                        ],
                     },
                 }),
             }),

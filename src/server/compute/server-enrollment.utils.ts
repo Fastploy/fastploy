@@ -20,11 +20,10 @@ export class EnrollmentRefusedError extends Error {
 
 type EnrollmentToken = {
     expiresAt: Date;
-    compute: { generation: number; status: string; organization: { platformStatus: string } };
+    compute: { status: string; organization: { platformStatus: string } };
 };
 
 const TOKEN_REFUSALS: [(token: EnrollmentToken) => boolean, string][] = [
-    [(token) => token.compute.generation !== 2, "This setup code is not for this Agent."],
     [(token) => token.compute.status === "DECOMMISSIONING", "This Compute is being removed."],
     [(token) => token.compute.organization.platformStatus === "SUSPENDED", "This Organization is suspended."],
 ];

@@ -1,12 +1,12 @@
-import { IconEyeFilled as Eye, type TablerIcon as IconComponent, IconRefresh as RefreshCw } from "@tabler/icons-react";
+import { IconEyeFilled as Eye, type TablerIcon as IconComponent } from "@tabler/icons-react";
 import { type ComponentProps, useId } from "react";
+import { ErrorBlock } from "@/web/components/custom/error-block";
 import { IconEyeOffGlyph } from "@/web/components/custom/eye-off-glyph";
-import { Alert, AlertDescription, AlertTitle } from "@/web/components/ui/alert";
 import { Button } from "@/web/components/ui/button";
 import { Input } from "@/web/components/ui/input";
 import { Label } from "@/web/components/ui/label";
 import { Loader } from "@/web/components/ui/loader";
-import { Actions } from "@/web/lib/utils/actions.utils";
+import { plainFailure } from "@/web/lib/api/problem-ui";
 import { cn } from "@/web/lib/utils/utils";
 
 export function IconInput({
@@ -97,18 +97,7 @@ export function BranchLoadingState({
         return null;
     }
 
-    return (
-        <Alert variant="destructive">
-            <AlertTitle>Branches could not be loaded</AlertTitle>
-            <AlertDescription className="space-y-3">
-                <p>{error}</p>
-                <Button type="button" variant="outline" onClick={Actions.handler(onRetry)}>
-                    <RefreshCw className="h-4 w-4" />
-                    Retry
-                </Button>
-            </AlertDescription>
-        </Alert>
-    );
+    return <ErrorBlock presentation={plainFailure("Couldn't list the branches.", { fix: error })} onRetry={onRetry} />;
 }
 
 export function SummaryRow({ label, value, mono }: { label: string; value: string; mono?: boolean }) {

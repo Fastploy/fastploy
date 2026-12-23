@@ -1,18 +1,15 @@
-import { useCallback, useState } from "react";
+import type { UseQueryResult } from "@tanstack/react-query";
+import { useState } from "react";
+import { appContracts } from "@/shared/contracts/app";
 import { monitoringContracts } from "@/shared/contracts/app/monitoring";
-import {
-    METRIC_RANGES,
-    type MetricRange,
-    type MetricSeries,
-    type ServerMetricPoint,
-} from "@/shared/model/metrics.model";
+import { METRIC_RANGES, type MetricRange } from "@/shared/model/metrics.model";
 import { useApiQuery } from "@/web/lib/api/use-api";
-import { useSerializedPolling } from "./use-serialized-polling";
+import { retryUnlessJustFailed } from "./use-shown-range";
 
-/** Stored history gains a row a minute. */
-const HISTORY_REFRESH_MS = 60_000;
+/** How a chart reads its stored history, which gains a row a minute. */
+export const HISTORY_READ = { refetchInterval: 60_000, retryOnMount: retryUnlessJustFailed } as const;
 /** Live usage is read again at the Compute every ten seconds; see LIVE_SAMPLE_MS. */
-const LIVE_REFRESH_MS = 10_000;
+export const LIVE_REFRESH_MS = 10_000;
 
 type Point = { at: number };
 
@@ -30,106 +27,84 @@ export function mergeHistory<P extends Point>(history: P[], shown: P[]): P[] {
     return [...history, ...shown.filter(({ at }) => at > lastStored)];
 }
 
-/**
- * A chart's points for one range, kept fresh: stored history reloads every minute, and the Live range adds a point
- * read from the Compute every ten seconds. A loader rejects when it fails; a failed refresh keeps the points on
- * screen and marks them stale.
- * Both loaders must be stable; render the user of this hook with `key={range}` so a new range starts empty.
- */
-export function useMetricSeries<P extends Point, S extends MetricSeries<P> = MetricSeries<P>>(
-    range: MetricRange,
-    loadSeries: (range: MetricRange) => Promise<S | undefined>,
-    loadLive: () => Promise<P | undefined | null>,
-) {
-    const [series, setSeries] = useState<S>();
-    const [stale, setStale] = useState(false);
-    // When the points were last refreshed: charts end there, so a render never reads the clock.
-    const [now, setNow] = useState(0);
-
-    const refreshHistory = useCallback(async () => {
-        const result = await loadSeries(range).catch(() => undefined);
-        if (!result) {
-            setStale(true);
-            return;
-        }
-        setStale(false);
-        setNow(Date.now());
-        setSeries((shown) => ({
-            ...result,
-            points: range === "live" ? mergeHistory(result.points, shown?.points ?? []) : result.points,
-        }));
-    }, [loadSeries, range]);
-
-    const refreshLive = useCallback(async () => {
-        const loaded = await loadLive().then(
-            (point) => ({ point }),
-            () => undefined,
-        );
-        if (!loaded) {
-            setStale(true);
-            return;
-        }
-        setStale(false);
-        setNow(Date.now());
-        const { point } = loaded;
-        if (point) setSeries((shown) => shown && { ...shown, points: appendLivePoint(shown.points, point) });
-    }, [loadLive]);
-
-    useSerializedPolling(refreshHistory, HISTORY_REFRESH_MS, true);
-    useSerializedPolling(refreshLive, LIVE_REFRESH_MS, false, range === "live");
-
-    return { series, stale, now };
-}
-
-type LivePoints = { scope: string; seen: number; points: ServerMetricPoint[] };
+type LivePoints<P> = { scope: string; seen: number; points: P[] };
+/** The latest live read: its point, if the Compute had one, and when it answered, 0 before it has. */
+type LiveAnswer<P> = { point: P | null | undefined; at: number; isError: boolean };
 
 /**
  * The live points once the latest answer counts: afresh for another scope, and each answer once, when it arrives, so
  * the points it adds outlive the query's next answer. Undefined when nothing changes.
  */
-function livePointsAfter(
-    shown: LivePoints,
+function livePointsAfter<P extends Point>(
+    shown: LivePoints<P>,
     scope: string,
-    answer: { data?: { point?: ServerMetricPoint | null }; dataUpdatedAt: number } | undefined,
-): LivePoints | undefined {
+    answer: LiveAnswer<P> | undefined,
+): LivePoints<P> | undefined {
     if (shown.scope !== scope) return { scope, seen: 0, points: [] };
-    if (!answer?.data || answer.dataUpdatedAt === shown.seen) return undefined;
-    const { point } = answer.data;
-    const points = point ? appendLivePoint(shown.points, point, answer.dataUpdatedAt) : shown.points;
-    return { scope, seen: answer.dataUpdatedAt, points };
+    if (!answer || answer.at === 0 || answer.at === shown.seen) return undefined;
+    const points = answer.point ? appendLivePoint(shown.points, answer.point, answer.at) : shown.points;
+    return { scope, seen: answer.at, points };
+}
+
+/**
+ * A chart's points: stored history, followed on the Live range by the points read since, `live`. A failed refresh keeps
+ * the points on screen and marks them stale; `failed` is set only while there are none to show. Another `scope`, a
+ * range or what is measured, starts its live points afresh, so a page needn't remount to switch.
+ */
+function useSeries<P extends Point, S extends { points: P[] }>(
+    history: UseQueryResult<S, unknown>,
+    scope: string,
+    live: LiveAnswer<P> | undefined,
+) {
+    const [shown, setShown] = useState<LivePoints<P>>({ scope, seen: 0, points: [] });
+    const next = livePointsAfter(shown, scope, live);
+    if (next) setShown(next);
+    const livePoints = next?.points ?? shown.points;
+    const series = history.data && {
+        ...history.data,
+        points: live ? mergeHistory(history.data.points, livePoints) : history.data.points,
+    };
+    return {
+        series,
+        stale: series !== undefined && (history.isError || live?.isError === true),
+        failed: history.isLoadingError ? { error: history.error } : undefined,
+        retry: history.refetch,
+        // When the points were last refreshed: charts end there, so a render never reads the clock.
+        now: Math.max(history.dataUpdatedAt, live?.at ?? 0),
+    };
+}
+
+/** An App's usage over one range, summed over its Replicas, kept fresh. */
+export function useAppMetricSeries(range: MetricRange, appId: string) {
+    const params = { appId };
+    const history = useApiQuery(appContracts.getAppMetrics, { params, query: { range } }, HISTORY_READ);
+    const live = useApiQuery(
+        appContracts.getLiveAppMetrics,
+        { params },
+        { refetchInterval: LIVE_REFRESH_MS, enabled: range === "live" },
+    );
+    return useSeries(
+        history,
+        `${range}:${appId}`,
+        range === "live" ? { point: live.data, at: live.dataUpdatedAt, isError: live.isError } : undefined,
+    );
 }
 
 /**
  * Servers' usage over one range, kept fresh: one Server's when `serverName` names it, otherwise the Servers of the
- * Compute named, or of every Compute, summed. Stored history is read again every minute, and the Live range adds a
- * point read from the Compute every ten seconds. A failed refresh keeps the points on screen and marks them stale.
- * A new range or scope starts its live points empty.
+ * Compute named, or of every Compute, summed.
  */
 export function useServerMetricSeries(range: MetricRange, computeId?: string, serverName?: string) {
     const filters = { computeId, serverName };
-    const history = useApiQuery(
-        monitoringContracts.getServerSeries,
-        { query: { ...filters, range } },
-        { refetchInterval: HISTORY_REFRESH_MS },
-    );
+    const history = useApiQuery(monitoringContracts.getServerSeries, { query: { ...filters, range } }, HISTORY_READ);
     const live = useApiQuery(
         monitoringContracts.getLiveServerUsage,
         { query: filters },
         { refetchInterval: LIVE_REFRESH_MS, enabled: range === "live" },
     );
-    // Another range or scope starts its live points afresh, so a page needn't remount to switch.
-    const scope = `${range}:${computeId ?? ""}:${serverName ?? ""}`;
-    const [shown, setShown] = useState<LivePoints>({ scope, seen: 0, points: [] });
-    const next = livePointsAfter(shown, scope, range === "live" ? live : undefined);
-    if (next) setShown(next);
-    const livePoints = next?.points ?? shown.points;
-
-    const series = history.data && {
-        markers: history.data.markers,
-        points: range === "live" ? mergeHistory(history.data.points, livePoints) : history.data.points,
-    };
-    const stale = history.isError || (range === "live" && live.isError);
-    // When the points were last refreshed: charts end there, so a render never reads the clock.
-    const now = Math.max(history.dataUpdatedAt, range === "live" ? live.dataUpdatedAt : 0);
-    return { series, stale, now };
+    return useSeries(
+        history,
+        `${range}:${computeId ?? ""}:${serverName ?? ""}`,
+        range === "live" ? { point: live.data?.point, at: live.dataUpdatedAt, isError: live.isError } : undefined,
+    );
 }

@@ -1,6 +1,14 @@
 import type { AppExtendedModel } from "@/shared/model/app-extended.model";
+import { RolePermissionEnum } from "@/shared/model/role-extended.model";
 import type { UserSession } from "@/shared/model/sim-session.model";
 import { UserGroupUtils } from "@/shared/utils/role.utils";
+
+/** What the person, who may read the App, may do with it. */
+export function appRoleOf(session: UserSession, appId: string) {
+    return UserGroupUtils.sessionHasWriteAccessForApp(session, appId)
+        ? RolePermissionEnum.READWRITE
+        : RolePermissionEnum.READ;
+}
 
 /**
  * Readers get health check header names without values, which often carry tokens, and a registry username only as "",

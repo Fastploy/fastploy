@@ -50,7 +50,8 @@ const secretFiles = {
     FP_BACKUPS_R2_SECRET_ACCESS_KEY: "backups-r2-secret-access-key",
 };
 // The secrets deploy.sh refuses to change, because stored data, enrolled Servers and backups depend on them.
-// FP_ENCRYPTION_KEY changes only through a rotation, with the running key as FP_ENCRYPTION_KEY_PREVIOUS.
+// FP_ENCRYPTION_KEY changes only through a rotation, with the running key as FP_ENCRYPTION_KEY_PREVIOUS, and
+// BETTER_AUTH_SECRET only with the marker its runbook makes on the host (docs/security-incident-response.md).
 const stableSecrets = ["POSTGRES_PASSWORD", "BETTER_AUTH_SECRET", "FP_ENCRYPTION_KEY", "FP_AGENT_GATEWAY_KEY"];
 // Host secrets: backups and the tunnel use them, no container does.
 const hostFiles = {

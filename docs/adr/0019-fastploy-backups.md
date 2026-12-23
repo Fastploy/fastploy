@@ -5,7 +5,8 @@ starting a new one, instead of blocking the plan as the Decision describes.
 
 Amended by [ADR 0034](0034-fastploy-runtime.md) (2026-12-04): backups run as Agent tasks; the PostgreSQL WAL
 stream runs as a supervised task with per-prefix credentials, so Continuous PostgreSQL no longer needs a bucket of its
-own and is on by default; every Volume gets a daily Volume Backup by default.
+own and is on by default; every Volume gets a daily Volume Backup by default. Since the amendment of 2026-12-19 (at the
+end), a new PostgreSQL database has one default schedule, the daily one, and a person adds Continuous PostgreSQL.
 
 ## Problem
 

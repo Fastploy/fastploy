@@ -82,13 +82,7 @@ class ComputeDecommissionService {
 
     private removalKind(compute: Awaited<ReturnType<ComputeDecommissionService["removalCompute"]>>) {
         if (compute.nodes.length > 0) return "MANAGED" as const;
-        if (
-            compute.status === "CONNECTING" &&
-            !compute.agentEnrolledAt &&
-            !compute.agentCredentialHash &&
-            compute.registrationTokens.length === 0
-        )
-            return "DRAFT" as const;
+        if (compute.status === "CONNECTING" && compute.registrationTokens.length === 0) return "DRAFT" as const;
         return "UNMANAGED" as const;
     }
 
@@ -460,7 +454,6 @@ class ComputeDecommissionService {
                 id: true,
                 computeId: true,
                 name: true,
-                privateIp: true,
                 compute: { select: { decommission: { select: { id: true } } } },
             },
         });

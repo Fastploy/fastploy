@@ -19,7 +19,7 @@ export type ProblemPresentation =
           fieldErrors: Readonly<Record<string, string[]>>;
           technical: ProblemTechnical;
       }
-    | { kind: "inline"; tone: "error" | "warning"; summary: string; fix?: string; technical: ProblemTechnical }
+    | { kind: "inline"; tone: "error" | "warning"; summary: string; fix?: string; technical?: ProblemTechnical }
     | { kind: "signIn" | "notFound"; tone: "error"; summary: string; technical: ProblemTechnical }
     | { kind: "noAccess"; tone: "error"; summary: string; refetchMe: true; technical: ProblemTechnical };
 
@@ -101,6 +101,14 @@ export function showFieldErrors(presentation: ProblemPresentation, setError: Set
 }
 
 /** Any failure as a presentation: a problem's own, or the unexpected one for an error that is no problem. */
-export function presentFailure(error: unknown): ProblemPresentation {
-    return presentProblem(error instanceof ApiProblem ? error : new ApiProblem(500, { detail: UNEXPECTED }));
+export function presentFailure(error: unknown, options?: { thing?: string }): ProblemPresentation {
+    return presentProblem(error instanceof ApiProblem ? error : new ApiProblem(500, { detail: UNEXPECTED }), options);
+}
+
+/** A failure the page words itself, such as one that did not come from Fastploy's API. */
+export function plainFailure(
+    summary: string,
+    { tone = "error", fix }: { tone?: "error" | "warning"; fix?: string } = {},
+): ProblemPresentation {
+    return { kind: "inline", tone, summary, fix };
 }

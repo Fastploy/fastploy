@@ -54,17 +54,19 @@ describe("routeEdges", () => {
     ];
     const routes = new Map(routeEdges(nodes, links).map((route) => [route.id, route]));
 
-    it("routes every line from its source's right edge to an arrowhead at its target's left edge", () => {
+    const cardOf = (id: string) => nodes.find((card) => card.id === id);
+
+    it("routes every line, in the order it was given", () => {
         expect([...routes.keys()]).toEqual(links.map(({ id }) => id));
-        for (const { source, target, id } of links) {
-            const route = routes.get(id);
-            const path = points(route?.d ?? "");
-            const from = nodes.find(({ id: nodeId }) => nodeId === source);
-            const to = nodes.find(({ id: nodeId }) => nodeId === target);
-            expect(path[0][0]).toBe(from?.out);
-            expect(path.at(-1)?.[0]).toBe((to?.l ?? 0) - 7);
-            expect(points(route?.head ?? "")[1][0]).toBe(to?.l);
-        }
+    });
+
+    it.each(links)("draws $id from its source's right edge to an arrowhead at its target's left edge", (link) => {
+        const route = routes.get(link.id) ?? { d: "", head: "" };
+        const target = cardOf(link.target) ?? node("missing", 0, 0);
+        const path = points(route.d);
+        expect(path[0][0]).toBe(cardOf(link.source)?.out);
+        expect(path.at(-1)?.[0]).toBe(target.l - 7);
+        expect(points(route.head)[1][0]).toBe(target.l);
     });
 
     it("starts an Internet line level with its domain row", () => {

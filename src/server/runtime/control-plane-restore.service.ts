@@ -5,7 +5,6 @@ import { signalNodeWork } from "../compute/node-work-signal.utils";
 type Transaction = Prisma.TransactionClient;
 
 const HOLDING_SERVERS = {
-    generation: 2,
     status: { notIn: ["ENROLLING", "DECOMMISSIONING", "CLEANED"] },
 } satisfies Prisma.ComputeNodeWhereInput;
 

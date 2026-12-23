@@ -6,7 +6,7 @@ const PANEL_DEFAULT = 680;
 const PANEL_DEFAULT_MIN = 560;
 const CANVAS_DEFAULT_KEPT = 400;
 /** The panel floats 8 px inside the canvas's right edge. */
-const PANEL_INSET = 8;
+export const PANEL_INSET = 8;
 /** The width the person last gave the panel, remembered in this browser. */
 export const PANEL_WIDTH_COOKIE = "fp-panel-width";
 

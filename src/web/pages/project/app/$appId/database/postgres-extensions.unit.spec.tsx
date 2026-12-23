@@ -146,7 +146,7 @@ it("shows state without changes to readers, and retries a failed read", async ()
     });
     render(<PostgresExtensions app={app} readonly />);
     await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("Start Shop DB and try again."));
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await rowTitles();
     expect(screen.getAllByRole("switch").every((control) => control.hasAttribute("disabled"))).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Refresh extensions" }));

@@ -2,6 +2,7 @@ import { IconCheck as Check, IconGitBranch as GitBranch, IconLockFilled as LockK
 import { useEffect } from "react";
 import type { AppSourceInfoInputModel } from "@/shared/model/app-source-info.model";
 import type { GitHubInstallationViewModel, GitHubRepositoryViewModel } from "@/shared/model/github-app.model";
+import { ErrorBlock } from "@/web/components/custom/error-block";
 import { Button } from "@/web/components/ui/button";
 import {
     Command,
@@ -14,6 +15,7 @@ import {
 import { Label } from "@/web/components/ui/label";
 import { Link } from "@/web/components/ui/link";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/web/components/ui/select";
+import { plainFailure } from "@/web/lib/api/problem-ui";
 import { installationSettingsUrl } from "@/web/lib/utils/github-installation.utils";
 
 export function GitHubRepositoryStep({
@@ -33,7 +35,7 @@ export function GitHubRepositoryStep({
     error: string | null;
     onInstallationChange: (installationId: string) => void;
     onRepositoryChange: (repository: GitHubRepositoryViewModel) => void;
-    onRetry: () => void;
+    onRetry: () => Promise<unknown>;
 }) {
     const active = installations.filter(({ suspendedAt, removedAt }) => !suspendedAt && !removedAt);
     const onlyInstallation = active.length === 1 ? active[0].id : undefined;
@@ -108,21 +110,18 @@ export function GitHubRepositoryStep({
                         Give the Fastploy GitHub App access to it
                     </a>{" "}
                     on {selected.accountLogin}, then{" "}
-                    <button type="button" className="text-foreground underline underline-offset-2" onClick={onRetry}>
+                    <button
+                        type="button"
+                        className="text-foreground underline underline-offset-2"
+                        onClick={() => void onRetry()}
+                    >
                         reload the list
                     </button>
                     .
                 </p>
             )}
 
-            {error && (
-                <div className="flex items-center justify-between gap-3 rounded-md border border-destructive/50 p-3">
-                    <p className="text-sm text-destructive">{error}</p>
-                    <Button type="button" size="sm" variant="outline" onClick={onRetry}>
-                        Retry
-                    </Button>
-                </div>
-            )}
+            {error && <ErrorBlock presentation={plainFailure(error)} onRetry={onRetry} />}
         </div>
     );
 }

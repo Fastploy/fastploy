@@ -106,7 +106,6 @@ describe("Usage statistics from the Agent", () => {
     /** A READY Compute of two Servers on the FakeAgent; `web` has a Replica on each, `worker` none. */
     async function setup() {
         const { organization, compute } = await createTestOrganizationAndCompute("usage");
-        await db().compute.update({ where: { id: compute.id }, data: { generation: 2 } });
         fake = await startFakeAgent({ computeId: compute.id, servers: 2 });
         // The sessions' challenges expire against the real clock; the readings run on the test's clock.
         vi.useFakeTimers({ now: T0, toFake: ["Date"] });

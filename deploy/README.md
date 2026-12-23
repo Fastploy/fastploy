@@ -96,7 +96,7 @@ Plain single-line values. Deployment rejects double quotes, backticks, backslash
 | `FP_ACME_EMAIL` | Yes | Certificate account contact |
 | `FP_CHECKPOINT_REMOTE` | Yes | rclone remote and path of an S3-compatible bucket under which backups keep their restic repository, for example `backups:fastploy/control-plane` |
 | `FP_DEAD_MAN_URL` | Yes | HTTPS ping URL of a dead-man check, such as a healthchecks.io check with a 1-minute period and a few minutes' grace. The control plane posts to it every minute it is healthy, and a failed scheduled backup posts to its `/fail` path, so a dead control plane or a failed backup pages you ([Health](#health)). The application refuses to start without it, and a release whose vault lacks it fails before it builds |
-| `FP_CANARY_COMPUTE_ID` | No, empty until the platform has a Compute | UUID of an internal Compute that receives each new Fastploy OS and Agent target first ([Compute maintenance](../docs/compute-maintenance.md#rollout)) |
+| `FP_CANARY_COMPUTE_ID` | No, empty until the platform has a Compute | UUID of an internal Compute that receives each new Fastploy OS and Agent target first ([Compute maintenance](../docs/compute-maintenance.md#the-canary-compute)) |
 | `FP_ENABLE_PRIVILEGED_APPS` | No | `true` lets Apps request privileged containers |
 | `GITHUB_APP_ID`, `GITHUB_APP_SLUG`, `GITHUB_APP_CLIENT_ID` | No | Platform GitHub App, see below |
 | `FP_CLOUDFLARE_OAUTH_CLIENT_ID` | No | Cloudflare OAuth client that Organizations connect their Cloudflare accounts through, see below |
@@ -108,7 +108,7 @@ Deployment writes secrets to mode-0600 files. Only the containers that need them
 | Key | Required | Value |
 | --- | --- | --- |
 | `POSTGRES_PASSWORD` | Yes, stable | Password of the PostgreSQL superuser `fastploy`, which the application and backups use |
-| `BETTER_AUTH_SECRET` | Yes, stable | Authentication signing secret |
+| `BETTER_AUTH_SECRET` | Yes, stable | Authentication signing secret. A leaked one is replaced with its [runbook](../docs/security-incident-response.md#2-rotate-better_auth_secret) |
 | `FP_ENCRYPTION_KEY` | Yes, stable | Encryption key for stored customer credentials. It changes only through a [rotation](../docs/encryption-key-rotation.md) |
 | `FP_ENCRYPTION_KEY_PREVIOUS` | No, empty except during a rotation | The encryption key a [rotation](../docs/encryption-key-rotation.md) retires, read until every stored value is re-encrypted |
 | `FP_AGENT_GATEWAY_KEY` | Yes, stable | Internal Agent gateway authentication key |
@@ -122,7 +122,7 @@ Deployment writes secrets to mode-0600 files. Only the containers that need them
 | `FP_CLOUDFLARE_OAUTH_CLIENT_SECRET` | No | Secret of the Cloudflare OAuth client |
 | `FP_BACKUPS_R2_SECRET_ACCESS_KEY` | No | Secret of the Fastploy Backups R2 token. It stays in the control plane, which signs short-lived, narrow credentials for each backup job |
 
-Generate each stable value once with at least 32 random bytes, for example `openssl rand -hex 32`. Existing data, enrolled Servers and backups depend on them. An upgrade compares all five with those production runs with and refuses a changed one before it installs anything: the four that containers read, and `FP_CHECKPOINT_KEY`, without which the backup repository cannot be opened. The one exception is `FP_ENCRYPTION_KEY` during a [rotation](../docs/encryption-key-rotation.md): a new key with the running one as `FP_ENCRYPTION_KEY_PREVIOUS`, and removing that previous key once no stored value needs it. Escrow `FP_ENCRYPTION_KEY` and `FP_CHECKPOINT_KEY` offline as well, apart from each other: without them no backup restores and no stored customer credential decrypts. After changing production values, a vault administrator also writes an encrypted offline copy of the vault with `zeeli-vault backup --output fastploy-vault-DATE.age --recipient AGE_RECIPIENT`.
+Generate each stable value once with at least 32 random bytes, for example `openssl rand -hex 32`. Existing data, enrolled Servers and backups depend on them. An upgrade compares all five with those production runs with and refuses a changed one before it installs anything: the four that containers read, and `FP_CHECKPOINT_KEY`, without which the backup repository cannot be opened. Two have a way to change: `BETTER_AUTH_SECRET`, once, after its [runbook](../docs/security-incident-response.md#2-rotate-better_auth_secret) leaves a marker on the host, and `FP_ENCRYPTION_KEY` during a [rotation](../docs/encryption-key-rotation.md): a new key with the running one as `FP_ENCRYPTION_KEY_PREVIOUS`, and removing that previous key once no stored value needs it. Escrow `FP_ENCRYPTION_KEY` and `FP_CHECKPOINT_KEY` offline as well, apart from each other: without them no backup restores and no stored customer credential decrypts. After changing production values, a vault administrator also writes an encrypted offline copy of the vault with `zeeli-vault backup --output fastploy-vault-DATE.age --recipient AGE_RECIPIENT`.
 
 For R2, `FP_CHECKPOINT_RCLONE_CONFIG` uses the endpoint of the account that owns the bucket; another account's endpoint answers 403:
 
@@ -140,7 +140,7 @@ The Cloudflare OAuth client is created in the account that owns the platform zon
 
 ### GitHub settings
 
-Repository variables: `DEPLOY_HOST` (the host's Tailscale name), `OFFSITE_HOST` (the [offsite host](#offsite-copy)'s Tailscale name; when it is unset, releases skip the offsite check with a notice), `VAULT_RULE_ID`, the release App's `RELEASE_APP_CLIENT_ID`, and optionally `AUTO_RELEASE`, which holds every release while it is `false` ([Release Fastploy](../docs/release-workflow.md#merge-a-change)). `TS_OIDC_CLIENT_ID` and `TS_OIDC_AUDIENCE` (the Tailscale federated identity, [Tailscale policy](#tailscale-policy)).
+Repository variables: `DEPLOY_HOST` (the host's Tailscale name), `OFFSITE_HOST` (the [offsite host](#offsite-copy)'s Tailscale name; when it is unset, releases skip the offsite check with a notice), `VAULT_RULE_ID`, the release App's `RELEASE_APP_CLIENT_ID`, `AUTO_MERGE_AUTHOR` (the login whose green pull requests merge themselves; unset, none do), and optionally `AUTO_RELEASE`, which keeps merges from releasing while it is `false` ([Release Fastploy](../docs/release-workflow.md#release-and-deploy)). `TS_OIDC_CLIENT_ID` and `TS_OIDC_AUDIENCE` (the Tailscale federated identity, [Tailscale policy](#tailscale-policy)).
 
 The repository itself has no secret. Anyone who may push a branch could read one from a workflow on it, so each release secret is in GitHub environments whose deployment branches are limited to `main`, and only the jobs that name the environment read it:
 
@@ -185,7 +185,7 @@ The release commit and the merges use the App because a push or merge made with 
 
 The release workflow uploads the release to `/opt/fastploy/incoming` over Tailscale SSH and runs [deploy.sh](deploy.sh) there in a transient systemd unit, `fastploy-deploy-RUN_ID-ATTEMPT` after the workflow run, so a dropped connection does not stop it. The script:
 
-1. Refuses to run next to another deployment or backup, on a host without an installation (unless `--initialize` or `--restore`), with `--initialize` or `--restore` on a host that has one, and when the vault's stable secrets differ from those production runs with, except for an encryption key [rotation](../docs/encryption-key-rotation.md).
+1. Refuses to run next to another deployment or backup, on a host without an installation (unless `--initialize` or `--restore`), with `--initialize` or `--restore` on a host that has one, and when the vault's stable secrets differ from those production runs with, except for an encryption key [rotation](../docs/encryption-key-rotation.md) or a [replaced `BETTER_AUTH_SECRET`](../docs/security-incident-response.md#2-rotate-better_auth_secret).
 2. Installs the Compose file, `runtime.env`, `images.env` (the release's image digests), the secret files, [backup.sh](backup.sh) and the backup units.
 3. Pulls the images by digest with the deploying job's registry login, which can only read packages and which the job removes when it ends.
 4. Backs up, then starts the release with `docker compose up --wait`: the one-shot `fastploy-migrate` container migrates the database and exits, and only once it succeeded do the API (`fastploy`) and the worker (`fastploy-worker`) start ([Processes](#processes-memory-and-connections)). Compose replaces every changed container before it starts any, so the old API and worker stop before the migrate step runs, and a failed migration leaves the new ones created but stopped: the control plane is down until a fixed release, or the backup the deployment took, is deployed.

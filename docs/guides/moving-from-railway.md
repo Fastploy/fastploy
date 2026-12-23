@@ -24,7 +24,7 @@ you connect, with Fastploy operating it for you.
 
 ## Steps
 
-1. **Connect Compute.** Add a Server from **Compute → Add Compute**. Add more Servers for
+1. **Connect Compute.** Add a Server from **Compute → Add Server**. Add more Servers for
    failover: Replicas spread across them, and Volumes can move between them.
 2. **Recreate the Project.** Create a Project and its Environments. If you describe your
    services with Docker Compose, import the file to create every App at once.
@@ -42,11 +42,11 @@ you connect, with Fastploy operating it for you.
    with **Run command** in the App's **Settings → Cron jobs**.
 7. **Move your domain.** If the domain is on Cloudflare, connect Cloudflare under **Settings →
    Integrations** first: Fastploy then writes the records itself, and each domain can go through Cloudflare's proxy. Otherwise, on
-   the **Domains** page, add your domain, pick the Compute its App domains point to, and create the two
-   CNAME records it shows once. Custom domains one label below the domain, such as `www.example.com`, that
-   you then add to Apps on that Compute go live without further DNS changes, even when Servers join or
-   leave, and HTTPS follows automatically. The domain itself and deeper subdomains need records of their own,
-   which the Domains page shows.
+   the **Domains** page, add your domain and create the `_acme-challenge` record it shows, which proves the domain is
+   yours and lets Fastploy keep its HTTPS certificates. Then add custom domains such as `www.example.com`
+   to the App and create the record the Domains page shows for each. Or turn on **Serve every subdomain**
+   in the domain's details, choose a Compute and create the `*` record once: every name one label below
+   the domain then reaches that Compute without a record of its own.
 
 ## Differences to plan for
 

@@ -86,7 +86,7 @@ Database engines and the versions Fastploy runs, the recommended first: `postgre
 
 | Service | Offers |
 | --- | --- |
-| Any | Its own variables, `HOST` (its private domain), `PORT` (its first port), `URL` (its first domain) |
+| Any | Its own variables, `HOST` (its private domain), `PORT` (its first port), `URL` (its first domain) and `PUBLIC_HOST` (that domain without `https://`) |
 | postgres, mysql, mariadb, mongodb, clickhouse | `DATABASE_URL`, `USER`, `PASSWORD`, `DATABASE`, `PORT` |
 | clickhouse | `DATABASE_URL` is its HTTP interface, `http://USER:PASSWORD@HOST:8123/default`; its native protocol listens on 9000 |
 | postgres with `pooler` | `POOLED_URL`, through PgBouncer in transaction mode; keep `DATABASE_URL` for migrations |
@@ -99,7 +99,7 @@ Database engines and the versions Fastploy runs, the recommended first: `postgre
 - Service names are lowercase letters, digits and hyphens, start with a letter, and have at most 40 characters. `environment` is reserved.
 - `registry` names a Registry connection and needs `image`; without it, the connection that matches the image most closely pulls it.
 - `port` or `ports`, not both; `replicas` or `autoscale`, not both. `autoscale` needs `resources.cpu`, the reservation its target is a share of, also as an Environment's override leaves it.
-- Databases do not take `build`, `command`, `args`, `domains`, `replicas`, `autoscale`, `predeploy` or `cronJobs`; only databases take `volume` and `backup`.
+- Databases do not take `build`, `command`, `args`, `domains`, `expose`, `protection`, `replicas`, `autoscale`, `predeploy` or `cronJobs`; only databases take `volume` and `backup`.
 - Only PostgreSQL takes `pooler` and `extensions`. Extensions are the ones Fastploy's PostgreSQL ships: `address_standardizer`, `address_standardizer_data_us`, `autoinc`, `bloom`, `btree_gin`, `btree_gist`, `citext`, `cube`, `dblink`, `dict_int`, `dict_xsyn`, `earthdistance`, `fuzzystrmatch`, `hstore`, `hypopg`, `insert_username`, `intarray`, `isn`, `ltree`, `moddatetime`, `pgaudit`, `pg_cron`, `pgcrypto`, `pg_partman`, `pg_prewarm`, `pg_repack`, `pgrouting`, `pgrowlocks`, `pg_stat_statements`, `pgstattuple`, `pg_trgm`, `postgis`, `postgis_raster`, `postgis_sfcgal`, `postgis_tiger_geocoder`, `postgis_topology`, `postgres_fdw`, `refint`, `seg`, `sslinfo`, `tablefunc`, `tcn`, `tsm_system_rows`, `tsm_system_time`, `unaccent`, `uuid-ossp`, `vector`.
 - A name is either in `env` or in `secrets`. Literals that look like credentials, and literals under names ending in PASSWORD, PASSWD, SECRET, SECRET_KEY, SECRET_ACCESS_KEY, PRIVATE_KEY, TOKEN or API_KEY, are refused.
 - Schedules are five-field cron expressions in UTC.

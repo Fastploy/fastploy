@@ -290,8 +290,6 @@ describe("state-aware Compute removal", () => {
         status: "CONNECTING",
         nodes: [],
         registrationTokens: [],
-        agentEnrolledAt: null,
-        agentCredentialHash: null,
         decommission: null,
     };
     beforeEach(() => {
@@ -324,7 +322,7 @@ describe("state-aware Compute removal", () => {
         expect(mocks.detachCloudflareDomains).not.toHaveBeenCalled();
     });
     it("does not mistake an offline registered Compute for an empty setup", async () => {
-        mocks.computeFindFirst.mockResolvedValue({ ...draft, status: "UNREACHABLE", agentEnrolledAt: new Date() });
+        mocks.computeFindFirst.mockResolvedValue({ ...draft, status: "UNREACHABLE" });
         expect((await computeDecommissionService.getRemovalContext("org", "draft")).kind).toBe("UNMANAGED");
     });
     it("rechecks environment usage before removing a setup", async () => {

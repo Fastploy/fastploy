@@ -1,5 +1,6 @@
 import type { ApiClient } from "@/shared/api/client";
 import { createQueryClient } from "./lib/api/query-client";
+import { SignInForm } from "./lib/api/sign-in-form";
 import { router } from "./router";
 
 /** The route a path opens, and the IDs it names. */
@@ -50,6 +51,19 @@ describe("the dashboard's routes", () => {
             expect(route.options.loader, path).toBeTypeOf("function");
         }
         expect(router.routesById["/$projectId/$environmentId"].options.loader).toBeTypeOf("function");
+    });
+
+    it("reads an App with its route, as a hover on its card or a link to it does", async () => {
+        const queryClient = createQueryClient({ onProblem: () => undefined });
+        const call = vi.fn(async (contract: { path: string }) => contract.path);
+        const clients = { queryClient, client: { call } as unknown as ApiClient };
+        const context = { context: { clients }, params: { appId: "a-1", tab: "settings" }, deps: { search: {} } };
+        for (const id of ["/$projectId/$environmentId/$appId", "/$projectId/$environmentId/$appId/$tab"] as const) {
+            const loader = router.routesById[id].options.loader as unknown as (context: unknown) => Promise<void>;
+            await loader({ ...context, cause: "preload", location: { pathname: "/p-1/e-1/a-1" } });
+        }
+        // Both routes read the same App, so the second finds the first one's answers.
+        expect(call.mock.calls.map(([contract]) => contract.path)).toEqual(["/apps/:appId", "/apps/:appId/settings"]);
     });
 
     it("keeps the frame while a page loads or fails: only the page area shows it", () => {
@@ -112,5 +126,26 @@ describe("the dashboard's routes", () => {
         expect(hovered()).toBe(true);
         router.stores.resolvedLocation.set(shown);
         vi.useRealTimers();
+    });
+
+    it("loads the sign-in prompt's form once the first page shows, waiting for no page's code", async () => {
+        const preload = vi.spyOn(SignInForm, "preload").mockResolvedValue(undefined);
+        vi.useFakeTimers();
+        const { location } = router.state;
+        router.emit({
+            type: "onResolved",
+            toLocation: location,
+            pathChanged: true,
+            hrefChanged: true,
+            hashChanged: false,
+        });
+        expect(preload).not.toHaveBeenCalled();
+        // The browser is idle once: the first page's code has only started to load.
+        vi.advanceTimersByTime(200);
+        expect(preload).toHaveBeenCalledOnce();
+        vi.clearAllTimers();
+        vi.useRealTimers();
+        // The page that started loading, so its import does not outlive the test.
+        await import("./pages/page");
     });
 });

@@ -260,10 +260,13 @@ function databaseVolume(name) {
     return volume;
 }
 
-/** The SQL an upgrade must keep: rows, a vector index and a spatial index, answered the same before and after. */
+/**
+ * The SQL an upgrade must keep: rows, a vector index and a spatial index, answered the same before and after. Many
+ * places share an embedding, so the nearest one is asked by its distance: which of them an index answers first is its own.
+ */
 const UPGRADE_CHECKS = [
     "SELECT count(*) || ' ' || sum(id) FROM places",
-    "SELECT name FROM places ORDER BY embedding <-> '[1,1,1]' LIMIT 1",
+    "SELECT embedding <-> '[1,1,1]' FROM places ORDER BY embedding <-> '[1,1,1]' LIMIT 1",
     "SELECT name FROM places WHERE ST_DWithin(location::geography, ST_SetSRID(ST_MakePoint(13.4, 52.5), 4326)::geography, 5000) ORDER BY name",
     "SELECT extname FROM pg_extension WHERE extname IN ('vector', 'postgis') ORDER BY extname",
 ];
@@ -344,6 +347,14 @@ function seedOld({ from, serve, ask }) {
     return { old, before };
 }
 
+/** Names each answer that changed, with both values. */
+function assertKept(what, before, after) {
+    const changed = UPGRADE_CHECKS.flatMap((statement, index) =>
+        before[index] === after[index] ? [] : [`${statement}\n${before[index]}\n→\n${after[index]}`],
+    );
+    if (changed.length) throw new Error(`${what} changed the data:\n${changed.join("\n")}`);
+}
+
 /** An upgrade without the newer PostGIS fails on its library before it changes anything; the older major serves on. */
 function proveRefused({ from, to, mounted, upgrade, serve, ask }, before) {
     const refused = upgrade(mounted(to).slice(0, 2));
@@ -352,8 +363,7 @@ function proveRefused({ from, to, mounted, upgrade, serve, ask }, before) {
             `${from} → ${to}: the upgrade without PostGIS ${to} did not fail on its library:\n${refused.stdout}${refused.stderr}`,
         );
     const stillOld = serve(from, `upgrade-kept-${from}`);
-    if (JSON.stringify(ask(stillOld)) !== JSON.stringify(before))
-        throw new Error(`${from} → ${to}: a refused upgrade changed the data`);
+    assertKept(`${from} → ${to}: a refused upgrade`, before, ask(stillOld));
     docker(["stop", "-t", "60", stillOld]);
     console.log(`✓ PostgreSQL ${from} → ${to}: an upgrade missing an extension fails and leaves ${from} serving`);
     return stillOld;
@@ -375,8 +385,7 @@ function proveUpgraded({ from, to, mounted, upgrade, serve, ask }, before) {
     const next = serve(to, `upgrade-new-${to}`);
     checkNewMajor(next, from, to);
     const after = ask(next);
-    if (JSON.stringify(after) !== JSON.stringify(before))
-        throw new Error(`${from} → ${to}: the data changed:\n${before.join("\n")}\n→\n${after.join("\n")}`);
+    assertKept(`${from} → ${to}: the upgrade`, before, after);
     console.log(
         `✓ PostgreSQL ${from} → ${to}: pgvector and PostGIS data, indexes and statistics kept (${after[0].split(" ")[0]} rows)`,
     );

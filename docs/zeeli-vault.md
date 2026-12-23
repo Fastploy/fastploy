@@ -115,11 +115,11 @@ and recovery of an interrupted Deployment. Before it changes anything, that step
    or only the selected names. A Deployment that already names a Vault version (a rollback, or a
    retry of the same Deployment) reads that version; any other reads the current one.
 2. The values are merged under the App's variables by `resolveDeploymentVariables`: an App variable
-   with the same name wins. They go into the Deployment's immutable Secret with everything else,
-   literally, and never into a pod spec or a log. The one value Fastploy's database keeps is a
+   with the same name wins. They go into the Deployment's sealed bundle with everything else,
+   literally, and never into a log. The one value Fastploy's database keeps is a
    password protection's: when the App's password variable comes from Vault, each Deployment stores
    it encrypted on the App's `appBasicAuth`, so domain checks between Deployments apply it. The App's containers and its
-   pre-deploy step read that Secret. A Git App's build reads the values first, through the same
+   pre-deploy step read that bundle. A Git App's build reads the values first, through the same
    call, and receives those that are build variables as BuildKit secrets (see
    [Builds and deployments](builds-and-deployments.md));
    the version it read is recorded then, so the rollout after the build delivers the same values.
@@ -184,7 +184,7 @@ Alert says why once a Server's loss leaves the App nowhere else to run. Deployin
 
 ## Change detection
 
-`src/worker/jobs/zeeli-vault-change-watch.service.ts` runs every minute from the custom server. A
+`src/worker/jobs/zeeli-vault-change-watch.service.ts` runs every minute in the worker. A
 pass never overlaps the previous one; it takes the links least recently checked first and checks each
 on its own, so one Environment's failure does not stop the others.
 

@@ -1,6 +1,6 @@
 import type React from "react";
 import { projectPath } from "@/shared/utils/dashboard-paths.utils";
-import RetryNotice from "@/web/components/custom/retry-notice";
+import { ErrorBlock } from "@/web/components/custom/error-block";
 import { Button } from "@/web/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/web/components/ui/card";
 import {
@@ -14,6 +14,7 @@ import {
     DialogTrigger,
 } from "@/web/components/ui/dialog";
 import { Link } from "@/web/components/ui/link";
+import { plainFailure } from "@/web/lib/api/problem-ui";
 import { ComputeCleanupProgress, ComputeRemovalOptions } from "./compute-removal-content";
 import { useComputeRemoval } from "./use-compute-removal";
 
@@ -173,7 +174,8 @@ function RemovalBody({
                 )}
             </div>
         );
-    if (state.contextError) return <RetryNotice message={state.contextError} onRetry={state.loadContext} />;
+    if (state.contextUnread)
+        return <ErrorBlock presentation={plainFailure("Couldn't check this Compute.")} onRetry={state.loadContext} />;
     if (!state.context) return <p role="status">Checking…</p>;
     return (
         <ComputeRemovalOptions

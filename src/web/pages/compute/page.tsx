@@ -93,7 +93,7 @@ function Computes() {
             {computes ? (
                 <ComputeOverview computes={computes} pages={pages} levels={levels} />
             ) : list.error ? (
-                <ErrorBlock presentation={presentFailure(list.error)} />
+                <ErrorBlock presentation={presentFailure(list.error)} onRetry={list.refetch} />
             ) : (
                 <ListSkeleton />
             )}

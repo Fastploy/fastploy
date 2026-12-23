@@ -72,7 +72,14 @@ function ComputeDetail({ computeId }: { computeId: string }) {
         return (
             <div className="compute">
                 <BreadcrumbSetter items={[{ name: "Compute", url: "/compute" }]} />
-                {page.error ? <ErrorBlock presentation={presentFailure(page.error)} /> : <LoadingPage />}
+                {page.error ? (
+                    <ErrorBlock
+                        presentation={presentFailure(page.error, { thing: "Compute" })}
+                        onRetry={page.refetch}
+                    />
+                ) : (
+                    <LoadingPage />
+                )}
             </div>
         );
     }

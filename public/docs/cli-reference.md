@@ -175,7 +175,7 @@ fastploy status [options]
 | --- | --- |
 | `--project <value>` | Project name or ID, in a folder that is not linked or instead of the linked Project |
 | `--environment <value>` | Another Environment of the Project, by its name, slug or ID |
-| `--commit <value>` | A commit SHA, or HEAD; exits 0 only when it runs everywhere |
+| `--commit <value>` | A commit SHA, or HEAD; exits 0 only when it deployed everywhere, also if a later commit has replaced it |
 | `--wait` | Wait until the commit is deployed or fails |
 | `--timeout <value>` | Minutes to wait (30) |
 
@@ -559,7 +559,7 @@ fastploy backups storage
 A tunnel from this computer to a database, for psql and other clients, without public access; after --, a command to run with DATABASE_URL pointing at it.
 
 ```sh
-fastploy db connect <service> [-- <command...>] [options]
+fastploy db connect <service> [options] [-- <command...>]
 ```
 
 | Option | Meaning |

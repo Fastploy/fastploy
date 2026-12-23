@@ -61,7 +61,7 @@ async function meteredPrefixes(compute: { id: string; organizationId: string }):
 class ComputeStorageUsageService {
     async measure(now = new Date()): Promise<void> {
         const computes = await dataAccess.client.compute.findMany({
-            where: { generation: { gte: 2 }, status: { not: "DECOMMISSIONING" } },
+            where: { status: { not: "DECOMMISSIONING" } },
             select: { id: true, organizationId: true },
         });
         await mapConcurrent(computes, COMPUTE_CONCURRENCY, (compute) =>

@@ -1,7 +1,6 @@
 import { IconAlertTriangleFilled, IconBoxFilled, IconInfoCircleFilled } from "@tabler/icons-react";
 import { useState } from "react";
 import EmptyState from "@/web/components/custom/empty-state";
-import { Kpi, KpiUnit } from "@/web/components/custom/kpi";
 import { PageSection } from "@/web/components/custom/page-header";
 import { Alert, AlertDescription, AlertTitle } from "@/web/components/ui/alert";
 import { Button } from "@/web/components/ui/button";
@@ -17,7 +16,6 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Skeleton, SkeletonRows } from "@/web/components/ui/skeleton";
 import { Spinner } from "@/web/components/ui/spinner";
 import { StatusBadge } from "@/web/components/ui/status-badge";
-import { Surface } from "@/web/components/ui/surface";
 import { Switch } from "@/web/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/web/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/web/components/ui/tabs";
@@ -218,23 +216,14 @@ export function FeedbackSection() {
 
 export function ContainersSection() {
     return (
-        <PageSection title="Containers" description="Card, surface, list rows, table, tabs and figures.">
-            <div className="grid gap-4 md:grid-cols-2">
-                <Card>
-                    <CardHeader>
-                        <CardTitle>Card title</CardTitle>
-                        <CardDescription>A section of a page.</CardDescription>
-                    </CardHeader>
-                    <CardContent>
-                        <Kpi label="Replicas" footer="1 Server">
-                            2 <KpiUnit>of 3</KpiUnit>
-                        </Kpi>
-                    </CardContent>
-                </Card>
-                <Surface variant="floating" className="p-4 text-copy-14">
-                    A floating surface, as a menu or popover is.
-                </Surface>
-            </div>
+        <PageSection title="Containers" description="Card, list rows, table and tabs.">
+            <Card>
+                <CardHeader>
+                    <CardTitle>Card title</CardTitle>
+                    <CardDescription>A section of a page.</CardDescription>
+                </CardHeader>
+                <CardContent className="text-copy-14">What the section holds.</CardContent>
+            </Card>
             <ListRowGroup>
                 {ROWS.map((row) => (
                     <ListRow key={row.name}>

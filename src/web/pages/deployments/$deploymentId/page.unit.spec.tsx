@@ -52,7 +52,9 @@ vi.mock("@/web/lib/utils/toast.utils", () => ({
 
 import DeploymentPage from "./page";
 
+const { project } = createTestApp();
 const app = createTestApp({
+    project: { ...project, name: "Parcelwise" },
     id: "web",
     name: "web",
     sourceType: "GITHUB",
@@ -80,14 +82,8 @@ const before = { deploymentId: ids.before, createdAt: at(0), gitCommit: "58be3a0
 
 function page(item: DeploymentInfoModel, overrides: Record<string, unknown> = {}) {
     return {
-        app: {
-            id: "web",
-            name: "web",
-            projectId: "demo-project",
-            projectName: "Parcelwise",
-            environmentId: "demo-environment",
-            environmentName: "Production",
-        },
+        app,
+        role: RolePermissionEnum.READWRITE,
         deployment: item,
         times: {
             requestedAt: at(8),
@@ -117,17 +113,7 @@ function renderPage(
     }: { overrides?: Record<string, unknown>; role?: string } = {},
 ) {
     api = createTestApi();
-    api.answer(appContracts.getDeployment, page(item, overrides));
-    api.answer(appContracts.getApp, {
-        app,
-        role,
-        everDeployed: true,
-        stackMembership: null,
-        projectApps: [],
-        previewSource: null,
-        connectsTo: [],
-        usedBy: [],
-    });
+    api.answer(appContracts.getDeployment, page(item, { role, ...overrides }));
     api.answer(appContracts.listAppDeployments, [item, { ...before, status: "SHUTDOWN" }]);
     api.answer(appContracts.getDeploymentFileSource, null);
     api.answer(appContracts.rollBackApp, { deploymentId: "33333333-3333-4333-8333-333333333333", message: "Rolling" });
@@ -328,4 +314,23 @@ it("says when there is no such Deployment", async () => {
         ),
     });
     expect(await screen.findByText("Deployment not found.")).toBeTruthy();
+});
+
+it("reads the Deployment again when that read failed", async () => {
+    api = createTestApi();
+    api.answer(appContracts.getDeployment, new ApiProblem(409, { title: "The Deployment couldn't be read" }));
+    const routing = createTestRouter();
+    render(<DeploymentPage deploymentId={ids.this} />, {
+        wrapper: ({ children }) => (
+            <routing.wrapper>
+                <api.wrapper>{children}</api.wrapper>
+            </routing.wrapper>
+        ),
+    });
+    expect(await screen.findByText("The Deployment couldn't be read")).toBeTruthy();
+    const reads = api.calls.filter(({ contract }) => contract === appContracts.getDeployment).length;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() =>
+        expect(api.calls.filter(({ contract }) => contract === appContracts.getDeployment)).toHaveLength(reads + 1),
+    );
 });

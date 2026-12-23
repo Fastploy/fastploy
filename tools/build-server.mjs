@@ -35,18 +35,27 @@ function packageName(specifier) {
     return specifier.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
 }
 
+/** The packages the bundles load from node_modules at runtime. */
+function importedPackages(metafiles) {
+    const imports = metafiles.flatMap(({ inputs }) => Object.values(inputs).flatMap(({ imports }) => imports));
+    const packages = imports.filter(({ path: specifier, external }) => external && !isBuiltin(specifier));
+    return new Set(packages.map(({ path: specifier }) => packageName(specifier)));
+}
+
+function refuse(names, problem) {
+    if (names.length) throw new Error(`${problem}: ${names.join(", ")}`);
+}
+
 function assertDependencies(metafiles) {
-    const imported = new Set();
-    for (const { inputs } of metafiles)
-        for (const input of Object.values(inputs))
-            for (const { path: specifier, external } of input.imports)
-                if (external && !isBuiltin(specifier)) imported.add(packageName(specifier));
+    const imported = importedPackages(metafiles);
     const { dependencies } = JSON.parse(readFileSync(path.join(projectRoot, "package.json"), "utf8"));
-    const listed = new Set(Object.keys(dependencies));
-    const missing = [...imported].filter((name) => !listed.has(name) && !DEVELOPMENT_IMPORTS.has(name));
-    const unused = [...listed].filter((name) => !imported.has(name) && !UNIMPORTED_DEPENDENCIES.has(name));
-    if (missing.length) throw new Error(`The server imports packages missing from dependencies: ${missing.join(", ")}`);
-    if (unused.length) throw new Error(`The server does not import these dependencies: ${unused.join(", ")}`);
+    const missing = [...imported.difference(DEVELOPMENT_IMPORTS)].filter((name) => !(name in dependencies));
+    refuse(missing, "The server imports packages missing from dependencies");
+    const needed = imported.union(UNIMPORTED_DEPENDENCIES);
+    refuse(
+        Object.keys(dependencies).filter((name) => !needed.has(name)),
+        "The server does not import these dependencies",
+    );
 }
 
 for (const entry of ["main.mjs", "chunks"]) rmSync(path.join(outdir, entry), { recursive: true, force: true });

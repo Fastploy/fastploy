@@ -61,6 +61,7 @@ describe("Projects page", () => {
             projects: [project("p1", "Shop")],
             computes: [{ id: "c1", name: "Main" }],
         });
+        api.answer(appContracts.listProjectNames, { projects: [], computes: [{ id: "c1", name: "Main" }] });
         const routing = createTestRouter("/projects");
         render(
             <routing.wrapper>
@@ -84,6 +85,7 @@ describe("Projects page", () => {
             projects: answers.shift() ?? [],
             computes: [],
         }));
+        api.answer(appContracts.listProjectNames, { projects: [], computes: [] });
         const routing = createTestRouter("/projects");
         render(
             <routing.wrapper>
@@ -103,6 +105,7 @@ describe("Projects page", () => {
         const api = createTestApi();
         api.answer(appContracts.getMe, testMe());
         api.answer(appContracts.listProjects, { projects: [], computes: [{ id: "c1", name: "Main" }] });
+        api.answer(appContracts.listProjectNames, { projects: [], computes: [{ id: "c1", name: "Main" }] });
         const routing = createTestRouter("/projects?new=project&tab=x");
         render(
             <routing.wrapper>
@@ -116,5 +119,27 @@ describe("Projects page", () => {
         const dialog = await screen.findByRole("dialog", { name: "New Project" });
         fireEvent.keyDown(dialog, { key: "Escape" });
         await waitFor(() => expect(routing.path()).toBe("/projects?tab=x"));
+    });
+
+    it("keeps the Projects listed when a later read fails", async () => {
+        const api = createTestApi();
+        api.answer(appContracts.getMe, testMe());
+        api.answer(appContracts.listProjects, { projects: [project("p1", "Shop")], computes: [] });
+        api.answer(appContracts.listProjectNames, { projects: [], computes: [] });
+        const routing = createTestRouter("/projects");
+        render(
+            <routing.wrapper>
+                <api.wrapper>
+                    <TooltipProvider>
+                        <ProjectsPage />
+                    </TooltipProvider>
+                </api.wrapper>
+            </routing.wrapper>,
+        );
+        expect(await screen.findByRole("link", { name: "Open Shop" })).toBeTruthy();
+        api.answer(appContracts.listProjects, new ApiProblem(401, {}));
+        await act(async () => api.queryClient.invalidateQueries());
+        expect(screen.getByRole("link", { name: "Open Shop" })).toBeTruthy();
+        expect(screen.queryByRole("alert")).toBeNull();
     });
 });

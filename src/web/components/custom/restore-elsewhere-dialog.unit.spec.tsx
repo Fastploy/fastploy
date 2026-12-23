@@ -27,6 +27,8 @@ vi.mock("@/web/components/custom/choice-select", () => ({
     ),
 }));
 
+import { keys } from "@/shared/api/keys";
+import { ApiProblem } from "@/shared/api/problem";
 import { appContracts } from "@/shared/contracts/app";
 import type { ServerLossModel } from "@/shared/model/server-loss.model";
 import { TimeZoneContext } from "@/web/lib/hooks/use-date-format";
@@ -151,4 +153,15 @@ it("says why the App cannot be restored now, and offers no Server", async () => 
     expect(await screen.findByText("This App is already being restored.")).toBeTruthy();
     expect(screen.queryByRole("combobox")).toBeNull();
     expect(screen.queryByRole("button", { name: "Restore on another Server" })).toBeNull();
+});
+
+it("shows a failed read, never the earlier answer the App's page still holds", async () => {
+    api.queryClient.setQueryData(keys.of(appContracts.getServerLoss, { params: { appId: "app-1" } }), loss());
+    api.answer(appContracts.getServerLoss, () => new ApiProblem(500, { title: "Unavailable" }));
+    open();
+    expect(screen.queryByText(/from its latest Volume Backup/)).toBeNull();
+    fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    api.answer(appContracts.getServerLoss, () => loss());
+    fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    expect(await screen.findByText(/from its latest Volume Backup/)).toBeTruthy();
 });

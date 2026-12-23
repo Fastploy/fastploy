@@ -11,7 +11,7 @@ export type BuildQueueServer = {
     schedulable: boolean;
     capabilities: readonly string[];
     memoryBytes: number | null;
-    sealingPublicKey: string | null;
+    sealingPublicKey: string;
     claimedBytes: number;
 };
 
@@ -22,10 +22,7 @@ type BuildBudget = { memoryLimit: number; cpuLimit: number; cpuReservation: numb
 export const BUILD_CAPABILITY = "builds.scoped";
 
 const ready = (server: BuildQueueServer) =>
-    server.status === "ACTIVE" &&
-    server.connected &&
-    server.capabilities.includes(BUILD_CAPABILITY) &&
-    !!server.sealingPublicKey;
+    server.status === "ACTIVE" && server.connected && server.capabilities.includes(BUILD_CAPABILITY);
 
 const isBuildServer = (server: BuildQueueServer) => server.roles.includes("build");
 

@@ -136,7 +136,7 @@ describe("the registry", () => {
                 {
                     kind: "action",
                     id: "compute:new",
-                    label: "Add Compute",
+                    label: "Add Server",
                     group: "Actions",
                     icon: IconBox,
                     href: "/compute?new=1",

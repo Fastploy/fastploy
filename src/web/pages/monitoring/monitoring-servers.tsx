@@ -40,7 +40,7 @@ function MeterCell({ label, share, stat }: { label: string; share?: number; stat
 
 /**
  * The board's measure over its range, to 100% as the chart above draws it, or fitted to a quiet Server's few percent
- * (`axisTop`); a Server whose history isn't read, or that reports nothing, has none.
+ * (`axisTop`); a Server whose history isn't read or couldn't be, or that reports nothing, has none.
  */
 function SparkCell({
     row,
@@ -53,7 +53,7 @@ function SparkCell({
     stat: ShareStat;
     range: MetricRange;
 }) {
-    if (!row.usage || !line) return <span className="nodata">–</span>;
+    if (!row.usage || !line || line.points === null) return <span className="nodata">–</span>;
     if (!line.points) return <span className="skel spark-skel" />;
     const values = line.points.map((point) => pointShare(point, stat));
     return (

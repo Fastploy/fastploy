@@ -19,13 +19,6 @@ const REQUEST = {
     createdAt: new Date("2026-12-17T10:00:00Z"),
     buildStartedAt: new Date("2026-12-17T10:00:02Z"),
     buildFinishedAt: new Date("2026-12-17T10:01:13Z"),
-    app: {
-        name: "web",
-        projectId: "shop",
-        environmentId: "production",
-        project: { name: "Shop" },
-        environment: { name: "Production" },
-    },
 };
 const ENTRY = { deploymentId: "d-12", createdAt: REQUEST.createdAt, status: "DEPLOYED" as const };
 const replica = (serverName: string, deploymentId: string, ready: boolean) => ({ serverName, deploymentId, ready });
@@ -47,17 +40,9 @@ beforeEach(() => {
 });
 
 describe("a Deployment's page", () => {
-    it("names its App and says when each step ran, from its request and its latest rollout", async () => {
+    it("says when each step ran, from its request and its latest rollout", async () => {
         answer(null, null);
         const page = await deploymentPageService.get("web", "d-12");
-        expect(page?.app).toEqual({
-            id: "web",
-            name: "web",
-            projectId: "shop",
-            projectName: "Shop",
-            environmentId: "production",
-            environmentName: "Production",
-        });
         expect(page?.deployment).toBe(ENTRY);
         expect(page?.times).toEqual({
             requestedAt: REQUEST.createdAt,

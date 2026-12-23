@@ -116,10 +116,9 @@ func TestContractEnrollment(t *testing.T) {
 	var stored struct {
 		IdentityPublicKey string `json:"identityPublicKey"`
 		SealingPublicKey  string `json:"sealingPublicKey"`
-		Generation        int    `json:"generation"`
 	}
 	arrange(t, "v1/server", map[string]string{"serverId": answer.ServerID}, &stored)
-	if stored.IdentityPublicKey != id.IdentityKey() || stored.SealingPublicKey != id.SealingKey() || stored.Generation != 2 {
+	if stored.IdentityPublicKey != id.IdentityKey() || stored.SealingPublicKey != id.SealingKey() {
 		t.Fatalf("stored %+v for %s", stored, id)
 	}
 

@@ -3,6 +3,7 @@ import { createSocket } from "node:dgram";
 import { connect } from "node:net";
 import { setTimeout as sleep } from "node:timers/promises";
 import { mapConcurrent } from "@/shared/utils/concurrency.utils";
+import { PRIVATE_NETWORK_PORT } from "@/shared/utils/private-network.utils";
 import dataAccess from "../adapters/db.client";
 import { databaseNow } from "../utils/database-now.utils";
 import { eachApart } from "../utils/pass.utils";
@@ -16,7 +17,6 @@ import serverMeshService, { endpointsOf } from "./server-mesh.service";
  * a minute, whatever asks, so the probe cannot be aimed at another host or port.
  */
 
-const PROBE_PORT = 51820;
 const MAGIC = Buffer.from("FPPROBE1", "ascii");
 const PROBE_EVERY_MS = 5 * 60_000;
 /** A round not answered by then is a miss. */
@@ -32,7 +32,7 @@ function sendDatagram(address: string, payload: Buffer) {
             socket.close();
             reject(error);
         });
-        socket.send(payload, PROBE_PORT, address, (error) => {
+        socket.send(payload, PRIVATE_NETWORK_PORT, address, (error) => {
             socket.close();
             if (error) reject(error);
             else resolve();
@@ -83,7 +83,6 @@ class ServerReachabilityService {
         await this.judge(now);
         const due = await dataAccess.client.computeNode.findMany({
             where: {
-                generation: 2,
                 revokedAt: null,
                 fencedAt: null,
                 reachabilityRoundAt: null,
@@ -239,7 +238,7 @@ class ServerReachabilityService {
     /** Counted once: the round is cleared in the same conditional update. */
     private async judge(now: Date) {
         const stale = await dataAccess.client.computeNode.findMany({
-            where: { generation: 2, reachabilityRoundAt: { lt: new Date(now.getTime() - ANSWER_WITHIN_MS) } },
+            where: { reachabilityRoundAt: { lt: new Date(now.getTime() - ANSWER_WITHIN_MS) } },
             select: {
                 id: true,
                 computeId: true,
@@ -278,7 +277,7 @@ class ServerReachabilityService {
         const endpoints = endpointsOf(server.endpoints);
         const address = stableAddress(addressOf(endpoints.public), answered);
         const reachability = address ? "PUBLIC" : "NAT";
-        const endpoint = address ? `${address}:${PROBE_PORT}` : null;
+        const endpoint = address ? `${address}:${PRIVATE_NETWORK_PORT}` : null;
         await dataAccess.client.computeNode.update({
             where: { id: serverId },
             data: {

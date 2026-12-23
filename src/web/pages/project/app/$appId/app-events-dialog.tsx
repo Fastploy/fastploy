@@ -47,13 +47,13 @@ export function AppEventsDialog({
 
 /** Mounted only while the dialog is open, so each opening loads the latest events. */
 function AppEventsList({ appId }: { appId: string }) {
-    const { data: events, error } = useApiQuery(
-        appContracts.listAppEvents,
-        { params: { appId } },
-        { gcTime: 0, refetchOnMount: "always" },
-    );
+    const {
+        data: events,
+        error,
+        refetch,
+    } = useApiQuery(appContracts.listAppEvents, { params: { appId } }, { gcTime: 0, refetchOnMount: "always" });
 
-    if (error) return <ErrorBlock presentation={presentFailure(error)} className="m-6" />;
+    if (error && !events) return <ErrorBlock presentation={presentFailure(error)} onRetry={refetch} className="m-6" />;
     if (!events) return <SkeletonRows className="m-6" label="Loading events" />;
     if (events.length === 0) {
         return <EmptyState size="sm" icon={HistoryIcon} title="No events in the last 7 days" className="m-6" />;

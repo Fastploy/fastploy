@@ -59,4 +59,4 @@ the results file.
 - The Backup and Restore IDs.
 
 ## Cleanup
-Delete the databases and their Backup policies. Backups under a deleted policy follow its retention.
+Delete the databases. Their schedules and Backups go with them at once, so record the evidence first.

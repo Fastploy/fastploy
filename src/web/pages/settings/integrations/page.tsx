@@ -26,11 +26,11 @@ export default function IntegrationsPage() {
 function Integrations() {
     const { me, permissions } = usePermissions();
     const enabled = permissions?.can.manageIntegrations === true;
-    const { data, error } = useApiQuery(appContracts.getIntegrations, {}, { enabled });
+    const { data, error, refetch } = useApiQuery(appContracts.getIntegrations, {}, { enabled });
     const { data: cloudflare } = useApiQuery(appContracts.getCloudflare, {}, { enabled });
     const { data: zeeliVault } = useApiQuery(appContracts.getZeeliVault, {}, { enabled });
     if (permissions && !enabled) return <NoAccess />;
-    if (error && !data) return <ErrorBlock presentation={presentFailure(error)} />;
+    if (error && !data) return <ErrorBlock presentation={presentFailure(error)} onRetry={refetch} />;
     if (!data) return <SectionsLoading sections={2} rows={3} />;
     // Keyed by the Organization, so switching to another starts its dialogs and menus afresh.
     return <IntegrationsContent key={me?.organization?.id} {...data} cloudflare={cloudflare} zeeliVault={zeeliVault} />;

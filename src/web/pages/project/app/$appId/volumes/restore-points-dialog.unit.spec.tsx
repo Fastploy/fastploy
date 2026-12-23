@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createTestApi } from "@/__tests__/api-test-client";
 
 const mocks = vi.hoisted(() => ({ confirm: vi.fn() }));
@@ -11,6 +11,7 @@ vi.mock("@/web/lib/utils/toast.utils", () => ({
     Toast: { fromMutation: (run: () => Promise<unknown>) => run().catch(() => undefined) },
 }));
 
+import { ApiProblem } from "@/shared/api/problem";
 import { appContracts } from "@/shared/contracts/app";
 import type { RestorePoint } from "@/shared/contracts/app/app-storage";
 import { restorePointDetail } from "./restore-points.utils";
@@ -126,4 +127,14 @@ it("says a restore point could not be saved in plain words, never the Server's o
     expect(restorePointDetail(point({ state: "FAILED", error: "fsfreeze: exit status 1" }), "now")).toBe(failed);
     expect(restorePointDetail(point({ state: "FAILED" }), "now")).toBe(failed);
     expect(restorePointDetail(point({ label: "Nightly" }), "8 Dec 2026")).toBe("Restore point · 8 Dec 2026");
+});
+
+it("keeps the restore points listed when a later read fails", async () => {
+    api.answer(appContracts.listRestorePoints, () => [point({ state: "FAILED", error: "fsfreeze: exit status 1" })]);
+    open();
+    expect(await screen.findByText("Technical details")).toBeTruthy();
+    api.answer(appContracts.listRestorePoints, new ApiProblem(500, {}));
+    await act(async () => api.queryClient.invalidateQueries());
+    expect(screen.getByText("fsfreeze: exit status 1")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
 });

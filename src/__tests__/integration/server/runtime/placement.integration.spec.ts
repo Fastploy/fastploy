@@ -1,5 +1,8 @@
-import { createGenerationTwoCompute } from "@/__tests__/agent-identity-test.utils";
-import { createPrismaTestContext, createTestProjectAndEnvironment } from "@/__tests__/prisma-test.utils";
+import {
+    createPrismaTestContext,
+    createTestOrganizationAndCompute,
+    createTestProjectAndEnvironment,
+} from "@/__tests__/prisma-test.utils";
 import appService from "@/server/apps/app.service";
 import placementService from "@/server/runtime/placement.service";
 import { place } from "@/server/runtime/placement.utils";
@@ -12,7 +15,7 @@ describe("placement under the Compute's advisory lock", () => {
 
     /** A Compute with Servers of 4 CPUs and 4 GB each, connected with the `workloads` capability. */
     async function compute(servers: { name: string; roles?: string[]; connected?: boolean }[]) {
-        const { compute, organization } = await createGenerationTwoCompute("placement");
+        const { compute, organization } = await createTestOrganizationAndCompute("placement");
         const ids: Record<string, string> = {};
         for (const { name, roles = ["general"], connected = true } of servers) {
             const server = await db().computeNode.create({
@@ -20,7 +23,6 @@ describe("placement under the Compute's advisory lock", () => {
                     computeId: compute.id,
                     name,
                     status: "ACTIVE",
-                    generation: 2,
                     identityPublicKey: `ed25519:${crypto.randomUUID()}`,
                     sealingPublicKey: `age1${crypto.randomUUID()}`,
                     roles,
@@ -170,7 +172,6 @@ describe("placement under the Compute's advisory lock", () => {
                 computeId,
                 name: "b",
                 status: "ACTIVE",
-                generation: 2,
                 identityPublicKey: `ed25519:${crypto.randomUUID()}`,
                 sealingPublicKey: `age1${crypto.randomUUID()}`,
                 roles: ["general"],

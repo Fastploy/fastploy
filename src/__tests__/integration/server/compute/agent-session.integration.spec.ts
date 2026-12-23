@@ -3,7 +3,6 @@ import type { AddressInfo } from "node:net";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "@prisma/client";
 import {
-    createGenerationTwoCompute,
     issueTestSetupCode,
     testChallenge,
     testHello,
@@ -11,7 +10,7 @@ import {
     testWireGuardKey,
 } from "@/__tests__/agent-identity-test.utils";
 import { protocolV1Fixture } from "@/__tests__/agent-protocol.utils";
-import { createPrismaTestContext } from "@/__tests__/prisma-test.utils";
+import { createPrismaTestContext, createTestOrganizationAndCompute } from "@/__tests__/prisma-test.utils";
 import { AgentIdentityUtils } from "@/server/compute/agent-identity.utils";
 import agentSessionService, {
     AgentSessionRefusal,
@@ -66,9 +65,9 @@ describe("Agent sessions", () => {
         for (const gateway of gateways) gateway.closed.length = 0;
     });
 
-    /** An enrolled generation 2 Server and a way to ask for its sessions as its gateway would. */
+    /** An enrolled Server and a way to ask for its sessions as its gateway would. */
     async function enrolledServer() {
-        const { compute } = await createGenerationTwoCompute("sessions");
+        const { compute } = await createTestOrganizationAndCompute("sessions");
         const identity = testServerIdentity();
         const answer = await serverEnrollmentService.enroll(
             identity.enrollRequest(await issueTestSetupCode(compute.id)),

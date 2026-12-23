@@ -1,7 +1,11 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { CatchNotFound } from "@tanstack/react-router";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { createTestApi, testMe } from "@/__tests__/api-test-client";
 import { createTestApp } from "@/__tests__/app-test.utils";
 import { createTestRouter } from "@/__tests__/router-test.utils";
+import { keys } from "@/shared/api/keys";
+import { ApiProblem } from "@/shared/api/problem";
 import { appContracts } from "@/shared/contracts/app";
 import ProjectCanvas from "./project-canvas";
 
@@ -10,20 +14,27 @@ vi.mock("sonner", () => ({ toast: { error: mocks.toastError } }));
 let routing = createTestRouter();
 vi.mock("@/web/components/breadcrumbs-setter", () => ({ default: () => null }));
 vi.mock("./project-overview", () => ({
-    default: (props: { environmentName: string; createActions: unknown; appContent: unknown }) => {
+    default: (props: { environmentName: string; createActions: unknown; appContent: ReactNode }) => {
         mocks.overview(props);
         return (
-            <p>
-                {props.environmentName}
-                {props.createActions ? " with New" : ""}
-                {props.appContent ? " with panel" : ""}
-            </p>
+            <>
+                <p>
+                    {props.environmentName}
+                    {props.createActions ? " with New" : ""}
+                    {props.appContent ? " with panel" : ""}
+                </p>
+                {props.appContent}
+            </>
         );
     },
 }));
 vi.mock("./environment-switcher", () => ({ default: () => null }));
 vi.mock("./create-project-actions", () => ({ default: () => null }));
 
+const canvasKey = keys.of(appContracts.getProjectCanvas, {
+    params: { projectId: "project-1" },
+    query: { environmentId: "production" },
+});
 const environment = (id: string, name: string) => ({
     id,
     name,
@@ -64,12 +75,14 @@ function renderCanvas(answer: unknown, me = testMe(), route: { environmentId?: s
     render(
         <routing.wrapper>
             <api.wrapper>
-                <ProjectCanvas
-                    projectId="project-1"
-                    environmentId={route.environmentId}
-                    appId={route.appId}
-                    appContent={<span>settings</span>}
-                />
+                <CatchNotFound fallback={() => <p>Not found</p>}>
+                    <ProjectCanvas
+                        projectId="project-1"
+                        environmentId={route.environmentId}
+                        appId={route.appId}
+                        appContent={<input aria-label="App name" />}
+                    />
+                </CatchNotFound>
             </api.wrapper>
         </routing.wrapper>,
     );
@@ -163,4 +176,37 @@ describe("ProjectCanvas", () => {
         const reads = () => api.calls.filter(({ contract }) => contract === appContracts.getProjectCanvas).length;
         await waitFor(() => expect(reads()).toBe(2), { timeout: 4_000 });
     }, 10_000);
+
+    it.each([500, 401])(
+        "keeps the canvas and what was typed in the App panel when a later read fails with %i",
+        async (status) => {
+            const api = renderCanvas(canvas(), testMe({ admin: false }), { environmentId: "production", appId: "api" });
+            const field = await screen.findByRole<HTMLInputElement>("textbox", { name: "App name" });
+            fireEvent.change(field, { target: { value: "api-2" } });
+            api.answer(appContracts.getProjectCanvas, new ApiProblem(status, {}));
+            await act(async () => api.queryClient.invalidateQueries());
+            expect(api.queryClient.getQueryCache().find({ queryKey: canvasKey })?.state.status).toBe("error");
+            expect(screen.getByRole("textbox", { name: "App name" })).toBe(field);
+            expect(field.value).toBe("api-2");
+            expect(screen.queryByRole("alert")).toBeNull();
+        },
+    );
+
+    it("says why a canvas could not be read at first, and reads it again on Try again", async () => {
+        const api = renderCanvas(new ApiProblem(500, {}), testMe(), { environmentId: "production" });
+        const retry = await screen.findByRole("button", { name: "Try again" });
+        api.answer(appContracts.getProjectCanvas, canvas());
+        fireEvent.click(retry);
+        expect(await screen.findByText(/^Production/)).toBeTruthy();
+    });
+
+    it("finds nothing once the Project is gone, even one it showed", async () => {
+        const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+        const api = renderCanvas(canvas(), testMe(), { environmentId: "production" });
+        expect(await screen.findByText(/^Production/)).toBeTruthy();
+        api.answer(appContracts.getProjectCanvas, new ApiProblem(404, {}));
+        await act(async () => api.queryClient.invalidateQueries());
+        expect(await screen.findByText("Not found")).toBeTruthy();
+        consoleError.mockRestore();
+    });
 });

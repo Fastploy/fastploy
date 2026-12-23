@@ -24,7 +24,7 @@
 10. Add a PostgreSQL database from its template and connect the App with `${{postgresql.DATABASE_URL}}` (the template names its App PostgreSQL, so the reference uses `postgresql`). Deploy. Pass: the App's Variables tab resolves the reference; Pending changes clears after the deploy.
 11. In an empty folder, without Git: `fastploy db connect postgresql --project "Super test YYYY-MM-DD" --environment Production -- psql -c 'select 1'`, with the names the dashboard shows. Then `fastploy link --project "Super test YYYY-MM-DD" --environment Production --json`, `fastploy status --json`, `printf x | fastploy env set DRILL_CHECK --service APP` for the App of step 9 and `fastploy deploy APP --json`. Pass: each exits 0, and `env set` with a wrong name lists every App of the Environment.
 12. Change the database's password variable. Pass: the App shows a pending **Variables** change until it is deployed again.
-13. Delete the whoami App. Pass: it is gone from the canvas, its generated domain answers 404, and on each Server `ctr -a /run/fastploy/containerd.sock -n fastploy containers ls 'labels."fastploy.com/app"==APP_ID'` lists nothing.
+13. Delete the `nginxdemos/hello` App of step 9. Pass: it is gone from the canvas, its generated domain answers 404, and on each Server `ctr -a /run/fastploy/containerd.sock -n fastploy containers ls 'labels."fastploy.com/app"==APP_ID'` lists nothing.
 
 ## Evidence
 - The JSON of `fastploy deploy` and `fastploy status --commit`.

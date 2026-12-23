@@ -40,12 +40,16 @@ func TestWriteSecurityReportWritesOneReport(t *testing.T) {
 }
 
 func TestApplySecurityModeRefusesInvalidStateWithoutChangingTheServer(t *testing.T) {
+	untouched := func(context.Context, hostpolicy.Host, hostpolicy.Desired) error {
+		t.Error("changed the firewall")
+		return nil
+	}
 	var out bytes.Buffer
-	if err := ApplySecurity(context.Background(), strings.NewReader("not json"), &out, hostpolicy.AccessFirewall); err == nil {
+	if err := ApplySecurity(context.Background(), strings.NewReader("not json"), &out, untouched); err == nil {
 		t.Fatal("accepted invalid input")
 	}
 	input := `{"revision":"rev-3","lockdown":"PARANOID"}`
-	if err := ApplySecurity(context.Background(), strings.NewReader(input), &out, hostpolicy.AccessFirewall); err != nil {
+	if err := ApplySecurity(context.Background(), strings.NewReader(input), &out, untouched); err != nil {
 		t.Fatal(err)
 	}
 	if strings.TrimSpace(out.String()) != `{"revision":"rev-3","error":"unknown lockdown \"PARANOID\"","sshPasswordKept":false}` {

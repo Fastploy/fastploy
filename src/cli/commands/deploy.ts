@@ -677,7 +677,7 @@ export const status: Command = {
     },
     help: {
         ...ENVIRONMENT_OPTION.help,
-        commit: "A commit SHA, or HEAD; exits 0 only when it runs everywhere",
+        commit: "A commit SHA, or HEAD; exits 0 only when it deployed everywhere, also if a later commit has replaced it",
         wait: "Wait until the commit is deployed or fails",
         timeout: "Minutes to wait (30)",
     },

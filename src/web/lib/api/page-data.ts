@@ -1,7 +1,11 @@
-import type { InputOf } from "@/shared/api/client";
+import type { InputOf, OutputOf } from "@/shared/api/client";
 import type { Contract } from "@/shared/api/contract";
+import { keys } from "@/shared/api/keys";
+import { appContracts } from "@/shared/contracts/app";
 import { apiPages, apiQuery, type PagedContract } from "./api-queries";
 import type { DashboardClients } from "./dashboard-clients";
+
+type Me = OutputOf<typeof appContracts.getMe>;
 
 /*
  * What a page reads first, started by its route's loader while the page's code loads, and again when a link to it is
@@ -21,6 +25,20 @@ export function read<C extends Contract>(contract: C, input: InputOf<C> = {} as 
         const options = apiQuery(client, contract, input);
         if (queryClient.getQueryData(options.queryKey) !== undefined) return Promise.resolve();
         return queryClient.query(options);
+    };
+}
+
+/** What `/me` says someone may do: yes or no, such as `manageTeam`, or for `operator` their level, if any. */
+type Permission = keyof Me["can"];
+
+/**
+ * A read left out for someone who may not, by the `/me` the frame has read: the page shows them No access instead. On
+ * the first load, before `/me` has answered, it starts at once, and the API refuses whoever may not.
+ */
+export function readIfAllowed(permission: Permission, start: PageRead): PageRead {
+    return (clients) => {
+        const me = clients.queryClient.getQueryData<Me>(keys.of(appContracts.getMe));
+        return me && !me.can[permission] ? Promise.resolve() : start(clients);
     };
 }
 

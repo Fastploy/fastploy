@@ -3,7 +3,7 @@ import { appContracts } from "@/shared/contracts/app";
 import type { GitHubInstallationViewModel } from "@/shared/model/github-app.model";
 import type { ServerActionResult } from "@/shared/model/server-action-error-return.model";
 import { ChoiceSelect } from "@/web/components/custom/choice-select";
-import RetryNotice from "@/web/components/custom/retry-notice";
+import { ErrorBlock } from "@/web/components/custom/error-block";
 import { Button } from "@/web/components/ui/button";
 import {
     Dialog,
@@ -19,6 +19,7 @@ import { Link } from "@/web/components/ui/link";
 import { SkeletonRows } from "@/web/components/ui/skeleton";
 import { Spinner } from "@/web/components/ui/spinner";
 import { useApiContext } from "@/web/lib/api/api-provider";
+import { plainFailure } from "@/web/lib/api/problem-ui";
 import { useApiMutation } from "@/web/lib/api/use-api";
 import { useActionQuery } from "@/web/lib/hooks/use-action-query";
 import { toastFileProposal } from "@/web/pages/project/stack/$stackId/file-proposal-toast";
@@ -158,7 +159,7 @@ function ExportForm({
             <DialogBody className="space-y-3">
                 <Label htmlFor="export-repository">Repository</Label>
                 {state.error ? (
-                    <RetryNotice message={state.error} onRetry={refresh} />
+                    <ErrorBlock presentation={plainFailure(state.error)} onRetry={refresh} />
                 ) : !repositories ? (
                     <SkeletonRows label="Loading repositories" />
                 ) : (

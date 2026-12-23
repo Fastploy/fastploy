@@ -93,5 +93,5 @@ function configureSchedules() {
     // A Stack operation is signalled when queued, and a signal can be lost: what is queued runs within a minute.
     scheduleService.scheduleJob("stack-operations", "* * * * *", () => stackLifecycleService.reconcile());
     // A push that arrived while its Environment deployed goes out soon after that deployment ends.
-    scheduleService.scheduleJob("queued-pushes", "*/10 * * * * *", () => void fileStackService.deployQueuedPushes());
+    scheduleService.scheduleJob("queued-pushes", "*/10 * * * * *", () => fileStackService.deployQueuedPushes());
 }

@@ -7,8 +7,11 @@ import {
     type StartedTestContainer,
     Wait,
 } from "testcontainers";
-import { createGenerationTwoCompute } from "@/__tests__/agent-identity-test.utils";
-import { createPrismaTestContext, createTestProjectAndEnvironment } from "@/__tests__/prisma-test.utils";
+import {
+    createPrismaTestContext,
+    createTestOrganizationAndCompute,
+    createTestProjectAndEnvironment,
+} from "@/__tests__/prisma-test.utils";
 import { testContainerOwnerLabels } from "@/__tests__/testcontainers-owner.utils";
 import {
     POOLER_PORTS,
@@ -130,14 +133,13 @@ describe("a pooler's PgBouncer", () => {
     /** The pooled database as the control plane knows it, running, its SQL run in the container as its Agent would. */
     async function pooledApp(container = postgres) {
         const db = ctx.getDataAccess().client;
-        const { organization, compute } = await createGenerationTwoCompute("pooled");
+        const { organization, compute } = await createTestOrganizationAndCompute("pooled");
         const { project, environment } = await createTestProjectAndEnvironment("Pooled", organization.id, compute.id);
         const server = await db.computeNode.create({
             data: {
                 computeId: compute.id,
                 name: "server-1",
                 status: "ACTIVE",
-                generation: 2,
                 identityPublicKey: "ed25519:test",
                 sealingPublicKey: "age1test",
                 roles: ["general"],

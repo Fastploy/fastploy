@@ -122,9 +122,12 @@ vi.mock("./compute-decommission.service", () => ({
 
 import { createHash } from "node:crypto";
 import { AGENT_WORK_KINDS, agentWorkZodModel } from "@/shared/agent-protocol/v1";
+import buildQueueService from "../builds/build-queue.service";
+import taskService from "../runtime/task.service";
 import {
     AGENT_WORK_SOURCES,
     type PendingContext,
+    pendingContext,
     sourceOf,
     type WorkOutcome,
     type WorkServer,
@@ -142,7 +145,7 @@ const server: WorkServer = {
     storageAppliedRevision: null,
     workloadsAppliedRevision: null,
     netAppliedRevision: null,
-    sealingPublicKey: null,
+    sealingPublicKey: "age1server",
     roles: ["general", "ingress"],
     entranceAddress: null,
     entranceLeftAt: null,
@@ -151,7 +154,15 @@ const server: WorkServer = {
     bundleVersion: null,
     bundleSha256: null,
 };
-const context: PendingContext = { now: NOW, unfinished: [], capable: () => true };
+/** Its reads are not kept from one test to the next. */
+const context: PendingContext = {
+    now: NOW,
+    unfinished: [],
+    capable: () => true,
+    held: () => mocks.restoreHeld(server.computeId),
+    tasks: async () => ({ runs: [], cancels: [] }),
+    builds: async () => ({ runs: [], cancels: [] }),
+};
 const succeeded: WorkOutcome = { state: "SUCCEEDED", output: null, error: null, data: null };
 const failed = (error: string | null): WorkOutcome => ({ state: "FAILED", output: null, error, data: null });
 
@@ -330,7 +341,7 @@ describe("the sources of protocol 1's work", () => {
         const chain = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n";
         const planned = {
             revision: "sha256:9d4b2f7c1e8a3d6b0f5c2e9a7d1b4c8e3f6a0d2b5c9e1f4a7d3b6c0e8f2a5d1b",
-            payload: {
+            payload: () => ({
                 cloudflareRanges: ["173.245.48.0/20"],
                 defaultCertificate: "0a1b2c3d-0031-4000-8000-000000000031",
                 certificates: [
@@ -344,7 +355,7 @@ describe("the sources of protocol 1's work", () => {
                 drainSeconds: 30,
                 routes: [],
                 tcpRoutes: [],
-            },
+            }),
             fingerprints: ["f"],
         };
 
@@ -359,8 +370,6 @@ describe("the sources of protocol 1's work", () => {
             expect(await source?.pending({ ...server, proxyAppliedRevision: planned.revision }, context)).toEqual([]);
             const incapable = { ...context, capable: (kind: string) => kind !== "proxy.config" };
             expect(await source?.pending(server, incapable)).toEqual([]);
-            mocks.proxyDesiredFor.mockResolvedValue(undefined);
-            expect(await source?.pending(server, context)).toEqual([]);
         });
 
         it("records a SUCCEEDED result with the certificates the Server now serves, and nothing else", async () => {
@@ -368,7 +377,7 @@ describe("the sources of protocol 1's work", () => {
                 kind: "proxy.config",
                 source: planned.revision,
                 revision: planned.revision,
-                payload: planned.payload,
+                payload: planned.payload(),
             };
             const log = vi.spyOn(console, "warn").mockImplementation(() => undefined);
             onTestFinished(() => log.mockRestore());
@@ -452,12 +461,14 @@ describe("the sources of protocol 1's work", () => {
     describe("workloads.desired", () => {
         const source = sourceOf("workloads.desired");
         const replica = { id: "r-1" } as never;
-        const planned = { revision: "sha256:abc", document: { replicas: [replica], ownership: [], cronJobs: [] } };
-        const empty = { revision: "sha256:empty", document: { replicas: [], ownership: [], cronJobs: [] } };
-        const owning = {
-            revision: "sha256:owns",
-            document: { replicas: [], ownership: [{ workload: "cron:j", epoch: 1 }] },
-        };
+        const plan = (revision: string, document: object, isEmpty = false) => ({
+            revision,
+            empty: isEmpty,
+            document: vi.fn(() => document),
+        });
+        const planned = plan("sha256:abc", { replicas: [replica], ownership: [], cronJobs: [] });
+        const empty = plan("sha256:empty", { replicas: [], ownership: [], cronJobs: [] }, true);
+        const owning = plan("sha256:owns", { replicas: [], ownership: [{ workload: "cron:j", epoch: 1 }] });
 
         it("sends the Server's document until it applied that revision, to an Agent that runs workloads", async () => {
             mocks.workloadsDesiredFor.mockResolvedValue(planned);
@@ -466,12 +477,14 @@ describe("the sources of protocol 1's work", () => {
                 kind: "workloads.desired",
                 source: planned.revision,
                 revision: planned.revision,
-                payload: planned.document,
+                payload: planned.document(),
             });
             expect(mocks.workloadsDesiredFor).toHaveBeenCalledWith(server.id);
+            planned.document.mockClear();
             expect(await source?.pending({ ...server, workloadsAppliedRevision: planned.revision }, context)).toEqual(
                 [],
             );
+            expect(planned.document).not.toHaveBeenCalled();
             const incapable = { ...context, capable: (kind: string) => kind !== "workloads.desired" };
             expect(await source?.pending(server, incapable)).toEqual([]);
         });
@@ -487,7 +500,7 @@ describe("the sources of protocol 1's work", () => {
         it("sends a document that only owns a fenceable workload", async () => {
             mocks.workloadsDesiredFor.mockResolvedValue(owning);
             const [candidate] = (await source?.pending(server, context)) ?? [];
-            expect(candidate).toMatchObject({ revision: owning.revision, payload: owning.document });
+            expect(candidate).toMatchObject({ revision: owning.revision, payload: owning.document() });
         });
 
         it("sends none while the Compute is held after a restore of the control plane", async () => {
@@ -610,8 +623,6 @@ describe("the sources of protocol 1's work", () => {
             expect(await source?.pending({ ...server, storageAppliedRevision: planned.revision }, context)).toEqual([]);
             const incapable = { ...context, capable: (kind: string) => kind !== "storage.credentials" };
             expect(await source?.pending(server, incapable)).toEqual([]);
-            mocks.storageDesiredFor.mockResolvedValue(undefined);
-            expect(await source?.pending(server, context)).toEqual([]);
             mocks.storageDesiredFor.mockResolvedValue(empty);
             expect(await source?.pending(server, context)).toEqual([]);
             const [again] =
@@ -1122,6 +1133,27 @@ describe("the sources of protocol 1's work", () => {
             expect(warn).toHaveBeenCalledTimes(1);
             warn.mockRestore();
         });
+    });
+
+    it("reads what several sources need once for each pass over a Server's work", async () => {
+        const [workFor, buildsFor] = [vi.spyOn(taskService, "workFor"), vi.spyOn(buildQueueService, "workFor")];
+        onTestFinished(() => {
+            workFor.mockRestore();
+            buildsFor.mockRestore();
+        });
+        workFor.mockResolvedValue({ runs: [], cancels: [] });
+        buildsFor.mockResolvedValue({ runs: [], cancels: [] });
+        mocks.restoreHeld.mockResolvedValue(true);
+        const pass = () => pendingContext(server, { now: NOW, unfinished: [], capable: () => true });
+        const first = pass();
+        for (const kind of ["workloads.desired", "net.config", "volume.create", "build.run", "build.cancel"])
+            expect(await sourceOf(kind)?.pending(server, first)).toEqual([]);
+        await Promise.all([first.tasks(), first.tasks()]);
+        expect(mocks.restoreHeld).toHaveBeenCalledExactlyOnceWith(server.computeId);
+        expect(workFor).toHaveBeenCalledExactlyOnceWith(server.id, NOW);
+        expect(buildsFor).toHaveBeenCalledExactlyOnceWith(server.id, NOW);
+        await pass().held();
+        expect(mocks.restoreHeld).toHaveBeenCalledTimes(2);
     });
 
     describe("runtime.check", () => {

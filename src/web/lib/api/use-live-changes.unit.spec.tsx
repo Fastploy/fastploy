@@ -5,6 +5,8 @@ import type { LiveSubscribeAnswer } from "@/shared/api/live";
 import { resetLiveRooms } from "./live-rooms";
 import { subscriptionsFor, useLiveChanges } from "./use-live-changes";
 
+/** How long the rooms joined together are gathered before what they cover is read. */
+const BURST_MS = 75;
 const appId = "app-web-170e0559";
 
 /** A Socket.IO client stand-in: what the hook emits, the server's answers it waits for, and server events. */
@@ -248,7 +250,27 @@ describe("useLiveChanges", () => {
         expect(invalidate).not.toHaveBeenCalled();
 
         socket.answer("joined");
-        await vi.advanceTimersByTimeAsync(0);
+        await vi.advanceTimersByTimeAsync(BURST_MS);
+        expect(readsOf(invalidate)).toEqual([
+            [
+                ["app", "apps", appId, {}],
+                ["app", "me", {}],
+            ],
+        ]);
+    });
+
+    it("reads once for the rooms joined within a moment of each other, counted from the first", async () => {
+        useFakeClock();
+        mount([
+            ["app", "apps", appId, {}],
+            ["app", "me", {}],
+        ]);
+        const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+        const [app, organization] = socket.waiting.splice(0);
+        app?.("joined");
+        await vi.advanceTimersByTimeAsync(BURST_MS - 5);
+        organization?.("joined");
+        await vi.advanceTimersByTimeAsync(5);
         expect(readsOf(invalidate)).toEqual([
             [
                 ["app", "apps", appId, {}],
@@ -261,7 +283,7 @@ describe("useLiveChanges", () => {
         useFakeClock();
         const view = mount([["app", "apps", appId, {}]]);
         socket.answer("joined");
-        await vi.advanceTimersByTimeAsync(0);
+        await vi.advanceTimersByTimeAsync(BURST_MS);
         const invalidate = vi.spyOn(queryClient, "invalidateQueries");
 
         view.rerender(
@@ -272,7 +294,7 @@ describe("useLiveChanges", () => {
         );
         expect(socket.emitted.at(-1)).toEqual(["subscribe", { topic: "organization" }]);
         socket.answer("joined");
-        await vi.advanceTimersByTimeAsync(0);
+        await vi.advanceTimersByTimeAsync(BURST_MS);
         expect(readsOf(invalidate)).toEqual([[["app", "me", {}]]]);
     });
 
@@ -280,7 +302,7 @@ describe("useLiveChanges", () => {
         useFakeClock();
         mount([["app", "apps", appId, {}]]);
         socket.answer("joined");
-        await vi.advanceTimersByTimeAsync(0);
+        await vi.advanceTimersByTimeAsync(BURST_MS);
         const invalidate = vi.spyOn(queryClient, "invalidateQueries");
         vi.spyOn(Math, "random").mockReturnValue(0.5);
 
@@ -323,7 +345,7 @@ describe("useLiveChanges", () => {
         expect(subscribes()).toBe(3);
         expect(invalidate).not.toHaveBeenCalled();
         socket.answer("joined");
-        await vi.advanceTimersByTimeAsync(0);
+        await vi.advanceTimersByTimeAsync(BURST_MS);
         expect(invalidate).toHaveBeenCalledOnce();
 
         socket.reconnect("connection-2");
@@ -337,21 +359,21 @@ describe("useLiveChanges", () => {
         useFakeClock();
         mount([["app", "apps", appId, {}]]);
         socket.answer("joined");
-        await vi.advanceTimersByTimeAsync(0);
+        await vi.advanceTimersByTimeAsync(BURST_MS);
         const invalidate = vi.spyOn(queryClient, "invalidateQueries");
         vi.spyOn(Math, "random").mockReturnValue(0);
 
         socket.reconnect("connection-2");
         await vi.advanceTimersByTimeAsync(4_999);
         expect(invalidate).not.toHaveBeenCalled();
-        await vi.advanceTimersByTimeAsync(2);
+        await vi.advanceTimersByTimeAsync(BURST_MS + 1);
         expect(invalidate).toHaveBeenCalledOnce();
         await vi.advanceTimersByTimeAsync(1_000);
         expect(socket.waiting).toHaveLength(2);
 
         // The first answer arrives late: the room was joined only now, so the page reads again; the second adds nothing.
         socket.waiting[0]?.("joined");
-        await vi.advanceTimersByTimeAsync(0);
+        await vi.advanceTimersByTimeAsync(BURST_MS);
         expect(invalidate).toHaveBeenCalledTimes(2);
         socket.waiting[1]?.("joined");
         await vi.advanceTimersByTimeAsync(60_000);

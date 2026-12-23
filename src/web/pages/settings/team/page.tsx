@@ -39,7 +39,7 @@ export default function TeamPage() {
 function TeamSettings() {
     const { me, permissions } = usePermissions();
     const allowed = permissions?.can.manageTeam === true;
-    const { data, error } = useApiQuery(appContracts.getTeam, {}, { enabled: allowed });
+    const { data, error, refetch } = useApiQuery(appContracts.getTeam, {}, { enabled: allowed });
     const [query, setQuery] = useState("");
     const [access, setAccess] = useState("");
     const tab = useSearchParams().get("tab") === "groups" ? "groups" : "members";
@@ -55,7 +55,7 @@ function TeamSettings() {
         <>
             <SetHead title="Team" actions={<InviteButton groups={data?.groups} />} />
             {error && !data ? (
-                <ErrorBlock presentation={presentFailure(error)} />
+                <ErrorBlock presentation={presentFailure(error)} onRetry={refetch} />
             ) : (
                 <QueryTabs defaultValue="members" values={["members", "groups"]}>
                     <TeamTools

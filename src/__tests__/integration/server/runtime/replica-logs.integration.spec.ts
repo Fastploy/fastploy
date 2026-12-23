@@ -74,7 +74,7 @@ describe("Replica logs from the Agent", () => {
             "test-password",
         );
         const compute = await db().compute.create({
-            data: { organizationId: organization.id, name: "Compute", status: "READY", generation: 2 },
+            data: { organizationId: organization.id, name: "Compute", status: "READY" },
         });
         fake = await startFakeAgent({ computeId: compute.id, servers: 2 });
         const [first, second] = fake.servers as [(typeof fake.servers)[0], (typeof fake.servers)[0]];

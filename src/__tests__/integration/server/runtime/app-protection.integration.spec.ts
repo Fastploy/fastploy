@@ -165,12 +165,10 @@ describe("App protection and Traffic blocking through fastploy-proxy", () => {
             organization.id,
             compute.id,
         );
-        await dataAccess.client.compute.update({ where: { id: compute.id }, data: { generation: 2 } });
         const server = await dataAccess.client.computeNode.create({
             data: {
                 computeId: compute.id,
                 name: "test-bed-1",
-                generation: 2,
                 identityPublicKey: identity.identityKey,
                 status: "ACTIVE",
                 observedPublicIpv4: "203.0.113.10",
@@ -225,8 +223,8 @@ describe("App protection and Traffic blocking through fastploy-proxy", () => {
         const row = await dataAccess.client.computeNode.findUniqueOrThrow({ where: { id: server.id } });
         const plan = required(await proxyConfigService.desiredFor(row, now));
         const config = {
-            ...plan.payload,
-            certificates: plan.payload.certificates.map((certificate) => ({
+            ...plan.payload(),
+            certificates: plan.payload().certificates.map((certificate) => ({
                 ...certificate,
                 sealedKey: identity.open(Buffer.from(certificate.sealedKey, "base64")).toString("base64"),
             })),
@@ -306,8 +304,8 @@ describe("App protection and Traffic blocking through fastploy-proxy", () => {
         await appService.applyAccess(app.id);
         const plan = await apply(server);
         // The password never reaches the Server, only its hash.
-        expect(JSON.stringify(plan.payload)).not.toContain("wonderland");
-        expect(plan.payload.routes[0]?.protection).toMatchObject({
+        expect(JSON.stringify(plan.payload())).not.toContain("wonderland");
+        expect(plan.payload().routes[0]?.protection).toMatchObject({
             kind: "password",
             logins: [{ username: "alice", passwordHash: expect.stringMatching(/^\$2b\$10\$/) }],
         });

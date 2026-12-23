@@ -25,8 +25,8 @@ type Listener struct {
 type Firewall struct {
 	NftablesTables []string `json:"nftablesTables"`
 	UfwActive      bool     `json:"ufwActive"`
-	// Filtering is whether Fastploy's lockdown filters incoming traffic: its chain `inbound` is loaded, in a generation
-	// 2 Server's one table `inet fastploy` or in a generation 1 Server's `inet fastploy_access`.
+	// Filtering is whether Fastploy's lockdown filters incoming traffic: its chain `inbound` is loaded in the table
+	// `inet fastploy`.
 	Filtering bool `json:"filtering"`
 	// BlockedDrops counts the packets of blocked visitors since the last report, by country code, with
 	// "addresses" for blocked addresses. Reading resets the counters, so each report carries its own drops.
@@ -145,33 +145,25 @@ func collectFirewall(ctx context.Context, host Host, report *Report) error {
 	for _, line := range strings.Split(string(tables), "\n") {
 		if name, found := strings.CutPrefix(strings.TrimSpace(line), "table "); found {
 			report.Firewall.NftablesTables = append(report.Firewall.NftablesTables, name)
-			if lockdownTable(ctx, host, name) {
+			if name == "inet fastploy" && lockdownRuns(ctx, host) {
 				report.Firewall.Filtering = true
-				report.Firewall.BlockedDrops = blockedDrops(ctx, host, name)
+				report.Firewall.BlockedDrops = blockedDrops(ctx, host)
 			}
 		}
 	}
 	return nil
 }
 
-// lockdownTable is whether the table holds the lockdown's chain: generation 1's own table always does, and generation
-// 2's one table while a lockdown runs.
-func lockdownTable(ctx context.Context, host Host, name string) bool {
-	switch name {
-	case "inet fastploy_access":
-		return true
-	case "inet fastploy":
-		_, err := host.Run(ctx, "nft", "list", "chain", "inet", "fastploy", "inbound")
-		return err == nil
-	}
-	return false
+// lockdownRuns is whether Fastploy's table holds the lockdown's chain, which it does only while a lockdown runs.
+func lockdownRuns(ctx context.Context, host Host) bool {
+	_, err := host.Run(ctx, "nft", "list", "chain", "inet", "fastploy", "inbound")
+	return err == nil
 }
 
-// blockedDrops reads and resets the drop counters of the lockdown's table, such as "inet fastploy". Missing counts
-// are not a finding, so a failure leaves them out.
-func blockedDrops(ctx context.Context, host Host, table string) map[string]int64 {
-	family, name, _ := strings.Cut(table, " ")
-	output, err := host.Run(ctx, "nft", "-j", "reset", "counters", "table", family, name)
+// blockedDrops reads and resets the lockdown's drop counters. Missing counts are not a finding, so a failure leaves
+// them out.
+func blockedDrops(ctx context.Context, host Host) map[string]int64 {
+	output, err := host.Run(ctx, "nft", "-j", "reset", "counters", "table", "inet", "fastploy")
 	if err != nil {
 		return nil
 	}

@@ -1,10 +1,10 @@
-import {
-    createGenerationTwoCompute,
-    issueTestSetupCode,
-    testServerIdentity,
-} from "@/__tests__/agent-identity-test.utils";
+import { issueTestSetupCode, testServerIdentity } from "@/__tests__/agent-identity-test.utils";
 import { protocolV1Fixture } from "@/__tests__/agent-protocol.utils";
-import { createPrismaTestContext, createTestProjectAndEnvironment } from "@/__tests__/prisma-test.utils";
+import {
+    createPrismaTestContext,
+    createTestOrganizationAndCompute,
+    createTestProjectAndEnvironment,
+} from "@/__tests__/prisma-test.utils";
 import { handleAgentV1Request } from "@/api/agent/v1";
 import serverEnrollmentService from "@/server/compute/server-enrollment.service";
 import type { AgentContainerStatus, AgentRuntimeReport } from "@/shared/agent-protocol/v1/runtime";
@@ -35,7 +35,7 @@ describe("report.runtime", () => {
 
     /** An enrolled Server with an App whose Replicas are those the fixtures name, and one never reported. */
     async function serverWithReplicas() {
-        const { compute } = await createGenerationTwoCompute("runtime");
+        const { compute } = await createTestOrganizationAndCompute("runtime");
         const identity = testServerIdentity();
         const { serverId } = await serverEnrollmentService.enroll(
             identity.enrollRequest(await issueTestSetupCode(compute.id)),
