@@ -2,6 +2,7 @@ import type { Prisma } from "@prisma/client";
 import dataAccess from "../adapters/db.client";
 import controlPlaneRestoreService from "./control-plane-restore.service";
 import { type AssignedJob, jobAssignment } from "./job-assignment.utils";
+import { newestRolloutIds } from "./newest-rollout.utils";
 import placementService from "./placement.service";
 import serverLeaseService from "./server-lease.service";
 import type { LossVerdict } from "./server-loss.utils";
@@ -205,9 +206,7 @@ class CronJobPlacementService {
 
 async function sealedServers(tx: Transaction, appIds: string[]) {
     const rollouts = await tx.rollout.findMany({
-        where: { appId: { in: [...new Set(appIds)] }, acceptedAt: { not: null } },
-        orderBy: { acceptedAt: "desc" },
-        distinct: ["appId"],
+        where: { id: { in: await newestRolloutIds(tx, appIds, "accepted") } },
         select: { appId: true, deployment: { select: { sealedArtifacts: { select: { serverId: true } } } } },
     });
     return new Map(

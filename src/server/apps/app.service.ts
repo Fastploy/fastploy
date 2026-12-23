@@ -326,9 +326,10 @@ class AppService {
         });
     }
 
-    async getAllAppsByProjectID(projectId: string): Promise<AppExtendedModel[]> {
+    /** Of one of its Environments when `environmentId` names one. */
+    async getAllAppsByProjectID(projectId: string, environmentId?: string): Promise<AppExtendedModel[]> {
         const apps = await dataAccess.client.app.findMany({
-            where: { projectId },
+            where: { projectId, environmentId },
             ...appViewQuery,
             orderBy: { name: "asc" },
         });

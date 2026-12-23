@@ -11,35 +11,21 @@ class TemplateStatsService {
         return options.map((option) => (stats[option.name] ? { ...option, stats: stats[option.name] } : option));
     }
 
-    /** A Deployment another one replaced before it finished counts as neither. */
+    /** By each App's first finished Deployment. One that another replaced before it finished counts as neither. */
     async compute(): Promise<Record<string, TemplateStats>> {
-        // ponytail: loads each template App's finished statuses; aggregate in SQL once that grows past a few MB.
-        const apps = await dataAccess.client.app.findMany({
-            where: { templateName: { not: null }, previewSourceAppId: null },
-            select: {
-                templateName: true,
-                deployments: {
-                    where: { status: { in: ["APPLIED", "ERROR"] } },
-                    orderBy: { sequence: "asc" },
-                    take: 1,
-                    select: { status: true },
-                },
-            },
-        });
-        const totals = new Map<string, { deploys: number; succeeded: number }>();
-        for (const { templateName, deployments } of apps) {
-            const first = deployments[0];
-            if (!templateName || !first) continue;
-            const total = totals.get(templateName) ?? { deploys: 0, succeeded: 0 };
-            total.deploys++;
-            if (first.status === "APPLIED") total.succeeded++;
-            totals.set(templateName, total);
-        }
-        return Object.fromEntries(
-            [...totals]
-                .filter(([, { deploys }]) => deploys >= MIN_TEMPLATE_DEPLOYS)
-                .map(([name, { deploys, succeeded }]) => [name, { deploys, successRate: succeeded / deploys }]),
-        );
+        const totals = await dataAccess.client.$queryRaw<({ templateName: string } & TemplateStats)[]>`
+            SELECT app."templateName", count(*)::int AS "deploys",
+                avg((first."status" = 'APPLIED')::int)::float8 AS "successRate"
+            FROM "App" AS app
+            CROSS JOIN LATERAL (
+                SELECT deployment."status" FROM "AppDeployment" AS deployment
+                WHERE deployment."appId" = app."id" AND deployment."status" IN ('APPLIED', 'ERROR')
+                ORDER BY deployment."sequence" ASC LIMIT 1
+            ) AS first
+            WHERE app."templateName" IS NOT NULL AND app."previewSourceAppId" IS NULL
+            GROUP BY app."templateName"
+            HAVING count(*) >= ${MIN_TEMPLATE_DEPLOYS}`;
+        return Object.fromEntries(totals.map(({ templateName, ...stats }) => [templateName, stats]));
     }
 }
 

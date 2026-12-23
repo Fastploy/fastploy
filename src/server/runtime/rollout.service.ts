@@ -11,6 +11,7 @@ import { rolloutSignal } from "../signals/rollout.signal";
 import { liveChanges } from "../utils/live-changes.utils";
 import { eachApart, runSteps } from "../utils/pass.utils";
 import endpointsPort from "./endpoints.port";
+import { newestRolloutIds } from "./newest-rollout.utils";
 import placementService from "./placement.service";
 import { type PlacedReplica, type PlacementServer, pinnedTo, place, placeAll } from "./placement.utils";
 import {
@@ -351,8 +352,7 @@ class RolloutService {
 
     async runningRollouts(appIds: string[]) {
         const rollouts = await dataAccess.client.rollout.findMany({
-            where: { appId: { in: appIds }, OR: [{ acceptedAt: { not: null } }, { endedAt: null }] },
-            orderBy: { startedAt: "asc" },
+            where: { id: { in: await newestRolloutIds(dataAccess.client, appIds, "running") } },
             select: { id: true, appId: true, deploymentId: true },
         });
         return new Map(rollouts.map((rollout) => [rollout.appId, rollout]));

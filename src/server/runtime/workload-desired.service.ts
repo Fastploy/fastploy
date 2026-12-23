@@ -5,6 +5,7 @@ import { signalNodeWork } from "../compute/node-work-signal.utils";
 import certificateService, { type IssuedCertificate } from "../domains/certificate.service";
 import { covers } from "../domains/certificate-name.utils";
 import { CryptoUtils } from "../utils/crypto.utils";
+import { newestRolloutIds } from "./newest-rollout.utils";
 import { environmentPriority } from "./placement.utils";
 import { type RuntimeSpec, runtimeSpecHash } from "./runtime-spec.utils";
 import volumeService from "./volume.service";
@@ -213,11 +214,8 @@ class WorkloadDesiredService {
 }
 
 async function currentDeployments(appIds: string[], serverId: string) {
-    if (appIds.length === 0) return new Map();
     const rollouts = await dataAccess.client.rollout.findMany({
-        where: { appId: { in: appIds }, acceptedAt: { not: null } },
-        orderBy: { acceptedAt: "desc" },
-        distinct: ["appId"],
+        where: { id: { in: await newestRolloutIds(dataAccess.client, appIds, "accepted") } },
         select: {
             appId: true,
             deployment: {

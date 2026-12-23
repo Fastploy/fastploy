@@ -62,7 +62,9 @@ vi.mock("@/server/deployments/project-deployment.service", () => ({
     default: { deploy: mocks.deploy, getPending: mocks.pending },
 }));
 vi.mock("@/server/domains/app-domain.service", () => ({ default: { assignGeneratedDomain: mocks.hostname } }));
-vi.mock("@/server/projects/environment.service", () => ({ default: { getAllForProject: mocks.environments } }));
+vi.mock("@/server/projects/environment.service", () => ({
+    default: { getAllForProject: mocks.environments, getAllForProjectWithAppCounts: mocks.environments },
+}));
 vi.mock("@/server/compute/compute.service", () => ({ default: { getAllForOrganization: mocks.computes } }));
 vi.mock("@/server/connections/zeeli-vault-link.service", () => ({ default: { getView: mocks.vaultLink } }));
 vi.mock("@/server/stacks/stack.service", () => ({
@@ -80,8 +82,9 @@ import { projectsRoutes } from "./projects.routes";
 
 const PROJECT = "project-1";
 const call = appRoutesUnderTest(projectsRoutes);
-const environment = (id: string, type: string) => ({
+const environment = (id: string, type: string, appCount = 0) => ({
     id,
+    appCount,
     name: id === "production" ? "Production" : "Staging",
     type,
     slug: id,
@@ -107,7 +110,10 @@ beforeEach(() => {
         },
         subject: {},
     });
-    mocks.environments.mockResolvedValue([environment("staging", "STAGING"), environment("production", "PRODUCTION")]);
+    mocks.environments.mockResolvedValue([
+        environment("staging", "STAGING", 1),
+        environment("production", "PRODUCTION", 3),
+    ]);
     mocks.computes.mockResolvedValue([{ id: "compute-1", name: "EU" }]);
     mocks.installations.mockResolvedValue([]);
     mocks.stacks.mockResolvedValue([]);
@@ -129,7 +135,6 @@ describe("the Project canvas", () => {
             app("api", "production", { appType: "APP" }),
             app("db", "production", { appType: "POSTGRES" }),
             app("worker", "production"),
-            app("preview", "staging"),
         ]);
         const backup = {
             appId: "db",
@@ -164,6 +169,7 @@ describe("the Project canvas", () => {
         expect(status).toBe(200);
         const canvas = body as Record<string, unknown> & { apps: { id: string }[] };
         expect(canvas.environmentId).toBe("production");
+        expect(mocks.apps).toHaveBeenCalledExactlyOnceWith(PROJECT, "production");
         expect(canvas.apps.map(({ id }) => id)).toEqual(["api", "db"]);
         expect(canvas.connections).toEqual([
             { source: "api", target: "db" },
@@ -187,6 +193,7 @@ describe("the Project canvas", () => {
         mocks.vaultLink.mockResolvedValue(null);
         const { body } = await call("GET", `/projects/${PROJECT}/canvas?environmentId=staging`);
         expect(body).toMatchObject({ environmentId: "staging", apps: [{ id: "preview" }] });
+        expect(mocks.apps).toHaveBeenCalledExactlyOnceWith(PROJECT, "staging");
         expect(mocks.vaultLink).toHaveBeenCalledWith("org-1", "staging");
     });
 
