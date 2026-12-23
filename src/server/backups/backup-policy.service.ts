@@ -36,6 +36,16 @@ const PREVIEW = {
     OR: [{ previewSourceAppId: { not: null } }, { environment: { type: "PREVIEW" } }],
 } satisfies Prisma.AppWhereInput;
 
+/** A schedule with a Backup a person asked for, or one a restore saved, that is under way or kept. */
+const HAS_REQUESTED_BACKUP = {
+    runs: {
+        some: {
+            trigger: "MANUAL",
+            OR: [{ status: { in: ["PENDING", "RUNNING"] } }, { artifact: { deletedAt: null } }],
+        },
+    },
+} satisfies Prisma.BackupPolicyWhereInput;
+
 type BackupPolicyApp = Prisma.AppGetPayload<{ include: { appVolumes: true; appPorts: true; environment: true } }>;
 type BackupPolicyContext = {
     app: BackupPolicyApp;
@@ -212,18 +222,42 @@ class BackupPolicyService {
     }
 
     /** One a person made or saved stays; one a restore still reads goes on a worker pass after the restore. */
-    private async removeVolumeDefaults(app: Prisma.AppWhereInput): Promise<number> {
-        return backupPolicyRemovalService.remove({ kind: "VOLUME", byDefault: true, app }).catch((error: unknown) => {
-            console.warn("[Backups] A default Volume Backup schedule that is not needed stays for now.", error);
-            return 0;
+    private async removeVolumeDefaults(
+        app: Prisma.AppWhereInput,
+        except?: Prisma.BackupPolicyWhereInput,
+    ): Promise<number> {
+        return backupPolicyRemovalService
+            .remove({ kind: "VOLUME", byDefault: true, app, NOT: except })
+            .catch((error: unknown) => {
+                console.warn("[Backups] A default Volume Backup schedule that is not needed stays for now.", error);
+                return 0;
+            });
+    }
+
+    /**
+     * One a person took a Backup with is turned off instead, so that Backup stays until they delete it or the preview
+     * goes; the schedule follows it.
+     */
+    private async removePreviewDefaults(): Promise<number> {
+        const turnedOff = await dataAccess.client.backupPolicy.updateMany({
+            where: {
+                kind: "VOLUME",
+                byDefault: true,
+                enabled: true,
+                deletedAt: null,
+                app: PREVIEW,
+                ...HAS_REQUESTED_BACKUP,
+            },
+            data: { enabled: false },
         });
+        return turnedOff.count + (await this.removeVolumeDefaults(PREVIEW, HAS_REQUESTED_BACKUP));
     }
 
     /** A deleted schedule counts as one, so a database or Volume whose schedule a person deleted stays without. */
     async backUpMissingDefaults(): Promise<void> {
         if (!fastployBackupsService.available()) return;
         // Apart, so a restore that still reads one kind does not hold back the other.
-        const removed = [await this.removeVolumeDefaults(DATABASE_BACKED_UP), await this.removeVolumeDefaults(PREVIEW)];
+        const removed = [await this.removeVolumeDefaults(DATABASE_BACKED_UP), await this.removePreviewDefaults()];
         if (removed.some((count) => count > 0)) await backupSchedulesSignal.publish({});
         const volumes = await dataAccess.client.appVolume.findMany({
             where: {

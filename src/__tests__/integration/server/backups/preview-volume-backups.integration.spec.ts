@@ -80,7 +80,7 @@ describe("Volume Backups of previews", () => {
         const removeStored = vi.spyOn(backupStorageService, "removePolicy").mockResolvedValue(undefined as never);
 
         /** A schedule of the App's Volume that already made a Backup; answers the schedule's ID. */
-        const schedule = async (of: (typeof apps)[keyof typeof apps], byDefault: boolean) => {
+        const schedule = async (of: (typeof apps)[keyof typeof apps], byDefault: boolean, trigger = "SCHEDULED") => {
             const policy = await db().backupPolicy.create({
                 data: {
                     organizationId: organization.id,
@@ -99,6 +99,7 @@ describe("Volume Backups of previews", () => {
                             organizationId: organization.id,
                             computeId: compute.id,
                             status: "COMPLETED",
+                            trigger,
                             finishedAt: new Date(),
                             artifact: { create: { kind: "VOLUME", completedAt: new Date() } },
                         },
@@ -168,6 +169,21 @@ describe("Volume Backups of previews", () => {
         await backupPolicyService.backUpMissingDefaults();
         expect(await left()).toEqual({ schedules: kept, backups: kept });
         expect(removeStored).toHaveBeenCalledTimes(gone.length);
+    });
+
+    it("turns off a preview's default schedule a person took a Backup with, and removes it once that Backup is gone", async () => {
+        const { apps, schedule, removeStored } = await seed();
+        const asked = await schedule(apps.appPreview, true, "MANUAL");
+
+        await backupPolicyService.backUpMissingDefaults();
+        const { schedules, backups } = await left();
+        expect(schedules).not.toContain(asked);
+        expect(backups).toEqual([asked]);
+        expect(removeStored).not.toHaveBeenCalled();
+
+        await db().backupArtifact.updateMany({ data: { deletedAt: new Date() } });
+        await backupPolicyService.backUpMissingDefaults();
+        expect(await db().backupPolicy.count({ where: { id: asked, deletedAt: null } })).toBe(0);
     });
 
     it("keeps every schedule a person made or saved, in previews too", async () => {

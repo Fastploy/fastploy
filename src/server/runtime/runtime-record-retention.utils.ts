@@ -1,20 +1,29 @@
 import { Prisma } from "@prisma/client";
 import dataAccess from "../adapters/db.client";
-import { OPEN_DEPLOYMENTS } from "../deployments/app-deployment.service";
+import { KEPT_SNAPSHOTS, OPEN_DEPLOYMENTS } from "../deployments/app-deployment.service";
 
 /** Work that began before the pass has written the rows that name what it uses by then. */
 const SETTLED_MS = 24 * 60 * 60 * 1000;
 
 /**
- * Deployments that can never run again: their settings were cleared (`forgetOldSnapshots`), so nobody can roll back to
- * them, and nothing runs, places or starts them. An App's commands, Cron jobs, restores and next start use the
- * Deployment of its newest accepted rollout; a task names its bundle only in its payload, so an App with an open one
- * keeps all of its bundles.
+ * Deployments nothing runs, places or starts again. A rollback to one, while it keeps its settings, makes a Deployment
+ * of its own from them, sealed anew; the App's newest that Roll back lists stay all the same. A Deployment stays
+ * APPLIED once a later one replaced it, so only the App's newest APPLIED one counts as running. An App's commands,
+ * Cron jobs, restores and next start use the Deployment of its newest accepted rollout; a task names its bundle only
+ * in its payload, so an App with an open one keeps all of its bundles.
  */
 const unusedDeployments = (settledBefore: Date) => Prisma.sql`
     SELECT deployment."id" FROM "AppDeployment" AS deployment
-    WHERE deployment."encryptedApp" IS NULL
-        AND deployment."status" NOT IN (${Prisma.join([...OPEN_DEPLOYMENTS, "APPLIED"])})
+    WHERE deployment."status" NOT IN (${Prisma.join(OPEN_DEPLOYMENTS)})
+        AND (deployment."encryptedApp" IS NULL OR (
+            SELECT count(*) FROM "AppDeployment" AS newer
+            WHERE newer."appId" = deployment."appId" AND newer."sequence" > deployment."sequence"
+        ) >= ${KEPT_SNAPSHOTS})
+        AND (deployment."status" <> 'APPLIED' OR EXISTS (
+            SELECT 1 FROM "AppDeployment" AS later
+            WHERE later."appId" = deployment."appId" AND later."sequence" > deployment."sequence"
+                AND later."status" = 'APPLIED' AND later."runtimeSpecHash" IS NOT NULL
+        ))
         AND deployment."updatedAt" < ${settledBefore}
         AND NOT EXISTS (SELECT 1 FROM "replica" WHERE "deploymentId" = deployment."id")
         AND NOT EXISTS (SELECT 1 FROM "rollout" WHERE "deploymentId" = deployment."id" AND "endedAt" IS NULL)

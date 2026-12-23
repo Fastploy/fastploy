@@ -128,6 +128,32 @@ describe("the retention of sealed bundles and runtime specs", () => {
         await expect(pruneRuntimeRecords()).resolves.toEqual({ artifacts: 0, specs: 0 });
     });
 
+    it("deletes those of a Deployment that ran until a later one replaced it, past those Roll back lists", async () => {
+        const seeded = await seed();
+        // Made before the later ones, still with its settings: it stays APPLIED, as every Deployment that went live.
+        const replaced = await deploy(seeded, { status: "APPLIED", encryptedApp: "encrypted" });
+        const later = [];
+        for (let count = 0; count < 19; count += 1)
+            later.push(await deploy(seeded, { status: "APPLIED", encryptedApp: "encrypted" }));
+        await expect(pruneRuntimeRecords()).resolves.toEqual({ artifacts: 0, specs: 0 });
+        expect(await isKept(replaced)).toBe(true);
+
+        // The twentieth after it: Roll back lists it no more.
+        await deploy(seeded, { status: "ERROR", encryptedApp: "encrypted" });
+        await expect(pruneRuntimeRecords()).resolves.toEqual({ artifacts: 1, specs: 1 });
+        expect(await isKept(replaced)).toBe(false);
+        for (const deployment of later) expect(await isKept(deployment)).toBe(true);
+    });
+
+    it("keeps those of the newest Deployment that went live, however many failed after it", async () => {
+        const seeded = await seed();
+        const live = await deploy(seeded, { status: "APPLIED", encryptedApp: "encrypted" });
+        for (let count = 0; count < 21; count += 1)
+            await deploy(seeded, { status: "ERROR", encryptedApp: "encrypted" });
+        await pruneRuntimeRecords();
+        expect(await isKept(live)).toBe(true);
+    });
+
     it.each<[string, Partial<Prisma.AppDeploymentCreateInput>]>([
         ["a person can roll back to", { encryptedApp: "encrypted" }],
         ["is waiting", { status: "PENDING" }],

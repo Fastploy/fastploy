@@ -2922,6 +2922,7 @@ model AppDeployment {
   @@index([appId, sequence])
   @@index([status])
   @@index([buildWaitsForId])
+  @@index([runtimeSpecHash])
   @@index([buildState])
   @@index([buildServerId])
   @@index([createdAt, id]) // The console's Operations list pages by time, then ID
@@ -3247,6 +3248,7 @@ model Replica {
   @@index([backupPolicyId])
   @@index([deploymentId])
   @@index([replacesId])
+  @@index([runtimeSpecHash])
   @@index([rolloutId])
   @@map("replica")
 }
