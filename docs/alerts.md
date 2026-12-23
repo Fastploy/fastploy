@@ -3,7 +3,8 @@
 An Alert says that something in production needs attention: an App that keeps crashing, a Server that
 went quiet, a Backup that failed. Fastploy opens an Alert when it sees the problem, tells the
 Organization's owners and admins, and resolves the Alert when the problem is gone. Open Alerts and those
-resolved in the last seven days are listed under **Alerts** in the sidebar (owners and admins only).
+resolved in the last seven days are listed under **Alerts** in the sidebar. An App's Alerts show to
+whoever may read the App, a Backup's to whoever has access to Backups, and the rest to owners and admins.
 
 Each owner and admin marks open Alerts read for themselves, one at a time or all at once. A read Alert leaves
 their Overview's **Needs attention** and the count beside **Alerts** in the sidebar; it stays on the Alerts page
@@ -43,7 +44,7 @@ every minute from the rows the Servers' reports write, and Volumes every 15 minu
 | Critical security finding | Server | Any other critical finding: a firewall that isn't protecting the Server, an account with root's user ID, an account without a password, readable password hashes, or SSH accepting empty passwords | The finding is gone | As above |
 | Cron job failed | Cron job | Its latest finished run, scheduled or **Run now**, failed; the detail names the run, why it failed and `fastploy logs <service> --run <name>` | A later run succeeds, or the job is suspended or deleted | Job runs, every minute |
 | Someone signed in to a Server | Server | A security report shows a sign-in since the previous report, by OpenSSH, Tailscale SSH or the console. The detail lists the latest three of the last day; a Server's first report with sign-ins only sets the starting point | A day after the latest sign-in, without a "Resolved" message | A report the Server Agent sends within about a minute of the sign-in; database, every minute |
-| Server work not recorded | Server | Fastploy gave up recording what a generation 2 Server's Agent did for a work item: telling the work's source failed ten times ([Agent protocol](agent-protocol.md#work-and-results)). The detail counts the items of the last day and quotes the latest error | A day after the latest such item | Database, every 5 minutes |
+| Server work not recorded | Server | Fastploy gave up recording what a Server's Agent did for a work item: telling the work's source failed ten times ([Agent protocol](agent-protocol.md#work-and-results)). The detail counts the items of the last day and quotes the latest error | A day after the latest such item | Database, every 5 minutes |
 | Server CPU high | Server | Its CPU averaged 90% or more of what it has for 10 minutes | It averages under nine tenths of the level | Usage history, every minute |
 | Server memory high | Server | Its memory averaged 90% or more for 10 minutes | As above | As above |
 | Server disk filling up | Server | Its disk was 85% or more full for 5 minutes | As above | As above |
@@ -210,22 +211,22 @@ structured fields. The events are `alert.opened`, `alert.resolved`, `deployment.
 ```json
 {
     "event": "alert.opened",
-    "text": "Volume at risk: /var/lib/fp-postgres of PostgreSQL (Shop · Production)\nEvery copy of this Volume failed, so its App can't use it. Restore it from a Backup.\nApp: PostgreSQL · Project: Shop · Environment: Production · Compute: internal-compute\nhttps://fastploy.example/shop/production/postgresql/storage",
+    "text": "Volume almost full: /var/lib/fp-postgres of PostgreSQL (Shop · Production)\n91% of its 10 GB is used. Free up space or give it more storage before writes fail.\nApp: PostgreSQL · Project: Shop · Environment: Production · Compute: internal-compute\nhttps://fastploy.example/<project id>/<environment id>/<app id>/storage",
     "content": "…same as text…",
     "organization": "Acme",
     "app": { "id": "…", "name": "PostgreSQL" },
     "project": { "id": "…", "name": "Shop" },
     "environment": { "id": "…", "name": "Production" },
-    "compute": { "id": "…", "name": "production" },
+    "compute": { "id": "…", "name": "internal-compute" },
     "alert": {
         "id": "2f0c…",
-        "kind": "VOLUME_UNHEALTHY",
-        "title": "Volume at risk",
+        "kind": "VOLUME_FULL",
+        "title": "Volume almost full",
         "subject": "/var/lib/fp-postgres of PostgreSQL (Shop · Production)",
-        "summary": "Every copy of this Volume failed, so its App can't use it. Restore it from a Backup.",
+        "summary": "91% of its 10 GB is used. Free up space or give it more storage before writes fail.",
         "technicalDetails": null,
-        "detail": "Every copy of this Volume failed, so its App can't use it. Restore it from a Backup.",
-        "url": "https://fastploy.example/shop/production/postgresql/storage",
+        "detail": "91% of its 10 GB is used. Free up space or give it more storage before writes fail.",
+        "url": "https://fastploy.example/<project id>/<environment id>/<app id>/storage",
         "openedAt": "2026-09-25T11:55:00.000Z",
         "resolvedAt": null
     }

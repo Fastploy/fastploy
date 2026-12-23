@@ -6,16 +6,15 @@ This directory is the implementation contract for Fastploy backups.
 
 - Database payloads move from a database to a Compute-local backup workload and then
   directly to the Organization's Storage Connection. Fastploy Backups, Fastploy's own R2
-  bucket, holds logical database backups and is where Production databases are backed up by
-  default ([ADR 0019](../adr/0019-fastploy-backups.md)), and Volume backups: every new Volume
-  is backed up daily there by default, but a database's only if the database never had a
+  bucket, holds database backups, logical and Continuous PostgreSQL, and is where Production
+  databases are backed up by default ([ADR 0019](../adr/0019-fastploy-backups.md)), and Volume backups: every new Volume
+  but a preview's is backed up daily there by default, a database's only if the database never had a
   database backup schedule (the one made by default goes once an enabled one covers the
   database; one a person made or changed stays; ADR 0034 decision 8). Defaults are only for what
   never had a schedule: turning one off or deleting it brings no other. A Volume's schedule comes
   with the Volume whichever way it was created (the dashboard, a template, the REST API, a Compose
   import, `fastploy.yaml`); should that fail, the worker's check every 5 minutes, or the Volume's Server
-  making its image (`volume-work.service.ts`), adds it. Continuous PostgreSQL backups need
-  the Organization's own Storage Connection.
+  making its image (`volume-work.service.ts`), adds it.
 - Volume payloads move from a snapshot of the Volume, read by a runner task on its Server,
   directly to the selected storage.
 - Restore and verification payloads move from the Storage Connection directly into
@@ -31,7 +30,7 @@ This directory is the implementation contract for Fastploy backups.
 | Type | Implementation | Consistency |
 | --- | --- | --- |
 | Database logical | `fastploy-backup-runner` using native database tools | Database-consistent within engine guarantees |
-| Continuous PostgreSQL | PostgreSQL 17/18 full and incremental physical backups plus WAL streaming | Database-consistent, selectable recovery point, latest, or point in time |
+| Continuous PostgreSQL | PostgreSQL 17 to 19 full and incremental physical backups plus WAL streaming | Database-consistent, selectable recovery point, latest, or point in time |
 | Volume | `fastploy-backup-runner`'s `VOLUME` engine reading a frozen-and-reflinked snapshot: tar with a SHA-256 manifest, zstd, encrypted | Consistent as of one instant (crash-consistent), not database-consistent; Redis is saved (`BGSAVE`) first |
 | Platform | Control-plane backup with restic ([deployment guide](../../deploy/README.md#backups)) | Fastploy control-plane state only |
 
@@ -51,7 +50,7 @@ database backup.
 
 ```text
 Database -> runner task (Agent)    -> Storage Connection
-Database -> WAL streamer Deployment -> Storage Connection   (Continuous PostgreSQL)
+Database -> WAL stream (Replica of role BACKUP) -> Storage Connection   (Continuous PostgreSQL)
 Volume   -> snapshot -> runner task (Agent) -> Storage Connection
 Storage Connection -> runner task  -> target database
 Storage Connection -> runner task  -> new Volume image -> saved copy, handle swapped in one transaction

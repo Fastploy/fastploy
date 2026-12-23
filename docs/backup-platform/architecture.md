@@ -40,7 +40,7 @@ again after a minute). A rollout never waits for it.
 
 ### Continuous PostgreSQL
 
-PostgreSQL 17 to 19 Apps get native physical protection, on by default in Production, on Agent
+PostgreSQL 17 to 19 Apps get native physical protection, once a person adds a continuous schedule, on Agent
 tasks. Scheduled backups create a Full Backup followed by bounded incremental chains
 (`summarize_wal`): a new Full starts after 6 incrementals, after 7 days, or with a new WAL
 generation. A WAL stream, a Replica of role `BACKUP` on the database's Server, receives WAL
