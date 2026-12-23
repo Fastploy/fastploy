@@ -118,6 +118,23 @@ func TestPublicProxyPreservesCachingAndPreventsHTMLTransformation(t *testing.T) 
 	}
 }
 
+func TestPublicProxyLetsCloudflareCompressWhatIsNotAPage(t *testing.T) {
+	const cache = "public, max-age=31536000, immutable"
+	for _, contentType := range []string{"text/javascript; charset=utf-8", "text/css", "application/json"} {
+		upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Cache-Control", cache)
+			w.Header().Set("Content-Type", contentType)
+		}))
+		defer upstream.Close()
+		server := newTestServer(t, Config{AppUpstreamURL: upstream.URL, GatewayKey: strings.Repeat("g", 32)})
+		response := httptest.NewRecorder()
+		server.PublicHandler().ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/assets/index.js", nil))
+		if values := response.Header().Values("Cache-Control"); len(values) != 1 || values[0] != cache {
+			t.Errorf("%s answered with the cache policy %v", contentType, values)
+		}
+	}
+}
+
 func TestInternalProxyRejectsMissingOrWrongGatewayKey(t *testing.T) {
 	server := newTestServer(t, Config{AppUpstreamURL: "http://127.0.0.1:1", GatewayKey: strings.Repeat("g", 32)})
 	for _, authorization := range []string{"", "Bearer wrong"} {
