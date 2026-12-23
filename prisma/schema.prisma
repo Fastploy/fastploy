@@ -3443,7 +3443,8 @@ model RuntimeSpec {
   specHash      String          @id
   /// The spec's JSON, encrypted with CryptoUtils: its command and its checks' headers may hold values.
   encryptedSpec String
-  createdAt     DateTime        @default(now())
+  /// When a Deployment or a Replica last asked for it: it takes a moment until the row that names it is written.
+  keptAt        DateTime        @default(now())
   deployments   AppDeployment[]
   replicas      Replica[]
 

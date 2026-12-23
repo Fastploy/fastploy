@@ -50,7 +50,8 @@ class WorkloadDesiredService {
         await dataAccess.client.runtimeSpec.upsert({
             where: { specHash },
             create: { specHash, encryptedSpec: CryptoUtils.encrypt(JSON.stringify(spec)) },
-            update: {},
+            // The daily maintenance leaves it alone until the caller's row names it.
+            update: { keptAt: new Date() },
         });
         return specHash;
     }

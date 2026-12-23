@@ -18,6 +18,7 @@ import trafficBlockingService from "@/server/compute/traffic-blocking.service";
 import appDeploymentService from "@/server/deployments/app-deployment.service";
 import maintenanceTasksService from "@/server/platform/maintenance-tasks.service";
 import platformArtifactService from "@/server/platform/platform-artifact.service";
+import { pruneRuntimeRecords } from "@/server/runtime/runtime-record-retention.utils";
 import { pruneActivity } from "@/server/utils/activity-retention.utils";
 import { pruneRateLimitBuckets } from "@/server/utils/rate-limit-bucket.utils";
 import { pruneExpiredRecords } from "@/server/utils/record-retention.utils";
@@ -183,6 +184,9 @@ class MaintenanceService {
     async forgetOldDeploymentSnapshots() {
         const cleared = await appDeploymentService.forgetOldSnapshots();
         if (cleared) console.log(`[Maintenance] Cleared the settings of ${cleared} old Deployments.`);
+        const { artifacts, specs } = await pruneRuntimeRecords();
+        if (artifacts || specs)
+            console.log(`[Maintenance] Deleted ${artifacts} sealed bundles and ${specs} runtime specs nothing uses.`);
     }
 
     /**
