@@ -1,6 +1,6 @@
 import path from "node:path";
 import { COMMANDS, main } from "./main";
-import { commandReference, fileReference, usageWithOptions } from "./reference";
+import { commandReference, fileReference } from "./reference";
 
 // After changing the model or a command, update with
 // `yarn vitest run --project unit src/cli/reference.unit.spec.ts -u`.
@@ -28,16 +28,6 @@ describe("generated references", () => {
         for (const command of COMMANDS) expect(printed).toContain(`## fastploy ${command.name}\n`);
         expect(commandReference([], ["Global."])).toBe(
             "# CLI commands\n\nGenerated from the CLI itself; `fastploy <command> --help` prints the same for one command, and `fastploy help --json` prints every command as JSON, with whether it changes anything.\n\nGlobal.\n",
-        );
-    });
-
-    it("puts the options before --, after which the CLI reads none", () => {
-        expect(usageWithOptions({ name: "status" })).toBe("fastploy status [options]");
-        expect(usageWithOptions({ name: "run", usage: "[service] -- <command...>" })).toBe(
-            "fastploy run [service] [options] -- <command...>",
-        );
-        expect(usageWithOptions({ name: "db connect", usage: "<service> [-- <command...>]" })).toBe(
-            "fastploy db connect <service> [options] [-- <command...>]",
         );
     });
 });

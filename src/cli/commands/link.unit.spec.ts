@@ -160,7 +160,7 @@ describe("link", () => {
         ).rejects.toMatchObject({
             code: "no_compute",
             message:
-                "This Organization has no Compute to run on yet. A person connects a Server in the dashboard, under Compute, Add Server; then run this again.",
+                "This Organization has no Compute to run on yet. A person connects a Server in the dashboard, under Compute, Add Compute; then run this again.",
         });
     });
 
