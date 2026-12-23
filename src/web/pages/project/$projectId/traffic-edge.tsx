@@ -1,11 +1,9 @@
 import type { Edge, EdgeProps } from "@xyflow/react";
-import { createContext, useContext } from "react";
+import { useContext } from "react";
 import { useAppStatus } from "@/web/lib/states/zustand.states";
 import { ACTIVE } from "@/web/pages/project/app/$appId/overview/deployments.utils";
+import { AimedAppContext } from "./aimed-app";
 import type { TrafficEdgeData } from "./project-network-graph.utils";
-
-/** The App whose card the pointer rests on or the keyboard is on, whose lines move. */
-export const AimedAppContext = createContext<string | undefined>(undefined);
 
 /**
  * A request path: a quiet line and its head, and short pulses that run along it toward the service being called while

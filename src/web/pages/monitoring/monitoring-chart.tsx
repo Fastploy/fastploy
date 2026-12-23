@@ -2,17 +2,10 @@ import { memo } from "react";
 // react-doctor-disable-next-line react-doctor/prefer-dynamic-import -- only monitoring-board.tsx imports this module, and it loads it with React.lazy, so recharts ships as an on-demand chunk
 import { Line, LineChart } from "recharts";
 import type { MetricMarker } from "@/shared/model/metrics.model";
-import {
-    CHART_MARGIN,
-    ChartFrame,
-    type ChartSeries,
-    chartAxes,
-    LoneDot,
-    type Threshold,
-} from "@/web/components/custom/metric-chart";
-import { useTimeZoneSetting } from "@/web/lib/hooks/use-date-format";
+import { ChartAxes, ChartFrame, type ChartSeries, LoneDot, type Threshold } from "@/web/components/custom/metric-chart";
 import {
     axisTop,
+    CHART_MARGIN,
     type ChartPoint,
     highestValue,
     lonePoints,
@@ -61,7 +54,6 @@ function MonitoringChart({
     joined = false,
     markers = NO_MARKERS,
 }: MonitoringChartProps) {
-    const { timeZone } = useTimeZoneSetting();
     const data = withGaps(rows, stepMs);
     // The axis reaches the Alert level, with room for its label, as the App charts' does (MetricChart): the legend
     // names the level, so the plot always draws its line, also over a range whose usage stays low.
@@ -74,17 +66,7 @@ function MonitoringChart({
     return (
         <ChartFrame className="monitoring-chart">
             <LineChart data={data} margin={CHART_MARGIN}>
-                {chartAxes({
-                    format,
-                    domain,
-                    series,
-                    markers,
-                    stepMs,
-                    threshold,
-                    ticks: valueTicks(top),
-                    top,
-                    timeZone,
-                })}
+                <ChartAxes {...{ format, domain, series, markers, stepMs, threshold, top }} ticks={valueTicks(top)} />
                 {series.map(({ key, color }) => (
                     <Line
                         key={key}

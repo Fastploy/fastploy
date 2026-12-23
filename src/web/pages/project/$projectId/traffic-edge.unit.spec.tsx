@@ -1,6 +1,7 @@
 import { act, render } from "@testing-library/react";
 import { useAppStatus } from "@/web/lib/states/zustand.states";
-import { AimedAppContext, TrafficEdge } from "./traffic-edge";
+import { AimedAppContext } from "./aimed-app";
+import { TrafficEdge } from "./traffic-edge";
 
 afterEach(() => useAppStatus.setState({ appStatus: new Map() }));
 

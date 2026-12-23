@@ -1,4 +1,4 @@
-import { lazyRouteComponent, useLocation } from "@tanstack/react-router";
+import { useLocation } from "@tanstack/react-router";
 import { Suspense } from "react";
 import { Button } from "@/web/components/ui/button";
 import {
@@ -10,12 +10,7 @@ import {
     DialogTitle,
 } from "@/web/components/ui/dialog";
 import { Skeleton } from "@/web/components/ui/skeleton";
-
-/**
- * The form loads apart, since most visits never need it, and ahead of the prompt (`warmFramePages` in `router.tsx`):
- * a tab left open past a release could no longer load it once the session ends.
- */
-export const SignInForm = lazyRouteComponent(() => import("@/web/pages/auth/login-form"));
+import { SignInForm } from "./sign-in-form";
 
 /** The form's own fields and button at their sizes, for a session that ends before the form has loaded. */
 function SignInFormLoading() {

@@ -48,6 +48,7 @@ import type { AppExtendedModel } from "@/shared/model/app-extended.model";
 import { type EnvironmentRef, stackPath } from "@/shared/utils/dashboard-paths.utils";
 import { TooltipProvider } from "@/web/components/ui/tooltip";
 import { cn } from "@/web/lib/utils/utils";
+import { AimedAppContext } from "./aimed-app";
 import { NodeHint } from "./node-hint";
 import { AppNode, type AppNodeData } from "./project-network-app-node";
 import {
@@ -72,7 +73,7 @@ import {
     trafficPath,
 } from "./project-network-graph.utils";
 import { StackFrameActions } from "./stack-frame-actions";
-import { AimedAppContext, TrafficEdge } from "./traffic-edge";
+import { TrafficEdge } from "./traffic-edge";
 
 interface ProjectNetworkGraphProps {
     apps: AppExtendedModel[];

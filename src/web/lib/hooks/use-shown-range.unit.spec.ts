@@ -1,3 +1,5 @@
+// @vitest-environment jsdom
+
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { createTestApi } from "@/__tests__/api-test-client";
 import type { MetricRange } from "@/shared/model/metrics.model";

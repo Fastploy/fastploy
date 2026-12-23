@@ -18,6 +18,7 @@ import type { MetricMarker } from "@/shared/model/metrics.model";
 import { useTimeZoneSetting } from "@/web/lib/hooks/use-date-format";
 import {
     axisTop,
+    CHART_MARGIN,
     type ChartPoint,
     edgeTicks,
     GUTTER,
@@ -59,11 +60,6 @@ export type MetricChartProps = {
     /** The chart's height in px, its time axis included: 150 in the App panel, 120 for a secondary chart. */
     height?: number;
 };
-
-/** Room above the plot for the top value label; PAD_BOTTOM holds the time labels under it. */
-const PAD_TOP = 10;
-
-export const CHART_MARGIN = { top: PAD_TOP, right: 0, bottom: 0, left: 0 };
 
 const MARKER_RESULT: Record<MetricMarker["result"], string> = {
     succeeded: "Succeeded",
@@ -238,62 +234,51 @@ function OverStroke({ id, color, share }: { id: string; color: string; share: nu
 type AxesOptions = Pick<MetricChartProps, "format" | "domain" | "series" | "markers" | "stepMs" | "threshold"> & {
     ticks: number[];
     top: number;
-    timeZone: string;
 };
 
 /** The grid, the time and value axes, the tooltip, the Alert level and the Deployments every chart draws. */
-export function chartAxes({
-    format,
-    domain,
-    series,
-    markers = [],
-    stepMs,
-    threshold,
-    ticks,
-    top,
-    timeZone,
-}: AxesOptions) {
+export function ChartAxes({ format, domain, series, markers = [], stepMs, threshold, ticks, top }: AxesOptions) {
+    const { timeZone } = useTimeZoneSetting();
     const span = domain[1] - domain[0];
-    return [
-        <CartesianGrid key="grid" vertical={false} stroke="var(--chart-grid)" horizontalValues={ticks} />,
-        <XAxis
-            key="x"
-            dataKey="at"
-            type="number"
-            scale="time"
-            domain={domain}
-            ticks={edgeTicks(domain)}
-            interval={0}
-            height={PAD_BOTTOM}
-            tick={<TimeTick label={(value) => formatChartTime(value, span, timeZone)} />}
-            tickLine={false}
-            axisLine={false}
-        />,
-        <YAxis
-            key="y"
-            width={Math.max(GUTTER, valueAxisWidth(ticks.map(format)))}
-            tick={<ValueTick format={format} />}
-            tickLine={false}
-            axisLine={false}
-            ticks={ticks}
-            domain={[0, top]}
-        />,
-        <Tooltip
-            key="tooltip"
-            cursor={{ stroke: "var(--ink-3)", strokeWidth: 1 }}
-            isAnimationActive={false}
-            content={
-                <MetricTooltip
-                    format={format}
-                    series={series}
-                    markers={markers}
-                    stepMs={stepMs}
-                    threshold={threshold}
-                />
-            }
-        />,
-        ...referenceLines(threshold, top, markers),
-    ];
+    return (
+        <>
+            <CartesianGrid vertical={false} stroke="var(--chart-grid)" horizontalValues={ticks} />
+            <XAxis
+                dataKey="at"
+                type="number"
+                scale="time"
+                domain={domain}
+                ticks={edgeTicks(domain)}
+                interval={0}
+                height={PAD_BOTTOM}
+                tick={<TimeTick label={(value) => formatChartTime(value, span, timeZone)} />}
+                tickLine={false}
+                axisLine={false}
+            />
+            <YAxis
+                width={Math.max(GUTTER, valueAxisWidth(ticks.map(format)))}
+                tick={<ValueTick format={format} />}
+                tickLine={false}
+                axisLine={false}
+                ticks={ticks}
+                domain={[0, top]}
+            />
+            <Tooltip
+                cursor={{ stroke: "var(--ink-3)", strokeWidth: 1 }}
+                isAnimationActive={false}
+                content={
+                    <MetricTooltip
+                        format={format}
+                        series={series}
+                        markers={markers}
+                        stepMs={stepMs}
+                        threshold={threshold}
+                    />
+                }
+            />
+            {referenceLines(threshold, top, markers)}
+        </>
+    );
 }
 
 /**
@@ -430,12 +415,11 @@ export default function MetricChart({
     markers = [],
     height = 150,
 }: MetricChartProps) {
-    const { timeZone } = useTimeZoneSetting();
     // A url(#…) reference takes no punctuation, which React's ids carry.
     const overId = `over${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
     const rows = withGaps(points, stepMs);
     const { top, ticks, over } = chartScale({ points, series, kind, bytes, maxValue, threshold });
-    const axes = chartAxes({ format, domain, series, markers, stepMs, threshold, ticks, top, timeZone });
+    const axes = <ChartAxes {...{ format, domain, series, markers, stepMs, threshold, ticks, top }} />;
     return (
         <ChartFrame className="metric-chart" style={{ height }}>
             {kind === "stacked-bar" ? (

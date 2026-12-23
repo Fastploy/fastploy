@@ -13,7 +13,7 @@ import { CatchUtils } from "@/shared/utils/catch.utils";
 import { PAGE_SCROLL_ID } from "./components/custom/page-viewport";
 import { createDashboardClients, type DashboardClients } from "./lib/api/dashboard-clients";
 import { type PageRead, read, readIfAllowed, readPages, readQuery, readThen, startPageData } from "./lib/api/page-data";
-import { SignInForm } from "./lib/api/sign-in-dialog";
+import { SignInForm } from "./lib/api/sign-in-form";
 import { LOAD_MORE_STEP } from "./lib/utils/list-limit.utils";
 import { docsMarkdownQuery } from "./pages/docs/docs-pages";
 import PageError from "./pages/error";

@@ -92,9 +92,9 @@ export function useApiMutation<C extends Contract>(contract: C, options: Mutatio
             for (const queryKey of ORGANIZATION_SUMMARIES) void queryClient.invalidateQueries({ queryKey });
             const stale = contract.invalidates?.(input as SentInput, data) ?? [];
             await Promise.all(
-                stale.map((queryKey) => {
+                stale.map(async (queryKey) => {
                     const read = () => readAgain(queryClient, queryKey, waitsFor);
-                    return group?.gather(JSON.stringify(queryKey), read) ? undefined : read();
+                    if (!group?.gather(JSON.stringify(queryKey), read)) await read();
                 }),
             );
             if (options.announce)

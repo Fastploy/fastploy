@@ -106,6 +106,8 @@ export function valueAxisWidth(labels: string[]) {
 export const GUTTER = 60;
 /** Room under a chart's plot for its time labels. */
 export const PAD_BOTTOM = 20;
+/** Room above the plot for the top value label; the time axis holds its own room under it. */
+export const CHART_MARGIN = { top: 10, right: 0, bottom: 0, left: 0 };
 
 /** A Deployment marker's dot: grey succeeded, red failed, amber still rolling out. Status colours, never a series'. */
 export const MARKER_COLOR: Record<MetricMarker["result"], string> = {
