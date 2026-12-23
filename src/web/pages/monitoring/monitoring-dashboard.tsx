@@ -192,7 +192,6 @@ export default function MonitoringDashboard() {
 }
 
 const NO_SERVERS: ServerUsage[] = [];
-const NO_ROWS: ServerRow[] = [];
 const KEY_GAP = "\n";
 
 /**
@@ -307,11 +306,14 @@ function useServersInView(
     return { ordered, rows };
 }
 
-/** With one Server chosen: how many the Compute has, and its name for the sections that span them all. */
+/** With one Server chosen: how many the Compute has, and what the sections that span them all say they cover. */
 function oneOf(servers: ServerUsage[] | undefined, serverName: string | undefined) {
     if (!serverName || !servers) return undefined;
-    return { of: servers.length, compute: servers[0]?.computeName };
+    const compute = servers[0]?.computeName;
+    return { of: servers.length, across: compute && `every Server of ${compute}` };
 }
+
+const spansComputes = (rows: ServerRow[] | undefined) => new Set(rows?.map(({ computeId }) => computeId)).size > 1;
 
 function MonitoringBody({
     computeId,
@@ -342,8 +344,8 @@ function MonitoringBody({
     const states = useServerStates(computeIds);
     const serverName = chosenServer(servers.data, asked);
     const { ordered, rows } = useServersInView(servers.data, serverName, states, view.stat);
-    const { range, loading, lines, drawn } = useBoardLines(picked, { computeId, serverName }, ordered, view);
-    const summed = useServerMetricSeries(range, computeId, serverName);
+    const board = useBoardLines(picked, { computeId, serverName }, ordered, view);
+    const summed = useServerMetricSeries(board.range, computeId, serverName);
     const one = oneOf(servers.data, serverName);
     const pickers = (
         <>
@@ -353,8 +355,7 @@ function MonitoringBody({
     );
 
     if (rows?.length === 0) return <NothingToMonitor unreachable={unreachable} actions={actions} notice={notice} />;
-    const across = one?.compute && `every Server of ${one.compute}`;
-    const severalComputes = new Set((rows ?? NO_ROWS).map(({ computeId }) => computeId)).size > 1;
+    const severalComputes = spansComputes(rows);
     return (
         <>
             <MonitoringHead
@@ -370,47 +371,69 @@ function MonitoringBody({
             />
             {notice}
             <span role="status" className="sr-only">
-                {loading && `Loading ${METRIC_RANGES[picked].label}`}
+                {board.loading && `Loading ${METRIC_RANGES[picked].label}`}
             </span>
-            {servers.failed ? (
-                // The board and the Servers table show the same read, so its failure stands once for both.
-                <ReadFailed read={servers} thing="Server usage" />
-            ) : (
-                <>
-                    <UsageBoard
-                        view={view}
-                        range={range}
-                        loading={loading}
-                        servers={ordered}
-                        lines={lines}
-                        drawn={drawn}
-                        summed={summed}
-                    />
-                    <ServersSection
-                        rows={rows}
-                        lines={lines}
-                        view={view}
-                        range={range}
-                        stale={servers.stale || summed.stale}
-                        severalComputes={severalComputes}
-                        states={states}
-                    />
-                </>
-            )}
+            <ServerSections
+                read={servers}
+                servers={ordered}
+                rows={rows}
+                board={board}
+                summed={summed}
+                view={view}
+                states={states}
+                severalComputes={severalComputes}
+            />
             <AppsSection
                 read={apps}
                 severalComputes={severalComputes}
                 unreachable={unreachable}
-                across={across}
+                across={one?.across}
                 open={view.open.apps}
                 onToggle={view.toggles.apps}
             />
             <VolumesSection
                 read={volumes}
                 severalComputes={severalComputes}
-                across={across}
+                across={one?.across}
                 open={view.open.volumes}
                 onToggle={view.toggles.volumes}
+            />
+        </>
+    );
+}
+
+/** The board and the Servers table; both show the same read, so its failure stands once for both. */
+function ServerSections({
+    read,
+    servers,
+    rows,
+    board,
+    summed,
+    view,
+    states,
+    severalComputes,
+}: {
+    read: Pick<SectionRead<ServerUsage>, "stale" | "failed" | "retry">;
+    servers?: ServerUsage[];
+    rows?: ServerRow[];
+    board: ReturnType<typeof useBoardLines>;
+    summed: ReturnType<typeof useServerMetricSeries>;
+    view: MonitoringView;
+    states: { shown: boolean; loaded: boolean };
+    severalComputes: boolean;
+}) {
+    if (read.failed) return <ReadFailed read={read} thing="Server usage" />;
+    return (
+        <>
+            <UsageBoard {...board} view={view} servers={servers} summed={summed} />
+            <ServersSection
+                rows={rows}
+                lines={board.lines}
+                view={view}
+                range={board.range}
+                stale={read.stale || summed.stale}
+                severalComputes={severalComputes}
+                states={states}
             />
         </>
     );

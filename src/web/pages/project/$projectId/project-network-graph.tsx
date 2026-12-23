@@ -270,6 +270,21 @@ function useMinimapNodeClass() {
     }, [failures]);
 }
 
+/** The whole canvas in its corner, to see where the Apps are and move the view. */
+function CanvasMap() {
+    return (
+        <MiniMap
+            className="hud hud-map"
+            position="bottom-left"
+            style={MINIMAP_SIZE}
+            nodeClassName={useMinimapNodeClass()}
+            nodeBorderRadius={10}
+            ariaLabel="Map of the canvas"
+            pannable
+        />
+    );
+}
+
 /** Room between columns for every line's own lane, as the design spaces them. */
 const COLUMN_GAP = 150;
 /** Room under each card for a failed deploy's line, so the next App's name never touches it. */
@@ -297,7 +312,6 @@ export default function ProjectNetworkGraph({
 }: ProjectNetworkGraphProps) {
     const { flowRef, handlers, openOnEnter } = useCanvasHandlers(onSelectApp, onAppContextMenu);
     const aim = useAim(onAimAtApp);
-    const minimapNodeClass = useMinimapNodeClass();
     const { frameRef, fitted, markFitted, autoFit, fit, fitAll } = useCanvasFit(flowRef, rightInset);
     const { canvasNodes, edges, onNodesChange, persistLayout, tidyLayout } = useCanvasGraph(
         { apps, stacks, connections, pendingChanges, projectId, environmentId, selectedAppId, onOpenDeployment },
@@ -347,15 +361,7 @@ export default function ProjectNetworkGraph({
                         <FirstFit onFitted={markFitted} />
                         <FitToCanvas fit={fit} autoFit={autoFit} appOpen={selectedAppId !== undefined} />
                         <Background variant={BackgroundVariant.Dots} gap={20} size={2} color="var(--canvas-dot)" />
-                        <MiniMap
-                            className="hud hud-map"
-                            position="bottom-left"
-                            style={MINIMAP_SIZE}
-                            nodeClassName={minimapNodeClass}
-                            nodeBorderRadius={10}
-                            ariaLabel="Map of the canvas"
-                            pannable
-                        />
+                        <CanvasMap />
                         <GraphControls fitCanvas={fitAll} onTidy={tidyLayout} onZoom={autoFit.hold} dock={dock} />
                     </ReactFlow>
                 </AimedAppContext.Provider>
