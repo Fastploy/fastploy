@@ -20,7 +20,7 @@ export default function BackupsPage() {
 
 What a person may open or change is decided by the API handler (`authorize`, `src/api/authorize.ts`). The page asks `usePermissions()` and wraps controls in `<Can>` only to hide what the API would refuse.
 
-Links use `Link` from `@/web/components/ui/link` (`<Link href="/compute/c-1?tab=servers">`). In a handler, `const navigate = useNavigate(); navigate({ href })` from `@tanstack/react-router`; the query string comes from `useSearchParams` in `@/web/lib/hooks/use-search-params`.
+Links use `Link` from `@/web/components/ui/link` (`<Link href="/compute/c-1?tabName=security">`). In a handler, `const navigate = useNavigate(); navigate({ href })` from `@tanstack/react-router`; the query string comes from `useSearchParams` in `@/web/lib/hooks/use-search-params`.
 
 ## Forms: react-hook-form + Zod + API contracts
 
@@ -195,9 +195,8 @@ const confirmed = await openConfirmDialog({
 ## Real-time UI
 
 - **App status**: `AppLiveStatusProvider` (mounted in the root layout) streams into `useAppStatus` and `useDeploymentActivity`. Draw status with `AppStatusIndicator`.
-- **Backup status**: `useBackupStatusStream(initialRows)` over `EventSource("/api/backup-status")`.
-- **Logs**: `useReplicaLogStream({ namespace, podName, buildJobName, lineCount })` POSTs to `/api/replica-logs` through `TextStream` and parses frames with `readSseData`. Custom streams follow the same shape and call `stream.stop()` in effect cleanup.
-- **Live refresh**: `useLiveRefresh("compute" | "stack" | "app", id)` refreshes the route on `liveChangesSocket` events instead of polling.
+- **Logs**: `useReplicaLogStream({ replicas, lineCount, sinceSeconds })` POSTs to `/api/replica-logs` through `TextStream` and parses frames with `readSseData`. Custom streams follow the same shape and call `stream.stop()` in effect cleanup.
+- **Live data**: `useLiveChanges`, mounted once in `AppProviders`, invalidates the queries a change makes stale; a page adds nothing.
 - **Terminal**: `replicaTerminalSocket` from `src/web/lib/sockets/sockets.ts` (Socket.IO `/replica-terminal`); remove listeners and emit `closeTerminal` on cleanup.
 
 ## Common components
@@ -205,7 +204,7 @@ const confirmed = await openConfirmDialog({
 | Component | Location | Use for |
 |-----------|----------|---------|
 | `PageShell`, `PageHeader`, `PageSection` | `custom/page-header.tsx` | Page frame, header, titled groups |
-| `CenteredPage` | `custom/centered-page.tsx` | Sidebar-less standalone pages |
+| `PublicPage`, `PublicCard`, `PublicTakeover` | `custom/public-page.tsx` | Sidebar-less standalone pages |
 | `SettingsFormCard` | `custom/settings-form-card.tsx` | Settings form with dirty-only save |
 | `ActionFormDialog`, `ActionForm` | `custom/action-form-dialog.tsx`, `custom/action-form.tsx` | Form dialogs and inline forms |
 | `SubmitButton` | `custom/submit-button.tsx` | Submit with pending spinner |
@@ -213,7 +212,6 @@ const confirmed = await openConfirmDialog({
 | `EmptyState` | `custom/empty-state.tsx` | Empty surfaces |
 | `CopyButton` | `custom/copy-button.tsx` | Copy a value with in-place confirmation |
 | `CopyInputField` | `custom/copy-input-field.tsx` | Read-only input with copy |
-| `Kpi` | `custom/kpi.tsx` | Stat label and value |
 | `MultiStateProgress` | `custom/multi-state-progress.tsx` | Segmented progress bars |
-| `BreadcrumbSetter` | `components/breadcrumbs-setter.tsx` | Set breadcrumbs from server pages |
-| `StatusBadge`, `Surface`, `ListRow`, `HelpHint` | `ui/` | Status pill, inner panel, list row, label hint |
+| `BreadcrumbSetter` | `components/breadcrumbs-setter.tsx` | Set breadcrumbs from a page |
+| `StatusBadge`, `ListRow`, `HelpHint` | `ui/` | Status pill, list row, label hint |

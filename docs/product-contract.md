@@ -25,16 +25,17 @@ Fastploy
 Overview
 Projects
 Deployments    (includes Builds)
-Backups
-
-Compute
-Domains
 Monitoring
 Alerts
 
+Infrastructure
+  Compute      (owners and admins)
+  Domains      (owners and admins)
+  Backups      (people with access to Backups)
+
 Settings
-Platform console    (platform admins only)
-[ User ]
+Docs
+[ User ]       (Platform console, for platform staff, is in its menu)
 ```
 
 - Project, Environment, App, Compute, and Server names never expand in the sidebar.
@@ -54,13 +55,13 @@ and the repositories the GitHub App reaches.
 App tabs:
 
 ```text
-Overview | Deployments | Variables | Networking | Storage | Jobs (Apps) | Connect (databases) | Extensions (PostgreSQL) | Settings
+Overview | Deployments | Logs | Variables | Connect (databases) | Extensions (PostgreSQL) | Settings
 ```
 
 Compute tabs:
 
 ```text
-Overview | Servers | Security | Networking | Storage | Build capacity | Updates | Settings
+Overview | Security | Updates | Settings
 ```
 
 ## Ownership

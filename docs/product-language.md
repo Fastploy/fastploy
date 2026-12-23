@@ -49,7 +49,7 @@ Environment.
 | Build Server | A Server that runs only its Compute's builds: no Apps, Volumes or web traffic. The Servers list calls its role Builds | Build node, runner, build agent |
 | Deploy hook | An App's secret URL that deploys it on a POST, without a key | Deploy webhook, trigger URL, webhook token |
 | Storage Connection | Reusable S3-compatible storage | S3 Target, Backup Target |
-| Fastploy Backups | Fastploy's own storage for database backups | managed storage, default bucket |
+| Fastploy Backups | Fastploy's own storage for database and Volume backups | managed storage, default bucket |
 | Restore | Replace a database's data with one of its backups, after Fastploy backs up the data it replaces | Recovery job, data rollback |
 | Restore into a new database | Add a database of a backup's type, deploy it and load the backup into it; no other database changes. The dialog's choice reads "A new database" | Clone, fork, restore to new |
 | Database tunnel | A connection from your computer to a database through Fastploy, by `fastploy db connect`, without public access | Port-forward, SSH tunnel |
@@ -85,7 +85,7 @@ Environment.
 | Signing secret | The key a Webhook's messages are signed with | Webhook token, webhook password |
 
 Keep these standard terms: Organization, Project, Environment, App, Deployment, Build,
-Monitoring, Backup, Domain, Volume, Environment Variables, Replicas, Autoscaling, Health
+Monitoring, Backup, Domain, Volume, Variables, Replicas, Autoscaling, Health
 Checks, Traffic rules, Git Connection, Container Registry, Storage Connection, Webhook,
 HTTP, TCP, UDP, CPU, Memory, and Storage.
 
@@ -105,15 +105,11 @@ firewall ports, DNS records, and certificate requirements are not hidden.
 
 ## Navigation
 
-The sidebar has seven destinations, in this order, with Docs and the account at its foot:
+The sidebar lists, in this order (`src/web/shell/sidebar.tsx`):
 
-- Overview, Projects, Deployments
-- Monitoring, which holds Usage (`/monitoring`) and Alerts (`/alerts`); its row carries the unread Alerts count
-- Backups
-- Infrastructure, for owners and admins, which holds Compute (`/compute`) and Domains (`/domains`)
-- Settings
-
-A row that holds pages links to the first one it shows and lists them under it while one of them is open.
+- Overview, Projects, Deployments, Monitoring, and Alerts with the count of unread ones
+- Infrastructure: Compute and Domains, for owners and admins, and Backups, for people with access to them
+- at its foot, Settings, Docs and the account
 
 Builds are a view inside Deployments (`/deployments?view=builds`). Settings (`/settings`, which opens General for admins and Account for
 others) holds Account and security (`/settings/account`, with the person's API keys at `#api-keys`; the account
@@ -135,10 +131,10 @@ parts: Public networking lists the App's Domains (Add custom domain, Generate do
 TCP/UDP ports, and Private networking shows its private domain and ports. Links open a section by
 its anchor, such as `#networking`, `#scale`, `#deploy` or `#cron-jobs`. A fastploy.yaml
 Stack's page uses Overview, Plan, Deployments, File, and Settings; an imported Compose Stack has no
-page, and its Apps live on the Project canvas. Compute navigation uses Overview, Servers, Security,
-Updates, and Settings: Servers holds each Server's security findings, Updates holds
-System updates, the Restart window and Fastploy OS, and Settings holds build capacity and image
-storage.
+page, and its Apps live on the Project canvas. Compute navigation uses Overview, Security,
+Updates, and Settings: Overview lists the Servers, Security holds every Server's findings, Updates holds
+System updates, the Restart window and Fastploy OS, and Settings holds build capacity, image
+storage and Remove Compute.
 
 ## Copy rules
 
