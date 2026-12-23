@@ -40,7 +40,7 @@ async function replicasOf(appId: string, deploymentId: string): Promise<Deployme
 
 /** What a Deployment's own page shows beyond its row in the App's history. */
 class DeploymentPageService {
-    async get(appId: string, deploymentId: string): Promise<DeploymentPage | undefined> {
+    async get(appId: string, deploymentId: string): Promise<Omit<DeploymentPage, "app" | "role"> | undefined> {
         const db = dataAccess.client;
         const [request, deployment, rollout, replicas] = await Promise.all([
             db.appDeployment.findFirst({
@@ -50,15 +50,6 @@ class DeploymentPageService {
                     createdAt: true,
                     buildStartedAt: true,
                     buildFinishedAt: true,
-                    app: {
-                        select: {
-                            name: true,
-                            projectId: true,
-                            environmentId: true,
-                            project: { select: { name: true } },
-                            environment: { select: { name: true } },
-                        },
-                    },
                 },
             }),
             deploymentService.getDeploymentHistoryEntryById(appId, deploymentId),
@@ -85,16 +76,7 @@ class DeploymentPageService {
                 select: OTHER,
             }),
         ]);
-        const { app } = request;
         return {
-            app: {
-                id: appId,
-                name: app.name,
-                projectId: app.projectId,
-                projectName: app.project.name,
-                environmentId: app.environmentId,
-                environmentName: app.environment.name,
-            },
             deployment,
             times: {
                 requestedAt: request.createdAt,

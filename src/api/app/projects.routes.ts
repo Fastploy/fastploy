@@ -261,6 +261,13 @@ export const projectsRoutes = [
         ]);
         return { projects: await listProjectCards(session, projects), computes: computes.map(toComputeOption) };
     }),
+    bind(projectsContracts.listProjectNames, async ({ identity: { session } }) => {
+        const [projects, computes] = await Promise.all([
+            projectService.getReadable(session),
+            computeService.getAllForOrganization(session.organizationId),
+        ]);
+        return { projects, computes: computes.map(toComputeOption) };
+    }),
     bind(projectsContracts.getProjectCanvas, async ({ identity: { session }, resolved: { project }, query }) => ({
         project: { id: project.id, name: project.name, deletionRequested: project.deletionRequestedAt !== null },
         ...(await readCanvas(session, project, query.environmentId)),

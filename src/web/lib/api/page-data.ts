@@ -1,5 +1,5 @@
 import type { InputOf, OutputOf } from "@/shared/api/client";
-import type { Contract, SentInput } from "@/shared/api/contract";
+import type { Contract } from "@/shared/api/contract";
 import { keys } from "@/shared/api/keys";
 import { appContracts } from "@/shared/contracts/app";
 import { apiPages, apiQuery, type PagedContract } from "./api-queries";
@@ -36,19 +36,6 @@ export function readIfAllowed(permission: Permission, start: PageRead): PageRead
     return (clients) => {
         const me = clients.queryClient.getQueryData<Me>(keys.of(appContracts.getMe));
         return me?.can[permission] ? start(clients) : Promise.resolve();
-    };
-}
-
-/** A read, then the one its answer names, such as a Deployment and then its App. */
-export function readThen<C extends Contract>(
-    contract: C,
-    input: InputOf<C>,
-    next: (answer: OutputOf<C>) => PageRead,
-): PageRead {
-    return async (clients) => {
-        await read(contract, input)(clients);
-        const answer = clients.queryClient.getQueryData<OutputOf<C>>(keys.of(contract, input as SentInput));
-        if (answer !== undefined) await next(answer)(clients);
     };
 }
 

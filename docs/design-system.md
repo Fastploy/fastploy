@@ -389,7 +389,7 @@ A deletion ends on screen without a reload, wherever it started:
   API keys are gone when their API call answers, and the change's query invalidation
   redraws the page.
 - **In the background.** While a Project, an App or a Stack is being deleted, its page refreshes
-  every 2.5 s (`useRefreshWhile`) and stops once nothing is deleting. A Project's card counts its
+  every 2.5 s (the query's `refetchInterval`) and stops once nothing is deleting. A Project's card counts its
   Apps deleted so far over a `MultiStateProgress` bar, like its running Apps. Server removal
   follows the Server Agents through live changes, and a decommissioning Compute's page leaves for
   the Compute list once the Compute is gone.

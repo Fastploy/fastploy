@@ -154,12 +154,18 @@ class ProjectService {
         return new Map(rows.map((row) => [row.id, cardFactsOf(row)]));
     }
 
-    /** What an API key of theirs can be limited to. */
+    /** The Projects they may read by name, with their Environments: what a filter, a switcher or an API key's scope lists. */
     async getReadable(session: UserSession) {
-        const projects = await this.getAll(session.organizationId);
-        return projects
-            .filter((project) => UserGroupUtils.sessionHasReadAccessToProject(session, project.id))
-            .map(({ id, name }) => ({ id, name }));
+        const projects = await dataAccess.client.project.findMany({
+            where: { organizationId: session.organizationId },
+            select: {
+                id: true,
+                name: true,
+                environments: { select: { id: true, name: true, computeId: true }, orderBy: { createdAt: "asc" } },
+            },
+            orderBy: { name: "asc" },
+        });
+        return projects.filter(({ id }) => UserGroupUtils.sessionHasReadAccessToProject(session, id));
     }
 
     async getById(organizationId: string, id: string): Promise<Project> {

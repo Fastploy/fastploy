@@ -61,6 +61,7 @@ describe("Projects page", () => {
             projects: [project("p1", "Shop")],
             computes: [{ id: "c1", name: "Main" }],
         });
+        api.answer(appContracts.listProjectNames, { projects: [], computes: [{ id: "c1", name: "Main" }] });
         const routing = createTestRouter("/projects");
         render(
             <routing.wrapper>
@@ -84,6 +85,7 @@ describe("Projects page", () => {
             projects: answers.shift() ?? [],
             computes: [],
         }));
+        api.answer(appContracts.listProjectNames, { projects: [], computes: [] });
         const routing = createTestRouter("/projects");
         render(
             <routing.wrapper>
@@ -103,6 +105,7 @@ describe("Projects page", () => {
         const api = createTestApi();
         api.answer(appContracts.getMe, testMe());
         api.answer(appContracts.listProjects, { projects: [], computes: [{ id: "c1", name: "Main" }] });
+        api.answer(appContracts.listProjectNames, { projects: [], computes: [{ id: "c1", name: "Main" }] });
         const routing = createTestRouter("/projects?new=project&tab=x");
         render(
             <routing.wrapper>
@@ -122,6 +125,7 @@ describe("Projects page", () => {
         const api = createTestApi();
         api.answer(appContracts.getMe, testMe());
         api.answer(appContracts.listProjects, { projects: [project("p1", "Shop")], computes: [] });
+        api.answer(appContracts.listProjectNames, { projects: [], computes: [] });
         const routing = createTestRouter("/projects");
         render(
             <routing.wrapper>

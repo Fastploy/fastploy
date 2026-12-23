@@ -4,7 +4,7 @@ import { keys } from "@/shared/api/keys";
 import { ApiProblem } from "@/shared/api/problem";
 import { appContracts } from "@/shared/contracts/app";
 import type { DashboardClients } from "./dashboard-clients";
-import { read, readIfAllowed, readPages, readThen, startPageData } from "./page-data";
+import { read, readIfAllowed, readPages, startPageData } from "./page-data";
 import { createQueryClient } from "./query-client";
 
 function clientsAnswering(call: (contract: unknown, input: unknown) => Promise<unknown>): DashboardClients {
@@ -32,26 +32,6 @@ describe("a page's first reads", () => {
             pages: [{ deployments: [], nextCursor: "next" }],
             pageParams: [undefined],
         });
-    });
-
-    it("reads what the first answer names, also when that answer was cached", async () => {
-        const clients = clientsAnswering(async (contract) =>
-            contract === appContracts.getDeployment ? { app: { id: "web" } } : { app: { id: "web", name: "Web" } },
-        );
-        const input = { params: { deploymentId: "d-1" } };
-        const reads = [
-            readThen(appContracts.getDeployment, input, ({ app }) =>
-                read(appContracts.getApp, { params: { appId: app.id } }),
-            ),
-        ];
-        await startPageData(clients, reads);
-        const appKey = keys.of(appContracts.getApp, { params: { appId: "web" } });
-        expect(clients.queryClient.getQueryData(appKey)).toEqual({ app: { id: "web", name: "Web" } });
-
-        clients.queryClient.removeQueries({ queryKey: appKey });
-        await startPageData(clients, reads);
-        expect(clients.queryClient.getQueryData(appKey)).toBeDefined();
-        expect(clients.client.call).toHaveBeenCalledTimes(3);
     });
 
     it("starts a read only for someone the frame's /me allows", async () => {

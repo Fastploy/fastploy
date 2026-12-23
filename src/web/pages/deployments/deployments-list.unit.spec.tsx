@@ -48,7 +48,7 @@ const row = (id: string, overrides: Partial<DeploymentRow> = {}): DeploymentRow 
 function renderList(rows: DeploymentRow[], filters: Filters = NO_FILTERS) {
     const api = createTestApi();
     api.answer(appContracts.listDeployments, { items: rows, nextCursor: null });
-    api.answer(appContracts.listProjects, { projects: [], computes: [] });
+    api.answer(appContracts.listProjectNames, { projects: [], computes: [] });
     const routing = createTestRouter("/deployments");
     render(<DeploymentsList filters={filters} onClear={onClear} />, {
         wrapper: ({ children }: { children: ReactNode }) => (

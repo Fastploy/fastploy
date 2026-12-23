@@ -17,6 +17,7 @@ export function projectsFixtures(ids: OrganizationIds) {
     const app = { params: { appId: ids.appId } };
     return {
         listProjects: {},
+        listProjectNames: {},
         getProjectCanvas: project,
         listGitHubRepositories: { query: { installationId: INSTALLATION, projectId: ids.projectId } },
         listGitHubBranches: { query: { ...repository, projectId: ids.projectId } },

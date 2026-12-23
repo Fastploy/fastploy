@@ -65,12 +65,13 @@ Three directions:
   C. The circuit board: right-angle traces between pins on each card.
 Pick: A, because domains are what the Internet actually reaches, and columns by hops make every
   line run one way, left to right, without crossing a card.
-Signature: requests visibly travel: short pulses run along each line toward the service being
+Signature: requests visibly travel: short pulses run along an App's lines toward the service being
   called, public traffic in info blue, private traffic in grey. Selecting an App dims everything
   off its path.
-Motion: one shared stroke-dashoffset loop for every line (NetBird's Control Center technique: one
-  CSS animation, not per-edge SMIL), the only loop on the canvas. Under reduced motion the pulses
-  go and the arrowheads still show direction.
+Motion: one shared stroke-dashoffset loop (NetBird's Control Center technique: one CSS animation,
+  not per-edge SMIL), the only loop on the canvas. A line moves only while an App at one of its ends
+  is open, pointed at or deploying; the others rest. Under reduced motion the pulses go and the
+  arrowheads still show direction.
 ```
 
 ## Overview

@@ -52,7 +52,7 @@ function Toolbar({
     onChange: (next: Partial<Filters>) => void;
     view: View;
 }) {
-    const projects = useApiQuery(appContracts.listProjects).data?.projects ?? [];
+    const projects = useApiQuery(appContracts.listProjectNames).data?.projects ?? [];
     const preload = usePreloadView();
     const project = projects.find(({ id }) => id === filters.projectId);
     const environmentChoice = ({ id, name }: { id: string; name: string }) => ({

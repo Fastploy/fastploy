@@ -12,7 +12,7 @@ import { appContracts as api } from "@/shared/contracts/app";
 import { CatchUtils } from "@/shared/utils/catch.utils";
 import { PAGE_SCROLL_ID } from "./components/custom/page-viewport";
 import { createDashboardClients, type DashboardClients } from "./lib/api/dashboard-clients";
-import { type PageRead, read, readIfAllowed, readPages, readQuery, readThen, startPageData } from "./lib/api/page-data";
+import { type PageRead, read, readIfAllowed, readPages, readQuery, startPageData } from "./lib/api/page-data";
 import { SignInForm } from "./lib/api/sign-in-form";
 import { LOAD_MORE_STEP } from "./lib/utils/list-limit.utils";
 import { docsMarkdownQuery } from "./pages/docs/docs-pages";
@@ -180,7 +180,7 @@ const canvasReads: PageReads<{ projectId: string; environmentId?: string }> = ({
         query: params.environmentId ? { environmentId: params.environmentId } : {},
     }),
     // The trail's Project switcher.
-    read(api.listProjects),
+    read(api.listProjectNames),
 ];
 /** The canvas's code and its graph's, which loads apart (project-overview.tsx): a switch waits for both, then draws once. */
 const canvasCode = () =>
@@ -208,7 +208,7 @@ const routeTree = rootRoute.addChildren([
         root,
         "/",
         () => import("./pages/page"),
-        () => [read(api.getOverview), read(api.listAlerts)],
+        () => [read(api.getOverview), read(api.listAlerts), read(api.listProjectNames)],
     ),
     pageRoute(root, "accept-invitation", () => import("./pages/accept-invitation/page"), undefined, alone),
     pageRoute(
@@ -252,17 +252,15 @@ const routeTree = rootRoute.addChildren([
         ({ search }) => [
             read(api.getDeploymentsSummary),
             ...(search.view === "builds"
-                ? [read(api.listBuilds), read(api.listProjects)]
-                : [readPages(api.listDeployments, { query: { limit: LOAD_MORE_STEP } }), read(api.listProjects)]),
+                ? [read(api.listBuilds), read(api.listProjectNames)]
+                : [readPages(api.listDeployments, { query: { limit: LOAD_MORE_STEP } }), read(api.listProjectNames)]),
         ],
     ),
     pageRoute(
         root,
         "deployments/$deploymentId",
         () => import("./pages/deployments/$deploymentId/page"),
-        ({ params }) => [
-            readThen(api.getDeployment, { params }, ({ app }) => read(api.getApp, { params: { appId: app.id } })),
-        ],
+        ({ params }) => [read(api.getDeployment, { params })],
         { fullPanel: true },
     ),
     pageRoute(root, "dev/gallery", () => import("./pages/dev/gallery/page")),
@@ -282,7 +280,7 @@ const routeTree = rootRoute.addChildren([
         "domains",
         () => import("./pages/domains/page"),
         // Each App domain names its App's Project and Environment; certificate Alerts show on their domain.
-        () => [read(api.listDomains), read(api.listProjects), read(api.listAlerts)],
+        () => [read(api.listDomains), read(api.listProjectNames), read(api.listAlerts)],
     ),
     pageRoute(root, "error", () => import("./pages/error/page")),
     pageRoute(
@@ -394,7 +392,7 @@ const routeTree = rootRoute.addChildren([
         root,
         "projects",
         () => import("./pages/projects/page"),
-        () => [read(api.listProjects)],
+        () => [read(api.listProjects), read(api.listProjectNames)],
     ),
     pageRoute(root, "route-auth", () => import("./pages/route-auth/page"), undefined, alone),
     settingsRoute.addChildren([

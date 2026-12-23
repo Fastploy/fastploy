@@ -106,7 +106,7 @@ it("sums the Domains up under the title: how many, how many are not connected ye
         offerCloudflare: "add",
     });
     api.answer(domainContracts.checkDomains, [row("example.com", false), waiting]);
-    api.answer(appContracts.listProjects, { projects: [], computes: [] });
+    api.answer(appContracts.listProjectNames, { projects: [], computes: [] });
     api.answer(appContracts.listAlerts, []);
     render(<DomainsPage />, { wrapper: withRouting(api) });
     expect(await screen.findByText("2 Domains")).toBeTruthy();
@@ -126,7 +126,7 @@ it("says what every App has anyway while there are no Domains", async () => {
     };
     api.answer(domainContracts.listDomains, listing);
     api.answer(domainContracts.checkDomains, []);
-    api.answer(appContracts.listProjects, { projects: [], computes: [] });
+    api.answer(appContracts.listProjectNames, { projects: [], computes: [] });
     api.answer(appContracts.listAlerts, []);
     render(<DomainsPage />, { wrapper: withRouting(api) });
     expect(await screen.findByText("Every web App also has a generated domain")).toBeTruthy();
@@ -143,12 +143,12 @@ it("still lists the Domains when the Projects fail to load, and says what is mis
         offerCloudflare: null,
     });
     api.answer(domainContracts.checkDomains, [row("example.com", false)]);
-    api.answer(appContracts.listProjects, new ApiProblem(500, { detail: "Database unavailable" }));
+    api.answer(appContracts.listProjectNames, new ApiProblem(500, { detail: "Database unavailable" }));
     api.answer(appContracts.listAlerts, []);
     render(<DomainsPage />, { wrapper: withRouting(api) });
     expect(await screen.findByText(/couldn't load your Projects/)).toBeTruthy();
     expect(screen.getByText("example.com: checked")).toBeTruthy();
-    api.answer(appContracts.listProjects, { projects: [], computes: [] });
+    api.answer(appContracts.listProjectNames, { projects: [], computes: [] });
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(screen.queryByText(/couldn't load your Projects/)).toBeNull());
 });

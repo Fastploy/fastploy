@@ -5,11 +5,13 @@ const mocks = vi.hoisted(() => ({
     findDeployment: vi.fn(),
     appAccess: vi.fn(),
     page: vi.fn(),
+    app: vi.fn(),
 }));
 vi.mock("@/api/resolvers", () => ({ resolve: async () => ({ rows: {}, subject: {} }) }));
 vi.mock("@/api/authorize", () => ({ authorize: vi.fn(), requireOperator: vi.fn() }));
 vi.mock("@/api/v1/app/app-access", () => ({ requireApiAppAccess: mocks.appAccess }));
 vi.mock("@/server/deployments/deployment-page.service", () => ({ default: { get: mocks.page } }));
+vi.mock("@/server/apps/app.service", () => ({ default: { getExtendedById: mocks.app } }));
 vi.mock("@/server/adapters/db.client", () => ({
     default: {
         client: {
@@ -19,6 +21,7 @@ vi.mock("@/server/adapters/db.client", () => ({
     },
 }));
 
+import { createTestApp } from "@/__tests__/app-test.utils";
 import { ApiNotFoundException } from "@/shared/model/service.exception.model";
 import type { UserSession } from "@/shared/model/sim-session.model";
 import { appRoutesUnderTest, TEST_SESSION } from "./app-routes-test.utils";
@@ -151,14 +154,6 @@ describe("the Deployments summary", () => {
 describe("one Deployment", () => {
     const DEPLOYMENT = "0b6f4c1e-4d2a-4c7b-9a3e-2f1d5c6b7a80";
     const page = {
-        app: {
-            id: "web",
-            name: "web",
-            projectId: "shop",
-            projectName: "Shop",
-            environmentId: "production",
-            environmentName: "Production",
-        },
         deployment: { deploymentId: DEPLOYMENT, createdAt: new Date(1_000), status: "DEPLOYED" },
         times: {
             requestedAt: new Date(1_000),
@@ -173,15 +168,22 @@ describe("one Deployment", () => {
         serving: null,
     };
 
-    it("finds it in the person's Organization, authorizes reading its App, and answers its page", async () => {
+    it("finds it in the person's Organization, authorizes reading its App, and answers its page with the App", async () => {
         mocks.findDeployment.mockResolvedValue({ appId: "web" });
         mocks.page.mockResolvedValue(page);
+        const healthCheckHttpHeadersJson = JSON.stringify([{ name: "Authorization", value: "Bearer secret" }]);
+        mocks.app.mockResolvedValue(createTestApp({ id: "web", name: "web", healthCheckHttpHeadersJson }));
         const { status, body } = await appRoutesUnderTest(deploymentsRoutes, member)(
             "GET",
             `/deployments/${DEPLOYMENT}`,
         );
         expect(status).toBe(200);
-        expect(body).toMatchObject({ app: { name: "web" }, replicas: [{ server: "fsn-1", ready: 2 }] });
+        expect(body).toMatchObject({
+            // As a reader sees it: without the values of its health check's headers.
+            app: { name: "web", healthCheckHttpHeadersJson: JSON.stringify([{ name: "Authorization", value: "" }]) },
+            role: "READ",
+            replicas: [{ server: "fsn-1", ready: 2 }],
+        });
         expect(mocks.findDeployment).toHaveBeenCalledWith({
             where: { id: DEPLOYMENT, app: { project: { organizationId: "org-1" } } },
             select: { appId: true },

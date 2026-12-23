@@ -1,6 +1,8 @@
 import { bind } from "@/api/bind";
 import { requireApiAppAccess } from "@/api/v1/app/app-access";
 import dataAccess from "@/server/adapters/db.client";
+import appService from "@/server/apps/app.service";
+import { appForViewer, appRoleOf } from "@/server/apps/app-view.utils";
 import deploymentPageService from "@/server/deployments/deployment-page.service";
 import { pageRead, takePage } from "@/server/utils/cursor-page.utils";
 import { deploymentsContracts } from "@/shared/contracts/app/deployments";
@@ -140,8 +142,12 @@ export const deploymentsRoutes = [
         });
         if (!found) throw new ApiNotFoundException();
         await requireApiAppAccess(identity, found.appId, "read");
-        const page = await deploymentPageService.get(found.appId, deploymentId);
+        const [page, app] = await Promise.all([
+            deploymentPageService.get(found.appId, deploymentId),
+            appService.getExtendedById(found.appId),
+        ]);
         if (!page) throw new ApiNotFoundException();
-        return page;
+        const { session } = identity;
+        return { ...page, app: appForViewer(session, app), role: appRoleOf(session, app.id) };
     }),
 ];

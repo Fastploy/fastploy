@@ -28,7 +28,7 @@ const LINKS = new Map<string, string>([
  * Overview.
  */
 export function NewProjectButton({ variant = "default" }: { variant?: "default" | "secondary" }) {
-    const { data } = useApiQuery(appContracts.listProjects, {});
+    const { data } = useApiQuery(appContracts.listProjectNames, {});
     const searchParams = useSearchParams();
     const navigate = useNavigate();
     const pathname = useLocation({ select: (location) => location.pathname });

@@ -57,7 +57,7 @@ function Domains() {
     );
     // Each App domain names its App's Project and Environment, and certificate Alerts show on their domain. Both
     // read before the list shows, so nothing moves in after it.
-    const projects = useApiQuery(appContracts.listProjects);
+    const projects = useApiQuery(appContracts.listProjectNames);
     const alerts = useAlerts();
     const places = useMemo(() => placesOf(projects.data?.projects ?? []), [projects.data]);
     const certificateAlerts = useMemo(() => certificateAlertsByEntry(alerts.data ?? []), [alerts.data]);

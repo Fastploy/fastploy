@@ -92,7 +92,26 @@ const listProjects = defineContract({
     access: { kind: "signedIn" },
 });
 
-/** Read apart from the Projects, so listing them stays cheap: the template statistics count Deployments. */
+/** Read apart from the Projects' cards, whose Apps, connections and newest Deployments cost far more. */
+const listProjectNames = defineContract({
+    surface: "app",
+    method: "GET",
+    path: "/projects/names",
+    summary:
+        "The Projects the person may read by name, with their Environments, for a filter or a switcher, and the Computes a new one can run on",
+    response: z.object({
+        projects: z.array(
+            z.object({
+                id: z.string(),
+                name: z.string(),
+                environments: z.array(z.object({ id: z.string(), name: z.string(), computeId: z.string() })),
+            }),
+        ),
+        computes: z.array(computeOption),
+    }),
+    access: { kind: "signedIn" },
+});
+
 /** Every Project's list and canvas: a change to one Project's Apps or Environments shows in both. */
 export const projectsKey = () => keys.prefix(listProjects);
 
@@ -200,6 +219,7 @@ const browsesRepositories = {
 
 export const projectsContracts = {
     listProjects,
+    listProjectNames,
     getProjectCanvas,
     listGitHubRepositories: defineContract({
         surface: "app",

@@ -15,7 +15,7 @@ beforeEach(() => {
     Element.prototype.scrollIntoView = vi.fn();
     api = createTestApi();
     api.answer(appContracts.getMe, testMe());
-    api.answer(appContracts.listProjects, { projects: [], computes: ONE_COMPUTE });
+    api.answer(appContracts.listProjectNames, { projects: [], computes: ONE_COMPUTE });
     api.answer(appContracts.createProject, ({ body }) => ({
         id: "p1",
         name: (body as { name: string }).name,
@@ -70,7 +70,7 @@ describe("NewProjectButton", () => {
     });
 
     it("asks which Compute the Project runs on while the Organization has several", async () => {
-        api.answer(appContracts.listProjects, {
+        api.answer(appContracts.listProjectNames, {
             projects: [],
             computes: [...ONE_COMPUTE, { id: "c2", name: "Edge" }],
         });

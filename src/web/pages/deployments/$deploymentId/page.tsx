@@ -85,7 +85,6 @@ import {
 } from "./deployment-page.utils";
 
 type Page = OutputOf<typeof appContracts.getDeployment>;
-type AppPage = OutputOf<typeof appContracts.getApp>;
 type Other = NonNullable<Page["previous"]>;
 
 /**
@@ -97,30 +96,26 @@ const shortId = (deployment: Other) =>
 
 /**
  * One Deployment on its own page: the change it shipped as the title, where it is between Queued and Live, its whole
- * log, and what it runs and replaced. A link to it reads both the Deployment and its App ahead (router.tsx). It reads again whenever its App changes, so its steps follow the rollout.
+ * log, and what it runs and replaced. It reads again whenever its App changes, so its steps follow the rollout.
  */
 export default function DeploymentPage({ deploymentId }: { deploymentId: string }) {
     const page = useApiQuery(appContracts.getDeployment, { params: { deploymentId } });
-    const appId = page.data?.app.id;
-    const app = useApiQuery(appContracts.getApp, { params: { appId: appId ?? "" } }, { enabled: Boolean(appId) });
-    // Both reads are needed, so either one that failed is what trying again reads.
-    const failed = [page, app].find(({ isLoadingError }) => isLoadingError);
     return (
         <div className="page deployment">
-            {!page.data || !app.data ? (
+            {page.data ? (
+                <LoadedDeployment page={page.data} />
+            ) : (
                 <>
                     <BreadcrumbSetter items={CRUMBS} />
-                    {failed ? (
+                    {page.isLoadingError ? (
                         <ErrorBlock
-                            presentation={presentFailure(failed.error, { thing: "Deployment" })}
-                            onRetry={failed.refetch}
+                            presentation={presentFailure(page.error, { thing: "Deployment" })}
+                            onRetry={page.refetch}
                         />
                     ) : (
                         <LoadingPage />
                     )}
                 </>
-            ) : (
-                <LoadedDeployment page={page.data} appPage={app.data} />
             )}
         </div>
     );
@@ -203,8 +198,8 @@ function useDeploymentLog(deploymentId: string, technical: boolean) {
     return { raw, lines, trimmed: log.trimmed, connection };
 }
 
-function LoadedDeployment({ page, appPage }: { page: Page; appPage: AppPage }) {
-    const { app, role } = appPage;
+function LoadedDeployment({ page }: { page: Page }) {
+    const { app, role } = page;
     const history = useDeploymentHistory(app.id);
     const entry = useLiveEntry(page, history.deployments);
     const active = ACTIVE.has(entry.status);
@@ -233,7 +228,7 @@ function LoadedDeployment({ page, appPage }: { page: Page; appPage: AppPage }) {
                     <div className="kicker">
                         <b>{app.name}</b>
                         <span>
-                            {page.app.projectName} · {page.app.environmentName}
+                            {page.app.project.name} · {page.app.environment.name}
                         </span>
                         <span className="sep-dot" aria-hidden="true" />
                         <StatusWord tone={state.tone} text={state.text} />
@@ -481,8 +476,8 @@ function MoreMenu({
     const command = cliLogsCommand({
         id: item.deploymentId,
         appName: page.app.name,
-        projectName: page.app.projectName,
-        environmentName: page.app.environmentName,
+        projectName: page.app.project.name,
+        environmentName: page.app.environment.name,
     });
     return (
         <DropdownMenu modal={false}>
@@ -699,7 +694,7 @@ function Details({
             )}
             <Fact label="Environment">
                 <Link className="link" href={environmentPath(page.app)}>
-                    {page.app.projectName} · {page.app.environmentName}
+                    {page.app.project.name} · {page.app.environment.name}
                 </Link>
             </Fact>
             {method && <Fact label="Build method">{method}</Fact>}

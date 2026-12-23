@@ -1,7 +1,9 @@
 import * as z from "zod";
 import { defineContract } from "@/shared/api/contract";
 import { page, pageQuery } from "@/shared/api/paging";
+import { AppExtendedZodModel } from "@/shared/model/app-extended.model";
 import { deploymentInfoZodModel, imageCopyZodModel } from "@/shared/model/deployment-info.model";
+import { RolePermissionEnum } from "@/shared/model/role-extended.model";
 
 const DEPLOYMENT_STATUSES = [
     "PENDING",
@@ -51,14 +53,9 @@ const otherDeployment = deploymentInfoZodModel.pick({
 });
 
 const deploymentPage = z.object({
-    app: z.object({
-        id: z.string(),
-        name: z.string(),
-        projectId: z.string(),
-        projectName: z.string(),
-        environmentId: z.string(),
-        environmentName: z.string(),
-    }),
+    app: AppExtendedZodModel,
+    /** What the person may do with the App. */
+    role: z.enum(RolePermissionEnum),
     deployment: deploymentInfoZodModel,
     /** When each step started and ended, as far as the Deployment got; its latest rollout's for a restarted one. */
     times: z.object({

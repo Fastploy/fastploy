@@ -191,7 +191,7 @@ function SeedEnvironmentCanvas({ canvas }: { canvas: Canvas }) {
 
 /** Projects, then this Project with every other one a click away, as the top bar's trail. */
 function ProjectTrail({ project }: { project: { id: string; name: string } }) {
-    const { data } = useApiQuery(appContracts.listProjects, {});
+    const { data } = useApiQuery(appContracts.listProjectNames, {});
     const others = data?.projects;
     const items = useMemo(
         () => [
@@ -211,11 +211,6 @@ function ProjectTrail({ project }: { project: { id: string; name: string } }) {
 }
 
 /**
- * Where the canvas sends people instead: a Project being deleted to the Projects page, which says so until it is
- * gone; a Project's path, or an Environment it does not have, to the Environment the canvas shows, keeping the query;
- * and an App deleted while its panel was open, or a stale link to one, to the canvas without the panel.
- */
-/**
  * Says the App an address named isn't here as the canvas leaves it, as an old link to a deleted App's logs does; once,
  * as the toast's ID keeps a second render from stacking another.
  */
@@ -229,6 +224,11 @@ function AppGoneToast({ appId }: { appId: string }) {
     return null;
 }
 
+/**
+ * Where the canvas sends people instead: a Project being deleted to the Projects page, which says so until it is
+ * gone; a Project's path, or an Environment it does not have, to the Environment the canvas shows, keeping the query;
+ * and an App deleted while its panel was open, or a stale link to one, to the canvas without the panel.
+ */
 function leavingFor(
     canvas: Canvas | undefined,
     route: { environmentId?: string; appId?: string; appShown: boolean; search: URLSearchParams },
