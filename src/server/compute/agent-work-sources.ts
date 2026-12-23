@@ -86,11 +86,33 @@ export type WorkOutcome = {
     refused?: true;
 };
 
-export type PendingContext = {
+type PassContext = {
     now: Date;
     unfinished: { kind: string; state: string; source: string; sentAt: Date | null }[];
     capable: (kind: AgentWorkKind) => boolean;
 };
+
+/** With what several sources read, which one pass over a Server's work reads once. */
+export type PendingContext = PassContext & {
+    /** Its Compute is held after a restore of the control plane. */
+    held(): Promise<boolean>;
+    tasks(): ReturnType<typeof taskService.workFor>;
+    builds(): ReturnType<typeof buildQueueService.workFor>;
+};
+
+export function pendingContext(server: Pick<WorkServer, "id" | "computeId">, pass: PassContext): PendingContext {
+    return {
+        ...pass,
+        held: once(() => controlPlaneRestoreService.held(server.computeId)),
+        tasks: once(() => taskService.workFor(server.id, pass.now)),
+        builds: once(() => buildQueueService.workFor(server.id, pass.now)),
+    };
+}
+
+function once<T>(read: () => Promise<T>) {
+    let answer: Promise<T> | undefined;
+    return () => (answer ??= read());
+}
 
 type WorkSource = {
     kinds: readonly AgentWorkKind[];
@@ -488,8 +510,8 @@ const proxyConfig: WorkSource = {
 /** None while the Compute is held after a restore of the control plane. */
 const workloadsDesired: WorkSource = {
     kinds: ["workloads.desired"],
-    async pending(server, { now, capable }) {
-        if (!capable("workloads.desired") || (await controlPlaneRestoreService.held(server.computeId))) return [];
+    async pending(server, { now, capable, held }) {
+        if (!capable("workloads.desired") || (await held())) return [];
         const desired = await workloadDesiredService.desiredFor(server.id);
         if (server.workloadsAppliedRevision === desired.revision) return [];
         if (!server.workloadsAppliedRevision && desired.empty) return [];
@@ -508,8 +530,8 @@ const netConfigMatters = ({ addresses, servers, moved }: AgentNetConfig) =>
 /** None while the Compute is held after a restore: its moved workloads are not known yet. */
 const netConfig: WorkSource = {
     kinds: ["net.config"],
-    async pending(server, { now, capable }) {
-        if (!capable("net.config") || (await controlPlaneRestoreService.held(server.computeId))) return [];
+    async pending(server, { now, capable, held }) {
+        if (!capable("net.config") || (await held())) return [];
         const desired = await netConfigService.desiredFor(server.computeId);
         if (server.netAppliedRevision === desired.revision) return [];
         if (!server.netAppliedRevision && !netConfigMatters(desired.document)) return [];
@@ -538,10 +560,10 @@ const volumeImages: WorkSource = {
         "volumes.copy",
         "volume.return",
     ],
-    async pending(server, { now }) {
+    async pending(server, { now, held }) {
         // After a restore of the control plane its Volume rows may be older than the Server's images: no image is
         // deleted or quarantined until the Server reported what it holds.
-        if (await controlPlaneRestoreService.held(server.computeId)) return [];
+        if (await held()) return [];
         const work = await volumeWorkService.workFor(server.id);
         const deadline = new Date(now.getTime() + VOLUME_DEADLINE_MS);
         return work.map(({ kind, source, payload }) => ({
@@ -589,17 +611,22 @@ const NEVER_STARTED: WorkOutcome = {
     data: { address: null, exitCode: null, oomKilled: false, timedOut: false, cancelled: true, fenced: false },
 };
 
+/** Cancelled before their Server was sent them. */
+function neverSent({ runs }: Awaited<ReturnType<PendingContext["tasks"]>>, { unfinished }: PassContext) {
+    const sent = new Set(
+        unfinished.filter(({ kind, sentAt }) => kind === "task.run" && sentAt).map(({ source }) => baseOf(source)),
+    );
+    return new Set(runs.filter(({ source, cancelled }) => cancelled && !sent.has(source)).map(({ source }) => source));
+}
+
 const taskRun: WorkSource = {
     kinds: ["task.run"],
     /** A cancelled task its Server was never sent ends here, so a Server that was away never starts it. */
-    async pending(server, { now, unfinished }) {
-        const { runs } = await taskService.workFor(server.id, now);
-        const sent = new Set(
-            unfinished.filter(({ kind, sentAt }) => kind === "task.run" && sentAt).map(({ source }) => baseOf(source)),
-        );
-        const unsent = runs.filter(({ source, cancelled }) => cancelled && !sent.has(source));
-        for (const { source } of unsent) await endTask(source, NEVER_STARTED);
-        const wanted = runs.filter((run) => !unsent.includes(run));
+    async pending(_server, context) {
+        const tasks = await context.tasks();
+        const unsent = neverSent(tasks, context);
+        for (const source of unsent) await endTask(source, NEVER_STARTED);
+        const wanted = tasks.runs.filter(({ source }) => !unsent.has(source));
         return wanted.map(({ source, payload, deadline }) => ({
             kind: "task.run" as const,
             source,
@@ -619,9 +646,11 @@ const taskRun: WorkSource = {
 
 const taskCancel: WorkSource = {
     kinds: ["task.cancel"],
-    async pending(server, { now }) {
-        const { cancels } = await taskService.workFor(server.id, now);
-        const scheduled = await appJobRunService.cancelsFor(server.id, now);
+    async pending(server, context) {
+        const tasks = await context.tasks();
+        const unsent = neverSent(tasks, context);
+        const cancels = tasks.cancels.filter(({ source }) => !unsent.has(source));
+        const scheduled = await appJobRunService.cancelsFor(server.id, context.now);
         return [...cancels, ...scheduled].map(({ source, payload, deadline }) => ({
             kind: "task.cancel" as const,
             source,
@@ -716,8 +745,8 @@ const meshProbe: WorkSource = {
 
 const buildRun: WorkSource = {
     kinds: ["build.run"],
-    async pending(server, { now }) {
-        const { runs } = await buildQueueService.workFor(server.id, now);
+    async pending(_server, { builds }) {
+        const { runs } = await builds();
         return runs.map(({ source, payload, deadline }) => ({
             kind: "build.run" as const,
             source,
@@ -737,8 +766,8 @@ const buildRun: WorkSource = {
 
 const buildCancel: WorkSource = {
     kinds: ["build.cancel"],
-    async pending(server, { now }) {
-        const { cancels } = await buildQueueService.workFor(server.id, now);
+    async pending(_server, { builds }) {
+        const { cancels } = await builds();
         return cancels.map(({ source, payload, deadline }) => ({
             kind: "build.cancel" as const,
             source,

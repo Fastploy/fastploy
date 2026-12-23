@@ -122,9 +122,12 @@ vi.mock("./compute-decommission.service", () => ({
 
 import { createHash } from "node:crypto";
 import { AGENT_WORK_KINDS, agentWorkZodModel } from "@/shared/agent-protocol/v1";
+import buildQueueService from "../builds/build-queue.service";
+import taskService from "../runtime/task.service";
 import {
     AGENT_WORK_SOURCES,
     type PendingContext,
+    pendingContext,
     sourceOf,
     type WorkOutcome,
     type WorkServer,
@@ -151,7 +154,15 @@ const server: WorkServer = {
     bundleVersion: null,
     bundleSha256: null,
 };
-const context: PendingContext = { now: NOW, unfinished: [], capable: () => true };
+/** Its reads are not kept from one test to the next. */
+const context: PendingContext = {
+    now: NOW,
+    unfinished: [],
+    capable: () => true,
+    held: () => mocks.restoreHeld(server.computeId),
+    tasks: async () => ({ runs: [], cancels: [] }),
+    builds: async () => ({ runs: [], cancels: [] }),
+};
 const succeeded: WorkOutcome = { state: "SUCCEEDED", output: null, error: null, data: null };
 const failed = (error: string | null): WorkOutcome => ({ state: "FAILED", output: null, error, data: null });
 
@@ -1126,6 +1137,27 @@ describe("the sources of protocol 1's work", () => {
             expect(warn).toHaveBeenCalledTimes(1);
             warn.mockRestore();
         });
+    });
+
+    it("reads what several sources need once for each pass over a Server's work", async () => {
+        const [workFor, buildsFor] = [vi.spyOn(taskService, "workFor"), vi.spyOn(buildQueueService, "workFor")];
+        onTestFinished(() => {
+            workFor.mockRestore();
+            buildsFor.mockRestore();
+        });
+        workFor.mockResolvedValue({ runs: [], cancels: [] });
+        buildsFor.mockResolvedValue({ runs: [], cancels: [] });
+        mocks.restoreHeld.mockResolvedValue(true);
+        const pass = () => pendingContext(server, { now: NOW, unfinished: [], capable: () => true });
+        const first = pass();
+        for (const kind of ["workloads.desired", "net.config", "volume.create", "build.run", "build.cancel"])
+            expect(await sourceOf(kind)?.pending(server, first)).toEqual([]);
+        await Promise.all([first.tasks(), first.tasks()]);
+        expect(mocks.restoreHeld).toHaveBeenCalledExactlyOnceWith(server.computeId);
+        expect(workFor).toHaveBeenCalledExactlyOnceWith(server.id, NOW);
+        expect(buildsFor).toHaveBeenCalledExactlyOnceWith(server.id, NOW);
+        await pass().held();
+        expect(mocks.restoreHeld).toHaveBeenCalledTimes(2);
     });
 
     describe("runtime.check", () => {

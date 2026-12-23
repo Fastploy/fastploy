@@ -20,6 +20,7 @@ import {
     AGENT_WORK_SOURCES,
     baseOf,
     FINAL_STATES,
+    pendingContext,
     sourceOf,
     type WorkCandidate,
     type WorkOutcome,
@@ -492,9 +493,10 @@ class AgentWorkService {
             const capability: string | null = AGENT_WORK_KINDS[kind].capability;
             return !capability || server.capabilities.includes(capability);
         };
+        const context = pendingContext(server, { now, unfinished, capable });
         for (const source of AGENT_WORK_SOURCES) {
             try {
-                const candidates = await source.pending(server, { now, unfinished, capable });
+                const candidates = await source.pending(server, context);
                 for (const candidate of candidates) await this.make(server, candidate, now);
                 const kept = (await source.kept?.(server)) ?? [];
                 const wanted = new Set([...candidates, ...kept].map(({ kind, source: key }) => `${kind} ${key}`));

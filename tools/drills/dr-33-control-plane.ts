@@ -19,7 +19,7 @@
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import dataAccess from "@/server/adapters/db.client";
-import { sourceOf } from "@/server/compute/agent-work-sources";
+import { pendingContext, sourceOf } from "@/server/compute/agent-work-sources";
 import controlPlaneRestoreService from "@/server/runtime/control-plane-restore.service";
 import netConfigService from "@/server/runtime/net-config.service";
 import serverLeaseService from "@/server/runtime/server-lease.service";
@@ -129,7 +129,7 @@ const owner = () =>
 /** The kinds the Server's work sources would send it now. */
 async function pending(serverId: string) {
     const server = await client().computeNode.findUniqueOrThrow({ where: { id: serverId } });
-    const context = { now: new Date(), unfinished: [], capable: () => true };
+    const context = pendingContext(server, { now: new Date(), unfinished: [], capable: () => true });
     const kinds = [];
     for (const kind of ["workloads.desired", "net.config"] as const) {
         const candidates = await sourceOf(kind)?.pending(server as never, context);
