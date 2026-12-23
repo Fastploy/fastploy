@@ -59,6 +59,8 @@ type Answers = {
     computes?: unknown;
     apps?: unknown;
     volumes?: unknown;
+    /** What every usage history answers instead of its points. */
+    history?: unknown;
     /** The Deployments the summed series marks; none by default. */
     markers?: unknown[];
     /** What each Compute page lists; by default each Server in `servers`, online. */
@@ -82,6 +84,7 @@ function renderDashboard({
     computePages,
     me,
     markers = [],
+    history,
     url = "/monitoring",
 }: Answers = {}) {
     const api = createTestApi();
@@ -99,9 +102,9 @@ function renderDashboard({
     api.answer(appContracts.getMe, me ?? testMe({ admin }));
     api.answer(monitoringContracts.listMonitoringComputes, computes);
     api.answer(monitoringContracts.getServerUsage, serverUsage);
-    api.answer(monitoringContracts.getAppUsage, apps);
-    api.answer(monitoringContracts.getVolumeUsage, volumes);
-    api.answer(monitoringContracts.getServerSeries, series);
+    api.answer(monitoringContracts.getAppUsage, () => apps);
+    api.answer(monitoringContracts.getVolumeUsage, () => volumes);
+    api.answer(monitoringContracts.getServerSeries, history ?? series);
     api.answer(monitoringContracts.getLiveServerUsage, { point: testPoint(NOW) });
     const listed = Array.isArray(servers) ? (servers as { name: string; computeId: string }[]) : [];
     api.answer(computeContracts.getCompute, ({ params }: { params: { computeId: string } }) =>
@@ -140,7 +143,7 @@ afterEach(cleanup);
 describe("MonitoringDashboard", () => {
     it("leads the board with the worst Server and lists the Servers, Apps and Volumes", async () => {
         renderDashboard();
-        expect(await screen.findByRole("heading", { name: "Servers" })).toBeTruthy();
+        expect(await screen.findByRole("table", { name: "Servers" })).toBeTruthy();
         expect(screen.getByText("2 Servers on 2 Compute")).toBeTruthy();
         expect(screen.getByText("fsn-2 CPU 95%")).toBeTruthy();
         const cpu = screen.getByRole("tab", { name: /^CPU/ });
@@ -201,25 +204,24 @@ describe("MonitoringDashboard", () => {
         const { series } = renderDashboard();
         await screen.findByRole("list", { name: "Chart lines" });
         fireEvent.click(screen.getByRole("radio", { name: "7d" }));
-        await screen.findByRole("list", { name: "Chart lines" });
+        expect(await screen.findByText("Hourly averages")).toBeTruthy();
         const ranges = series.mock.calls.map(([received]) => received.query.range);
         expect(ranges).toContain("7d");
-        expect(screen.getByText("Hourly averages")).toBeTruthy();
     });
 
     it("breaks Live lines only where a stored minute is missing, not between ten-second points", async () => {
         renderDashboard();
         await screen.findByRole("list", { name: "Chart lines" });
         fireEvent.click(screen.getByRole("radio", { name: "Live" }));
+        expect(await screen.findByText("Every 10 seconds")).toBeTruthy();
         const lines = await screen.findByRole("list", { name: "Chart lines" });
         expect(lines.getAttribute("data-step")).toBe("60000");
-        expect(screen.getByText("Every 10 seconds")).toBeTruthy();
     });
 
     it("reads one Compute's usage once it is picked, and drops the Compute column", async () => {
         Element.prototype.scrollIntoView = vi.fn();
         const { serverUsage } = renderDashboard();
-        await screen.findByRole("heading", { name: "Servers" });
+        await screen.findByRole("table", { name: "Servers" });
         fireEvent.keyDown(screen.getByRole("combobox", { name: "Compute: All" }), { key: "ArrowDown" });
         fireEvent.keyDown(await screen.findByRole("option", { name: "Office" }), { key: "Enter" });
         await screen.findByRole("combobox", { name: "Compute: Office" });
@@ -236,7 +238,7 @@ describe("MonitoringDashboard", () => {
             servers,
             computes: [{ id: "compute-1", name: "fsn-1", status: "READY" }],
         });
-        await screen.findByRole("heading", { name: "Servers" });
+        await screen.findByRole("table", { name: "Servers" });
         fireEvent.keyDown(screen.getByRole("combobox", { name: "Server: All" }), { key: "ArrowDown" });
         fireEvent.keyDown(await screen.findByRole("option", { name: "fsn-2" }), { key: "Enter" });
         await screen.findByRole("combobox", { name: "Server: fsn-2" });
@@ -324,9 +326,71 @@ describe("MonitoringDashboard", () => {
         expect(screen.getByText("Usage shows once it's back.")).toBeTruthy();
     });
 
-    it("shows the reason the Compute list failed to load", async () => {
-        renderDashboard({ computes: new ApiProblem(409, { title: "Monitoring is down" }) });
+    it("says why the Compute list failed over sections that still load", async () => {
+        const { api } = renderDashboard({ computes: new ApiProblem(409, { title: "Monitoring is down" }) });
         expect(await screen.findByText("Monitoring is down")).toBeTruthy();
+        expect(await screen.findByRole("table", { name: "Servers" })).toBeTruthy();
+        api.answer(monitoringContracts.listMonitoringComputes, []);
+        fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+        await vi.waitFor(() => expect(screen.queryByText("Monitoring is down")).toBeNull());
+    });
+
+    it("loads and fails each section on its own", async () => {
+        const { api } = renderDashboard({
+            apps: new Promise(() => undefined),
+            volumes: new ApiProblem(409, { title: "No Volume usage" }),
+        });
+        expect(await screen.findByRole("table", { name: "Servers" })).toBeTruthy();
+        expect(screen.getByRole("status", { name: "Loading Apps" })).toBeTruthy();
+        const volumes = screen.getByRole("region", { name: "Volumes" });
+        expect(await within(volumes).findByText("No Volume usage")).toBeTruthy();
+        api.answer(monitoringContracts.getVolumeUsage, [testVolume("v1")]);
+        fireEvent.click(within(volumes).getByRole("button", { name: "Try again" }));
+        expect(await screen.findByRole("table", { name: "Volumes" })).toBeTruthy();
+        expect(screen.getByRole("status", { name: "Loading Apps" })).toBeTruthy();
+    });
+
+    it("says once that the Servers couldn't be read, for the board and their table", async () => {
+        renderDashboard({ servers: new ApiProblem(409, { title: "No Server usage" }) });
+        expect(await screen.findByText("No Server usage")).toBeTruthy();
+        expect(await screen.findByRole("table", { name: "Apps" })).toBeTruthy();
+        expect(screen.queryByRole("heading", { name: "Servers" })).toBeNull();
+        expect(screen.queryByRole("region", { name: "Usage" })).toBeNull();
+    });
+
+    it("says the history couldn't be read in the chart alone, and reads it again", async () => {
+        const { api } = renderDashboard({ history: new ApiProblem(409, { title: "No history" }) });
+        const board = screen.getByRole("region", { name: "Usage" });
+        expect(await within(board).findByText("No history")).toBeTruthy();
+        expect(await screen.findByRole("table", { name: "Servers" })).toBeTruthy();
+        api.answer(monitoringContracts.getServerSeries, { points, markers: [] });
+        fireEvent.click(within(board).getByRole("button", { name: "Try again" }));
+        expect(await screen.findByRole("list", { name: "Chart lines" })).toBeTruthy();
+    });
+
+    it("keeps the range on screen while another loads, and shows one already read at once", async () => {
+        const { api } = renderDashboard();
+        await screen.findByRole("list", { name: "Chart lines" });
+        const waiting: (() => void)[] = [];
+        api.answer(
+            monitoringContracts.getServerSeries,
+            () => new Promise((resolve) => waiting.push(() => resolve({ points, markers: [] }))),
+        );
+        fireEvent.click(screen.getByRole("radio", { name: "7d" }));
+        expect(await screen.findByText("Loading 7d")).toBeTruthy();
+        // The summed series and one per Server.
+        await vi.waitFor(() => expect(waiting).toHaveLength(3));
+        expect(screen.getByRole("list", { name: "Chart lines" })).toBeTruthy();
+        expect(screen.queryByText("Hourly averages")).toBeNull();
+        await act(async () => {
+            for (const answer of waiting) answer();
+        });
+        expect(await screen.findByText("Hourly averages")).toBeTruthy();
+        expect(screen.queryByText("Loading 7d")).toBeNull();
+
+        fireEvent.click(screen.getByRole("radio", { name: "1h" }));
+        expect(screen.queryByText("Hourly averages")).toBeNull();
+        expect(screen.getByRole("list", { name: "Chart lines" })).toBeTruthy();
     });
 
     it("says No data for a Server that reports no disk", async () => {
@@ -388,7 +452,7 @@ describe("MonitoringDashboard", () => {
     it("keeps the sections on screen while another Compute's usage loads", async () => {
         Element.prototype.scrollIntoView = vi.fn();
         const { api } = renderDashboard();
-        await screen.findByRole("heading", { name: "Volumes" });
+        await screen.findByRole("table", { name: "Volumes" });
         let answer: (value: unknown) => void = () => undefined;
         api.answer(monitoringContracts.getServerUsage, () => new Promise((resolve) => (answer = resolve)));
         fireEvent.keyDown(screen.getByRole("combobox", { name: "Compute: All" }), { key: "ArrowDown" });

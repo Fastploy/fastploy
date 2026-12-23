@@ -1,5 +1,4 @@
 import type { ContainerRegistryConnection, GitConnection } from "@prisma/client";
-import {} from "@tabler/icons-react";
 import { type ReactNode, useState } from "react";
 import type { AppExtendedModel } from "@/shared/model/app-extended.model";
 import type { AppBuildMethod, AppSourceInfoInputModel } from "@/shared/model/app-source-info.model";
@@ -182,7 +181,7 @@ export function AppSourceWizardDialog({
                 error={repositoryError}
                 onInstallationChange={selectGitHubInstallation}
                 onRepositoryChange={selectGitHubRepository}
-                onRetry={() => void loadRepositories()}
+                onRetry={loadRepositories}
             />
         ),
         "ssh-url": (

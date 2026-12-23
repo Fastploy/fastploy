@@ -1,10 +1,12 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { createTestApi } from "@/__tests__/api-test-client";
 import { createTestRouter } from "@/__tests__/router-test.utils";
+import { ApiProblem } from "@/shared/api/problem";
 import { appContracts } from "@/shared/contracts/app";
 import type { DeploymentRow } from "@/shared/contracts/app/deployments";
 import { TooltipProvider } from "@/web/components/ui/tooltip";
+import { useConfirmDialog } from "@/web/lib/states/zustand.states";
 import { failureLine } from "./deployment-history.utils";
 import { cliLogsCommand } from "./deployment-row-actions";
 import { deploymentsQuery, type Filters, NO_FILTERS } from "./deployments-filters";
@@ -57,7 +59,7 @@ function renderList(rows: DeploymentRow[], filters: Filters = NO_FILTERS) {
             </routing.wrapper>
         ),
     });
-    return api;
+    return { api, routing };
 }
 
 beforeEach(() => {
@@ -160,6 +162,40 @@ it("holds back Redeploy on a live row while its App deploys again, and says why"
     expect(other.getAttribute("aria-disabled")).toBeNull();
 });
 
+it.each([
+    [
+        "an image",
+        { image: "ghcr.io/acme/web:1.29" },
+        "Roll back to ghcr.io/acme/web:1.29?",
+        /this image with the settings and variables it ran with/,
+    ],
+    [
+        "a commit",
+        { gitCommitHash: "1234567abc", gitCommitMessage: "Bump web" },
+        "Roll back to 1234567?",
+        /commit 1234567 \(Bump web\)/,
+    ],
+    [
+        "a Deployment without either",
+        {},
+        /^Roll back to the Deployment of /,
+        /with the settings and variables it ran with/,
+    ],
+])("rolls a row back to %s once confirmed, then opens the new Deployment", async (_what, source, title, says) => {
+    const { api, routing } = renderList([row("3", { status: "SUPERSEDED", ...source })]);
+    api.answer(appContracts.rollBackApp, { deploymentId: "new-1", message: "Rolling back" });
+    const rollBacks = () => api.calls.filter(({ contract }) => contract === appContracts.rollBackApp);
+    fireEvent.click(await screen.findByRole("button", { name: "Roll back" }));
+    await waitFor(() => expect(useConfirmDialog.getState().isDialogOpen).toBe(true));
+    const { data, closeDialog } = useConfirmDialog.getState();
+    expect(data?.title).toMatch(title);
+    expect(data?.description).toMatch(says);
+    expect(rollBacks()).toHaveLength(0);
+    act(() => closeDialog(true));
+    await waitFor(() => expect(routing.navigate).toHaveBeenCalledWith({ href: "/deployments/new-1" }));
+    expect(rollBacks().map(({ params }) => params)).toEqual([{ appId: "app-3", deploymentId: "3" }]);
+});
+
 it("shows a database's Deployment waiting for image storage, then copying its image, where others are queued", async () => {
     const at = new Date("2026-11-24T14:58:00Z");
     renderList([
@@ -186,7 +222,7 @@ it("says how long a finished Build took, and nothing for a Deployment that built
 });
 
 it("asks the API for what the filters choose, and offers to clear them when nothing matches", async () => {
-    const api = renderList([], { ...NO_FILTERS, state: "failed", search: "cart" });
+    const { api } = renderList([], { ...NO_FILTERS, state: "failed", search: "cart" });
     await vi.advanceTimersByTimeAsync(300);
     expect(await screen.findByText("No Deployments match")).toBeTruthy();
     const queries = api.calls
@@ -234,4 +270,22 @@ it("writes the CLI command for a Deployment's log, quoting names a shell would s
     expect(cliLogsCommand({ id: "d1", appName: "web", projectName: "Bob's shop", environmentName: "pr 12" })).toBe(
         "fastploy logs web --deployment-id d1 --project 'Bob'\\''s shop' --environment 'pr 12'",
     );
+});
+
+it("keeps the Deployments listed when a later read fails", async () => {
+    const { api } = renderList([row("d1")]);
+    expect(await screen.findByText("App d1")).toBeTruthy();
+    api.answer(appContracts.listDeployments, new ApiProblem(500, {}));
+    await act(async () => api.queryClient.invalidateQueries());
+    expect(screen.getByText("App d1")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it("says why the Deployments could not be read at first, and reads them again on Try again", async () => {
+    const { api } = renderList([]);
+    api.answer(appContracts.listDeployments, new ApiProblem(500, {}));
+    const retry = await screen.findByRole("button", { name: "Try again" });
+    api.answer(appContracts.listDeployments, { items: [row("d1")], nextCursor: null });
+    fireEvent.click(retry);
+    expect(await screen.findByText("App d1")).toBeTruthy();
 });

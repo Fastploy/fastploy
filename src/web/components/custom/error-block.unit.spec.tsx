@@ -1,7 +1,7 @@
-import { render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { createTestRouter } from "@/__tests__/router-test.utils";
 import { ApiProblem } from "@/shared/api/problem";
-import { presentProblem } from "@/web/lib/api/problem-ui";
+import { plainFailure, presentFailure, presentProblem } from "@/web/lib/api/problem-ui";
 import { ErrorBlock } from "./error-block";
 
 const shown = (status: number, members: Record<string, unknown> = {}, thing?: string) =>
@@ -42,5 +42,30 @@ describe("ErrorBlock", () => {
         expect(screen.getByRole("link", { name: "Sign in again" }).getAttribute("href")).toBe(
             "/auth?callbackURL=%2Fp-1%2Fe-1",
         );
+    });
+
+    it("reads again on Try again, once at a time, but offers no retry of what would answer the same", async () => {
+        const read = Promise.withResolvers<void>();
+        const onRetry = vi.fn(() => read.promise);
+        const block = (status: number) => (
+            <ErrorBlock presentation={presentFailure(new ApiProblem(status, {}))} onRetry={onRetry} />
+        );
+        const { rerender } = render(block(500), { wrapper: createTestRouter("/p-1/e-1").wrapper });
+        fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+        const waiting = await screen.findByRole<HTMLButtonElement>("button", { name: "Trying again…" });
+        expect(waiting.disabled).toBe(true);
+        await act(async () => read.resolve());
+        expect(screen.getByRole<HTMLButtonElement>("button", { name: "Try again" }).disabled).toBe(false);
+        expect(onRetry).toHaveBeenCalledOnce();
+        for (const status of [401, 403, 404]) {
+            rerender(block(status));
+            expect(screen.queryByRole("button")).toBeNull();
+        }
+    });
+
+    it("shows a failure the page words itself, without technical details it does not have", () => {
+        render(<ErrorBlock presentation={plainFailure("This page didn't load.", { fix: "Check your connection." })} />);
+        const block = screen.getByRole("alert");
+        expect(block.textContent).toBe("This page didn't load.Check your connection.");
     });
 });

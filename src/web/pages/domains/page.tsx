@@ -5,10 +5,8 @@ import { type DomainRow, domainContracts } from "@/shared/contracts/app/domains"
 import BreadcrumbSetter from "@/web/components/breadcrumbs-setter";
 import { ErrorBlock } from "@/web/components/custom/error-block";
 import { CloudflareLogo } from "@/web/components/custom/provider-logos";
-import { Alert, AlertDescription } from "@/web/components/ui/alert";
-import { Button } from "@/web/components/ui/button";
 import { Skeleton } from "@/web/components/ui/skeleton";
-import { presentFailure } from "@/web/lib/api/problem-ui";
+import { plainFailure, presentFailure } from "@/web/lib/api/problem-ui";
 import { useApiQuery } from "@/web/lib/api/use-api";
 import { useAlerts } from "@/web/lib/hooks/use-alerts";
 import { NoAccess } from "@/web/lib/permissions/can";
@@ -23,6 +21,10 @@ const SETTLED = new Set(["CONNECTED", "CLOUDFLARE_REFUSED"]);
 /** Not connected yet: the domain waits on its records or its verification. */
 const NOT_CONNECTED = new Set(["WAITING", "VERIFYING", "UNCHECKED"]);
 const CRUMBS = [{ name: "Domains", url: "/domains" }];
+const PROJECTS_UNREAD = plainFailure(
+    "Fastploy couldn't load your Projects, so App domains don't say which Project they are in.",
+    { tone: "warning" },
+);
 const SKELETON_GROUPS = [
     ["a1", "a2", "a3"],
     ["b1", "b2"],
@@ -59,13 +61,14 @@ function Domains() {
     const alerts = useAlerts();
     const places = useMemo(() => placesOf(projects.data?.projects ?? []), [projects.data]);
     const certificateAlerts = useMemo(() => certificateAlertsByEntry(alerts.data ?? []), [alerts.data]);
-    const listing = list.data && !projects.isPending && !alerts.isPending ? list.data : undefined;
+    const listing = list.data && projects.isFetched && alerts.isFetched ? list.data : undefined;
     const domains = checked.data ?? listing?.domains ?? [];
     return (
         <>
             <DomainsHead listing={listing} domains={domains} failed={Boolean(list.error)} />
-            {listing && projects.error && (
-                <ProjectsUnread retrying={projects.isFetching} onRetry={() => void projects.refetch()} />
+            {/* Without the Projects, App domains still list, but can't say which Project and Environment each is in. */}
+            {listing && !projects.data && (
+                <ErrorBlock presentation={PROJECTS_UNREAD} onRetry={projects.refetch} className="mb-4" />
             )}
             {listing ? (
                 <DomainsList
@@ -77,25 +80,11 @@ function Domains() {
                     alerts={certificateAlerts}
                 />
             ) : list.error ? (
-                <ErrorBlock presentation={presentFailure(list.error)} />
+                <ErrorBlock presentation={presentFailure(list.error)} onRetry={list.refetch} />
             ) : (
                 <DomainsSkeleton />
             )}
         </>
-    );
-}
-
-/** Without the Projects, App domains still list, but can't say which Project and Environment each App is in. */
-function ProjectsUnread({ retrying, onRetry }: { retrying: boolean; onRetry: () => void }) {
-    return (
-        <Alert variant="warning" className="mb-4">
-            <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
-                <p>Fastploy couldn't load your Projects, so App domains don't say which Project they are in.</p>
-                <Button type="button" variant="outline" size="sm" onClick={onRetry} disabled={retrying}>
-                    {retrying ? "Trying again…" : "Try again"}
-                </Button>
-            </AlertDescription>
-        </Alert>
     );
 }
 

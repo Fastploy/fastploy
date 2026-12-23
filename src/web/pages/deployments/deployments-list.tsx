@@ -71,8 +71,12 @@ export default function DeploymentsList({ filters, onClear }: { filters: Filters
         query: { limit: LOAD_MORE_STEP, ...deploymentsQuery(filters, search) },
     });
     const rows = useMemo(() => list.data?.pages.flatMap(({ items }) => items.map(listRow)) ?? [], [list.data]);
-    if (list.error) return <ErrorBlock presentation={presentFailure(list.error)} />;
-    if (!list.data) return <DeploymentsSkeleton />;
+    if (!list.data)
+        return list.error ? (
+            <ErrorBlock presentation={presentFailure(list.error)} onRetry={list.refetch} />
+        ) : (
+            <DeploymentsSkeleton />
+        );
     return (
         <div>
             <DeploymentDays rows={rows} filtered={isFiltered(filters)} onClear={onClear} />

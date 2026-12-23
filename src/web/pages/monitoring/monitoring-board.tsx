@@ -4,7 +4,9 @@ import { lazy, memo, type ReactNode, Suspense, useMemo } from "react";
 import { formatByteRate, formatBytes, formatPercent } from "@/shared/format/number";
 import type { MetricMarker, MetricRange, ServerMetricPoint } from "@/shared/model/metrics.model";
 import { serverPath } from "@/shared/utils/dashboard-paths.utils";
+import { ErrorBlock } from "@/web/components/custom/error-block";
 import { MoreRows } from "@/web/components/custom/list-limit";
+import type { ChartSeries } from "@/web/components/custom/metric-chart";
 import { ChartMarksLegend } from "@/web/components/custom/metric-chart-card";
 import {
     DropdownMenu,
@@ -15,6 +17,7 @@ import {
     DropdownMenuTrigger,
 } from "@/web/components/ui/dropdown-menu";
 import { Link } from "@/web/components/ui/link";
+import type { ProblemPresentation } from "@/web/lib/api/problem-ui";
 import { type ChartPoint, hasValue, rangeWindow } from "@/web/lib/utils/metric-chart.utils";
 import { cn } from "@/web/lib/utils/utils";
 import {
@@ -34,7 +37,7 @@ import {
     type UsageStat,
     warnLevel,
 } from "./monitoring.utils";
-import type { MonitoringChartProps, MonitoringChartSeries } from "./monitoring-chart";
+import type { MonitoringChartProps } from "./monitoring-chart";
 import { lineRows, networkRows, stretchKey } from "./monitoring-lines.utils";
 import { Spark } from "./spark";
 import type { ServerLine } from "./use-server-lines";
@@ -149,15 +152,7 @@ export function LinesPicker({
     );
 }
 
-function Legend({
-    series,
-    markers,
-    threshold,
-}: {
-    series: MonitoringChartSeries[];
-    markers: boolean;
-    threshold?: string;
-}) {
+function Legend({ series, markers, threshold }: { series: ChartSeries[]; markers: boolean; threshold?: string }) {
     return (
         <div className="legend">
             {series.map(({ key, label, color }) => (
@@ -178,14 +173,14 @@ const NO_MARKERS: MetricMarker[] = [];
 
 type ChartLines = {
     /** One entry per line, for the legend. */
-    legend: MonitoringChartSeries[];
+    legend: ChartSeries[];
     /** One entry per stretch of a line, for the chart; a Server's stretches share its colour and name. */
-    drawn: MonitoringChartSeries[];
+    drawn: ChartSeries[];
     /** Undefined while a line it draws is still loading. */
     rows?: ChartPoint[];
 };
 
-const NETWORK_SERIES: MonitoringChartSeries[] = [
+const NETWORK_SERIES: ChartSeries[] = [
     { key: "out", label: "Out", color: LINE_COLORS[0] },
     { key: "in", label: "In", color: LINE_COLORS[2] },
 ];
@@ -201,7 +196,7 @@ function chartLines(
         return { legend: NETWORK_SERIES, drawn: NETWORK_SERIES, rows: summed && networkRows(summed) };
     const legend = lines.map((line, index) => ({
         key: line.key,
-        label: line.name,
+        label: line.points === null ? `${line.name} couldn't be read` : line.name,
         color: LINE_COLORS[index % LINE_COLORS.length],
     }));
     if (lines.some(({ points }) => points === undefined)) return { legend, drawn: legend };
@@ -217,15 +212,29 @@ function chartLines(
 
 const PLOT_SKELETON = <div className="skel h-full w-full" />;
 
+/** Why there is nothing to draw, and what reads it again. */
+type PlotFailure = { presentation: ProblemPresentation; onRetry: () => Promise<unknown> };
+
+/** How the plot draws the network's bytes, Out and In, and a share, a line per Server up to 100%. */
+const NETWORK_PLOT = { joined: false, format: formatByteRate, bytes: true };
+const SHARE_PLOT = { joined: true, format: formatPercent, maxValue: 100 };
+
 /**
- * The plot under the chart's head: a skeleton of its height while loading, a note while the range holds no reading of
+ * The plot under the chart's head: why its series couldn't be read, a skeleton of its height while loading, a note while the range holds no reading of
  * the lines drawn, rather than an empty grid.
  */
 function ChartPlot({
     rows,
     label,
+    failure,
     ...chart
-}: { rows?: ChartPoint[]; label: string } & Omit<MonitoringChartProps, "rows">) {
+}: { rows?: ChartPoint[]; label: string; failure?: PlotFailure } & Omit<MonitoringChartProps, "rows">) {
+    if (failure)
+        return (
+            <div className="chart-plot">
+                <ErrorBlock {...failure} />
+            </div>
+        );
     if (!rows) return <div className="chart-plot">{PLOT_SKELETON}</div>;
     if (!hasValue(rows, chart.series))
         return (
@@ -260,6 +269,8 @@ export function UsageChart({
     markers = NO_MARKERS,
     threshold,
     picker,
+    loading,
+    failure,
 }: {
     stat: Exclude<UsageStat, "disk">;
     range: MetricRange;
@@ -271,12 +282,14 @@ export function UsageChart({
     /** The Organization's Alert level for a share; the network has none. */
     threshold?: number;
     picker?: ReactNode;
+    /** Another range is on its way: the chart dims and stays until it is in. */
+    loading: boolean;
+    failure?: PlotFailure;
 }) {
     const span = rangeWindow(range, now);
     // Live points take rows of their own ten seconds between the stored minute rows; a line breaks only where a
     // stored row is missing.
     const snapMs = range === "live" ? LIVE_STEP_MS : span.stepMs;
-    const network = stat === "network";
     const ready = lines !== undefined && now > 0;
     const chart = useMemo(
         () => chartLines(stat, lines ?? [], summed, { stepMs: span.stepMs, snapMs }),
@@ -291,19 +304,19 @@ export function UsageChart({
                 <Legend series={chart.legend} markers={marked.length > 0} threshold={level?.label} />
                 <span className="end">{rangeNote(range)}</span>
             </div>
-            <ChartPlot
-                label={`${STAT_NAMES[stat]}, ${rangeWords(range)}`}
-                rows={ready ? chart.rows : undefined}
-                series={chart.drawn}
-                joined={!network}
-                format={network ? formatByteRate : formatPercent}
-                domain={span.domain}
-                stepMs={span.stepMs}
-                maxValue={network ? undefined : 100}
-                bytes={network}
-                threshold={level}
-                markers={marked}
-            />
+            <div aria-busy={loading} className={cn("transition-opacity duration-fast", loading && "opacity-60")}>
+                <ChartPlot
+                    {...(stat === "network" ? NETWORK_PLOT : SHARE_PLOT)}
+                    label={`${STAT_NAMES[stat]}, ${rangeWords(range)}`}
+                    failure={failure}
+                    rows={ready ? chart.rows : undefined}
+                    series={chart.drawn}
+                    domain={span.domain}
+                    stepMs={span.stepMs}
+                    threshold={level}
+                    markers={marked}
+                />
+            </div>
         </div>
     );
 }
@@ -313,7 +326,7 @@ export function UsageChart({
  * shorter range it says what the disk gained, which the trend column says too, so that line shows only where the
  * trend column is hidden.
  */
-function DiskProjection({ points, range }: { points?: ServerMetricPoint[]; range: MetricRange }) {
+function DiskProjection({ points, range }: { points?: ServerLine["points"]; range: MetricRange }) {
     const trend = points && diskTrend(points);
     if (!trend) return <div className="proj" />;
     if (trend.perDay === undefined)
@@ -343,7 +356,7 @@ function DiskGrowth({
     tone,
     range,
 }: {
-    points?: ServerMetricPoint[];
+    points?: ServerLine["points"];
     tone?: "warn" | "danger";
     range: MetricRange;
 }) {
@@ -373,7 +386,7 @@ function DiskRow({
     threshold,
 }: {
     server: ServerUsage;
-    points?: ServerMetricPoint[];
+    points?: ServerLine["points"];
     range: MetricRange;
     threshold?: number;
 }) {

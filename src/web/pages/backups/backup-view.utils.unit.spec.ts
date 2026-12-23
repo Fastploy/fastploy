@@ -252,6 +252,26 @@ describe("the Backups page's summary", () => {
         ).toBe(false);
     });
 
+    it.each([
+        ["every hour", "0 * * * *", 3, true],
+        ["every hour, still on time", "0 * * * *", 2, false],
+        ["every 6 hours", "0 */6 * * *", 12, false],
+        ["every 6 hours, two runs late", "0 */6 * * *", 13, true],
+        ["every week", "0 3 * * 1", 14 * 24, false],
+        ["every week, two runs late", "0 3 * * 1", 15 * 24, true],
+    ])("measures a last Backup's age against a schedule that runs %s", (_name, cron, hoursAgo, late) => {
+        const lastAt = new Date(NOW - (hoursAgo + 0.5) * 3_600_000).toISOString();
+        expect(needsAttention(schedule({ schedule: cron, runs: [run("COMPLETED", lastAt)] }), NOW)).toBe(late);
+    });
+
+    it.each(["0 3 1 * *", "0 3 * 6 *", "*/5 * * * *", "0 1-5 * * *", "0 */6 * * 1", "0 3 * * 1,4", "daily"])(
+        "never calls %s late, whose runs are not one interval apart",
+        (cron) => {
+            const longAgo = run("COMPLETED", "2026-01-01T03:00:00Z");
+            expect(needsAttention(schedule({ schedule: cron, runs: [longAgo] }), NOW)).toBe(false);
+        },
+    );
+
     it("says it checked only what someone sees when they can't see every App", () => {
         expect(title([schedule({}), schedule({ id: "q" })], [postgres], false)).toBe(
             "All 2 schedules you can see backed up",

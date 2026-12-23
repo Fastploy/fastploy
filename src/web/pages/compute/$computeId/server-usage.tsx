@@ -1,7 +1,9 @@
 import { formatByteRate, formatPercent } from "@/shared/format/number";
 import type { ComputeServerModel } from "@/shared/model/compute-management.model";
 import type { ServerMetricPoint } from "@/shared/model/metrics.model";
+import { ErrorBlock } from "@/web/components/custom/error-block";
 import { MetricChartBody, MetricLegend } from "@/web/components/custom/metric-chart-card";
+import { presentFailure } from "@/web/lib/api/problem-ui";
 import { useServerMetricSeries } from "@/web/lib/hooks/use-metric-series";
 import { useUsageThresholds } from "@/web/lib/hooks/use-usage-thresholds";
 import { pointShare } from "@/web/pages/monitoring/monitoring.utils";
@@ -41,10 +43,11 @@ export function ServerUsage({
     server: ComputeServerModel;
     view: ServerView;
 }) {
-    const { series, now } = useServerMetricSeries(RANGE, computeId, server.name);
+    const { series, now, failed, retry } = useServerMetricSeries(RANGE, computeId, server.name);
     const thresholds = useUsageThresholds();
     const points = series?.points;
     const latest = points?.at(-1);
+    if (failed) return <ErrorBlock presentation={presentFailure(failed.error, { thing: "Usage" })} onRetry={retry} />;
     return (
         <div className="cp-usage-charts">
             {SHARES.map(({ measure, color }) => {

@@ -3,7 +3,7 @@ import { appContracts } from "@/shared/contracts/app";
 import type { AppExtendedModel } from "@/shared/model/app-extended.model";
 import { appPath } from "@/shared/utils/dashboard-paths.utils";
 import { CopyButton } from "@/web/components/custom/copy-button";
-import RetryNotice from "@/web/components/custom/retry-notice";
+import { ErrorBlock } from "@/web/components/custom/error-block";
 import { Button } from "@/web/components/ui/button";
 import { Link } from "@/web/components/ui/link";
 import { SkeletonRows } from "@/web/components/ui/skeleton";
@@ -90,8 +90,8 @@ export default function PublicAccess({ app, readonly }: { app: AppExtendedModel;
 
 /** The host and port to paste into another platform; Connect lists the URLs, which carry the password. */
 function PublicAddress({ appId }: { appId: string }) {
-    const { credentials: value, error, refresh } = useDatabaseCredentials(appId);
-    if (error) return <RetryNotice message={error} onRetry={refresh} />;
+    const { credentials: value, problem, refetch } = useDatabaseCredentials(appId);
+    if (problem) return <ErrorBlock presentation={problem} onRetry={refetch} />;
     if (!value) return <SkeletonRows label="Loading the public address" />;
     const connection = value.public;
     if (!connection) return <SkeletonRows label="Opening the database" />;

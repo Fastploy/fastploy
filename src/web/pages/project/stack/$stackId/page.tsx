@@ -37,7 +37,7 @@ export default function StackPage({
     stackId: string;
     tab?: string;
 }) {
-    const { data, error } = useApiQuery(appContracts.getStackPage, { params: { stackId } });
+    const { data, error, refetch } = useApiQuery(appContracts.getStackPage, { params: { stackId } });
     if (tab !== undefined && !STACK_TABS.some((known) => known === tab))
         return <ProjectRedirect href={stackPath({ projectId, environmentId, stackId, tab: "overview" })} />;
     if (data?.kind === "imported") return <ProjectRedirect href={environmentPath(data)} />;
@@ -47,14 +47,50 @@ export default function StackPage({
 
     return (
         <PageShell>
-            {error ? (
-                <ErrorBlock presentation={presentFailure(error)} />
-            ) : data ? (
+            {data ? (
                 <StackPageContent {...data} />
+            ) : error ? (
+                <ErrorBlock presentation={presentFailure(error, { thing: "Stack" })} onRetry={refetch} />
             ) : (
-                <Skeleton className="h-40 w-full" />
+                <StackSkeleton />
             )}
         </PageShell>
+    );
+}
+
+const SKELETON_ROWS = ["first", "second", "third"];
+
+/** The page's shape while it loads: the title over the file's facts, the actions, the tabs, then the Stack's Apps. */
+function StackSkeleton() {
+    return (
+        <div className="contents" role="status" aria-label="Loading the Stack">
+            <div className="flex flex-col gap-4 md:flex-row md:items-end md:gap-6">
+                <div className="min-w-0 flex-1">
+                    <Skeleton className="h-7 w-72 max-w-full" />
+                    <Skeleton className="mt-2 h-4 w-96 max-w-full" />
+                </div>
+                <div className="flex gap-2">
+                    <Skeleton className="h-8 w-28" />
+                    <Skeleton className="h-8 w-20" />
+                </div>
+            </div>
+            <div>
+                <Skeleton className="h-8 w-80 max-w-full" />
+                <Skeleton className="mt-8 h-4 w-36" />
+                <div className="list-group st-apps mt-3">
+                    {SKELETON_ROWS.map((row) => (
+                        <div key={row} className="row">
+                            <Skeleton className="mark" />
+                            <div className="grow space-y-2">
+                                <Skeleton className="h-3.5 w-32" />
+                                <Skeleton className="h-3 w-48 max-w-full" />
+                            </div>
+                            <Skeleton className="h-3 w-16" />
+                        </div>
+                    ))}
+                </div>
+            </div>
+        </div>
     );
 }
 

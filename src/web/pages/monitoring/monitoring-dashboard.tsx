@@ -1,5 +1,7 @@
 import * as TabsPrimitive from "@radix-ui/react-tabs";
+import { useQueryClient } from "@tanstack/react-query";
 import { Fragment, type ReactNode, useMemo, useState } from "react";
+import { keys } from "@/shared/api/keys";
 import { monitoringContracts } from "@/shared/contracts/app/monitoring";
 import type { AppMonitoringUsageModel } from "@/shared/model/app-monitoring-usage.model";
 import { METRIC_RANGE_KEYS, METRIC_RANGES, type MetricRange } from "@/shared/model/metrics.model";
@@ -7,9 +9,13 @@ import { ErrorBlock } from "@/web/components/custom/error-block";
 import { FilterPicker } from "@/web/components/custom/filter-picker";
 import { Link } from "@/web/components/ui/link";
 import { SegmentedControl, SegmentedControlItem } from "@/web/components/ui/segmented-control";
-import { presentFailure } from "@/web/lib/api/problem-ui";
+import { SkeletonRows } from "@/web/components/ui/skeleton";
+import { useApiContext } from "@/web/lib/api/api-provider";
+import { apiQuery } from "@/web/lib/api/api-queries";
+import { plainFailure, presentFailure } from "@/web/lib/api/problem-ui";
 import { useApiQuery } from "@/web/lib/api/use-api";
 import { useServerMetricSeries } from "@/web/lib/hooks/use-metric-series";
+import { useShownRange } from "@/web/lib/hooks/use-shown-range";
 import { useUsageThresholds } from "@/web/lib/hooks/use-usage-thresholds";
 import { usePermissions } from "@/web/lib/permissions/use-permissions";
 import { cn } from "@/web/lib/utils/utils";
@@ -38,7 +44,7 @@ import { MonitoringEmpty } from "./monitoring-states";
 import { busiestApps, ownVolumes, type VolumeUsage, volumesCount } from "./monitoring-tables.utils";
 import { RefreshNote, useMonitoringRefresh } from "./use-monitoring-refresh";
 import { type MonitoringScope, useMonitoringScope } from "./use-monitoring-scope";
-import { type ServerLine, useServerLines } from "./use-server-lines";
+import { type ServerLine, serverHistory, useServerLines } from "./use-server-lines";
 import { useServerStates } from "./use-server-states";
 
 const ALL = "all";
@@ -161,22 +167,24 @@ export default function MonitoringDashboard() {
             />
         </>
     );
-    if (computes.error && !computes.data) {
-        return (
-            <>
-                <MonitoringHead />
-                <ErrorBlock presentation={presentFailure(computes.error)} />
-            </>
-        );
-    }
+    const listed = computes.data ?? (computes.isLoadingError ? [] : undefined);
     return (
         <MonitoringBody
             computeId={computeId}
             serverName={computeId && scope.serverName}
             onChoose={choose}
-            computeIds={computeId ? [computeId] : computes.data?.map(({ id }) => id)}
-            range={range}
+            computeIds={computeId ? [computeId] : listed?.map(({ id }) => id)}
+            picked={range}
             actions={actions}
+            notice={
+                computes.isLoadingError && (
+                    <ErrorBlock
+                        presentation={presentFailure(computes.error, { thing: "The Compute list" })}
+                        onRetry={computes.refetch}
+                        className="mb-6"
+                    />
+                )
+            }
             unreachable={computes.data && unreachableTitle(computes.data, computeId)}
             view={view}
         />
@@ -187,16 +195,27 @@ const NO_SERVERS: ServerUsage[] = [];
 const KEY_GAP = "\n";
 
 /**
- * The Servers the page reads a history for, the rows on screen and the lines picked, and the lines the chart draws,
- * for which alone the Live range reads each Server every ten seconds. The drawn Servers are held as their keys in one
+ * The Servers the page reads a history for, the rows on screen and the lines picked; the lines the chart draws; and the
+ * range they cover, which follows the one picked once every line and the summed series have it. For the lines drawn
+ * alone the Live range reads each Server every ten seconds. The drawn Servers are held as their keys in one
  * string, which stays equal while the same Servers are drawn though each refresh brings new objects for them.
  */
-function useBoardLines(range: MetricRange, ordered: ServerUsage[] | undefined, view: MonitoringView) {
+function useBoardLines(
+    pickedRange: MetricRange,
+    summedOver: { computeId?: string; serverName?: string },
+    ordered: ServerUsage[] | undefined,
+    view: MonitoringView,
+) {
+    const { client } = useApiContext();
     const { stat, picked, open } = view;
     const read = useMemo(
         () => serversToRead(ordered ?? NO_SERVERS, stat, open.servers, picked),
         [ordered, stat, open.servers, picked],
     );
+    const { range, loading } = useShownRange(pickedRange, (next) => [
+        apiQuery(client, monitoringContracts.getServerSeries, { query: { ...summedOver, range: next } }),
+        ...read.map((server) => serverHistory(client, server, next)),
+    ]);
     const drawnKey = ordered && drawnServers(ordered, picked, LINES_SHOWN).map(serverKey).join(KEY_GAP);
     // The network and disk tabs draw no line per Server, so they read none live.
     const liveKey = stat === "cpu" || stat === "memory" ? (drawnKey ?? "") : "";
@@ -207,7 +226,7 @@ function useBoardLines(range: MetricRange, ordered: ServerUsage[] | undefined, v
         const lineOf = new Map(lines.map((line) => [line.key, line]));
         return drawnKey.split(KEY_GAP).flatMap((key) => lineOf.get(key) ?? []);
     }, [drawnKey, lines]);
-    return { lines, drawn };
+    return { range, loading, lines, drawn };
 }
 
 /**
@@ -287,19 +306,23 @@ function useServersInView(
     return { ordered, rows };
 }
 
-/** With one Server chosen: how many the Compute has, and its name for the sections that span them all. */
+/** With one Server chosen: how many the Compute has, and what the sections that span them all say they cover. */
 function oneOf(servers: ServerUsage[] | undefined, serverName: string | undefined) {
     if (!serverName || !servers) return undefined;
-    return { of: servers.length, compute: servers[0]?.computeName };
+    const compute = servers[0]?.computeName;
+    return { of: servers.length, across: compute && `every Server of ${compute}` };
 }
+
+const spansComputes = (rows: ServerRow[] | undefined) => new Set(rows?.map(({ computeId }) => computeId)).size > 1;
 
 function MonitoringBody({
     computeId,
     serverName: asked,
     onChoose,
     computeIds,
-    range,
+    picked,
     actions,
+    notice,
     unreachable,
     view,
 }: {
@@ -307,8 +330,11 @@ function MonitoringBody({
     serverName?: string;
     onChoose: (scope: MonitoringScope) => void;
     computeIds?: string[];
-    range: MetricRange;
+    /** The range picked; what is on screen follows it once its reads are in. */
+    picked: MetricRange;
     actions: ReactNode;
+    /** What went wrong with the pickers' list, above the sections, which read their own. */
+    notice: ReactNode;
     unreachable?: string;
     view: MonitoringView;
 }) {
@@ -317,9 +343,9 @@ function MonitoringBody({
     const volumes = useMonitoringRefresh(monitoringContracts.getVolumeUsage, computeId, APPS_REFRESH_MS);
     const states = useServerStates(computeIds);
     const serverName = chosenServer(servers.data, asked);
-    const summed = useServerMetricSeries(range, computeId, serverName);
     const { ordered, rows } = useServersInView(servers.data, serverName, states, view.stat);
-    const { lines, drawn } = useBoardLines(range, ordered, view);
+    const board = useBoardLines(picked, { computeId, serverName }, ordered, view);
+    const summed = useServerMetricSeries(board.range, computeId, serverName);
     const one = oneOf(servers.data, serverName);
     const pickers = (
         <>
@@ -328,7 +354,8 @@ function MonitoringBody({
         </>
     );
 
-    if (rows?.length === 0) return <NothingToMonitor unreachable={unreachable} actions={actions} />;
+    if (rows?.length === 0) return <NothingToMonitor unreachable={unreachable} actions={actions} notice={notice} />;
+    const severalComputes = spansComputes(rows);
     return (
         <>
             <MonitoringHead
@@ -342,34 +369,110 @@ function MonitoringBody({
                 }
                 actions={pickers}
             />
-            <UsageBoard view={view} range={range} servers={ordered} lines={lines} drawn={drawn} summed={summed} />
-            {/* The sections come in together under the board, so none of them pushes another down as it loads. */}
-            {rows && apps.data && volumes.data && (
-                <MonitoringSections
-                    rows={rows}
-                    lines={lines}
-                    view={view}
-                    range={range}
-                    apps={apps.data}
-                    volumes={volumes.data}
-                    stale={{ servers: servers.stale || summed.stale, apps: apps.stale, volumes: volumes.stale }}
-                    states={states}
-                    unreachable={unreachable}
-                    wholeCompute={one?.compute}
-                />
-            )}
+            {notice}
+            <span role="status" className="sr-only">
+                {board.loading && `Loading ${METRIC_RANGES[picked].label}`}
+            </span>
+            <ServerSections
+                read={servers}
+                servers={ordered}
+                rows={rows}
+                board={board}
+                summed={summed}
+                view={view}
+                states={states}
+                severalComputes={severalComputes}
+            />
+            <AppsSection
+                read={apps}
+                severalComputes={severalComputes}
+                unreachable={unreachable}
+                across={one?.across}
+                open={view.open.apps}
+                onToggle={view.toggles.apps}
+            />
+            <VolumesSection
+                read={volumes}
+                severalComputes={severalComputes}
+                across={one?.across}
+                open={view.open.volumes}
+                onToggle={view.toggles.volumes}
+            />
+        </>
+    );
+}
+
+/** The board and the Servers table; both show the same read, so its failure stands once for both. */
+function ServerSections({
+    read,
+    servers,
+    rows,
+    board,
+    summed,
+    view,
+    states,
+    severalComputes,
+}: {
+    read: Pick<SectionRead<ServerUsage>, "stale" | "failed" | "retry">;
+    servers?: ServerUsage[];
+    rows?: ServerRow[];
+    board: ReturnType<typeof useBoardLines>;
+    summed: ReturnType<typeof useServerMetricSeries>;
+    view: MonitoringView;
+    states: { shown: boolean; loaded: boolean };
+    severalComputes: boolean;
+}) {
+    if (read.failed) return <ReadFailed read={read} thing="Server usage" />;
+    return (
+        <>
+            <UsageBoard {...board} view={view} servers={servers} summed={summed} />
+            <ServersSection
+                rows={rows}
+                lines={board.lines}
+                view={view}
+                range={board.range}
+                stale={read.stale || summed.stale}
+                severalComputes={severalComputes}
+                states={states}
+            />
         </>
     );
 }
 
 /** No Server reports usage: the pickers stay only while some Compute can't be reached, to look at another. */
-function NothingToMonitor({ unreachable, actions }: { unreachable?: string; actions: ReactNode }) {
+function NothingToMonitor({
+    unreachable,
+    actions,
+    notice,
+}: {
+    unreachable?: string;
+    actions: ReactNode;
+    notice: ReactNode;
+}) {
     return (
         <>
             <MonitoringHead sub={unreachable ?? "No Servers yet"} actions={unreachable && actions} />
+            {notice}
             <MonitoringEmpty unreachable={unreachable} />
         </>
     );
+}
+
+/**
+ * What the chart says instead of drawing: the summed series, whose time ends the axis, couldn't be read, or none of
+ * its lines could. Trying again reads every history on screen.
+ */
+function useHistoryFailure(summed: ReturnType<typeof useServerMetricSeries>, drawn: ServerLine[] | undefined) {
+    const queryClient = useQueryClient();
+    const noLine = drawn !== undefined && drawn.length > 0 && drawn.every(({ points }) => points === null);
+    if (!summed.failed && !noLine) return undefined;
+    return {
+        presentation: summed.failed
+            ? presentFailure(summed.failed.error, { thing: "Usage history" })
+            : plainFailure("Usage history couldn't load."),
+        onRetry: () =>
+            queryClient.refetchQueries({ queryKey: keys.prefix(monitoringContracts.getServerSeries), type: "active" }),
+    };
 }
 
 /**
@@ -379,6 +482,7 @@ function NothingToMonitor({ unreachable, actions }: { unreachable?: string; acti
 function UsageBoard({
     view,
     range,
+    loading,
     servers,
     lines,
     drawn,
@@ -386,6 +490,8 @@ function UsageBoard({
 }: {
     view: MonitoringView;
     range: MetricRange;
+    /** Another range is on its way, and the board still shows this one. */
+    loading: boolean;
     servers?: ServerUsage[];
     lines: ServerLine[];
     drawn?: ServerLine[];
@@ -394,6 +500,7 @@ function UsageBoard({
     const { stat, setStat, picked, setPicked, open, toggles } = view;
     const thresholds = useUsageThresholds();
     const tiles = statTiles(servers ?? [], summed.series?.points.at(-1));
+    const failure = useHistoryFailure(summed, stat === "network" ? undefined : drawn);
     const chooser = stat !== "network" && servers !== undefined && servers.length > LINES_SHOWN;
     return (
         <TabsPrimitive.Root value={stat} onValueChange={(value) => setStat(value as UsageStat)} asChild>
@@ -418,6 +525,8 @@ function UsageBoard({
                             summed={summed.series?.points}
                             markers={summed.series?.markers}
                             threshold={stat === "network" ? undefined : thresholds[stat]}
+                            loading={loading}
+                            failure={failure}
                             picker={chooser && <LinesPicker servers={servers} picked={picked} onPick={setPicked} />}
                         />
                     )}
@@ -427,50 +536,49 @@ function UsageBoard({
     );
 }
 
-/**
- * The Servers, Apps and Volumes in view, each table with the Compute column only when they span several. With one
- * Server chosen, `wholeCompute` names its Compute: an App's Replicas and Volumes are the Compute's, not one Server's.
- */
-function MonitoringSections({
+type SectionRead<T> = Pick<ReturnType<typeof useMonitoringRefresh>, "stale" | "failed" | "retry"> & { data?: T[] };
+
+/** Why a read has nothing to show, and what tries it again. */
+function ReadFailed({ read, thing }: { read: Pick<SectionRead<unknown>, "failed" | "retry">; thing: string }) {
+    return <ErrorBlock presentation={presentFailure(read.failed?.error, { thing })} onRetry={read.retry} />;
+}
+
+/** Every Server in view, with its state for an admin; the same Servers the board above ranks. */
+function ServersSection({
     rows,
     lines,
     view,
     range,
-    apps,
-    volumes,
     stale,
+    severalComputes,
     states,
-    unreachable,
-    wholeCompute,
 }: {
-    rows: ServerRow[];
+    rows?: ServerRow[];
     lines: ServerLine[];
     view: MonitoringView;
     range: MetricRange;
-    apps: AppMonitoringUsageModel[];
-    volumes: VolumeUsage[];
-    stale: { servers: boolean; apps: boolean; volumes: boolean };
+    stale: boolean;
+    severalComputes: boolean;
     states: { shown: boolean; loaded: boolean };
-    unreachable?: string;
-    wholeCompute?: string;
 }) {
     const { stat, open, toggles } = view;
-    const across = wholeCompute && `every Server of ${wholeCompute}`;
-    const severalComputes = new Set(rows.map(({ computeId }) => computeId)).size > 1;
-    const count = serverRowsFold(rows.length) ? `${rows.length} · ${busiestWords(stat)}` : `${rows.length}`;
     return (
-        <>
-            <section className="section" aria-labelledby="monitoring-servers">
-                <div className="section-head">
-                    <h2 id="monitoring-servers">Servers</h2>
-                    <span className="count">{count}</span>
-                    <div className="actions">
-                        <RefreshNote stale={stale.servers} />
-                        <Link href="/compute" className="btn btn-ghost btn-sm focus-visible:focus-ring">
-                            Manage Compute
-                        </Link>
-                    </div>
+        <section className="section" aria-labelledby="monitoring-servers">
+            <div className="section-head">
+                <h2 id="monitoring-servers">Servers</h2>
+                {rows && (
+                    <span className="count">
+                        {serverRowsFold(rows.length) ? `${rows.length} · ${busiestWords(stat)}` : rows.length}
+                    </span>
+                )}
+                <div className="actions">
+                    <RefreshNote stale={stale} />
+                    <Link href="/compute" className="btn btn-ghost btn-sm focus-visible:focus-ring">
+                        Manage Compute
+                    </Link>
                 </div>
+            </div>
+            {rows ? (
                 <ServersTable
                     rows={rows}
                     lines={lines}
@@ -482,25 +590,10 @@ function MonitoringSections({
                     open={open.servers}
                     onToggle={toggles.servers}
                 />
-            </section>
-            <AppsSection
-                apps={busiestApps(apps)}
-                stale={stale.apps}
-                severalComputes={severalComputes}
-                unreachable={unreachable}
-                across={across}
-                open={open.apps}
-                onToggle={toggles.apps}
-            />
-            <VolumesSection
-                volumes={ownVolumes(volumes)}
-                stale={stale.volumes}
-                severalComputes={severalComputes}
-                across={across}
-                open={open.volumes}
-                onToggle={toggles.volumes}
-            />
-        </>
+            ) : (
+                <SkeletonRows label="Loading Servers" />
+            )}
+        </section>
     );
 }
 
@@ -512,31 +605,40 @@ function SectionCount({ count, across }: { count?: string; across?: string }) {
     return words ? <span className="count">{words}</span> : null;
 }
 
+/** The Apps of the Compute in view, which with one Server chosen are the Compute's, as an App's Replicas span it. */
 function AppsSection({
-    apps,
-    stale,
+    read,
     severalComputes,
     unreachable,
     across,
     open,
     onToggle,
 }: {
-    apps: AppMonitoringUsageModel[];
-    stale: boolean;
+    read: SectionRead<AppMonitoringUsageModel>;
     severalComputes: boolean;
     unreachable?: string;
     across?: string;
 } & SectionFold) {
+    const apps = read.data && busiestApps(read.data);
     return (
         <section className="section" aria-labelledby="monitoring-apps">
             <div className="section-head">
                 <h2 id="monitoring-apps">Apps</h2>
-                <SectionCount count={apps.length > 0 ? `${apps.length} · busiest first` : undefined} across={across} />
+                {apps && (
+                    <SectionCount
+                        count={apps.length > 0 ? `${apps.length} · busiest first` : undefined}
+                        across={across}
+                    />
+                )}
                 <div className="actions">
-                    <RefreshNote stale={stale} />
+                    <RefreshNote stale={read.stale} />
                 </div>
             </div>
-            {apps.length === 0 ? (
+            {read.failed ? (
+                <ReadFailed read={read} thing="App usage" />
+            ) : !apps ? (
+                <SkeletonRows label="Loading Apps" />
+            ) : apps.length === 0 ? (
                 <div className="table-wrap">
                     <div className="empty">
                         <h3>{unreachable ?? "No Apps yet"}</h3>
@@ -550,29 +652,33 @@ function AppsSection({
     );
 }
 
+/** The Volumes of the Compute in view. */
 function VolumesSection({
-    volumes,
-    stale,
+    read,
     severalComputes,
     across,
     open,
     onToggle,
 }: {
-    volumes: VolumeUsage[];
-    stale: boolean;
+    read: SectionRead<VolumeUsage>;
     severalComputes: boolean;
     across?: string;
 } & SectionFold) {
+    const volumes = read.data && ownVolumes(read.data);
     return (
         <section className="section" aria-labelledby="monitoring-volumes">
             <div className="section-head">
                 <h2 id="monitoring-volumes">Volumes</h2>
-                <SectionCount count={volumesCount(volumes)} across={across} />
+                {volumes && <SectionCount count={volumesCount(volumes)} across={across} />}
                 <div className="actions">
-                    <RefreshNote stale={stale} />
+                    <RefreshNote stale={read.stale} />
                 </div>
             </div>
-            {volumes.length === 0 ? (
+            {read.failed ? (
+                <ReadFailed read={read} thing="Volume usage" />
+            ) : !volumes ? (
+                <SkeletonRows label="Loading Volumes" />
+            ) : volumes.length === 0 ? (
                 <div className="table-wrap">
                     <div className="empty">
                         <h3>No Volumes yet</h3>

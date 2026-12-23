@@ -12,7 +12,8 @@ import { appContracts as api } from "@/shared/contracts/app";
 import { CatchUtils } from "@/shared/utils/catch.utils";
 import { PAGE_SCROLL_ID } from "./components/custom/page-viewport";
 import { createDashboardClients, type DashboardClients } from "./lib/api/dashboard-clients";
-import { type PageRead, read, readPages, readQuery, startPageData } from "./lib/api/page-data";
+import { type PageRead, read, readIfAllowed, readPages, readQuery, readThen, startPageData } from "./lib/api/page-data";
+import { SignInForm } from "./lib/api/sign-in-form";
 import { LOAD_MORE_STEP } from "./lib/utils/list-limit.utils";
 import { docsMarkdownQuery } from "./pages/docs/docs-pages";
 import PageError from "./pages/error";
@@ -192,7 +193,15 @@ const environmentRoute = createRoute({
     ...notFoundHere,
 });
 const environment = () => environmentRoute;
+/** An App's panel on the canvas; its code comes with the canvas's. */
+const appReads: PageReads<{ appId: string }> = ({ params: { appId } }) => [
+    read(api.getApp, { params: { appId } }),
+    read(api.getAppSettings, { params: { appId } }),
+];
 const stackPage = () => import("./pages/project/stack/$stackId/page");
+const stackReads: PageReads<{ stackId: string }> = ({ params: { stackId } }) => [
+    read(api.getStackPage, { params: { stackId } }),
+];
 
 const routeTree = rootRoute.addChildren([
     pageRoute(
@@ -216,7 +225,7 @@ const routeTree = rootRoute.addChildren([
         root,
         "backups",
         () => import("./pages/backups/page"),
-        () => [read(api.listBackups)],
+        () => [readIfAllowed("accessBackups", read(api.listBackups))],
     ),
     pageRoute(
         root,
@@ -251,7 +260,9 @@ const routeTree = rootRoute.addChildren([
         root,
         "deployments/$deploymentId",
         () => import("./pages/deployments/$deploymentId/page"),
-        ({ params }) => [read(api.getDeployment, { params })],
+        ({ params }) => [
+            readThen(api.getDeployment, { params }, ({ app }) => read(api.getApp, { params: { appId: app.id } })),
+        ],
         { fullPanel: true },
     ),
     pageRoute(root, "dev/gallery", () => import("./pages/dev/gallery/page")),
@@ -396,9 +407,27 @@ const routeTree = rootRoute.addChildren([
         ),
         pageRoute(settings, "cli", () => import("./pages/settings/cli/page")),
         pageRoute(settings, "general", () => import("./pages/settings/general/page")),
-        pageRoute(settings, "integrations", () => import("./pages/settings/integrations/page")),
-        pageRoute(settings, "notifications", () => import("./pages/settings/notifications/page")),
-        pageRoute(settings, "team", () => import("./pages/settings/team/page")),
+        pageRoute(
+            settings,
+            "integrations",
+            () => import("./pages/settings/integrations/page"),
+            () =>
+                [read(api.getIntegrations), read(api.getCloudflare), read(api.getZeeliVault)].map((each) =>
+                    readIfAllowed("manageIntegrations", each),
+                ),
+        ),
+        pageRoute(
+            settings,
+            "notifications",
+            () => import("./pages/settings/notifications/page"),
+            () => [readIfAllowed("manageOrganization", read(api.getNotifications))],
+        ),
+        pageRoute(
+            settings,
+            "team",
+            () => import("./pages/settings/team/page"),
+            () => [readIfAllowed("manageTeam", read(api.getTeam))],
+        ),
     ]),
     pageRoute(root, "unauthorized", () => import("./pages/unauthorized/page")),
     pageRoute(
@@ -416,11 +445,11 @@ const routeTree = rootRoute.addChildren([
         ...notFoundHere,
     }),
     environmentRoute.addChildren([
-        createRoute({ getParentRoute: environment, path: "$appId" }),
-        createRoute({ getParentRoute: environment, path: "$appId/$tab" }),
+        createRoute({ getParentRoute: environment, path: "$appId", ...loads(appReads) }),
+        createRoute({ getParentRoute: environment, path: "$appId/$tab", ...loads(appReads) }),
     ]),
-    pageRoute(root, "$projectId/$environmentId/stacks/$stackId", stackPage),
-    pageRoute(root, "$projectId/$environmentId/stacks/$stackId/$tab", stackPage),
+    pageRoute(root, "$projectId/$environmentId/stacks/$stackId", stackPage, stackReads),
+    pageRoute(root, "$projectId/$environmentId/stacks/$stackId/$tab", stackPage, stackReads),
 ]);
 
 export const router = createRouter({
@@ -446,10 +475,11 @@ const whenIdle = (work: () => void) =>
 /**
  * Once the first page shows, the sidebar's other pages and a Project's canvas load their code, one at a time while
  * the browser is idle. A switch to one then waits only for its first reads, at most `page-data.ts`'s wait, rather than
- * for its code's chunks over a slow connection, while the page left behind stays on screen.
+ * for its code's chunks over a slow connection, while the page left behind stays on screen. The sign-in prompt's form
+ * comes last, ready for a session that ends.
  */
 function warmFramePages() {
-    const pending = [...framePageCode, canvasCode];
+    const pending = [...framePageCode, canvasCode, () => SignInForm.preload?.()];
     const next = () => {
         const code = pending.shift();
         if (!code) return;

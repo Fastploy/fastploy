@@ -11,6 +11,7 @@ import {
     useState,
 } from "react";
 import { PHONE_QUERY, useIsCanvasRoute } from "@/web/lib/hooks/use-project-route";
+import { useResizeHandle } from "@/web/lib/hooks/use-resize-handle";
 import { foldsSidebar, overlayOpen, togglesSidebar } from "@/web/lib/palette/use-palette-shortcuts";
 import {
     rememberPref,
@@ -125,85 +126,32 @@ function useRail(prefs: SidebarPrefs, isCanvas: boolean) {
     return [rail, setRail] as const;
 }
 
-/** The seam's drag, arrow keys and double-click. While dragging, the width goes straight to the CSS variable. */
-function useResize(
-    initial: number,
+/** The sidebar's width, moved at the seam and remembered in this browser; dragged past 140px it folds to the rail. */
+function useSidebarWidth(
+    remembered: number,
     frame: RefObject<HTMLDivElement | null>,
     rail: boolean,
     setRail: (rail: boolean) => void,
 ) {
-    const [width, setWidth] = useState(() => clamp(initial || DEFAULT_WIDTH));
-    const [resizing, setResizing] = useState(false);
-    const dragWidth = useRef(width);
-
-    const commit = (next: number) => {
-        const value = clamp(next);
-        dragWidth.current = value;
-        setWidth(value);
-        rememberPref(SIDEBAR_WIDTH_COOKIE, String(value));
-    };
-
-    // The drag wrote the width straight to the frame; put back the one React holds.
-    const restore = () => {
-        dragWidth.current = width;
-        frame.current?.style.setProperty("--sidebar", `${width}px`);
-    };
-
-    const handleProps = {
-        onPointerDown(event: React.PointerEvent<HTMLHRElement>) {
-            if (event.button !== 0) return;
-            event.preventDefault();
-            event.currentTarget.setPointerCapture(event.pointerId);
-            dragWidth.current = width;
-            setResizing(true);
+    const [width, setWidth] = useState(() => clamp(remembered || DEFAULT_WIDTH));
+    const handle = useResizeHandle({
+        width,
+        min: MIN_WIDTH,
+        max: MAX_WIDTH,
+        initial: DEFAULT_WIDTH,
+        growsToward: "right",
+        widthAt: (x) => x - (frame.current?.getBoundingClientRect().left ?? 0),
+        draw: (next) => frame.current?.style.setProperty("--sidebar", `${next}px`),
+        commit: (next) => {
+            setWidth(next);
+            rememberPref(SIDEBAR_WIDTH_COOKIE, String(next));
         },
-        onPointerMove(event: React.PointerEvent<HTMLHRElement>) {
-            if (!resizing || !frame.current) return;
-            const x = event.clientX - frame.current.getBoundingClientRect().left;
-            if (x < FOLD_AT) return rail || setRail(true);
-            if (rail) setRail(false);
-            dragWidth.current = clamp(x);
-            frame.current.style.setProperty("--sidebar", `${dragWidth.current}px`);
-        },
-        onPointerUp() {
-            if (!resizing) return;
-            setResizing(false);
-            // A drag that ends folded keeps the width the sidebar had, for when it opens again.
-            if (rail) restore();
-            else commit(dragWidth.current);
-        },
-        onPointerCancel() {
-            if (!resizing) return;
-            setResizing(false);
-            restore();
-        },
-        onDoubleClick() {
-            setRail(false);
-            commit(DEFAULT_WIDTH);
-        },
-        onKeyDown(event: React.KeyboardEvent<HTMLHRElement>) {
-            const step = event.shiftKey ? 48 : 16;
-            if (event.key === "ArrowLeft") {
-                if (!rail && width <= MIN_WIDTH) setRail(true);
-                else commit(width - step);
-            } else if (event.key === "ArrowRight") {
-                if (rail) setRail(false);
-                else commit(width + step);
-            } else if (event.key === "Home") {
-                setRail(false);
-                commit(MIN_WIDTH);
-            } else if (event.key === "End") {
-                setRail(false);
-                commit(MAX_WIDTH);
-            } else if (event.key === "Enter") setRail(!rail);
-            else return;
-            event.preventDefault();
-        },
-    };
-    return { width, resizing, handleProps };
+        fold: { folded: rail, below: FOLD_AT, setFolded: setRail },
+    });
+    return { width, ...handle };
 }
 
-type HandleProps = ReturnType<typeof useResize>["handleProps"];
+type HandleProps = ReturnType<typeof useSidebarWidth>["handleProps"];
 
 /** ⌘B, or [ outside a field, folds the sidebar to the rail and back. */
 function useToggleKeys(toggle: () => void) {
@@ -229,7 +177,7 @@ function useFrameState(
     const phone = useMedia(PHONE_QUERY);
     const [drawerOpen, setDrawerOpen] = useDrawer(pathname);
     const [rail, setRail] = useRail(prefs, isCanvas);
-    const resize = useResize(prefs.width, frame, rail, setRail);
+    const resize = useSidebarWidth(prefs.width, frame, rail, setRail);
     const shownAsRail = rail && !phone;
 
     const toggleSidebar = useCallback(() => {

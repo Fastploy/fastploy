@@ -79,6 +79,8 @@ describe("AppProviders", () => {
         await act(async () => client.invalidateQueries());
         await waitFor(() => expect(screen.getByRole("dialog", { name: "Sign in again" })).toBeTruthy());
         const invalidate = vi.spyOn(client, "invalidateQueries");
+        // The form loads apart; until it is there its place holds the same fields and a button that waits.
+        await waitFor(() => expect(screen.queryByRole("status", { name: "Loading the sign-in form" })).toBeNull());
         fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
         await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
         expect(invalidate).toHaveBeenCalledWith();

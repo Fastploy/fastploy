@@ -112,7 +112,9 @@ export default function OverviewDashboard({ data }: { data: OverviewData }) {
                 )}
             </div>
             {/* Without the list, an empty Needs attention would claim nothing is wrong. */}
-            {alertList.error && !alertList.data && <ErrorBlock presentation={presentFailure(alertList.error)} />}
+            {alertList.error && !alertList.data && (
+                <ErrorBlock presentation={presentFailure(alertList.error)} onRetry={alertList.refetch} />
+            )}
             {attention.length > 0 && (
                 <AttentionSection items={attention} onRead={(ids) => reads.mark(ids, true, true)} />
             )}

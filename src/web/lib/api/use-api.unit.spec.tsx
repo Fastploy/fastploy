@@ -8,6 +8,7 @@ import { defineContract } from "@/shared/api/contract";
 import { keys } from "@/shared/api/keys";
 import { encodeCursor, page, pageQuery } from "@/shared/api/paging";
 import { ApiProblem } from "@/shared/api/problem";
+import { ChangeGroupContext, useChangeGroup } from "./change-group";
 import { useApiInfiniteQuery, useApiMutation, useApiQuery } from "./use-api";
 
 const getApp = defineContract({
@@ -97,6 +98,65 @@ describe("useApiMutation", () => {
             { queryKey: ["app", "apps", "app-web"] },
         ]);
         await waitFor(() => expect(screen.getByTestId("live-polite").textContent).toBe("Renamed to Shop"));
+    });
+
+    it("waits only for the reads it names, and reads the rest in the background", async () => {
+        api.answer(getApp, { id: "app-web", name: "Web", createdAt: new Date() });
+        let deploymentsRead = 0;
+        api.answer(deployments, () => {
+            deploymentsRead += 1;
+            // Its second read never ends, as a slow one would not in time.
+            return deploymentsRead === 1 ? { items: [], nextCursor: null } : new Promise<never>(() => undefined);
+        });
+        api.answer(rename, ({ body }) => body);
+        const { result } = renderHook(
+            () => ({
+                app: useApiQuery(getApp, web),
+                deployments: useApiQuery(deployments, { ...web, query: {} }),
+                rename: useApiMutation(rename, { waitsFor: (queryKey) => queryKey.length === 4 }),
+            }),
+            { wrapper: api.wrapper },
+        );
+        await waitFor(() => expect(result.current.deployments.isSuccess && result.current.app.isSuccess).toBe(true));
+        api.answer(getApp, { id: "app-web", name: "Shop", createdAt: new Date() });
+        await act(async () => {
+            await result.current.rename.mutateAsync({ ...web, body: { name: "Shop" } });
+        });
+        expect(api.queryClient.getQueryData(keys.of(getApp, web))).toMatchObject({ name: "Shop" });
+        expect(deploymentsRead).toBe(2);
+        expect(api.queryClient.isFetching()).toBe(1);
+    });
+
+    it("leaves its reads to the group it runs in, which reads each once, even after a change that failed", async () => {
+        const group = renderHook(() => useChangeGroup()).result.current;
+        let reads = 0;
+        api.answer(getApp, () => {
+            reads += 1;
+            return { id: "app-web", name: "Web", createdAt: new Date() };
+        });
+        api.answer(rename, ({ body }) => body);
+        const { result } = renderHook(() => ({ app: useApiQuery(getApp, web), rename: useApiMutation(rename) }), {
+            wrapper: ({ children }) => (
+                <api.wrapper>
+                    <ChangeGroupContext.Provider value={group}>{children}</ChangeGroupContext.Provider>
+                </api.wrapper>
+            ),
+        });
+        await waitFor(() => expect(result.current.app.isSuccess).toBe(true));
+        const change = (name: string) => result.current.rename.mutateAsync({ ...web, body: { name } });
+        await act(async () => {
+            const saved = group.run(async () => {
+                await change("Shop");
+                await change("Store");
+                expect(reads).toBe(1);
+                throw new Error("The last card failed.");
+            });
+            await expect(saved).rejects.toThrow("The last card failed.");
+        });
+        expect(reads).toBe(2);
+        // Outside a running group, a change reads on its own.
+        await act(async () => void (await change("Web")));
+        expect(reads).toBe(3);
     });
 
     it("shows a failed change's problem, or leaves it to the caller", async () => {

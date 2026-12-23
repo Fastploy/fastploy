@@ -34,15 +34,54 @@ export default function BackupsPage() {
 function Backups({ permissions }: { permissions?: Permissions }) {
     const list = useApiQuery(backupsContracts.listBackups);
     if (list.data) return <BackupsContent data={list.data} permissions={permissions} />;
+    if (!list.isLoadingError) return <BackupsSkeleton />;
     return (
         <>
-            <BackupsHead title="Backups" description={"\u00a0"} />
-            {list.error ? (
-                <ErrorBlock presentation={presentFailure(list.error)} />
-            ) : (
-                <Skeleton className="h-40 w-full" />
-            )}
+            <BackupsHead title="Backups" />
+            <ErrorBlock presentation={presentFailure(list.error)} onRetry={list.refetch} />
         </>
+    );
+}
+
+const SKELETON_ROWS = ["first", "second", "third"];
+
+/** The page's shape while it loads: the headline and its line, the tabs, then one Project's schedules, row for row. */
+function BackupsSkeleton() {
+    return (
+        <div role="status" aria-label="Loading Backups">
+            <div className="page-head" aria-hidden="true">
+                <div className="min-w-0">
+                    <Skeleton className="h-7 w-72 max-w-full" />
+                    <Skeleton className="mt-2 h-4 w-52 max-w-full" />
+                </div>
+                <Skeleton className="h-8 w-32" />
+            </div>
+            <Skeleton className="h-8 w-48" />
+            <div className="mt-4" aria-hidden="true">
+                <div className="bk-group-label">
+                    <Skeleton className="h-3 w-24" />
+                </div>
+                <div className="bk-list">
+                    {SKELETON_ROWS.map((row) => (
+                        <div key={row} className="bk-item">
+                            <div className="bk-sched">
+                                <div className="bk-toggle">
+                                    <div className="bk-mark">
+                                        <Skeleton className="size-4" />
+                                    </div>
+                                    <div className="bk-what">
+                                        <Skeleton className="h-3.5 w-40 max-w-full" />
+                                        <Skeleton className="mt-1 h-3 w-64 max-w-full" />
+                                    </div>
+                                    <Skeleton className="bk-ticks w-28" />
+                                    <Skeleton className="bk-last h-3 w-10" />
+                                </div>
+                            </div>
+                        </div>
+                    ))}
+                </div>
+            </div>
+        </div>
     );
 }
 

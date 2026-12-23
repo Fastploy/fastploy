@@ -117,4 +117,25 @@ describe("Projects page", () => {
         fireEvent.keyDown(dialog, { key: "Escape" });
         await waitFor(() => expect(routing.path()).toBe("/projects?tab=x"));
     });
+
+    it("keeps the Projects listed when a later read fails", async () => {
+        const api = createTestApi();
+        api.answer(appContracts.getMe, testMe());
+        api.answer(appContracts.listProjects, { projects: [project("p1", "Shop")], computes: [] });
+        const routing = createTestRouter("/projects");
+        render(
+            <routing.wrapper>
+                <api.wrapper>
+                    <TooltipProvider>
+                        <ProjectsPage />
+                    </TooltipProvider>
+                </api.wrapper>
+            </routing.wrapper>,
+        );
+        expect(await screen.findByRole("link", { name: "Open Shop" })).toBeTruthy();
+        api.answer(appContracts.listProjects, new ApiProblem(401, {}));
+        await act(async () => api.queryClient.invalidateQueries());
+        expect(screen.getByRole("link", { name: "Open Shop" })).toBeTruthy();
+        expect(screen.queryByRole("alert")).toBeNull();
+    });
 });

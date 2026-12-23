@@ -147,6 +147,27 @@ describe("the Compute page", () => {
         expect(screen.getByText("fsn-3 disk 86%", { selector: ".sub span" })).toBeTruthy();
     });
 
+    it("puts the Servers that need a look first once the list folds, the lost ones on top", async () => {
+        renderPage({
+            pages: [
+                computePage("fsn", "Falkenstein", [
+                    server("fsn-1"),
+                    server("fsn-2"),
+                    server("fsn-3", {}, 86),
+                    server("fsn-4", { connected: false }),
+                    server("fsn-5", { memoryOk: false }),
+                    server("fsn-6", { connected: false, lost: true }),
+                ]),
+            ],
+        });
+        const section = await screen.findByRole("region", { name: "Falkenstein" });
+        await within(section).findByText("fsn-6");
+        const names = within(section)
+            .getAllByText(/^fsn-\d$/)
+            .map((name) => name.textContent?.split(",")[0]);
+        expect(names).toEqual(["fsn-6", "fsn-4", "fsn-3", "fsn-5"]);
+    });
+
     it("keeps setup actions for a Compute that never connected", async () => {
         renderPage({
             computes: [summary("new", "Office rack", { status: "CONNECTING", serverCount: 0, appCount: 0 })],

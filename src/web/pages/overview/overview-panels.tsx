@@ -27,6 +27,7 @@ import {
     type OverviewAppUsage,
     type OverviewCompute,
     type OverviewDeployment,
+    sourceBesideTitle,
 } from "./overview.utils";
 
 /** A section's head as the design draws it: its title, a count or fact, and a link to the whole list. */
@@ -118,6 +119,7 @@ function DeploymentGlyph({ status, reason }: { status: string; reason?: string }
 
 function DeploymentRow({ group, reason }: { group: DeploymentGroup; reason?: string }) {
     const [deployment, ...others] = group.deployments;
+    const source = sourceBesideTitle(deployment);
     return (
         <div className="dep">
             <DeploymentGlyph status={deployment.status} reason={reason} />
@@ -147,8 +149,8 @@ function DeploymentRow({ group, reason }: { group: DeploymentGroup; reason?: str
             <span className="msg" title={deployment.title ?? reason}>
                 {deployment.title ?? reason}
             </span>
-            <span className="sha" title={deployment.source ?? undefined}>
-                {deployment.source}
+            <span className="sha" title={source}>
+                {source}
             </span>
             <RelativeTime at={deployment.createdAt} short className="when" />
         </div>

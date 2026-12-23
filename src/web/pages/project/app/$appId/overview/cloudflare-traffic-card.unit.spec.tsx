@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 const mocks = vi.hoisted(() => ({
     card: vi.fn((props: { title: string; headline?: string; detail?: string; points?: unknown[] }) => (
@@ -117,12 +117,21 @@ describe("CloudflareTrafficCard", () => {
 
         const refused = show({ state: "error", message: "Cloudflare's analytics could not be read. HTTP 403" });
         expect(await screen.findByText("Cloudflare's analytics could not be read. HTTP 403")).toBeTruthy();
+
+        // The answer it had stays when a later read fails; without one, it says so and asks again on request.
+        await act(async () => {
+            api.answer(appContracts.getAppCloudflareTraffic, new ApiProblem(500, { title: "Internal error" }));
+            await api.queryClient.invalidateQueries();
+        });
+        expect(screen.getByText("Cloudflare's analytics could not be read. HTTP 403")).toBeTruthy();
         refused.unmount();
 
+        api.queryClient.clear();
         show(new ApiProblem(500, { title: "Internal error" }));
-        expect(
-            await screen.findByText("Fastploy could not ask Cloudflare just now. Reload to try again."),
-        ).toBeTruthy();
+        expect(await screen.findByText("Fastploy couldn't ask Cloudflare just now.")).toBeTruthy();
+        api.answer(appContracts.getAppCloudflareTraffic, { state: "error", message: "Cloudflare refused." });
+        fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+        expect(await screen.findByText("Cloudflare refused.")).toBeTruthy();
     });
 
     it("asks a member who cannot reconnect Cloudflare to ask an admin", async () => {

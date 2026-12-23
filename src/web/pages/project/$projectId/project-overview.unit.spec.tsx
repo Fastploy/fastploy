@@ -21,6 +21,7 @@ type GraphProps = {
     children?: ReactNode;
     dock?: ReactNode;
     onSelectApp: (appId?: string) => void;
+    onAimAtApp: (appId: string) => void;
     onAppContextMenu: (appId: string, position: { x: number; y: number }) => void;
 };
 
@@ -51,11 +52,11 @@ vi.mock("./use-bulk-app-actions", async () => {
     };
 });
 vi.mock("./project-network-graph", () => ({
-    default: function Graph({ rightInset, children, dock, onSelectApp, onAppContextMenu }: GraphProps) {
+    default: function Graph({ rightInset, children, dock, onSelectApp, onAimAtApp, onAppContextMenu }: GraphProps) {
         return (
             <div>
                 <span>inset {rightInset}</span>
-                <button type="button" onClick={() => onSelectApp("api")}>
+                <button type="button" onFocus={() => onAimAtApp("api")} onClick={() => onSelectApp("api")}>
                     select api
                 </button>
                 <button type="button" onClick={() => onAppContextMenu("api", { x: 4, y: 8 })}>
@@ -250,6 +251,13 @@ describe("ProjectOverview", () => {
         actions.remove();
     });
 
+    it("starts an App's reads while someone aims at it", () => {
+        renderOverview();
+        const preload = vi.spyOn(routing.router, "preloadRoute").mockResolvedValue(undefined);
+        fireEvent.focus(screen.getByRole("button", { name: "select api" }));
+        expect(preload).toHaveBeenCalledExactlyOnceWith({ to: "/project/env/api", href: "/project/env/api" });
+    });
+
     it("shows the open App's settings beside the canvas and closes them with the button or Escape", async () => {
         mocks.search = new URLSearchParams();
         renderOverview({ selectedAppId: "api" });
@@ -267,6 +275,32 @@ describe("ProjectOverview", () => {
         expect(screen.getByText("inset 624")).toBeTruthy();
         expect(document.cookie).toContain("fp-panel-width=616");
         fireEvent.keyDown(edge, { key: "ArrowRight" });
+        expect(edge.getAttribute("aria-valuenow")).toBe("600");
+        // A drag moves the panel alone until it ends, so the canvas lays itself out once.
+        edge.setPointerCapture = vi.fn();
+        const canvas = screen.getByRole("region", { name: "Project canvas and App settings" });
+        canvas.getBoundingClientRect = () => ({ right: 1000 }) as DOMRect;
+        const drawn = () => canvas.style.getPropertyValue("--sp-w");
+        fireEvent.pointerDown(edge, { pointerId: 1, button: 0 });
+        fireEvent.pointerMove(edge, { clientX: 292 });
+        expect(drawn()).toBe("700px");
+        expect(screen.getByText("inset 608")).toBeTruthy();
+        fireEvent.pointerCancel(edge);
+        expect(drawn()).toBe("600px");
+        fireEvent.pointerMove(edge, { clientX: 200 });
+        expect(drawn()).toBe("600px");
+        fireEvent.pointerDown(edge, { pointerId: 1, button: 0 });
+        fireEvent.pointerMove(edge, { clientX: 292 });
+        fireEvent.pointerUp(edge);
+        expect(screen.getByText("inset 708")).toBeTruthy();
+        expect(document.cookie).toContain("fp-panel-width=700");
+        // Home and End reach its bounds, and a double-click its first width.
+        fireEvent.keyDown(edge, { key: "Home" });
+        expect(edge.getAttribute("aria-valuenow")).toBe(edge.getAttribute("aria-valuemin"));
+        fireEvent.keyDown(edge, { key: "End" });
+        expect(edge.getAttribute("aria-valuenow")).toBe("920");
+        expect(edge.getAttribute("aria-valuemax")).toBe("920");
+        fireEvent.doubleClick(edge);
         expect(edge.getAttribute("aria-valuenow")).toBe("600");
         // biome-ignore lint/suspicious/noDocumentCookie: clears the width this test remembered.
         document.cookie = "fp-panel-width=; path=/; max-age=0";

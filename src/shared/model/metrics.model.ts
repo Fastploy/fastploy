@@ -104,9 +104,6 @@ export type AppAlertLevels = z.infer<typeof appAlertLevelsZodModel>;
 export const replicaCpuZodModel = z.object({ replicaId: z.string(), cpuCores: z.number() });
 export type ReplicaCpu = z.infer<typeof replicaCpuZodModel>;
 
-/** A chart's points, oldest first, and the events drawn over them. */
-export type MetricSeries<P> = { points: P[]; markers: MetricMarker[] };
-
 /**
  * Cloudflare's view of an App's proxied hostnames over a range: `none` when it has none in a connected zone,
  * `reconnect` when a connection's grant lacks Analytics Read, `error` with Cloudflare's answer. `from` is later than

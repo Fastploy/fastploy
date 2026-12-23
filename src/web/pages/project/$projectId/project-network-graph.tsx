@@ -9,7 +9,6 @@ import {
     Background,
     BackgroundVariant,
     type Edge,
-    type EdgeProps,
     Handle,
     MiniMap,
     type Node,
@@ -21,6 +20,7 @@ import {
 } from "@xyflow/react";
 import {
     memo,
+    type FocusEvent as ReactFocusEvent,
     type KeyboardEvent as ReactKeyboardEvent,
     type MouseEvent as ReactMouseEvent,
     type ReactNode,
@@ -48,6 +48,7 @@ import type { AppExtendedModel } from "@/shared/model/app-extended.model";
 import { type EnvironmentRef, stackPath } from "@/shared/utils/dashboard-paths.utils";
 import { TooltipProvider } from "@/web/components/ui/tooltip";
 import { cn } from "@/web/lib/utils/utils";
+import { AimedAppContext } from "./aimed-app";
 import { NodeHint } from "./node-hint";
 import { AppNode, type AppNodeData } from "./project-network-app-node";
 import {
@@ -67,12 +68,12 @@ import {
     routeNode,
     STACK_PADDING,
     stackFrame,
-    type TrafficEdgeData,
     type TrafficLink,
     trafficEdges,
     trafficPath,
 } from "./project-network-graph.utils";
 import { StackFrameActions } from "./stack-frame-actions";
+import { TrafficEdge } from "./traffic-edge";
 
 interface ProjectNetworkGraphProps {
     apps: AppExtendedModel[];
@@ -86,6 +87,8 @@ interface ProjectNetworkGraphProps {
     /** Screen pixels the App panel covers on the right, so focus and fit keep Apps visible beside it. */
     rightInset: number;
     onSelectApp: (appId?: string) => void;
+    /** Someone aims at an App, with the pointer or the keyboard, and may open it next. */
+    onAimAtApp: (appId: string) => void;
     /** Right-click on an App card, at the pointer's screen position. */
     onAppContextMenu?: (appId: string, position: { x: number; y: number }) => void;
     /** Opens the App panel on its Deployments, at one deploy when given. */
@@ -208,18 +211,6 @@ function listed(names: string[]) {
     return `${names.slice(0, 8).join(", ")}${names.length > 8 ? `, and ${names.length - 8} more` : ""}`;
 }
 
-/** A request path: a quiet line, short pulses that run along it toward the service being called, and its head. */
-function TrafficEdge({ data }: EdgeProps<Edge<TrafficEdgeData>>) {
-    if (!data?.route) return null;
-    return (
-        <>
-            <path d={data.route.d} className="fastploy-traffic-line" />
-            <path d={data.route.d} className="fastploy-traffic-pulse" />
-            <path d={data.route.head} className="fastploy-traffic-head" />
-        </>
-    );
-}
-
 const edgeTypes = { traffic: TrafficEdge };
 const STACK_GAP = 72;
 
@@ -280,6 +271,21 @@ function useMinimapNodeClass() {
     }, [failures]);
 }
 
+/** The whole canvas in its corner, to see where the Apps are and move the view. */
+function CanvasMap() {
+    return (
+        <MiniMap
+            className="hud hud-map"
+            position="bottom-left"
+            style={MINIMAP_SIZE}
+            nodeClassName={useMinimapNodeClass()}
+            nodeBorderRadius={10}
+            ariaLabel="Map of the canvas"
+            pannable
+        />
+    );
+}
+
 /** Room between columns for every line's own lane, as the design spaces them. */
 const COLUMN_GAP = 150;
 /** Room under each card for a failed deploy's line, so the next App's name never touches it. */
@@ -299,13 +305,14 @@ export default function ProjectNetworkGraph({
     selectedAppId,
     rightInset,
     onSelectApp,
+    onAimAtApp,
     onAppContextMenu,
     onOpenDeployment,
     dock,
     children,
 }: ProjectNetworkGraphProps) {
     const { flowRef, handlers, openOnEnter } = useCanvasHandlers(onSelectApp, onAppContextMenu);
-    const minimapNodeClass = useMinimapNodeClass();
+    const aim = useAim(onAimAtApp);
     const { frameRef, fitted, markFitted, autoFit, fit, fitAll } = useCanvasFit(flowRef, rightInset);
     const { canvasNodes, edges, onNodesChange, persistLayout, tidyLayout } = useCanvasGraph(
         { apps, stacks, connections, pendingChanges, projectId, environmentId, selectedAppId, onOpenDeployment },
@@ -313,50 +320,52 @@ export default function ProjectNetworkGraph({
     );
 
     return (
-        <div ref={frameRef} className="relative size-full min-h-0 overflow-hidden" onKeyDownCapture={openOnEnter}>
+        <div
+            ref={frameRef}
+            className="relative size-full min-h-0 overflow-hidden"
+            onKeyDownCapture={openOnEnter}
+            onFocusCapture={aim.onFocus}
+            onBlurCapture={aim.onBlur}
+        >
             <TooltipProvider delayDuration={300}>
-                <ReactFlow<Node, Edge>
-                    nodes={canvasNodes}
-                    edges={edges}
-                    onNodesChange={onNodesChange}
-                    nodeTypes={nodeTypes}
-                    edgeTypes={edgeTypes}
-                    fitView
-                    fitViewOptions={FIT_VIEW_OPTIONS}
-                    minZoom={0.25}
-                    maxZoom={1.75}
-                    nodesDraggable
-                    nodesConnectable={false}
-                    edgesFocusable={false}
-                    elementsSelectable
-                    selectionOnDrag={false}
-                    selectionMode={SelectionMode.Partial}
-                    panOnDrag
-                    panOnScroll
-                    zoomOnDoubleClick={false}
-                    multiSelectionKeyCode={MULTI_SELECTION_KEYS}
-                    className={cn("fastploy-canvas", !fitted && "fastploy-canvas-prefit")}
-                    proOptions={PRO_OPTIONS}
-                    onNodeDragStop={persistLayout}
-                    onMoveStart={autoFit.onMoveStart}
-                    {...handlers}
-                    deleteKeyCode={null}
-                >
-                    <CanvasFocus appId={selectedAppId} rightInset={rightInset} shown={fitted} />
-                    <FirstFit onFitted={markFitted} />
-                    <FitToCanvas fit={fit} autoFit={autoFit} appOpen={selectedAppId !== undefined} />
-                    <Background variant={BackgroundVariant.Dots} gap={20} size={2} color="var(--canvas-dot)" />
-                    <MiniMap
-                        className="hud hud-map"
-                        position="bottom-left"
-                        style={MINIMAP_SIZE}
-                        nodeClassName={minimapNodeClass}
-                        nodeBorderRadius={10}
-                        ariaLabel="Map of the canvas"
-                        pannable
-                    />
-                    <GraphControls fitCanvas={fitAll} onTidy={tidyLayout} onZoom={autoFit.hold} dock={dock} />
-                </ReactFlow>
+                <AimedAppContext.Provider value={aim.appId}>
+                    <ReactFlow<Node, Edge>
+                        nodes={canvasNodes}
+                        edges={edges}
+                        onNodesChange={onNodesChange}
+                        nodeTypes={nodeTypes}
+                        edgeTypes={edgeTypes}
+                        fitView
+                        fitViewOptions={FIT_VIEW_OPTIONS}
+                        minZoom={0.25}
+                        maxZoom={1.75}
+                        nodesDraggable
+                        nodesConnectable={false}
+                        edgesFocusable={false}
+                        elementsSelectable
+                        selectionOnDrag={false}
+                        selectionMode={SelectionMode.Partial}
+                        panOnDrag
+                        panOnScroll
+                        zoomOnDoubleClick={false}
+                        multiSelectionKeyCode={MULTI_SELECTION_KEYS}
+                        className={cn("fastploy-canvas", !fitted && "fastploy-canvas-prefit")}
+                        proOptions={PRO_OPTIONS}
+                        onNodeDragStop={persistLayout}
+                        onMoveStart={autoFit.onMoveStart}
+                        {...handlers}
+                        onNodeMouseEnter={aim.onNodeMouseEnter}
+                        onNodeMouseLeave={aim.onNodeMouseLeave}
+                        deleteKeyCode={null}
+                    >
+                        <CanvasFocus appId={selectedAppId} rightInset={rightInset} shown={fitted} />
+                        <FirstFit onFitted={markFitted} />
+                        <FitToCanvas fit={fit} autoFit={autoFit} appOpen={selectedAppId !== undefined} />
+                        <Background variant={BackgroundVariant.Dots} gap={20} size={2} color="var(--canvas-dot)" />
+                        <CanvasMap />
+                        <GraphControls fitCanvas={fitAll} onTidy={tidyLayout} onZoom={autoFit.hold} dock={dock} />
+                    </ReactFlow>
+                </AimedAppContext.Provider>
             </TooltipProvider>
             {children}
         </div>
@@ -436,6 +445,48 @@ function useCanvasGraph(
     return { ...view, onNodesChange, persistLayout, tidyLayout };
 }
 
+/** The App whose card holds the focus itself, not a control inside it. */
+function focusedAppId(target: EventTarget) {
+    const card = target instanceof HTMLElement && target.classList.contains("react-flow__node-appNode");
+    return card ? target.dataset.id : undefined;
+}
+
+/** How long the pointer rests on a card before it counts as aimed at, so crossing the canvas starts nothing. */
+const AIM_MS = 50;
+
+/** Which App someone is about to open: the card the pointer rests on, or the one the keyboard is on. */
+function useAim(onAimAtApp: ProjectNetworkGraphProps["onAimAtApp"]) {
+    const [appId, setAppId] = useState<string>();
+    const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+    useEffect(() => () => clearTimeout(timer.current), []);
+    const aimAt = useCallback(
+        (id: string) => {
+            setAppId(id);
+            onAimAtApp(id);
+        },
+        [onAimAtApp],
+    );
+    const release = useCallback(() => {
+        clearTimeout(timer.current);
+        setAppId(undefined);
+    }, []);
+    const onNodeMouseEnter = useCallback(
+        (_event: ReactMouseEvent, node: Node) => {
+            clearTimeout(timer.current);
+            if (node.type === "appNode") timer.current = setTimeout(() => aimAt(node.id), AIM_MS);
+        },
+        [aimAt],
+    );
+    const onFocus = useCallback(
+        (event: ReactFocusEvent) => {
+            const id = focusedAppId(event.target);
+            if (id) aimAt(id);
+        },
+        [aimAt],
+    );
+    return { appId, onNodeMouseEnter, onNodeMouseLeave: release, onFocus, onBlur: release };
+}
+
 /** React Flow's instance and event handlers, kept stable so a render of the canvas hands it nothing new. */
 function useCanvasHandlers(
     onSelectApp: ProjectNetworkGraphProps["onSelectApp"],
@@ -463,9 +514,7 @@ function useCanvasHandlers(
     // React Flow's Enter only selects a focused node; here it opens the App, as a click does. Arrows still move it.
     const openOnEnter = useCallback(
         (event: ReactKeyboardEvent) => {
-            const target = event.target as HTMLElement;
-            if (event.key !== "Enter" || !target.classList.contains("react-flow__node-appNode")) return;
-            const appId = target.dataset.id;
+            const appId = event.key === "Enter" ? focusedAppId(event.target) : undefined;
             if (!appId) return;
             event.preventDefault();
             onSelectApp(appId);

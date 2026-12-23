@@ -11,6 +11,8 @@ const FIRST_RETRY_MS = 1_000;
 const MAX_RETRY_MS = 30_000;
 /** How long, at most, a page waits after a reconnect before it reads, so pages do not all read at once. */
 const RECONNECT_JITTER_MS = 3_000;
+/** How long the rooms joined together are gathered, so a page that joins many reads what they cover once. */
+const JOINED_BURST_MS = 75;
 /** The first wait before connecting again after the server refused or ended the connection; it doubles. */
 const FIRST_CONNECT_RETRY_MS = 2_000;
 const MAX_CONNECT_RETRY_MS = 60_000;
@@ -37,6 +39,8 @@ const reads = { pending: new Map<string, LiveRoomRead>(), notBefore: 0, waitingF
     pending: Map<string, LiveRoomRead>;
     notBefore: number;
     waitingForVisible: boolean;
+    /** When the burst being gathered is read, set by its first room. */
+    due?: number;
     timer?: ReturnType<typeof setTimeout>;
 };
 let attached:
@@ -62,6 +66,7 @@ function onVisible() {
 
 /** Tells the readers which rooms to read, once the page is visible. */
 function flushReads() {
+    reads.due = undefined;
     if (pageHidden()) {
         if (!reads.waitingForVisible) document.addEventListener("visibilitychange", onVisible);
         reads.waitingForVisible = true;
@@ -75,8 +80,10 @@ function flushReads() {
 function requestRead(key: string, read: LiveRoomRead) {
     const earlier = reads.pending.get(key);
     reads.pending.set(key, { ...read, reconnected: read.reconnected || (earlier?.reconnected ?? false) });
+    // Counted from the first room of the burst, so a trickle of joins never holds its read back.
+    reads.due = Math.max(reads.due ?? Date.now() + JOINED_BURST_MS, reads.notBefore);
     clearTimeout(reads.timer);
-    reads.timer = setTimeout(flushReads, Math.max(0, reads.notBefore - Date.now()));
+    reads.timer = setTimeout(flushReads, reads.due - Date.now());
 }
 
 /**
@@ -216,6 +223,7 @@ export function resetLiveRooms() {
     rooms.clear();
     readers.clear();
     clearTimeout(reads.timer);
+    reads.due = undefined;
     reads.pending.clear();
     reads.notBefore = 0;
     if (reads.waitingForVisible && typeof document !== "undefined")

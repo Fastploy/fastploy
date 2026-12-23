@@ -5,7 +5,7 @@ import {
     IconStack2Filled,
     IconX,
 } from "@tabler/icons-react";
-import { useLocation, useNavigate } from "@tanstack/react-router";
+import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import {
     type ComponentProps,
     type CSSProperties,
@@ -13,6 +13,7 @@ import {
     type DragEvent,
     lazy,
     type ReactNode,
+    type RefObject,
     Suspense,
     useCallback,
     useContext,
@@ -41,8 +42,10 @@ import { Kbd } from "@/web/components/ui/kbd";
 import { Link } from "@/web/components/ui/link";
 import { Loader } from "@/web/components/ui/loader";
 import { SegmentedControl, SegmentedControlItem } from "@/web/components/ui/segmented-control";
+import { Skeleton } from "@/web/components/ui/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/web/components/ui/tooltip";
 import { usePhoneScreen } from "@/web/lib/hooks/use-project-route";
+import { useResizeHandle } from "@/web/lib/hooks/use-resize-handle";
 import { useSearchParams } from "@/web/lib/hooks/use-search-params";
 import { usePermissions } from "@/web/lib/permissions/use-permissions";
 import { CanvasPanelContext } from "@/web/lib/states/canvas-panel.context";
@@ -56,7 +59,7 @@ import { MobileAppList, SelectionDock } from "./mobile-app-list";
 import { type NewMenuLink, type NewMenuPage, NewMenuProvider, useNewMenuHost, useOpenNewMenu } from "./new-menu";
 import { NodeMark } from "./node-mark";
 import ProjectDeployBar from "./project-deploy-bar";
-import { PANEL_MIN, PANEL_WIDTH_COOKIE, panelRightInset, panelWidth } from "./project-overview.utils";
+import { PANEL_INSET, PANEL_MIN, PANEL_WIDTH_COOKIE, panelRightInset, panelWidth } from "./project-overview.utils";
 import StackSetup from "./stacks/stack-setup";
 import { type AppSelectMode, useAppSelectMode } from "./use-bulk-app-actions";
 
@@ -110,6 +113,7 @@ function isUnclaimedEscape(event: KeyboardEvent) {
  * settings follow when the navigation lands.
  */
 function useAppSelection(selectedAppId: string | undefined, environment: EnvironmentRef) {
+    const router = useRouter();
     const routerNavigate = useNavigate();
     const searchParams = useSearchParams();
     const [pending, startTransition] = useTransition();
@@ -136,6 +140,14 @@ function useAppSelection(selectedAppId: string | undefined, environment: Environ
         },
         [shownAppId, searchParams, projectId, environmentId, navigate],
     );
+    /** Starts the App's reads while someone aims at it, as a link to a page does, so its panel opens with its data. */
+    const preloadApp = useCallback(
+        (appId: string) => {
+            const path = appPath({ projectId, environmentId, appId });
+            CatchUtils.detach(router.preloadRoute({ to: path, href: path }), "Loading an App ahead");
+        },
+        [router, projectId, environmentId],
+    );
     /** Opens an App's Deployments in the panel, at one deploy's log when given. */
     const openDeployment = useCallback(
         (appId: string, deploymentId?: string) => {
@@ -148,7 +160,7 @@ function useAppSelection(selectedAppId: string | undefined, environment: Environ
         },
         [shownAppId, projectId, environmentId, navigate],
     );
-    return { pending, shownAppId, selectedAppId, selectApp, openDeployment };
+    return { pending, shownAppId, selectedAppId, selectApp, preloadApp, openDeployment };
 }
 
 type AppSelection = ReturnType<typeof useAppSelection>;
@@ -404,6 +416,7 @@ function ProjectViews({
                     selectedAppId={selection.shownAppId}
                     rightInset={rightInset}
                     onSelectApp={selection.selectApp}
+                    onAimAtApp={selection.preloadApp}
                     onOpenDeployment={selection.openDeployment}
                     onAppContextMenu={openContextMenu}
                     dock={dock}
@@ -915,45 +928,33 @@ const PanelResizeContext = createContext<PanelResize | undefined>(undefined);
 /** The canvas's width, measured, and the panel's width beside it. */
 function useCanvasGeometry() {
     const [canvasRef, canvasWidth] = useElementWidth<HTMLElement>();
-    const panelResize = usePanelWidth(canvasWidth);
+    const panelResize = usePanelWidth(canvasRef, canvasWidth);
     return { canvasRef, canvasWidth, panelResize };
 }
 
 /**
- * The panel's width beside the canvas: dragged at its left edge or moved with the arrow keys there, and remembered in
- * this browser. The canvas keeps a strip showing, so a click on it still reaches another App.
+ * The panel's width beside the canvas: dragged at its left edge or moved with the keyboard there, and remembered in
+ * this browser. The canvas keeps a strip showing, so a click on it still reaches another App. It fits the room left
+ * beside the panel once, when the drag ends.
  */
-function usePanelWidth(canvasWidth: number) {
+function usePanelWidth(canvasRef: RefObject<HTMLElement | null>, canvasWidth: number) {
     const [chosen, setChosen] = useState(() => Number(documentCookies().get(PANEL_WIDTH_COOKIE)?.value) || 0);
-    const [dragging, setDragging] = useState(false);
     const width = panelWidth(canvasWidth, chosen);
-    const choose = (next: number) => {
-        const value = panelWidth(canvasWidth, next);
-        setChosen(value);
-        return value;
-    };
-    const remember = (value: number) => rememberPref(PANEL_WIDTH_COOKIE, String(value));
-    const handleProps = {
-        onPointerDown(event: React.PointerEvent<HTMLHRElement>) {
-            event.preventDefault();
-            event.currentTarget.setPointerCapture(event.pointerId);
-            setDragging(true);
+    const max = panelWidth(canvasWidth, Number.POSITIVE_INFINITY);
+    const { resizing, handleProps } = useResizeHandle({
+        width,
+        min: PANEL_MIN,
+        max,
+        initial: panelWidth(canvasWidth, 0),
+        growsToward: "left",
+        widthAt: (x) => (canvasRef.current?.getBoundingClientRect().right ?? 0) - PANEL_INSET - x,
+        draw: (next) => canvasRef.current?.style.setProperty("--sp-w", `${next}px`),
+        commit: (next) => {
+            setChosen(next);
+            rememberPref(PANEL_WIDTH_COOKIE, String(next));
         },
-        onPointerMove(event: React.PointerEvent<HTMLHRElement>) {
-            const panel = event.currentTarget.parentElement;
-            if (dragging && panel) choose(panel.getBoundingClientRect().right - event.clientX);
-        },
-        onPointerUp() {
-            if (!dragging) return;
-            setDragging(false);
-            remember(width);
-        },
-        onKeyDown(event: React.KeyboardEvent<HTMLHRElement>) {
-            if (event.key === "ArrowLeft") remember(choose(width + 16));
-            if (event.key === "ArrowRight") remember(choose(width - 16));
-        },
-    };
-    return { width, dragging, handleProps };
+    });
+    return { width, max, resizing, handleProps };
 }
 
 function CanvasPanel({ label, expanded, children }: { label: string; expanded?: boolean; children: ReactNode }) {
@@ -962,13 +963,14 @@ function CanvasPanel({ label, expanded, children }: { label: string; expanded?: 
         <section
             aria-label={label}
             data-canvas-panel={expanded ? "expanded" : "open"}
-            className={cn("side-panel", expanded && "full", resize?.dragging && "resizing")}
+            className={cn("side-panel", expanded && "full", resize?.resizing && "resizing")}
         >
             {resize && !expanded && (
                 <hr
                     aria-orientation="vertical"
                     aria-label="Resize panel"
                     aria-valuemin={PANEL_MIN}
+                    aria-valuemax={resize.max}
                     aria-valuenow={resize.width}
                     tabIndex={0}
                     {...resize.handleProps}
@@ -993,16 +995,16 @@ const TAB_PLACEHOLDER_WIDTHS = {
 export function PanelSkeleton() {
     return (
         <div className="space-y-6 pt-1" role="status" aria-busy="true" aria-label="Loading App">
-            <span className="block h-4 w-64 max-w-full animate-pulse rounded bg-surface-active" />
+            <Skeleton className="h-4 w-64 max-w-full" />
             <div className="flex gap-6 border-b pb-3">
                 {Object.entries(TAB_PLACEHOLDER_WIDTHS).map(([tab, width]) => (
-                    <span key={tab} className="h-4 animate-pulse rounded bg-surface-active" style={{ width }} />
+                    <Skeleton key={tab} className="h-4" style={{ width }} />
                 ))}
             </div>
             {[0, 1].map((section) => (
                 <div key={section} className="space-y-3">
-                    <span className="block h-4 w-32 animate-pulse rounded bg-surface-active" />
-                    <span className="block h-24 animate-pulse rounded-lg bg-surface-hover" />
+                    <Skeleton className="h-4 w-32" />
+                    <Skeleton className="h-24 rounded-lg" />
                 </div>
             ))}
         </div>

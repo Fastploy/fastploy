@@ -35,12 +35,14 @@ function ScheduleRestoreDialog({ policyId, onClose }: { policyId: string; onClos
     const policy = list.data?.rows.find(({ id }) => id === policyId);
     const backups = policy ? restorableBackups(policy, (date) => formatDateTime(date)) : [];
     const artifactId = picked ?? backups[0]?.artifactId;
-    if (list.error || (list.data && !artifactId))
+    if (list.isLoadingError || (list.data && !artifactId))
         return (
             <RestoreDialogFrame
                 open
                 title="Restore database"
-                description={list.error ? "The Backups couldn't be loaded. Try again." : "No Backup to restore yet."}
+                description={
+                    list.isLoadingError ? "The Backups couldn't be loaded. Try again." : "No Backup to restore yet."
+                }
                 canRestore={false}
                 onClose={onClose}
                 onRestore={() => undefined}

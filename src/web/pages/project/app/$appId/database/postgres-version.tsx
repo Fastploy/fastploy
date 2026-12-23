@@ -4,8 +4,8 @@ import { appContracts } from "@/shared/contracts/app";
 import type { AppExtendedModel } from "@/shared/model/app-extended.model";
 import type { PostgresUpgradeStatus } from "@/shared/model/postgres-database.model";
 import { isPostgresMajor, nextPostgresMajor } from "@/shared/postgres/postgres-catalog";
+import { ErrorBlock } from "@/web/components/custom/error-block";
 import { ReadonlyInfo } from "@/web/components/custom/readonly-info";
-import RetryNotice from "@/web/components/custom/retry-notice";
 import { Button } from "@/web/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/web/components/ui/card";
 import { SkeletonRows } from "@/web/components/ui/skeleton";
@@ -42,21 +42,14 @@ export default function PostgresVersion({ app, readonly }: { app: AppExtendedMod
             refetchInterval: ({ state }) => (state.data?.latest?.status === "RUNNING" ? RUNNING_REFRESH_MS : false),
         },
     );
-    if (status.error)
-        return (
-            <VersionCard>
-                <RetryNotice
-                    message={presentFailure(status.error).summary}
-                    onRetry={async () => {
-                        await status.refetch();
-                    }}
-                />
-            </VersionCard>
-        );
     if (status.data === undefined)
         return (
             <VersionCard>
-                <SkeletonRows label="Loading the PostgreSQL version" />
+                {status.error ? (
+                    <ErrorBlock presentation={presentFailure(status.error)} onRetry={status.refetch} />
+                ) : (
+                    <SkeletonRows label="Loading the PostgreSQL version" />
+                )}
             </VersionCard>
         );
     if (status.data === null) return null;

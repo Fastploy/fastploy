@@ -27,6 +27,7 @@ import { deploymentPath } from "@/shared/utils/dashboard-paths.utils";
 import { isGitSource } from "@/shared/utils/git-source.utils";
 import BuildLogsStreamed from "@/web/components/custom/build-logs-streamed";
 import EmptyState from "@/web/components/custom/empty-state";
+import { ErrorBlock } from "@/web/components/custom/error-block";
 import { useLoadMore } from "@/web/components/custom/list-limit";
 import { ProductIcon } from "@/web/components/custom/product-icons";
 import { RelativeTime } from "@/web/components/custom/relative-time";
@@ -43,7 +44,7 @@ import { Link } from "@/web/components/ui/link";
 import { Loader } from "@/web/components/ui/loader";
 import { SegmentedControl, SegmentedControlItem } from "@/web/components/ui/segmented-control";
 import { SkeletonRows } from "@/web/components/ui/skeleton";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/web/components/ui/tooltip";
+import type { ProblemPresentation } from "@/web/lib/api/problem-ui";
 import { useApiQuery } from "@/web/lib/api/use-api";
 import { useDateFormat } from "@/web/lib/hooks/use-date-format";
 import { useElapsedSeconds } from "@/web/lib/hooks/use-elapsed-seconds";
@@ -115,10 +116,10 @@ export default function BuildsTab({ app, role }: { app: AppExtendedModel; role: 
 
             <DeploymentHistory
                 app={app}
-                error={history.error}
+                problem={history.problem}
                 deployments={filtered(deployments, filter)}
                 history={history.deployments}
-                onRetry={Actions.handler(history.refresh)}
+                onRetry={history.refresh}
                 expandedId={expandedId}
                 logHeight={panel?.expanded ? "h-[calc(100dvh-22rem)]" : "h-[420px]"}
                 onToggle={toggle}
@@ -222,7 +223,7 @@ function QuietBuildAlert({
 
 function DeploymentHistory({
     app,
-    error,
+    problem,
     deployments,
     history,
     onRetry,
@@ -233,11 +234,11 @@ function DeploymentHistory({
     onRedeploy,
 }: {
     app: AppExtendedModel;
-    error?: string;
+    problem?: ProblemPresentation;
     deployments?: DeploymentInfoModel[];
     /** The history as the server lists it, without the row a link adds while its Deployment is being written. */
     history?: DeploymentInfoModel[];
-    onRetry: () => void;
+    onRetry: () => Promise<unknown>;
     expandedId?: string;
     logHeight: string;
     onToggle: (deploymentId: string) => void;
@@ -247,19 +248,7 @@ function DeploymentHistory({
     const { formatDate } = useDateFormat();
     // A Deployment opened by its link shows on whichever page it is.
     const paged = useLoadMore(deployments ?? [], { reveal: (item) => item.deploymentId === expandedId });
-    if (error) {
-        return (
-            <Alert variant="destructive">
-                <AlertTitle>Couldn't load Deployments</AlertTitle>
-                <AlertDescription className="space-y-3">
-                    <p>{error}</p>
-                    <Button type="button" variant="outline" onClick={onRetry}>
-                        Retry
-                    </Button>
-                </AlertDescription>
-            </Alert>
-        );
-    }
+    if (problem) return <ErrorBlock presentation={problem} onRetry={onRetry} />;
     if (!deployments) return <SkeletonRows label="Loading deployments" />;
     if (deployments.length === 0) {
         if (history?.length) return <p className="text-copy-13 text-muted-foreground">No failed Deployments.</p>;
