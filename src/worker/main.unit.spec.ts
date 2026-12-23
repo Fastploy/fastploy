@@ -150,6 +150,33 @@ describe("the worker", () => {
         expect(calls).toContain("fileStack.deployQueuedPushes");
     });
 
+    it("keeps the worker running when a pass over the queued pushes fails, and never overlaps two passes", async () => {
+        const { default: fileStackService } = await import("@/server/stacks/file/file-stack.service");
+        const { default: realSchedule } =
+            await vi.importActual<typeof import("./jobs/schedule.service")>("./jobs/schedule.service");
+        const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+        const scheduleJob = vi.spyOn(scheduleService, "scheduleJob");
+        await startWorker();
+        const [name, , callback] = scheduleJob.mock.lastCall ?? [];
+        assert(name === "queued-pushes" && callback !== undefined);
+        realSchedule.scheduleJob(name, "0 0 1 1 *", callback);
+        onTestFinished(() => realSchedule.cancelAllJobs());
+        const turn = () => realSchedule.schedule.scheduledJobs[name]?.invoke() as unknown as Promise<void>;
+
+        const failure = new Error("database down");
+        const pass = Promise.withResolvers<void>();
+        const deploy = vi.spyOn(fileStackService, "deployQueuedPushes").mockReturnValueOnce(pass.promise);
+        const first = turn();
+        await turn();
+        expect(deploy).toHaveBeenCalledOnce();
+
+        pass.reject(failure);
+        await first;
+        expect(error).toHaveBeenCalledWith("[ScheduleService] Job queued-pushes failed.", failure);
+        await turn();
+        expect(deploy).toHaveBeenCalledTimes(2);
+    });
+
     it("does not start the schedules when recovery fails, so the leadership tries again", async () => {
         const { default: stackLifecycleService } = await import("@/server/stacks/stack-lifecycle.service");
         vi.spyOn(stackLifecycleService, "reconcile").mockRejectedValueOnce(new Error("database down"));
