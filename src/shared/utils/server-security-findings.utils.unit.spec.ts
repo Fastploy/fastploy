@@ -415,7 +415,7 @@ describe("findSecurityIssues", () => {
 
     it("counts public UDP listeners as open only while no firewall runs", () => {
         const udp = (report: ServerSecurityReport) => {
-            report.firewall.nftablesTables = ["inet fastploy"];
+            report.firewall.filtering = false;
             report.listening.push(
                 { protocol: "udp", address: "0.0.0.0", port: 111, processes: ["rpcbind"], scope: "public" },
                 { protocol: "udp", address: "::", port: 111, processes: ["rpcbind"], scope: "public" },
@@ -457,9 +457,7 @@ describe("findSecurityIssues", () => {
         expect(reportsFirewall(reported(["inet fastploy"], false), "STANDARD")).toBe(false);
         expect(reportsFirewall(reported(["inet fastploy"], false), "OFF")).toBe(true);
         expect(reportsFirewall(reported([], false), "OFF")).toBe(false);
-        // Generation 1's own table, from an Agent that says the chain is not there, is not taken for it.
-        expect(reportsFirewall(reported(["inet fastploy", "inet fastploy_access"], false), "STRICT")).toBe(false);
-        expect(reportsFirewall(reported(["inet fastploy", "inet fastploy_access"]), "STRICT")).toBe(true);
+        expect(reportsFirewall(reported(["inet fastploy"]), "STRICT")).toBe(false);
     });
 
     it("expects only the Compute's own private network port to listen on every address", () => {
@@ -486,7 +484,7 @@ describe("findSecurityIssues", () => {
     });
 
     it("reports a lockdown that failed while the firewall works, or that is off", () => {
-        const noTable = (report: ServerSecurityReport) => (report.firewall.nftablesTables = ["inet fastploy"]);
+        const noLockdown = (report: ServerSecurityReport) => (report.firewall.filtering = false);
         expect(
             findSecurityIssues(facts(undefined, { applyError: "SSH: OpenSSH refused the lockdown settings" })),
         ).toEqual([
@@ -498,7 +496,7 @@ describe("findSecurityIssues", () => {
                 remedy: "Fix the cause on the Server. Fastploy tries again within an hour, or at once when you choose Re-apply on the Security tab.",
             },
         ]);
-        expect(findSecurityIssues(facts(noTable, { lockdown: "OFF" }))).toMatchObject([
+        expect(findSecurityIssues(facts(noLockdown, { lockdown: "OFF" }))).toMatchObject([
             { id: "lockdown-off", severity: "medium", remedy: "Choose Standard lockdown on the Security tab." },
         ]);
         expect(ids(facts(undefined, { lockdown: "STRICT" }))).toEqual([]);

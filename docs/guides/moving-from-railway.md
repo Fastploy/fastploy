@@ -24,7 +24,7 @@ you connect, with Fastploy operating it for you.
 
 ## Steps
 
-1. **Connect Compute.** Add a Server from **Compute → Add Compute**. Add more Servers for
+1. **Connect Compute.** Add a Server from **Compute → Add Server**. Add more Servers for
    failover: Replicas spread across them, and Volumes can move between them.
 2. **Recreate the Project.** Create a Project and its Environments. If you describe your
    services with Docker Compose, import the file to create every App at once.

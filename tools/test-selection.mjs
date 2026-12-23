@@ -105,6 +105,12 @@ export const RUNTIME_INPUTS = [
         modules: ["src/cli/skill.ts", "src/cli/reference.unit.spec.ts", "src/cli/skill-accuracy.unit.spec.ts"],
     },
     {
+        // The messages and reasons a failed build, Deployment or cron run gives, which the public docs quote and the
+        // accuracy spec looks up in the source.
+        paths: /^(src\/(server\/(builds|deployments|runtime)|worker\/jobs)\/|agent\/internal\/runtime\/builds\.go$)/,
+        modules: ["src/cli/skill-accuracy.unit.spec.ts"],
+    },
+    {
         // Specs that list the route folders, which a new or removed route changes without changing any import.
         paths: /^src\/web\/pages\//,
         modules: ["src/api/v1/app/tunnel/database-tunnel.unit.spec.ts"],

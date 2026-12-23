@@ -80,6 +80,13 @@ func (h *fakeHost) ranCommand(command string) bool {
 	return false
 }
 
+// recordFirewall stands in for the Agent's firewall (agent/internal/firewall), which has its own tests: it records that
+// it was applied, and fails when the test fails that command.
+func recordFirewall(ctx context.Context, host Host, desired Desired) error {
+	_, err := host.Run(ctx, "firewall", desired.Lockdown)
+	return err
+}
+
 const passwd = "root:x:0:0:root:/root:/bin/bash\ndeploy:x:1000:1000::/home/deploy:/bin/bash\n"
 
 func serverWithKey() *fakeHost {
@@ -105,7 +112,7 @@ var standard = Desired{
 func TestApplyStandardLocksDownSSHFirewallAndKernel(t *testing.T) {
 	host := serverWithKey()
 
-	result := Apply(context.Background(), host, standard, AccessFirewall)
+	result := Apply(context.Background(), host, standard, recordFirewall)
 
 	if result != (Result{Revision: "rev-1"}) {
 		t.Fatalf("result = %+v", result)
@@ -114,39 +121,14 @@ func TestApplyStandardLocksDownSSHFirewallAndKernel(t *testing.T) {
 		!strings.Contains(host.files[sshDropIn], "PermitRootLogin prohibit-password") {
 		t.Fatalf("ssh drop-in =\n%s", host.files[sshDropIn])
 	}
-	wantFirewall := `# Managed by Fastploy. Change these rules on the Compute's Security tab.
-table inet fastploy_access {}
-flush table inet fastploy_access
-table inet fastploy_access {
-	chain inbound {
-		type filter hook prerouting priority -150; policy accept;
-		fib daddr type != local accept
-		iifname { "lo", "cni0", "flannel.1", "tailscale0", "wg0" } accept
-		ct state established,related accept
-		meta l4proto { icmp, icmpv6 } accept
-		udp dport { 68, 546 } accept
-		tcp dport 80 accept
-		ip saddr 198.51.100.7/32 tcp dport 22 accept
-		udp dport 51821 accept
-		ip6 saddr 2001:db8::/32 tcp dport 30000-30010 accept
-		counter drop
-	}
-}
-`
-	if host.files[firewallFile] != wantFirewall {
-		t.Fatalf("firewall =\n%s", host.files[firewallFile])
-	}
-	if host.files[unitFile] != firewallUnitContent || !strings.Contains(host.files[sysctlFile], "net.ipv4.tcp_syncookies = 1") {
-		t.Fatalf("unit or sysctl file missing")
+	if !strings.Contains(host.files[sysctlFile], "net.ipv4.tcp_syncookies = 1") {
+		t.Fatalf("sysctl file missing")
 	}
 	wantCommands := []string{
 		"mkdir -p -m 0755 /run/sshd",
 		"sshd -t",
 		"systemctl try-reload-or-restart ssh.service",
-		"/usr/sbin/nft -c -f /etc/fastploy/access.nft",
-		"/usr/sbin/nft -f /etc/fastploy/access.nft",
-		"systemctl daemon-reload",
-		"systemctl enable fastploy-access-firewall.service",
+		"firewall STANDARD",
 		"sysctl -p /etc/sysctl.d/60-fastploy-hardening.conf",
 		"timedatectl set-ntp true",
 	}
@@ -158,7 +140,7 @@ table inet fastploy_access {
 func TestApplyKeepsPasswordSignInWhileNoAccountHasAKey(t *testing.T) {
 	host := newHost(map[string]string{"/usr/sbin/sshd": "", "/etc/passwd": passwd})
 
-	result := Apply(context.Background(), host, standard, AccessFirewall)
+	result := Apply(context.Background(), host, standard, recordFirewall)
 
 	if !result.SSHPasswordKept || result.Error != "" {
 		t.Fatalf("result = %+v", result)
@@ -171,34 +153,17 @@ func TestApplyKeepsPasswordSignInWhileNoAccountHasAKey(t *testing.T) {
 func TestApplyReportsEachFailedPartAndUndoesRefusedSSHSettings(t *testing.T) {
 	host := serverWithKey()
 	host.failing["sshd -t"] = true
-	host.failing["/usr/sbin/nft -c -f /etc/fastploy/access.nft"] = true
+	host.failing["firewall STANDARD"] = true
 	host.failing["sysctl -p /etc/sysctl.d/60-fastploy-hardening.conf"] = true
 
-	result := Apply(context.Background(), host, standard, AccessFirewall)
+	result := Apply(context.Background(), host, standard, recordFirewall)
 
-	want := "SSH: OpenSSH refused the lockdown settings: exit status 1; firewall: firewall rules were refused: exit status 1; kernel settings: exit status 1"
+	want := "SSH: OpenSSH refused the lockdown settings: exit status 1; firewall: exit status 1; kernel settings: exit status 1"
 	if result.Error != want {
 		t.Fatalf("error = %s", result.Error)
 	}
 	if _, ok := host.files[sshDropIn]; ok {
 		t.Fatal("refused SSH settings were left in place")
-	}
-	if host.ranCommand("/usr/sbin/nft -f /etc/fastploy/access.nft") {
-		t.Fatal("refused firewall rules were loaded")
-	}
-}
-
-func TestApplyStopsWhereAFirewallStepFails(t *testing.T) {
-	for _, command := range []string{
-		"/usr/sbin/nft -f /etc/fastploy/access.nft",
-		"systemctl daemon-reload",
-		"systemctl enable fastploy-access-firewall.service",
-	} {
-		host := serverWithKey()
-		host.failing[command] = true
-		if result := Apply(context.Background(), host, standard, AccessFirewall); !strings.HasPrefix(result.Error, "firewall: ") {
-			t.Errorf("%s: error = %q", command, result.Error)
-		}
 	}
 }
 
@@ -209,7 +174,7 @@ func TestStrictTurnsOpenSSHOffOnceAndStandardTurnsItBackOn(t *testing.T) {
 	strict := standard
 	strict.Lockdown = LockdownStrict
 
-	if result := Apply(context.Background(), host, strict, AccessFirewall); result.Error != "" {
+	if result := Apply(context.Background(), host, strict, recordFirewall); result.Error != "" {
 		t.Fatal(result.Error)
 	}
 	if host.files[sshDisabledMarker] != "ssh.socket" ||
@@ -218,13 +183,13 @@ func TestStrictTurnsOpenSSHOffOnceAndStandardTurnsItBackOn(t *testing.T) {
 		t.Fatalf("strict did not turn OpenSSH off: %v", host.ran)
 	}
 	host.ran = nil
-	Apply(context.Background(), host, strict, AccessFirewall)
+	Apply(context.Background(), host, strict, recordFirewall)
 	if host.ranCommand("systemctl disable --now ssh.socket ssh.service") {
 		t.Fatal("strict disabled OpenSSH a second time and would record it as never enabled")
 	}
 
 	host.ran = nil
-	if result := Apply(context.Background(), host, standard, AccessFirewall); result.Error != "" {
+	if result := Apply(context.Background(), host, standard, recordFirewall); result.Error != "" {
 		t.Fatal(result.Error)
 	}
 	if !host.ranCommand("systemctl unmask ssh.socket ssh.service") ||
@@ -242,7 +207,7 @@ func TestStrictReportsAFailedStop(t *testing.T) {
 	host.failing["systemctl disable --now ssh.socket ssh.service"] = true
 	strict := standard
 	strict.Lockdown = LockdownStrict
-	if result := Apply(context.Background(), host, strict, AccessFirewall); !strings.HasPrefix(result.Error, "SSH: ") {
+	if result := Apply(context.Background(), host, strict, recordFirewall); !strings.HasPrefix(result.Error, "SSH: ") {
 		t.Fatalf("error = %q", result.Error)
 	}
 }
@@ -252,23 +217,22 @@ func TestOffRemovesEverythingTheLockdownAdded(t *testing.T) {
 	host.outputs["systemctl is-enabled ssh.socket"] = "enabled"
 	strict := standard
 	strict.Lockdown = LockdownStrict
-	Apply(context.Background(), host, strict, AccessFirewall)
+	Apply(context.Background(), host, strict, recordFirewall)
 	host.ran = nil
 
-	result := Apply(context.Background(), host, Desired{Revision: "rev-2", Lockdown: LockdownOff}, AccessFirewall)
+	result := Apply(context.Background(), host, Desired{Revision: "rev-2", Lockdown: LockdownOff}, recordFirewall)
 
 	if result.Error != "" {
 		t.Fatal(result.Error)
 	}
-	for _, path := range []string{sshDropIn, sshDisabledMarker, firewallFile, unitFile, sysctlFile} {
+	for _, path := range []string{sshDropIn, sshDisabledMarker, sysctlFile} {
 		if _, ok := host.files[path]; ok {
 			t.Errorf("%s left behind", path)
 		}
 	}
 	for _, command := range []string{
 		"systemctl enable --now ssh.socket",
-		"systemctl disable fastploy-access-firewall.service",
-		"/usr/sbin/nft delete table inet fastploy_access",
+		"firewall OFF",
 	} {
 		if !host.ranCommand(command) {
 			t.Errorf("did not run %q: %v", command, host.ran)
@@ -277,17 +241,11 @@ func TestOffRemovesEverythingTheLockdownAdded(t *testing.T) {
 	if host.ranCommand("timedatectl set-ntp true") {
 		t.Error("off still manages time sync")
 	}
-
-	host.ran = nil
-	Apply(context.Background(), host, Desired{Revision: "rev-3", Lockdown: LockdownOff}, AccessFirewall)
-	if host.ranCommand("systemctl disable fastploy-access-firewall.service") {
-		t.Fatal("removed a firewall that was not there")
-	}
 }
 
 func TestApplySkipsSSHOnAServerWithoutOpenSSH(t *testing.T) {
 	host := newHost(map[string]string{"/etc/passwd": passwd})
-	if result := Apply(context.Background(), host, standard, AccessFirewall); result.Error != "" || result.SSHPasswordKept {
+	if result := Apply(context.Background(), host, standard, recordFirewall); result.Error != "" || result.SSHPasswordKept {
 		t.Fatalf("result = %+v", result)
 	}
 	if _, ok := host.files[sshDropIn]; ok || host.ranCommand("sshd -t") {
@@ -297,7 +255,7 @@ func TestApplySkipsSSHOnAServerWithoutOpenSSH(t *testing.T) {
 
 func TestApplyNeedsTheAccountList(t *testing.T) {
 	host := newHost(map[string]string{"/usr/sbin/sshd": ""})
-	if result := Apply(context.Background(), host, standard, AccessFirewall); !strings.HasPrefix(result.Error, "SSH: ") {
+	if result := Apply(context.Background(), host, standard, recordFirewall); !strings.HasPrefix(result.Error, "SSH: ") {
 		t.Fatalf("error = %q", result.Error)
 	}
 }
@@ -329,7 +287,7 @@ func TestValidateRefusesAnythingItWouldNotRenderSafely(t *testing.T) {
 			t.Errorf("%s: accepted", name)
 		}
 		host := serverWithKey()
-		if result := Apply(context.Background(), host, desired, AccessFirewall); result.Error == "" || len(host.ran) != 0 {
+		if result := Apply(context.Background(), host, desired, recordFirewall); result.Error == "" || len(host.ran) != 0 {
 			t.Errorf("%s: applied %v", name, host.ran)
 		}
 	}
@@ -391,13 +349,13 @@ func TestAutomaticUpdatesAreTurnedOnOrOffOnlyWhenAsked(t *testing.T) {
 	desired := Desired{Revision: "rev-1", Lockdown: LockdownOff}
 
 	host := serverWithKey()
-	Apply(context.Background(), host, desired, AccessFirewall)
+	Apply(context.Background(), host, desired, recordFirewall)
 	if _, ok := host.files[UpdatesFile]; ok || host.ranCommand("dpkg-query -W -f=${Status} unattended-upgrades") {
 		t.Fatal("managed automatic updates without being asked")
 	}
 
 	desired.AutomaticUpdates = &on
-	if result := Apply(context.Background(), host, desired, AccessFirewall); result.Error != "" {
+	if result := Apply(context.Background(), host, desired, recordFirewall); result.Error != "" {
 		t.Fatal(result.Error)
 	}
 	if !host.ranCommand("apt-get install -y -q -o DPkg::Lock::Timeout=600 unattended-upgrades") {
@@ -410,13 +368,13 @@ func TestAutomaticUpdatesAreTurnedOnOrOffOnlyWhenAsked(t *testing.T) {
 
 	host.ran = nil
 	host.outputs["dpkg-query -W -f=${Status} unattended-upgrades"] = "install ok installed"
-	Apply(context.Background(), host, desired, AccessFirewall)
+	Apply(context.Background(), host, desired, recordFirewall)
 	if host.ranCommand("apt-get install -y -q -o DPkg::Lock::Timeout=600 unattended-upgrades") {
 		t.Fatal("installed unattended-upgrades again")
 	}
 
 	desired.AutomaticUpdates = &off
-	Apply(context.Background(), host, desired, AccessFirewall)
+	Apply(context.Background(), host, desired, recordFirewall)
 	if !strings.Contains(host.files[UpdatesFile], `APT::Periodic::Update-Package-Lists "0";`) {
 		t.Fatalf("updates file =\n%s", host.files[UpdatesFile])
 	}
@@ -426,7 +384,7 @@ func TestAutomaticUpdatesReportAFailedInstall(t *testing.T) {
 	on := true
 	host := serverWithKey()
 	host.failing["apt-get install -y -q -o DPkg::Lock::Timeout=600 unattended-upgrades"] = true
-	result := Apply(context.Background(), host, Desired{Revision: "rev-1", Lockdown: LockdownOff, AutomaticUpdates: &on}, AccessFirewall)
+	result := Apply(context.Background(), host, Desired{Revision: "rev-1", Lockdown: LockdownOff, AutomaticUpdates: &on}, recordFirewall)
 	if result.Error != "automatic updates: exit status 1" {
 		t.Fatalf("error = %q", result.Error)
 	}

@@ -19,7 +19,7 @@ import {
 
 vi.mock("@/web/components/custom/app-status-indicator", () => ({ default: () => <span>Live</span> }));
 vi.mock("../compute/add-server-link", () => ({
-    AddServerLink: () => <button type="button">Add Compute</button>,
+    AddServerLink: () => <button type="button">Add Server</button>,
 }));
 // Recharts draws nothing measurable in jsdom; the chart's inputs are what the page decides.
 vi.mock("./monitoring-chart", () => ({
@@ -168,7 +168,7 @@ describe("MonitoringDashboard", () => {
         renderDashboard({ admin: false });
         const lines = await screen.findByRole("list", { name: "Chart lines" });
         expect(within(lines).queryByText(/Alert at/)).toBeNull();
-        expect(screen.queryByRole("button", { name: "Add Compute" })).toBeNull();
+        expect(screen.queryByRole("button", { name: "Add Server" })).toBeNull();
     });
 
     it("switches the chart to the network's traffic out and in, and the disk to its ranking", async () => {
@@ -281,7 +281,7 @@ describe("MonitoringDashboard", () => {
     it("offers an admin to add Compute while no Server reports usage", async () => {
         renderDashboard({ servers: [], computes: [] });
         expect(await screen.findByRole("heading", { name: "Nothing to monitor yet" })).toBeTruthy();
-        expect(await screen.findByRole("button", { name: "Add Compute" })).toBeTruthy();
+        expect(await screen.findByRole("button", { name: "Add Server" })).toBeTruthy();
         expect(screen.getByText("No Servers yet")).toBeTruthy();
     });
 

@@ -44,7 +44,7 @@ export function cleanSecurityReport(collectedAt = new Date("2026-09-25T12:00:00Z
             { protocol: "udp", address: "0.0.0.0", port: 51820, processes: [], scope: "public" },
             { protocol: "udp", address: "127.0.0.53", port: 53, processes: ["systemd-resolve"], scope: "local" },
         ],
-        firewall: { nftablesTables: ["inet fastploy", "inet fastploy_access"], ufwActive: false },
+        firewall: { nftablesTables: ["inet fastploy"], ufwActive: false, filtering: true },
         sysctl: Object.fromEntries(Object.entries(HARDENED_SYSCTLS).map(([name, values]) => [name, values[0]])),
         fileModes: { "/etc/passwd": "0644", "/etc/shadow": "0640" },
         timeSynchronized: true,

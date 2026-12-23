@@ -33,7 +33,7 @@ commercial service where we run it for you.
 ## How It Works
 
 1. A user creates an Organization on Fastploy.
-2. From **Add Compute**, they run one generated command on a fresh Server: Ubuntu 24.04
+2. From **Add Server**, they run one generated command on a fresh Server: Ubuntu 24.04
    or 26.04 on amd64 or arm64 with root access, at least 2 CPUs, 4 GB memory and 40 GiB free disk.
    The Server needs no Docker. The installer checks all of it before it changes anything
    (`agent/internal/preflight`, listed in [the Agent protocol](docs/agent-protocol.md)).

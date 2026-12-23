@@ -21,7 +21,7 @@ functions. Most frameworks Vercel hosts, Next.js included, run unchanged as a No
 
 ## Steps
 
-1. **Connect Compute.** Add a Server from **Compute → Add Compute**. Every App in an
+1. **Connect Compute.** Add a Server from **Compute → Add Server**. Every App in an
    Environment runs on its Compute.
 2. **Create the App.** In a Project, add an App from your GitHub repository and branch. The
    automatic build uses the repository's root Dockerfile when it has one, and otherwise detects the

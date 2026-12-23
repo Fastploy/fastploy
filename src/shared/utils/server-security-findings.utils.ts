@@ -415,12 +415,9 @@ export function hasFirewall(report: ServerSecurityReport) {
     return report.firewall.ufwActive || lockdownLoaded(report);
 }
 
-/**
- * Whether the lockdown's chain is loaded: the Agent says so, in generation 2's one table `inet fastploy` or generation
- * 1's `inet fastploy_access`. A report stored before Agents said it names generation 1's table.
- */
+/** Whether the lockdown's chain is loaded in Fastploy's table, which the Agent reports. */
 function lockdownLoaded({ firewall }: Pick<ServerSecurityReport, "firewall">) {
-    return firewall.filtering ?? firewall.nftablesTables.includes("inet fastploy_access");
+    return firewall.filtering === true;
 }
 
 /** Whether a report shows Fastploy's table, and in it the lockdown's rules while a lockdown is on. */
