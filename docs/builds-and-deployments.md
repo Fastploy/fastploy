@@ -139,10 +139,13 @@ request again and builds as it did.
 Each Deployment keeps the settings and variables it ran with, encrypted, in `AppDeployment.encryptedApp`;
 rollbacks and retries run from that snapshot. The daily maintenance clears it for each App's Deployments
 beyond its 20 newest (`AppDeploymentService.forgetOldSnapshots`), so secret values an App no longer uses
-are not kept forever, and with it the sealed bundles and runtime specs it ran from. Roll back offers the Deployments that rolled out among the 20 newest the App's history
+are not kept forever. Roll back offers the Deployments that rolled out among the 20 newest the App's history
 lists, so each still has its snapshot. A Deployment that is open or
 `APPLIED` keeps its snapshot however old. Running an older one again fails with `That Deployment is too old
 to run again: its settings are no longer kept.`
+The same pass deletes the sealed bundles and runtime specs of Deployments beyond the 20 newest, also those
+that went live and were replaced, unless something still runs them (`pruneRuntimeRecords`): a rollback seals
+its own.
 
 A fastploy.yaml Stack goes further and does not deploy a service built from the repository at all when
 a new commit changed nothing its build reads: the folders BuildKit or Railpack receives
