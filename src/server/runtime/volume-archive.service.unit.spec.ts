@@ -3,13 +3,25 @@ import path from "node:path";
 import { mockPathUtilsForTests } from "@/__tests__/path-test.utils";
 import { ServiceException } from "@/shared/model/service.exception.model";
 
-const mocks = vi.hoisted(() => ({ volume: vi.fn(), replicas: vi.fn(), archive: vi.fn(), volumeArchive: vi.fn() }));
-vi.mock("../adapters/db.client", () => ({ default: { client: { appVolume: { findFirstOrThrow: mocks.volume } } } }));
+const mocks = vi.hoisted(() => ({
+    volume: vi.fn(),
+    returned: vi.fn(),
+    replicas: vi.fn(),
+    archive: vi.fn(),
+    volumeArchive: vi.fn(),
+    returnedImage: vi.fn(),
+}));
+vi.mock("../adapters/db.client", () => ({
+    default: {
+        client: { appVolume: { findFirstOrThrow: mocks.volume }, returnedVolume: { findUnique: mocks.returned } },
+    },
+}));
 vi.mock("./runtime-client", () => ({
     default: {
         liveReplicas: mocks.replicas,
         archive: mocks.archive,
         volumeArchive: mocks.volumeArchive,
+        returnedImage: mocks.returnedImage,
     },
 }));
 
@@ -118,6 +130,39 @@ describe("volume archives", () => {
         expect(mocks.archive).not.toHaveBeenCalled();
         await settled(name);
         expect([...(await fs.readFile(fileOf(name)))]).toEqual([0x1f, 0x8b, 9]);
+    });
+
+    it("writes a returned copy's image from the Server that keeps it", async () => {
+        const returned = { serverId: "server-2", returnedAt: new Date(), server: { name: "one" } };
+        mocks.returnedImage.mockImplementation(async () => ({ body: stream([0x1f, 0x8b, 7]) }));
+        // Its 7 days start once it returned, and until then it has no end.
+        for (const expiresAt of [new Date(Date.now() + 60_000), null]) {
+            mocks.returned.mockResolvedValue({ ...returned, expiresAt });
+            const name = await volumeArchiveService.prepareReturnedDownload("handle-9");
+            expect(name).toMatch(/^[0-9a-f-]{36}\.img\.gz$/);
+            expect(await settled(name)).toEqual({ state: "READY", receivedBytes: 3, error: null });
+            expect([...(await fs.readFile(fileOf(name)))]).toEqual([0x1f, 0x8b, 7]);
+        }
+        expect(mocks.returned).toHaveBeenCalledWith(expect.objectContaining({ where: { handle: "handle-9" } }));
+        expect(mocks.returnedImage).toHaveBeenCalledWith(
+            { volumeHandle: "handle-9", serverId: "server-2" },
+            expect.any(AbortSignal),
+        );
+    });
+
+    it.each([
+        ["is unknown", null],
+        ["was not returned yet", { serverId: "server-2", returnedAt: null, expiresAt: null }],
+        [
+            "is past its 7 days",
+            { serverId: "server-2", returnedAt: new Date(0), expiresAt: new Date(Date.now() - 1_000) },
+        ],
+    ])("reads no returned copy that %s", async (_case, copy) => {
+        mocks.returned.mockResolvedValue(copy);
+        await expect(volumeArchiveService.prepareReturnedDownload("handle-9")).rejects.toThrow(
+            "This copy is not on its Server: it was not returned yet, or it was deleted.",
+        );
+        expect(mocks.returnedImage).not.toHaveBeenCalled();
     });
 
     it("says when the Volume has no image yet", async () => {

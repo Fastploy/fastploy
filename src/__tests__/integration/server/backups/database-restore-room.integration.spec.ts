@@ -15,6 +15,7 @@ import serverStorageService from "@/server/compute/server-storage.service";
 import { closeListenConnection } from "@/server/signals/notify";
 import { CryptoUtils } from "@/server/utils/crypto.utils";
 import { EnvVarUtils } from "@/server/utils/env-var.utils";
+import type { AgentWorkItem } from "@/shared/agent-protocol/v1";
 import { taskRunZodModel } from "@/shared/agent-protocol/v1/runtime";
 import backupTasksService from "@/worker/jobs/backup-tasks.service";
 
@@ -230,39 +231,40 @@ describe("the room of a restore into a running database", () => {
     }
     type Context = Awaited<ReturnType<typeof setup>>;
 
-    /** Does what the Server was asked to since: grows the Volume, or runs the runner. False when there was nothing. */
-    async function step({ server, running, seen, outputs }: Context, { specOf = (spec) => spec, prelude }: Steps = {}) {
+    const answerTo = (item: { id: string }) => ({ workId: item.id, attempt: 1, output: null, error: null, data: null });
+
+    /** Runs the task's runner in the database's container, as the bundle sealed to the Server says. */
+    async function runTask({ server, running, outputs }: Context, item: AgentWorkItem, { specOf, prelude }: Steps) {
+        const { id, spec } = taskRunZodModel.parse(item.payload);
+        const artifact = await db().sealedArtifact.findUniqueOrThrow({ where: { hash: spec.sealed ?? "" } });
+        const bundle = JSON.parse(server.identity.open(Buffer.from(artifact.sealed)).toString("utf8"));
+        const sealed: RunnerSpec = JSON.parse(Buffer.from(bundle.files[0].content, "base64").toString("utf8"));
+        const restores = sealed.action === "RESTORE";
+        if (restores) await prelude?.("task");
+        const { output, exitCode } = await running.run(restores && specOf ? specOf(sealed) : sealed);
+        outputs.push(`${sealed.action} ${output}`);
+        const data = { address: null, exitCode, oomKilled: false, timedOut: false, cancelled: false, fenced: false };
+        const ended =
+            exitCode === 0
+                ? { state: "SUCCEEDED" as const, error: null }
+                : { state: "FAILED" as const, error: `The command exited with code ${exitCode}.` };
+        await server.sendResult({ ...answerTo(item), ...ended, output, data });
+        await backupTasksService.recordEnded(id);
+    }
+
+    /** Does what the Server was asked to since: grows the Volume, or runs the runner. */
+    async function step(context: Context, steps: Steps = {}) {
+        const { server, running, seen } = context;
         await agentWorkService.deliver(server.id);
         const item = server
             .operations()
             .find(({ id, kind }) => /^(task\.run|volume\.resize)$/.test(kind) && !seen.has(id));
-        if (!item) return false;
+        if (!item) return;
         seen.add(item.id);
-        const answer = { workId: item.id, attempt: 1, output: null, error: null, data: null };
-        if (item.kind === "volume.resize") {
-            await prelude?.("growth");
-            await running.grow((item.payload as { sizeBytes: number }).sizeBytes);
-            await server.sendResult({ ...answer, state: "SUCCEEDED" });
-            return true;
-        }
-        const { id, spec } = taskRunZodModel.parse(item.payload);
-        const artifact = await db().sealedArtifact.findUniqueOrThrow({ where: { hash: spec.sealed ?? "" } });
-        const bundle = JSON.parse(server.identity.open(Buffer.from(artifact.sealed)).toString("utf8"));
-        const runnerSpec: RunnerSpec = JSON.parse(Buffer.from(bundle.files[0].content, "base64").toString("utf8"));
-        if (runnerSpec.action === "RESTORE") await prelude?.("task");
-        const { output, exitCode } = await running.run(
-            runnerSpec.action === "RESTORE" ? specOf(runnerSpec) : runnerSpec,
-        );
-        outputs.push(`${runnerSpec.action} ${output}`);
-        await server.sendResult({
-            ...answer,
-            state: exitCode === 0 ? "SUCCEEDED" : "FAILED",
-            output,
-            error: exitCode === 0 ? null : `The command exited with code ${exitCode}.`,
-            data: { address: null, exitCode, oomKilled: false, timedOut: false, cancelled: false, fenced: false },
-        });
-        await backupTasksService.recordEnded(id);
-        return true;
+        if (item.kind === "task.run") return runTask(context, item, steps);
+        await steps.prelude?.("growth");
+        await running.grow((item.payload as { sizeBytes: number }).sizeBytes);
+        await server.sendResult({ ...answerTo(item), state: "SUCCEEDED" });
     }
 
     /** Goes on until the restore ended, with the first answer of each kind changed as `steps` says. */
