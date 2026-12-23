@@ -1863,6 +1863,7 @@ model AppVolume {
   updatedAt DateTime @updatedAt
 
   @@unique([appId, containerMountPath])
+  @@index([serverId])
   @@index([stackVolumeName])
 }
 
