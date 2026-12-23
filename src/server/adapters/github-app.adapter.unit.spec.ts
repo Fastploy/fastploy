@@ -43,6 +43,21 @@ describe("GitHubAppAdapter", () => {
 
     const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
 
+    it("gives GitHub ten seconds to answer when it exchanges a person's code", async () => {
+        const signal = AbortSignal.abort();
+        const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(signal);
+        const fetchMock = vi
+            .spyOn(globalThis, "fetch")
+            .mockResolvedValueOnce(json({ access_token: "ghu_x" }))
+            .mockResolvedValueOnce(json({ error: "bad_verification_code" }));
+        const exchange = () => githubAppAdapter.exchangeUserCode("code", "https://fastploy.test/callback");
+
+        await expect(exchange()).resolves.toBe("ghu_x");
+        expect(timeout).toHaveBeenCalledExactlyOnceWith(10_000);
+        expect(fetchMock.mock.calls[0]?.[1]?.signal).toBe(signal);
+        await expect(exchange()).rejects.toThrow("GitHub authorization failed: bad_verification_code");
+    });
+
     it("lets only the person themselves own a personal account", async () => {
         vi.spyOn(globalThis, "fetch").mockImplementation(async () => json({ id: 7 }));
         const own = (id: number) =>

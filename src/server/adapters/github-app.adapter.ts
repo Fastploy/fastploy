@@ -5,6 +5,7 @@ import { ServiceException } from "@/shared/model/service.exception.model";
 
 const GITHUB_API_URL = "https://api.github.com";
 const GITHUB_API_VERSION = "2026-03-10";
+const REQUEST_TIMEOUT_MS = 10_000;
 
 export type GitHubInstallation = {
     id: number;
@@ -477,6 +478,7 @@ class GitHubAppAdapter {
                 code,
                 redirect_uri: redirectUri,
             }),
+            signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
         });
         const body = (await response.json()) as { access_token?: string; error?: string };
         if (!response.ok || !body.access_token) {
@@ -549,7 +551,7 @@ class GitHubAppAdapter {
         for (let attempt = 1; ; attempt += 1) {
             const response = await fetch(`${GITHUB_API_URL}${path}`, {
                 ...init,
-                signal: AbortSignal.timeout(10_000),
+                signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
                 headers: {
                     Accept: "application/vnd.github+json",
                     Authorization: `Bearer ${token}`,
