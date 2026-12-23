@@ -330,7 +330,7 @@ describe("the sources of protocol 1's work", () => {
         const chain = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n";
         const planned = {
             revision: "sha256:9d4b2f7c1e8a3d6b0f5c2e9a7d1b4c8e3f6a0d2b5c9e1f4a7d3b6c0e8f2a5d1b",
-            payload: {
+            payload: () => ({
                 cloudflareRanges: ["173.245.48.0/20"],
                 defaultCertificate: "0a1b2c3d-0031-4000-8000-000000000031",
                 certificates: [
@@ -344,7 +344,7 @@ describe("the sources of protocol 1's work", () => {
                 drainSeconds: 30,
                 routes: [],
                 tcpRoutes: [],
-            },
+            }),
             fingerprints: ["f"],
         };
 
@@ -368,7 +368,7 @@ describe("the sources of protocol 1's work", () => {
                 kind: "proxy.config",
                 source: planned.revision,
                 revision: planned.revision,
-                payload: planned.payload,
+                payload: planned.payload(),
             };
             const log = vi.spyOn(console, "warn").mockImplementation(() => undefined);
             onTestFinished(() => log.mockRestore());
@@ -452,12 +452,14 @@ describe("the sources of protocol 1's work", () => {
     describe("workloads.desired", () => {
         const source = sourceOf("workloads.desired");
         const replica = { id: "r-1" } as never;
-        const planned = { revision: "sha256:abc", document: { replicas: [replica], ownership: [], cronJobs: [] } };
-        const empty = { revision: "sha256:empty", document: { replicas: [], ownership: [], cronJobs: [] } };
-        const owning = {
-            revision: "sha256:owns",
-            document: { replicas: [], ownership: [{ workload: "cron:j", epoch: 1 }] },
-        };
+        const plan = (revision: string, document: object, isEmpty = false) => ({
+            revision,
+            empty: isEmpty,
+            document: vi.fn(() => document),
+        });
+        const planned = plan("sha256:abc", { replicas: [replica], ownership: [], cronJobs: [] });
+        const empty = plan("sha256:empty", { replicas: [], ownership: [], cronJobs: [] }, true);
+        const owning = plan("sha256:owns", { replicas: [], ownership: [{ workload: "cron:j", epoch: 1 }] });
 
         it("sends the Server's document until it applied that revision, to an Agent that runs workloads", async () => {
             mocks.workloadsDesiredFor.mockResolvedValue(planned);
@@ -466,12 +468,14 @@ describe("the sources of protocol 1's work", () => {
                 kind: "workloads.desired",
                 source: planned.revision,
                 revision: planned.revision,
-                payload: planned.document,
+                payload: planned.document(),
             });
             expect(mocks.workloadsDesiredFor).toHaveBeenCalledWith(server.id);
+            planned.document.mockClear();
             expect(await source?.pending({ ...server, workloadsAppliedRevision: planned.revision }, context)).toEqual(
                 [],
             );
+            expect(planned.document).not.toHaveBeenCalled();
             const incapable = { ...context, capable: (kind: string) => kind !== "workloads.desired" };
             expect(await source?.pending(server, incapable)).toEqual([]);
         });
@@ -487,7 +491,7 @@ describe("the sources of protocol 1's work", () => {
         it("sends a document that only owns a fenceable workload", async () => {
             mocks.workloadsDesiredFor.mockResolvedValue(owning);
             const [candidate] = (await source?.pending(server, context)) ?? [];
-            expect(candidate).toMatchObject({ revision: owning.revision, payload: owning.document });
+            expect(candidate).toMatchObject({ revision: owning.revision, payload: owning.document() });
         });
 
         it("sends none while the Compute is held after a restore of the control plane", async () => {

@@ -5,6 +5,7 @@ import { signalNodeWork } from "../compute/node-work-signal.utils";
 import certificateService, { type IssuedCertificate } from "../domains/certificate.service";
 import { covers } from "../domains/certificate-name.utils";
 import { CryptoUtils } from "../utils/crypto.utils";
+import { RecentCache } from "../utils/recent-cache.utils";
 import { newestRolloutIds } from "./newest-rollout.utils";
 import { environmentPriority } from "./placement.utils";
 import { type RuntimeSpec, runtimeSpecHash } from "./runtime-spec.utils";
@@ -28,12 +29,12 @@ const replicaSelect = (serverId: string) =>
         app: { select: { publicDomain: true, environment: { select: { type: true } } } },
         deployment: {
             select: {
-                runtimeSpec: { select: { specHash: true, encryptedSpec: true } },
+                runtimeSpecHash: true,
                 sealedArtifacts: { where: { serverId }, select: { hash: true } },
             },
         },
         backupPolicyId: true,
-        runtimeSpec: { select: { specHash: true, encryptedSpec: true } },
+        runtimeSpecHash: true,
         sealedArtifact: { select: { hash: true } },
     }) satisfies Prisma.ReplicaSelect;
 
@@ -86,7 +87,7 @@ class WorkloadDesiredService {
             }),
             volumeService.mountableOn(serverId),
         ]);
-        const specs = new Map<string, RuntimeSpec>();
+        const specs = await runtimeSpecs(rows.map(specHashOf));
         const planned = rows.flatMap((row) => {
             const replica = planReplica(row, specs);
             if (!replica) console.warn(`[Runtime] Replica ${row.id} has no runtime spec or sealed bundle to run.`);
@@ -94,7 +95,7 @@ class WorkloadDesiredService {
         });
         const replicas = await this.withCertificates(serverId, planned, rows);
         const owned = ownership.map(({ workload, epoch }) => ({ workload, epoch }));
-        const content = workloadPlan(replicas, owned, await this.cronJobsFor(serverId, ownership, specs));
+        const content = workloadPlan(replicas, owned, await this.cronJobsFor(serverId, ownership));
         return withGeneration(content, await this.generationOf(serverId, content.revision));
     }
 
@@ -135,14 +136,11 @@ class WorkloadDesiredService {
                 console.warn(`[Runtime] Replica ${replica.id} has no certificate to serve on this Server yet.`);
                 return [];
             }
-            const key = Buffer.from(certificateService.keyOf(certificate));
-            const sealedKey = AgeSealUtils.seal(server.sealingPublicKey, key).toString("base64");
-            return [
-                {
-                    ...replica,
-                    certificate: { chain: certificate.chain, fingerprint: certificate.fingerprint, sealedKey },
-                },
-            ];
+            const { chain, fingerprint } = certificate;
+            const recipient = server.sealingPublicKey;
+            const seal = () =>
+                AgeSealUtils.seal(recipient, Buffer.from(certificateService.keyOf(certificate))).toString("base64");
+            return [{ ...replica, certificate: { chain, fingerprint, seal } }];
         });
     }
 
@@ -150,7 +148,6 @@ class WorkloadDesiredService {
     private async cronJobsFor(
         serverId: string,
         ownership: { workload: string; since: Date }[],
-        specs: Map<string, RuntimeSpec>,
     ): Promise<PlanCronJob[]> {
         const since = new Map(ownership.map(({ workload, since }) => [workload, since]));
         const ids = ownership.flatMap(({ workload }) => (workload.startsWith("cron:") ? [workload.slice(5)] : []));
@@ -167,11 +164,12 @@ class WorkloadDesiredService {
             },
         });
         const deployments = await currentDeployments([...new Set(jobs.map(({ appId }) => appId))], serverId);
+        const specs = await runtimeSpecs([...deployments.values()].map(({ runtimeSpecHash }) => runtimeSpecHash));
         return jobs.flatMap((job) => {
             const deployment = deployments.get(job.appId);
-            const stored = deployment?.runtimeSpec;
+            const spec = specs.get(deployment?.runtimeSpecHash ?? "");
             const sealed = deployment?.sealedArtifacts[0]?.hash;
-            if (!stored || !sealed) return [];
+            if (!spec || !sealed) return [];
             return [
                 {
                     id: job.id,
@@ -180,7 +178,7 @@ class WorkloadDesiredService {
                     priority: environmentPriority(job.app.environment.type),
                     schedule: job.schedule,
                     command: job.command,
-                    spec: decryptSpec(stored, specs),
+                    spec,
                     sealed,
                     timeoutSeconds: job.timeoutMinutes * 60,
                     since: since.get(cronWorkload(job.id)) ?? new Date(0),
@@ -220,7 +218,7 @@ async function currentDeployments(appIds: string[], serverId: string) {
             appId: true,
             deployment: {
                 select: {
-                    runtimeSpec: { select: { specHash: true, encryptedSpec: true } },
+                    runtimeSpecHash: true,
                     sealedArtifacts: { where: { serverId }, select: { hash: true } },
                 },
             },
@@ -239,23 +237,39 @@ function servedCertificate(issued: IssuedCertificate[], hostname: string | null)
         : issued.find(({ computeWide }) => computeWide);
 }
 
-function decryptSpec(stored: { specHash: string; encryptedSpec: string }, specs: Map<string, RuntimeSpec>) {
-    let spec = specs.get(stored.specHash);
-    if (!spec) {
-        spec = JSON.parse(CryptoUtils.decrypt(stored.encryptedSpec)) as RuntimeSpec;
-        specs.set(stored.specHash, spec);
+/** About every spec the Replicas of a few hundred Apps run, at a few kilobytes each. */
+const CACHED_SPECS = 1000;
+/** Decrypted specs by their hash, which names their content, so none goes stale. */
+const specCache = new RecentCache<RuntimeSpec>(CACHED_SPECS);
+
+/** Without those the database does not hold. */
+async function runtimeSpecs(hashes: (string | null | undefined)[]): Promise<Map<string, RuntimeSpec>> {
+    const specs = new Map<string, RuntimeSpec>();
+    const missing = new Set<string>();
+    for (const hash of hashes) {
+        const spec = hash ? specCache.get(hash) : undefined;
+        if (hash && spec) specs.set(hash, spec);
+        else if (hash) missing.add(hash);
     }
-    return spec;
+    if (missing.size === 0) return specs;
+    const stored = await dataAccess.client.runtimeSpec.findMany({ where: { specHash: { in: [...missing] } } });
+    for (const { specHash, encryptedSpec } of stored) {
+        const spec = JSON.parse(CryptoUtils.decrypt(encryptedSpec)) as RuntimeSpec;
+        specs.set(specHash, spec);
+        specCache.set(specHash, spec);
+    }
+    return specs;
 }
 
+/** A pooler and a WAL stream have no Deployment: each one's spec and configuration are its own. */
+const ownSpec = ({ role }: { role: string }) => role === "POOLER" || role === "BACKUP";
+const specHashOf = (row: ReplicaRow) => (ownSpec(row) ? row.runtimeSpecHash : row.deployment?.runtimeSpecHash);
+
 function planReplica(row: ReplicaRow, specs: Map<string, RuntimeSpec>): PlanReplica | undefined {
-    // A pooler and a WAL stream have no Deployment: each one's spec and configuration are its own.
     const role = row.role === "POOLER" || row.role === "BACKUP" ? row.role : "APP";
-    const own = role !== "APP";
-    const stored = own ? row.runtimeSpec : row.deployment?.runtimeSpec;
-    const sealed = own ? row.sealedArtifact?.hash : row.deployment?.sealedArtifacts[0]?.hash;
-    if (!stored || !sealed || (role === "BACKUP" && !row.backupPolicyId)) return undefined;
-    const spec = decryptSpec(stored, specs);
+    const spec = specs.get(specHashOf(row) ?? "");
+    const sealed = ownSpec(row) ? row.sealedArtifact?.hash : row.deployment?.sealedArtifacts[0]?.hash;
+    if (!spec || !sealed || (role === "BACKUP" && !row.backupPolicyId)) return undefined;
     return {
         id: row.id,
         appId: row.appId,

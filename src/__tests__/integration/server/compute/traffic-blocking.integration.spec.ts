@@ -117,7 +117,7 @@ describe("Traffic blocking with PostgreSQL", () => {
                 capabilities: ["proxy"],
             }),
         );
-        expect(proxyDocument.payload.blocking).toEqual({
+        expect(proxyDocument.payload().blocking).toEqual({
             countries: ["DE", "US"],
             addresses: ["198.51.100.0/24", "2001:db8::1"],
         });

@@ -16,7 +16,6 @@ import netConfigService from "../runtime/net-config.service";
 import proxyConfigService from "../runtime/proxy-config.service";
 import taskService from "../runtime/task.service";
 import workloadDesiredService from "../runtime/workload-desired.service";
-import { isEmptyWorkloads } from "../runtime/workload-plan.utils";
 import { backupTaskSignal } from "../signals/backup-task.signal";
 import computeCredentialsService from "./compute-credentials.service";
 import computeDecommissionService, {
@@ -472,7 +471,7 @@ const proxyConfig: WorkSource = {
         if (!capable("proxy.config")) return [];
         const desired = await proxyConfigService.desiredFor(server, now);
         if (!desired || server.proxyAppliedRevision === desired.revision) return [];
-        return [documentWork("proxy.config", desired.revision, desired.payload, now)];
+        return [documentWork("proxy.config", desired.revision, desired.payload(), now)];
     },
     async record(server, item, outcome) {
         const revision = appliedRevision(server, item, outcome, "did not apply its proxy");
@@ -493,8 +492,8 @@ const workloadsDesired: WorkSource = {
         if (!capable("workloads.desired") || (await controlPlaneRestoreService.held(server.computeId))) return [];
         const desired = await workloadDesiredService.desiredFor(server.id);
         if (server.workloadsAppliedRevision === desired.revision) return [];
-        if (!server.workloadsAppliedRevision && isEmptyWorkloads(desired.document)) return [];
-        return [documentWork("workloads.desired", desired.revision, desired.document, now)];
+        if (!server.workloadsAppliedRevision && desired.empty) return [];
+        return [documentWork("workloads.desired", desired.revision, desired.document(), now)];
     },
     async record(server, item, outcome) {
         const revision = appliedRevision(server, item, outcome, "did not apply its workloads");

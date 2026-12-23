@@ -462,7 +462,7 @@ describe("A Server loss", () => {
         // Back on its Server it runs from that data, and nothing offers to restore it elsewhere.
         await comeBack(source);
         expect(await volumeRelocationService.workFor(source.id)).toEqual([]);
-        const { ownership } = (await workloadDesiredService.desiredFor(source.id)).document;
+        const { ownership } = await workloadDesiredService.desiredFor(source.id);
         expect(ownership).toEqual([{ workload: `volume:${volume.handle}`, epoch: 2 }]);
         expect((await volumeRelocationService.optionsFor(organizationId, app.id)).lostServer).toBeNull();
         await expect(volumeRelocationService.restore(organizationId, app.id, {})).rejects.toThrow("is connected");
@@ -682,7 +682,10 @@ describe("A Server loss", () => {
         /** The WAL streams the Server's workloads document holds, by their state. */
         async function streamStates(serverId: string) {
             const plan = await workloadDesiredService.desiredFor(serverId);
-            return plan.document.replicas.filter(({ walStream }) => walStream).map(({ state }) => state);
+            return plan
+                .document()
+                .replicas.filter(({ walStream }) => walStream)
+                .map(({ state }) => state);
         }
 
         it("keeps one WAL stream, beside the database on its new Server, once the lost Server is back", async () => {
@@ -1219,7 +1222,7 @@ describe("A Server loss", () => {
              */
             async function heldBy({ source, computeId, volume }: Pick<Relocating, "source" | "computeId" | "volume">) {
                 const workload = `volume:${volume.handle}`;
-                const { document } = await workloadDesiredService.desiredFor(source.id);
+                const document = (await workloadDesiredService.desiredFor(source.id)).document();
                 return {
                     replicas: document.replicas.map(({ id, state }) => `${id} ${state}`),
                     movedAt: (await moved(computeId)).find((entry) => entry.workload === workload)?.epoch,

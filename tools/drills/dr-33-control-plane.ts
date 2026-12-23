@@ -30,10 +30,7 @@ const client = () => dataAccess.client;
 const NIGHTLY = "cron:nightly";
 const HOURLY = "cron:hourly";
 
-type Applied = {
-    revision: string;
-    document: Awaited<ReturnType<typeof workloadDesiredService.desiredFor>>["document"];
-};
+type Applied = Awaited<ReturnType<typeof desiredBy>>;
 /** What the drill's two Agents hold: the documents they applied and the epochs they have seen. */
 type State = {
     computeId: string;
@@ -46,12 +43,17 @@ type State = {
 const load = async (file: string) => JSON.parse(await readFile(file, "utf8")) as State;
 const save = (file: string, state: State) => writeFile(file, `${JSON.stringify(state, null, 2)}\n`);
 
+/** The document the control plane makes for a Server now, and its revision. */
+async function desiredBy(serverId: string) {
+    const desired = await workloadDesiredService.desiredFor(serverId);
+    return { revision: desired.revision, document: desired.document() };
+}
+
 /** Each Agent applies the document the control plane makes for it now. */
 async function applyAll(state: State) {
     for (const key of ["a", "b"] as const) {
-        const { revision, document } = await workloadDesiredService.desiredFor(state[key]);
-        await workloadDesiredService.recordApplied(state[key], revision);
-        state.applied[key] = { revision, document };
+        state.applied[key] = await desiredBy(state[key]);
+        await workloadDesiredService.recordApplied(state[key], state.applied[key].revision);
     }
 }
 
@@ -151,16 +153,16 @@ async function restored(file: string, directory: string) {
     report.held = await controlPlaneRestoreService.held(state.computeId);
     report.sentWhileHeld = { a: await pending(state.a), b: await pending(state.b) };
     // The document the restored control plane would send B, made from what it remembers.
-    const stale = await workloadDesiredService.desiredFor(state.b);
+    const stale = await desiredBy(state.b);
     report.staleGeneration = stale.document.generation;
     report.renewalWhileHeld = await heartbeat(state.a, state.seen.a, state.applied.a.document.generation);
     report.releasedBeforeB = await controlPlaneRestoreService.releaseAdopted();
     await heartbeat(state.b, state.seen.b, state.applied.b.document.generation);
     report.ownerAfterAdoption = await owner();
     report.released = await controlPlaneRestoreService.releaseAdopted();
-    const caughtUp = await workloadDesiredService.desiredFor(state.b);
+    const caughtUp = await desiredBy(state.b);
     report.caughtUp = { generation: caughtUp.document.generation, ownership: caughtUp.document.ownership };
-    report.aOwnership = (await workloadDesiredService.desiredFor(state.a)).document.ownership;
+    report.aOwnership = (await workloadDesiredService.desiredFor(state.a)).ownership;
     report.moved = (await netConfigService.desiredFor(state.computeId)).document.moved;
     report.sentAfter = { a: await pending(state.a), b: await pending(state.b) };
     const documents = { applied: state.applied.b, stale, "caught-up": caughtUp };

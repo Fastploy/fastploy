@@ -113,8 +113,8 @@ describe("each Server's proxy document", () => {
             }),
         );
         expect(mocks.blocking).toHaveBeenCalledWith("compute-1", new Date("2026-12-05T12:00:00Z"));
-        expect(mocks.seal).toHaveBeenCalledWith("age1recipient", Buffer.from("compute key"));
-        expect(plan?.payload).toMatchObject({
+        expect(mocks.seal).not.toHaveBeenCalled();
+        expect(plan?.payload()).toMatchObject({
             cloudflareRanges: ["173.245.48.0/20", "2400:cb00::/32"],
             defaultCertificate: "0a1b2c3d-0031-4000-8000-000000000031",
             certificates: [
@@ -134,6 +134,7 @@ describe("each Server's proxy document", () => {
                 },
             ],
         });
+        expect(mocks.seal).toHaveBeenCalledExactlyOnceWith("age1recipient", Buffer.from("compute key"));
         expect(plan?.fingerprints).toEqual(["f".repeat(64)]);
     });
 
@@ -142,12 +143,12 @@ describe("each Server's proxy document", () => {
             route("web.acme.fastploy.app", null, "", { ...app, desiredState: "STOPPED", replicaRows: [] }),
         ]);
         const plan = await proxyConfigService.desiredFor(server, NOW);
-        expect(plan?.payload.routes).toEqual([
+        expect(plan?.payload().routes).toEqual([
             expect.objectContaining({ host: "web.acme.fastploy.app", stopped: true, targets: [] }),
         ]);
         // An Agent that does not name proxy.stopped would refuse the key.
         const older = await proxyConfigService.desiredFor({ ...server, capabilities: ["proxy"] }, NOW);
-        expect(older?.payload.routes[0]).not.toHaveProperty("stopped");
+        expect(older?.payload().routes[0]).not.toHaveProperty("stopped");
     });
 
     it("carries each App's traffic protection, its allowed addresses open to the Compute's own Apps and Servers", async () => {
@@ -169,7 +170,7 @@ describe("each Server's proxy document", () => {
         const plan = await proxyConfigService.desiredFor(server, NOW);
 
         expect(mocks.ownAddresses).toHaveBeenCalledWith("compute-1");
-        expect(plan?.payload.routes.map(({ host, traffic }) => ({ host, traffic }))).toEqual([
+        expect(plan?.payload().routes.map(({ host, traffic }) => ({ host, traffic }))).toEqual([
             { host: "open.acme.fastploy.app", traffic: { allowedAddresses: [], limit: null, securityHeaders: true } },
             {
                 host: "web.acme.fastploy.app",
@@ -210,7 +211,7 @@ describe("each Server's proxy document", () => {
                 }),
             }),
         );
-        expect(plan?.payload.tcpRoutes).toEqual([
+        expect(plan?.payload().tcpRoutes).toEqual([
             expect.objectContaining({
                 protocol: "tls",
                 port: 5432,
@@ -238,8 +239,8 @@ describe("each Server's proxy document", () => {
         const serving = await proxyConfigService.desiredFor(leaving, NOW);
         const drained = await proxyConfigService.desiredFor(leaving, new Date(NOW.getTime() + 30_000));
 
-        expect(serving?.payload.routes.map(({ host }) => host)).toEqual(["web.acme.fastploy.app"]);
-        expect(drained?.payload.routes).toEqual([]);
+        expect(serving?.payload().routes.map(({ host }) => host)).toEqual(["web.acme.fastploy.app"]);
+        expect(drained?.payload().routes).toEqual([]);
         expect(mocks.appDomains).toHaveBeenCalledTimes(1);
         expect(drained?.revision).not.toBe(serving?.revision);
     });

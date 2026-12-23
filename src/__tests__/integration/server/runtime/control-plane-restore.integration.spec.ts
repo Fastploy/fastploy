@@ -183,7 +183,7 @@ describe("A restored control plane", () => {
         await heartbeat(b);
         vi.spyOn(console, "log").mockImplementation(() => undefined);
         expect(await controlPlaneRestoreService.releaseAdopted()).toEqual([fake.computeId]);
-        expect((await workloadDesiredService.desiredFor(a.id)).document.generation).toBe(41);
+        expect((await workloadDesiredService.desiredFor(a.id)).document().generation).toBe(41);
     });
 
     it("waits for a Server that does not report until it is removed from the Compute", async () => {
