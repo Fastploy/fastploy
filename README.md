@@ -91,7 +91,7 @@ yarn dev:stack
 ```
 
 It builds the Agent binaries, starts PostgreSQL and the Cloudflare
-Tunnel, applies Prisma migrations, then starts the Agent gateway and the custom Fastploy server. Pressing `Ctrl+C` performs a full graceful shutdown. From another
+Tunnel, applies Prisma migrations, then starts the Agent gateway and the Fastploy server. Pressing `Ctrl+C` performs a full graceful shutdown. From another
 terminal, the same shutdown is available with:
 
 ```bash
@@ -128,7 +128,7 @@ See [code quality checks](docs/code-quality.md); `.github/workflows/tests.yml` l
 
 ### How changes ship
 
-Open a pull request against `main` with a Conventional Commit title. CI runs on GitHub-hosted runners and merges the owner's pull request once green; every merge to `main` releases and deploys production. Never push to `main` directly: that deploys untested code. See the [release workflow](docs/release-workflow.md).
+Open a pull request against `main` with a Conventional Commit title. CI runs on GitHub-hosted runners and merges the owner's pull request once green. A merge releases and deploys production by itself only while the repository variable `AUTO_RELEASE` is not `false`; it is `false`, so a release is `gh workflow run build-release.yml --ref main -f mode=release`. Never push to `main` directly: the next release would ship code no CI ran on. See the [release workflow](docs/release-workflow.md).
 
 ### Test the production build locally
 
@@ -139,7 +139,7 @@ yarn dev:build
 ```
 
 This builds and runs the entire control plane in Docker: the production web app,
-custom WebSocket server, Agent gateway, PostgreSQL, and Cloudflare
+the API and worker, Agent gateway, PostgreSQL, and Cloudflare
 Tunnel. Docker compiles the frontend, server, and Linux Agent
 binaries. A previous host Fastploy process is stopped after the images build.
 The command returns once health checks pass; containers keep running in the background.

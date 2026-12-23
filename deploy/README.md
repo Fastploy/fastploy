@@ -96,7 +96,7 @@ Plain single-line values. Deployment rejects double quotes, backticks, backslash
 | `FP_ACME_EMAIL` | Yes | Certificate account contact |
 | `FP_CHECKPOINT_REMOTE` | Yes | rclone remote and path of an S3-compatible bucket under which backups keep their restic repository, for example `backups:fastploy/control-plane` |
 | `FP_DEAD_MAN_URL` | Yes | HTTPS ping URL of a dead-man check, such as a healthchecks.io check with a 1-minute period and a few minutes' grace. The control plane posts to it every minute it is healthy, and a failed scheduled backup posts to its `/fail` path, so a dead control plane or a failed backup pages you ([Health](#health)). The application refuses to start without it, and a release whose vault lacks it fails before it builds |
-| `FP_CANARY_COMPUTE_ID` | No, empty until the platform has a Compute | UUID of an internal Compute that receives each new Fastploy OS and Agent target first ([Compute maintenance](../docs/compute-maintenance.md#rollout)) |
+| `FP_CANARY_COMPUTE_ID` | No, empty until the platform has a Compute | UUID of an internal Compute that receives each new Fastploy OS and Agent target first ([Compute maintenance](../docs/compute-maintenance.md#the-canary-compute)) |
 | `FP_ENABLE_PRIVILEGED_APPS` | No | `true` lets Apps request privileged containers |
 | `GITHUB_APP_ID`, `GITHUB_APP_SLUG`, `GITHUB_APP_CLIENT_ID` | No | Platform GitHub App, see below |
 | `FP_CLOUDFLARE_OAUTH_CLIENT_ID` | No | Cloudflare OAuth client that Organizations connect their Cloudflare accounts through, see below |
@@ -140,7 +140,7 @@ The Cloudflare OAuth client is created in the account that owns the platform zon
 
 ### GitHub settings
 
-Repository variables: `DEPLOY_HOST` (the host's Tailscale name), `OFFSITE_HOST` (the [offsite host](#offsite-copy)'s Tailscale name; when it is unset, releases skip the offsite check with a notice), `VAULT_RULE_ID`, the release App's `RELEASE_APP_CLIENT_ID`, and optionally `AUTO_RELEASE`, which holds every release while it is `false` ([Release Fastploy](../docs/release-workflow.md#merge-a-change)). `TS_OIDC_CLIENT_ID` and `TS_OIDC_AUDIENCE` (the Tailscale federated identity, [Tailscale policy](#tailscale-policy)).
+Repository variables: `DEPLOY_HOST` (the host's Tailscale name), `OFFSITE_HOST` (the [offsite host](#offsite-copy)'s Tailscale name; when it is unset, releases skip the offsite check with a notice), `VAULT_RULE_ID`, the release App's `RELEASE_APP_CLIENT_ID`, `AUTO_MERGE_AUTHOR` (the login whose green pull requests merge themselves; unset, none do), and optionally `AUTO_RELEASE`, which keeps merges from releasing while it is `false` ([Release Fastploy](../docs/release-workflow.md#release-and-deploy)). `TS_OIDC_CLIENT_ID` and `TS_OIDC_AUDIENCE` (the Tailscale federated identity, [Tailscale policy](#tailscale-policy)).
 
 The repository itself has no secret. Anyone who may push a branch could read one from a workflow on it, so each release secret is in GitHub environments whose deployment branches are limited to `main`, and only the jobs that name the environment read it:
 
