@@ -14,7 +14,7 @@ const CONNECTION = {
 class ComputeStatusService {
     async refresh(computeId?: string, now = new Date()): Promise<void> {
         const computes = await dataAccess.client.compute.findMany({
-            where: { generation: 2, status: { in: ["READY", "UNREACHABLE"] }, ...(computeId ? { id: computeId } : {}) },
+            where: { status: { in: ["READY", "UNREACHABLE"] }, ...(computeId ? { id: computeId } : {}) },
             select: { id: true, status: true, nodes: { where: { status: "ACTIVE" }, select: CONNECTION } },
         });
         for (const compute of computes) {

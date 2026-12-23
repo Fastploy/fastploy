@@ -110,7 +110,7 @@ class BackupVerificationService {
         const asked = test.trigger === "MANUAL";
         const choice = await placementService.withPlacement(computeId, async (tx, state) => {
             const keyed = await tx.computeNode.findMany({
-                where: { computeId, sealingPublicKey: { not: null } },
+                where: { computeId },
                 select: { id: true },
             });
             const open = taskServers("", state.servers, state.replicas, new Set(keyed.map(({ id }) => id)));

@@ -503,7 +503,7 @@ describe("pruneImages", () => {
         expect(mocks.requestCollection).not.toHaveBeenCalled();
     });
 
-    it("cleans up every runtime Compute that runs a registry, past one whose cleanup fails", async () => {
+    it("cleans up every Compute that runs a registry, past one whose cleanup fails", async () => {
         const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
         vi.spyOn(console, "log").mockImplementation(() => undefined);
         mocks.findComputes.mockResolvedValue([{ id: "compute-1" }, { id: "compute-2" }]);
@@ -513,7 +513,6 @@ describe("pruneImages", () => {
 
         expect(mocks.findComputes).toHaveBeenCalledWith({
             where: {
-                generation: { gte: 2 },
                 status: { not: "DECOMMISSIONING" },
                 credentials: { some: { consumer: "REGISTRY", encryptedCredential: { not: null } } },
             },

@@ -4,12 +4,12 @@ import type { AddressInfo } from "node:net";
 import { type WebSocket, WebSocketServer } from "ws";
 import type * as z from "zod";
 import {
-    createGenerationTwoCompute,
     enrollTestServer,
     openTestSession,
     type TestServerIdentity,
     testServerIdentity,
 } from "@/__tests__/agent-identity-test.utils";
+import { createTestOrganizationAndCompute } from "@/__tests__/prisma-test.utils";
 import { handleAgentV1Request } from "@/api/agent/v1";
 import dataAccess from "@/server/adapters/db.client";
 import { gatewayKey } from "@/server/compute/gateway-key.utils";
@@ -577,14 +577,14 @@ function jsonOf(text: string): unknown {
 }
 
 /**
- * Starts a FakeAgent for `servers` Servers of one new generation 2 Compute (or `computeId`): each enrolled through
+ * Starts a FakeAgent for `servers` Servers of one new Compute (or `computeId`): each enrolled through
  * the real enrollment, holding a session on the fake gateway whose hello names `capabilities` (every one unless
  * given); `join` adds one more. Needs FP_AGENT_GATEWAY_KEY, FP_PLATFORM_DOMAIN and BETTER_AUTH_SECRET set, and a Prisma test context.
  */
 export async function startFakeAgent(
     options: { servers?: number; computeId?: string; capabilities?: readonly AgentCapability[] } = {},
 ) {
-    const computeId = options.computeId ?? (await createGenerationTwoCompute("fake-agent")).compute.id;
+    const computeId = options.computeId ?? (await createTestOrganizationAndCompute("fake-agent")).compute.id;
     const gateway = await startFakeGateway();
     const servers: FakeServer[] = [];
     const join = async () => {

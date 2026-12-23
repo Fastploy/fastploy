@@ -354,9 +354,8 @@ describe("Alerts", () => {
                     data: {
                         computeId,
                         name,
-                        privateIp: `10.0.0.${name.at(-1)}`,
-                        networkInterface: "eth0",
-                        agentCredentialHash: crypto.randomUUID(),
+                        identityPublicKey: `ed25519:${crypto.randomUUID()}`,
+                        sealingPublicKey: "age1test",
                         status: "ACTIVE",
                         lastSeenAt,
                     },

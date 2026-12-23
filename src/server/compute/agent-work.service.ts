@@ -90,7 +90,6 @@ const serverSelect = {
     id: true,
     computeId: true,
     name: true,
-    generation: true,
     revokedAt: true,
     fencedAt: true,
     capabilities: true,
@@ -405,7 +404,7 @@ class AgentWorkService {
             "The Server's Agent did not finish this within a day of its deadline.",
         );
         const servers = await dataAccess.client.computeNode.findMany({
-            where: { generation: 2, revokedAt: null, fencedAt: null, agentSessions: { some: { closedAt: null } } },
+            where: { revokedAt: null, fencedAt: null, agentSessions: { some: { closedAt: null } } },
             select: { id: true },
         });
         await mapConcurrent(servers, 4, ({ id }) =>
@@ -480,7 +479,7 @@ class AgentWorkService {
             where: { id: serverId },
             select: serverSelect,
         });
-        if (server?.generation !== 2 || server.revokedAt || server.fencedAt) return;
+        if (!server || server.revokedAt || server.fencedAt) return;
         // Until its first session's hello, a Server's capabilities are not known: its work waits at its sources.
         const heard = await dataAccess.client.agentSession.findFirst({ where: { serverId }, select: { id: true } });
         if (!heard) return;

@@ -29,10 +29,9 @@ describe("Usage Alerts", () => {
                 data: {
                     computeId,
                     name: "srv-1",
-                    privateIp: "10.0.0.1",
-                    networkInterface: "eth0",
+                    identityPublicKey: `ed25519:${crypto.randomUUID()}`,
                     status: "ACTIVE",
-                    agentCredentialHash: crypto.randomUUID(),
+                    sealingPublicKey: "age1test",
                 },
             })
         ).id;

@@ -165,12 +165,10 @@ describe("App protection and Traffic blocking through fastploy-proxy", () => {
             organization.id,
             compute.id,
         );
-        await dataAccess.client.compute.update({ where: { id: compute.id }, data: { generation: 2 } });
         const server = await dataAccess.client.computeNode.create({
             data: {
                 computeId: compute.id,
                 name: "test-bed-1",
-                generation: 2,
                 identityPublicKey: identity.identityKey,
                 status: "ACTIVE",
                 observedPublicIpv4: "203.0.113.10",

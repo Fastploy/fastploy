@@ -78,8 +78,6 @@ const compute = (overrides: Record<string, unknown> = {}) => ({
     id: "compute-1",
     name: "Production",
     status: "READY",
-    generation: 2,
-    agentCredentialHash: "hash",
     entranceAddresses: ["203.0.113.10", "203.0.113.11"],
     ...overrides,
 });
@@ -197,11 +195,9 @@ describe("adding Servers", () => {
         );
     });
 
-    it("makes no setup code for a Compute being removed, one that runs no Fastploy runtime, or another's", async () => {
+    it("makes no setup code for a Compute being removed or another's", async () => {
         const roles = { roles: ["general", "ingress"] };
         resolved = compute({ status: "DECOMMISSIONING" });
-        expect((await call("POST", "/computes/compute-1/server-command", roles)).status).toBe(400);
-        resolved = compute({ generation: 1 });
         expect((await call("POST", "/computes/compute-1/server-command", roles)).status).toBe(400);
         expect((await call("POST", "/computes/elsewhere/server-command", roles)).status).toBe(404);
         expect(mocks.issueSetupCode).not.toHaveBeenCalled();

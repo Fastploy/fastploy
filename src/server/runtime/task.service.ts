@@ -165,7 +165,7 @@ class TaskService {
             select: { environmentId: true, environment: { select: { type: true, computeId: true } } },
         });
         const keyed = await dataAccess.client.computeNode.findMany({
-            where: { computeId: app.environment.computeId, sealingPublicKey: { not: null } },
+            where: { computeId: app.environment.computeId },
             select: { id: true },
         });
         const pinned = typeof input.placement === "object" ? input.placement.serverId : undefined;

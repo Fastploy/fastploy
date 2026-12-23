@@ -22,7 +22,6 @@ import dataAccess from "../adapters/db.client";
 import { liveChanges } from "../utils/live-changes.utils";
 import { failedKernelsByCompute } from "./failed-kernel.utils";
 import { signalNodeWork } from "./node-work-signal.utils";
-import { privateNetworkPort } from "./private-network.utils";
 import { scannedAddress } from "./scanned-address.utils";
 import { agentSupportsSecurity } from "./security-agent.utils";
 import { openAt } from "./security-policy.service";
@@ -59,7 +58,6 @@ type SecurityServerRow = Prisma.ComputeNodeGetPayload<{ select: typeof serverSel
 type SecurityContext = {
     lockdown: Lockdown;
     /** Listens on every address on purpose. */
-    privateNetworkUdpPort: number | null;
     automaticSecurityUpdates: boolean;
     restartWindow: string | null;
     failedKernels: ReadonlyMap<string, string>;
@@ -197,11 +195,7 @@ class ServerSecurityService {
 
 async function securityContexts(computeIds: string[]) {
     const ids = [...new Set(computeIds)];
-    const [computes, policies, exposures, rules, databases, cloudflareOnly, failedKernels] = await Promise.all([
-        dataAccess.client.compute.findMany({
-            where: { id: { in: ids } },
-            select: { id: true, generation: true },
-        }),
+    const [policies, exposures, rules, databases, cloudflareOnly, failedKernels] = await Promise.all([
         dataAccess.client.computeSecurityPolicy.findMany({
             where: { computeId: { in: ids } },
             select: {
@@ -263,10 +257,8 @@ async function securityContexts(computeIds: string[]) {
                       .filter((exposure) => exposure.computeId === computeId && exposure.app.allowedAddresses.length)
                       .map(({ publicPort }) => publicPort),
         );
-        const compute = computes.find((candidate) => candidate.id === computeId);
         return {
             lockdown: lockdownZodModel.parse(policy.lockdown),
-            privateNetworkUdpPort: compute ? privateNetworkPort(compute) : null,
             cloudflareOnly: cloudflareOnly.some((blocking) => blocking.computeId === computeId),
             automaticSecurityUpdates: policy.automaticSecurityUpdates,
             restartWindow: policy.automaticRestarts
@@ -315,7 +307,6 @@ function serverView(row: SecurityServerRow, context: SecurityContext, now: Date)
         failedKernels: row.unbootableKernel
             ? new Map([...context.failedKernels, [row.unbootableKernel, UNBOOTABLE_REASON]])
             : context.failedKernels,
-        privateNetworkUdpPort: context.privateNetworkUdpPort,
         firewallWorks: firewallWorks(row),
         applyError: row.securityApplyError,
         sshPasswordKept: row.sshPasswordKept,

@@ -11,10 +11,6 @@ const secrets = {
 const app = () => ({
     ...createTestApp(),
     ...secrets,
-    environment: {
-        ...createTestApp().environment,
-        compute: { ...createTestApp().environment.compute, agentCredentialHash: "agent-hash" },
-    },
     appBasicAuths: [
         { id: "auth-1", appId: "demo-app", username: "admin", password: "basic", createdAt: now, updatedAt: now },
     ],
@@ -24,11 +20,11 @@ describe("App models", () => {
     it("keeps secrets out of what pages and the REST API send", () => {
         const view = JSON.stringify(AppExtendedZodModel.parse(app()));
 
-        for (const value of [...Object.values(secrets), "agent-hash", "basic"]) expect(view).not.toContain(value);
+        for (const value of [...Object.values(secrets), "basic"]) expect(view).not.toContain(value);
         expect(view).toContain('"username":"admin"');
     });
 
-    it("keeps the credentials Deployments need, but not the webhook ID hash or agent hash", () => {
+    it("keeps the credentials Deployments need, but not the webhook ID hash", () => {
         const execution = AppExecutionZodModel.parse(app());
 
         expect(execution).toMatchObject({
@@ -38,7 +34,6 @@ describe("App models", () => {
         });
         expect(execution.appBasicAuths[0].password).toBe("basic");
         expect(execution).not.toHaveProperty("deployHookIdHash");
-        expect(execution.environment.compute).not.toHaveProperty("agentCredentialHash");
     });
 
     it("does not let REST API writes set the webhook ID hash or request a deletion", () => {

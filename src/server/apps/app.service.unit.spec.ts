@@ -222,7 +222,7 @@ describe("app.service", () => {
                 vaultDigestVersion: true,
             },
             include: expect.objectContaining({
-                environment: { include: { compute: { omit: { agentCredentialHash: true } } } },
+                environment: { include: { compute: true } },
                 appFileMounts: { omit: { content: true } },
                 appBasicAuths: { omit: { password: true } },
             }),
@@ -252,7 +252,7 @@ describe("app.service", () => {
         const [query] = dataAccessMocks.appFindFirstOrThrow.mock.lastCall ?? [];
         expect(query).not.toHaveProperty("omit");
         expect(query.include).toMatchObject({
-            environment: { include: { compute: { omit: { agentCredentialHash: true } } } },
+            environment: { include: { compute: true } },
             appFileMounts: true,
             appBasicAuths: true,
         });

@@ -97,7 +97,7 @@ export const serverSecurityReportZodModel = z.object({
         nftablesTables: names,
         ufwActive: z.boolean(),
         /** The lockdown's chain is loaded; absent from reports stored before Agents sent it. */
-        filtering: z.boolean().optional(),
+        filtering: z.boolean(),
         /** Packets of blocked visitors since the last report, by country code or "addresses" (Agent 0.6.0). */
         blockedDrops: z.record(z.string().max(16), z.number().int().min(0)).optional(),
     }),

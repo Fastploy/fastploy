@@ -15,16 +15,13 @@ describe("environment service ownership boundaries", () => {
         dbCtx.getDataAccess().client.appDeployment.create({
             data: { id: crypto.randomUUID(), appId, status, failedStage, forceBuild: false, trigger: "deploy" },
         });
-    /** A Server of the Compute, which takes Servers once it is on generation 2. */
     const server = async (computeId: string) => {
         const client = dbCtx.getDataAccess().client;
-        await client.compute.update({ where: { id: computeId }, data: { generation: 2 } });
         return client.computeNode.create({
             data: {
                 computeId,
                 name: `server-${crypto.randomUUID().slice(0, 8)}`,
                 status: "ACTIVE",
-                generation: 2,
                 identityPublicKey: `ed25519:${crypto.randomUUID()}`,
                 sealingPublicKey: `age1${crypto.randomUUID()}`,
                 roles: ["general"],

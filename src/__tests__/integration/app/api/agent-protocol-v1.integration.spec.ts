@@ -3,11 +3,11 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import { createGenerationTwoCompute, issueTestSetupCode } from "@/__tests__/agent-identity-test.utils";
+import { issueTestSetupCode } from "@/__tests__/agent-identity-test.utils";
 import { protocolV1Fixture } from "@/__tests__/agent-protocol.utils";
 import { startAgentProtocolServer } from "@/__tests__/agent-protocol-server.utils";
 import { testAgentBinary, writeTestRelease } from "@/__tests__/agent-release-test.utils";
-import { createPrismaTestContext } from "@/__tests__/prisma-test.utils";
+import { createPrismaTestContext, createTestOrganizationAndCompute } from "@/__tests__/prisma-test.utils";
 import { handleAgentV1Request as protocolV1, handleAgentV1Request as protocolV1Get } from "@/api/agent/v1";
 import { handleGatewayRequest as gatewayRoutes } from "@/api/agent/v1/sessions";
 import dataAccess from "@/server/adapters/db.client";
@@ -65,9 +65,9 @@ type Input = Record<string, unknown>;
 const text = (input: Input, key: string) => String(input[key]);
 
 const steps = {
-    /** A generation 2 Compute, a setup code for it, and the agents host. */
+    /** A Compute, a setup code for it, and the agents host. */
     async "v1/compute"() {
-        const { compute } = await createGenerationTwoCompute("agent-protocol-v1");
+        const { compute } = await createTestOrganizationAndCompute("agent-protocol-v1");
         const setupCode = await issueTestSetupCode(compute.id);
         return {
             computeId: compute.id,
@@ -84,7 +84,7 @@ const steps = {
     async "v1/server"(input: Input) {
         return dataAccess.client.computeNode.findUniqueOrThrow({
             where: { id: text(input, "serverId") },
-            select: { identityPublicKey: true, sealingPublicKey: true, generation: true },
+            select: { identityPublicKey: true, sealingPublicKey: true },
         });
     },
     /** Runs the real check on a request the Go Agent signed, as an endpoint behind it would. */

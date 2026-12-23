@@ -37,12 +37,10 @@ describe("the retention of sealed bundles and runtime specs", () => {
         const app = await db().app.create({
             data: { name: "web", projectId: project.id, environmentId: environment.id },
         });
-        await db().compute.update({ where: { id: compute.id }, data: { generation: 2 } });
         const server = await db().computeNode.create({
             data: {
                 computeId: compute.id,
                 name: "one",
-                generation: 2,
                 identityPublicKey: "ed25519:one",
                 sealingPublicKey: "age1one",
             },

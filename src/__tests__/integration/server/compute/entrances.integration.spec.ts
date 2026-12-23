@@ -1,8 +1,7 @@
 import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createGenerationTwoCompute } from "@/__tests__/agent-identity-test.utils";
-import { createPrismaTestContext } from "@/__tests__/prisma-test.utils";
+import { createPrismaTestContext, createTestOrganizationAndCompute } from "@/__tests__/prisma-test.utils";
 import dataAccess from "@/server/adapters/db.client";
 import entranceService from "@/server/compute/entrance.service";
 import cloudflareConnectionService from "@/server/connections/cloudflare-connection.service";
@@ -108,14 +107,13 @@ describe("Entrances and their DNS with PostgreSQL", () => {
 
     /** A runtime Compute with an entrance at each address, a Build Server, and a domain in a connected zone. */
     async function computeWithEntrances(addresses: string[], now: Date) {
-        const { organization, compute } = await createGenerationTwoCompute("entrances");
+        const { organization, compute } = await createTestOrganizationAndCompute("entrances");
         const servers: Record<string, string> = {};
         const add = async (name: string, address: string, roles: string[]) => {
             const server = await dataAccess.client.computeNode.create({
                 data: {
                     computeId: compute.id,
                     name,
-                    generation: 2,
                     status: "ACTIVE",
                     roles,
                     identityPublicKey: `ed25519:${crypto.randomUUID()}`,

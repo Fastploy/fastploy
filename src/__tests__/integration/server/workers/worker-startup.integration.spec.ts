@@ -126,7 +126,6 @@ describe("the worker started with FP_ROLE=all", () => {
     });
 
     it("is healthy for /api/health while its heartbeat is fresh, and not once it is a minute old", async () => {
-        const { compute } = await createTestOrganizationAndCompute("worker-health");
         const client = ctx.getDataAccess().client;
         expect(await controlPlaneHealthService.problems()).toEqual(["heartbeat"]);
 
@@ -136,13 +135,6 @@ describe("the worker started with FP_ROLE=all", () => {
         expect(await controlPlaneHealthService.problems(new Date(Date.now() + 61_000))).toEqual(["heartbeat"]);
         const [heartbeat] = await client.workerHeartbeat.findMany();
         expect(heartbeat).toMatchObject({ listenReconnects: 0, schedules: { overdue: [] } });
-
-        // A ready Compute with an Agent and no watches is no problem of the control plane's: only the heartbeat counts.
-        await client.compute.update({
-            where: { id: compute.id },
-            data: { agentCredentialHash: `hash-${compute.id}` },
-        });
-        expect(await controlPlaneHealthService.problems()).toEqual([]);
     });
 
     it("runs in the API's process only while that process holds the worker lock", async () => {

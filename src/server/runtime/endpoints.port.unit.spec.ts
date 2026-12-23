@@ -123,19 +123,17 @@ describe("EndpointsPort", () => {
         await expect(endpointsPort.changed("compute-1")).resolves.toEqual(["b"]);
     });
 
-    it("skips a Server out of DNS, one without a proxy document, and one that takes neither document", async () => {
+    it("skips a Server out of DNS and one that takes neither document", async () => {
         serversRead(
             [
-                row("sealless", { capabilities: ["proxy"] }),
                 row("workloads-only", { capabilities: ["workloads"] }),
                 row("net-only", { capabilities: ["net"], netAppliedRevision: "net-new" }),
                 row("leaving", { capabilities: ["net"] }),
             ],
             [],
         );
-        mocks.proxy.mockResolvedValue(undefined);
         await expect(endpointsPort.changed("compute-1")).resolves.toEqual([]);
-        expect(mocks.signal.mock.calls).toEqual([["sealless"], ["net-only"], ["leaving"]]);
+        expect(mocks.signal.mock.calls).toEqual([["net-only"], ["leaving"]]);
     });
 
     it("leaves the network document out for a Compute whose entrances do not take it", async () => {

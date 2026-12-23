@@ -133,7 +133,7 @@ export const operatorRoutes = [
             status: item.status,
             nodes: item._count.nodes,
             environments: item._count.environments,
-            agentLastSeenAt: item.agentLastSeenAt,
+            agentLastSeenAt: item.nodes[0]?.lastSeenAt ?? null,
             createdAt: item.createdAt,
         }));
     }),

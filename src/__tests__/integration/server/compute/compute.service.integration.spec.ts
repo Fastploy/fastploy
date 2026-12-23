@@ -18,7 +18,7 @@ import computeDecommissionService from "@/server/compute/compute-decommission.se
 describe("compute service", () => {
     const ctx = createPrismaTestContext("compute-service");
 
-    it("creates a generation 2 Compute that waits for its first Server", async () => {
+    it("creates a Compute that waits for its first Server", async () => {
         const organization = await ctx.getDataAccess().client.organization.create({
             data: {
                 id: crypto.randomUUID(),
@@ -28,7 +28,7 @@ describe("compute service", () => {
             },
         });
         const compute = await computeService.create(organization.id, "Agent Compute");
-        expect(compute).toMatchObject({ generation: 2, status: "CONNECTING", agentCredentialHash: null });
+        expect(compute).toMatchObject({ status: "CONNECTING" });
     });
 
     it("cancels unused setup and invalidates its registration code", async () => {

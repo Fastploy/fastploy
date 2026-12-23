@@ -53,7 +53,7 @@ async function refuseTaken(
     identityKey: string,
 ) {
     // One after the other: an interactive transaction runs one query at a time on its connection.
-    await transaction.computeNode.deleteMany({ where: { computeId, name, generation: 2, revokedAt: { not: null } } });
+    await transaction.computeNode.deleteMany({ where: { computeId, name, revokedAt: { not: null } } });
     if (await transaction.computeNode.count({ where: { identityPublicKey: identityKey } })) {
         throw new EnrollmentRefusedError(IDENTITY_TAKEN);
     }
@@ -137,7 +137,7 @@ class ServerEnrollmentService {
                 usedAt: true,
                 expiresAt: true,
                 compute: {
-                    select: { generation: true, status: true, organization: { select: { platformStatus: true } } },
+                    select: { status: true, organization: { select: { platformStatus: true } } },
                 },
             },
         });
@@ -152,7 +152,7 @@ class ServerEnrollmentService {
     /** What was sealed to it goes, too. A Server already revoked keeps the time it was revoked at. */
     async revoke(serverId: string, now = new Date()) {
         const server = await dataAccess.client.computeNode.findUniqueOrThrow({
-            where: { id: serverId, generation: 2 },
+            where: { id: serverId },
             select: { computeId: true },
         });
         try {
@@ -211,7 +211,6 @@ class ServerEnrollmentService {
                 const server = await transaction.computeNode.create({
                     data: {
                         computeId: token.computeId,
-                        generation: 2,
                         name,
                         status: "ENROLLING",
                         roles: token.serverRoles,

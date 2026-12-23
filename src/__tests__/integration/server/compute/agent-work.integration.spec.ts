@@ -1,11 +1,7 @@
 import http from "node:http";
 import type { AddressInfo } from "node:net";
-import {
-    createGenerationTwoCompute,
-    issueTestSetupCode,
-    testServerIdentity,
-} from "@/__tests__/agent-identity-test.utils";
-import { createPrismaTestContext } from "@/__tests__/prisma-test.utils";
+import { issueTestSetupCode, testServerIdentity } from "@/__tests__/agent-identity-test.utils";
+import { createPrismaTestContext, createTestOrganizationAndCompute } from "@/__tests__/prisma-test.utils";
 import dataAccess from "@/server/adapters/db.client";
 import agentWorkService from "@/server/compute/agent-work.service";
 import { sourceOf } from "@/server/compute/agent-work-sources";
@@ -93,9 +89,9 @@ describe("Agent work", () => {
         agentWorkService.redeliverAfterMs = [];
     });
 
-    /** An enrolled generation 2 Server whose last session named these capabilities. */
+    /** An enrolled Server whose last session named these capabilities. */
     async function enrolledServer(capabilities = EVERYTHING) {
-        const { compute } = await createGenerationTwoCompute("work");
+        const { compute } = await createTestOrganizationAndCompute("work");
         const identity = testServerIdentity();
         const answer = await serverEnrollmentService.enroll(
             identity.enrollRequest(await issueTestSetupCode(compute.id)),

@@ -137,7 +137,7 @@ export class ServerHealthService {
         const gatewayStartedAt = await this.gatewayStartedAt();
         const computes = await dataAccess.client.compute.findMany({
             // A Compute held after a restore of the control plane is not judged: its rows are older than its Servers.
-            where: { generation: 2, status: { in: ["READY", "UNREACHABLE"] }, restoreHeldSince: null },
+            where: { status: { in: ["READY", "UNREACHABLE"] }, restoreHeldSince: null },
             select: { id: true, nodes: { where: { status: { in: JUDGED_STATUSES } }, select: SERVER_FACTS } },
         });
         const lost: LostServer[] = [];

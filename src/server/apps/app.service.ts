@@ -1483,10 +1483,9 @@ async function freePublicPort(client: Prisma.TransactionClient, computeId: strin
     return port;
 }
 
-/** The Compute's agent credential hash never leaves the database. */
 const appRelations = {
     project: true,
-    environment: { include: { compute: { omit: { agentCredentialHash: true } } } },
+    environment: { include: { compute: true } },
     // Whether a hostname may use Cloudflare's proxy depends on its Domain's zone.
     domains: { include: { domain: { select: { name: true, cloudflareZoneId: true, cloudflareZoneName: true } } } },
     appVolumes: true,

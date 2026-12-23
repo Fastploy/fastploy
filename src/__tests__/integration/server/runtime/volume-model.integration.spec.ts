@@ -1,5 +1,8 @@
-import { createGenerationTwoCompute } from "@/__tests__/agent-identity-test.utils";
-import { createPrismaTestContext, createTestProjectAndEnvironment } from "@/__tests__/prisma-test.utils";
+import {
+    createPrismaTestContext,
+    createTestOrganizationAndCompute,
+    createTestProjectAndEnvironment,
+} from "@/__tests__/prisma-test.utils";
 import alertDetectionService from "@/server/alerts/alert-detection.service";
 import serverStorageService from "@/server/compute/server-storage.service";
 import placementService from "@/server/runtime/placement.service";
@@ -44,7 +47,7 @@ describe("the volume model", () => {
 
     /** A Compute with Servers of 4 CPUs and 4 GB each, connected, with volume filesystems of these sizes. */
     async function compute(servers: Record<string, number>) {
-        const { compute, organization } = await createGenerationTwoCompute("volume-model");
+        const { compute, organization } = await createTestOrganizationAndCompute("volume-model");
         const ids: Record<string, string> = {};
         for (const [name, volumeBytes] of Object.entries(servers)) {
             const server = await db().computeNode.create({
@@ -52,7 +55,6 @@ describe("the volume model", () => {
                     computeId: compute.id,
                     name,
                     status: "ACTIVE",
-                    generation: 2,
                     identityPublicKey: `ed25519:${crypto.randomUUID()}`,
                     sealingPublicKey: `age1${crypto.randomUUID()}`,
                     roles: ["general"],

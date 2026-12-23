@@ -285,9 +285,14 @@ class PlatformOperatorService {
         requireReader(session);
         return dataAccess.client.compute.findMany({
             orderBy: { createdAt: "desc" },
-            omit: { agentCredentialHash: true },
             include: {
                 organization: { select: { name: true, slug: true } },
+                // The Server heard from last says when the Compute was.
+                nodes: {
+                    orderBy: { lastSeenAt: { sort: "desc", nulls: "last" } },
+                    take: 1,
+                    select: { lastSeenAt: true },
+                },
                 _count: { select: { nodes: true, environments: true } },
             },
         });

@@ -45,7 +45,6 @@ describe("client-facing reads", () => {
     async function seed() {
         const { organization, compute } = await createTestOrganizationAndCompute("exposure");
         const { client } = dataAccess;
-        await client.compute.update({ where: { id: compute.id }, data: { agentCredentialHash: `${MARKER}agent` } });
         const { project, environment } = await createTestProjectAndEnvironment("Exposure", organization.id, compute.id);
         const secrets = {
             gitToken: `${MARKER}git-token`,
@@ -157,10 +156,9 @@ describe("client-facing reads", () => {
             data: {
                 computeId: compute.id,
                 name: "server-1",
-                privateIp: "10.0.0.1",
-                networkInterface: "eth1",
+                identityPublicKey: `ed25519:${crypto.randomUUID()}`,
                 status: "ACTIVE",
-                agentCredentialHash: `${MARKER}node-agent`,
+                sealingPublicKey: "age1test",
                 enrollmentTokenId: setupCode.id,
             },
         });

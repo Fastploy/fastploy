@@ -142,18 +142,14 @@ class TrafficBlockingService {
             activeAddresses(computeId, now),
             dataAccess.client.computeNode.findMany({
                 where: { computeId },
-                select: { observedPublicIpv4: true, entranceAddress: true, privateIp: true },
+                select: { observedPublicIpv4: true, entranceAddress: true },
             }),
             ipCountryService.currentSha256(),
         ]);
         const cloudflare = currentCloudflareRanges();
         const fastploy = controlPlaneAddress();
         const own = [
-            ...nodes.flatMap(({ observedPublicIpv4, entranceAddress, privateIp }) => [
-                observedPublicIpv4,
-                entranceAddress,
-                privateIp,
-            ]),
+            ...nodes.flatMap(({ observedPublicIpv4, entranceAddress }) => [observedPublicIpv4, entranceAddress]),
             fastploy,
         ].filter((address): address is string => !!address);
         const edge = [...cloudflare.ipv4, ...cloudflare.ipv6];

@@ -150,7 +150,7 @@ class CertificateService {
     /** Due: never issued, due for renewal, or failed and past their wait. */
     async reconcile(now = new Date()): Promise<void> {
         const computes = await dataAccess.client.compute.findMany({
-            where: { generation: 2, status: { not: "DECOMMISSIONING" }, nodes: { some: {} } },
+            where: { status: { not: "DECOMMISSIONING" }, nodes: { some: {} } },
             select: { id: true },
         });
         for (const { id } of computes) {

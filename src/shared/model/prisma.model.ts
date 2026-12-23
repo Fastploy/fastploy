@@ -3,8 +3,7 @@ import { isStopSignal, stopGracePeriodZodModel } from "./stop-signal.model";
 
 // Scalar mirrors of prisma/schema.prisma models; keep fields in sync when the schema changes.
 // Encrypted App variables and Preview variables are left out: they are decrypted into
-// `AppExecutionModel.variables` server side and never cross an API or page boundary. So is the
-// Compute's agent credential hash, which only agent authentication reads.
+// `AppExecutionModel.variables` server side and never cross an API or page boundary.
 
 export const AppModel = z.object({
     id: z.string(),
@@ -166,11 +165,6 @@ export const ComputeModel = z.object({
     organizationId: z.string(),
     name: z.string(),
     status: z.string().default("CONNECTING"),
-    privateNetworkCidr: z.string().nullish(),
-    agentVersion: z.string().nullish(),
-    agentEnrolledAt: z.date().nullish(),
-    agentLastSeenAt: z.date().nullish(),
-    agentRevokedAt: z.date().nullish(),
     registryHost: z.string().nullish(),
     addressLabel: z.string().nullish(),
     createdAt: z.date(),

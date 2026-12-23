@@ -21,7 +21,7 @@ class SealedArtifactService {
     /** One that joins later gets its own from `DeploymentSealingService`. */
     async sealDeployment(deploymentId: string, computeId: string, bundle: SealedBundle) {
         const servers = await dataAccess.client.computeNode.findMany({
-            where: { computeId, sealingPublicKey: { not: null }, revokedAt: null },
+            where: { computeId, revokedAt: null },
             select: { id: true },
         });
         const hashes = new Map<string, string>();
@@ -58,8 +58,8 @@ class SealedArtifactService {
             where: { id: serverId },
             select: { sealingPublicKey: true },
         });
-        if (!sealingPublicKey || !AgeRecipientUtils.isValid(sealingPublicKey))
-            throw new Error("This Server has no sealing key, so nothing can be sealed to it.");
+        if (!AgeRecipientUtils.isValid(sealingPublicKey))
+            throw new Error("This Server has no valid sealing key, so nothing can be sealed to it.");
         const plaintext = Buffer.from(JSON.stringify(sealedBundleZodModel.parse(bundle)));
         const sealed = AgeSealUtils.seal(sealingPublicKey, plaintext);
         return { hash: sha256(sealed), sealed: new Uint8Array(sealed) };

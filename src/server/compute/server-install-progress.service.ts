@@ -72,7 +72,7 @@ function findSetupCode(setupCode: string) {
             computeId: true,
             usedAt: true,
             expiresAt: true,
-            compute: { select: { generation: true, status: true, organization: { select: { platformStatus: true } } } },
+            compute: { select: { status: true, organization: { select: { platformStatus: true } } } },
         },
     });
 }
@@ -116,7 +116,7 @@ class ServerInstallProgressService {
 
     async recordForServer(serverId: string, progress: AgentProgress, now = new Date()) {
         const server = await dataAccess.client.computeNode.findUnique({
-            where: { id: serverId, generation: 2 },
+            where: { id: serverId },
             select: { computeId: true, enrollmentTokenId: true },
         });
         if (!server?.enrollmentTokenId) throw new EnrollmentRefusedError("This Server has no installation.");

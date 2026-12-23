@@ -115,8 +115,7 @@ class WorkloadDesiredService {
     }
 
     /**
-     * A renewed certificate reaches the running server this way. One without an issued certificate, or on a Server
-     * without a sealing key, is left out.
+     * A renewed certificate reaches the running server this way. One without an issued certificate is left out.
      */
     private async withCertificates(
         serverId: string,
@@ -133,14 +132,15 @@ class WorkloadDesiredService {
         return replicas.flatMap((replica) => {
             if (!replica.spec.certificate) return [replica];
             const certificate = servedCertificate(issued, hostnames.get(replica.id) ?? null);
-            if (!certificate?.chain || !certificate.fingerprint || !server.sealingPublicKey) {
+            if (!certificate?.chain || !certificate.fingerprint) {
                 console.warn(`[Runtime] Replica ${replica.id} has no certificate to serve on this Server yet.`);
                 return [];
             }
             const { chain, fingerprint } = certificate;
-            const recipient = server.sealingPublicKey;
             const seal = () =>
-                AgeSealUtils.seal(recipient, Buffer.from(certificateService.keyOf(certificate))).toString("base64");
+                AgeSealUtils.seal(server.sealingPublicKey, Buffer.from(certificateService.keyOf(certificate))).toString(
+                    "base64",
+                );
             return [{ ...replica, certificate: { chain, fingerprint, seal } }];
         });
     }

@@ -53,10 +53,9 @@ describe("Traffic blocking with PostgreSQL", () => {
                 id: nodeId,
                 computeId: compute.id,
                 name: "test-bed-1",
-                privateIp: "10.206.140.1",
+                identityPublicKey: `ed25519:${crypto.randomUUID()}`,
                 observedPublicIpv4: "203.0.113.10",
-                networkInterface: "wg0",
-                agentCredentialHash: crypto.randomUUID(),
+                sealingPublicKey: "age1test",
                 status: "ACTIVE",
                 agentVersion,
             },
@@ -91,7 +90,7 @@ describe("Traffic blocking with PostgreSQL", () => {
         expect(state.blocking.addresses).toEqual(["198.51.100.0/24", "2001:db8::1"]);
         expect(state.blocking.countries).toEqual(["DE", "US"]);
         expect(state.blocking.exempt).toEqual(
-            expect.arrayContaining(["203.0.113.10", "10.206.140.1", "173.245.48.0/20", "2606:4700::/32", "10.0.0.0/8"]),
+            expect.arrayContaining(["203.0.113.10", "173.245.48.0/20", "2606:4700::/32", "10.0.0.0/8"]),
         );
         // The ranges are not in the long poll's answer: only their hash is.
         expect(JSON.stringify(state).length).toBeLessThan(8_000);

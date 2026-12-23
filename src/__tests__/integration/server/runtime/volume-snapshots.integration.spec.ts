@@ -1,5 +1,8 @@
-import { createGenerationTwoCompute } from "@/__tests__/agent-identity-test.utils";
-import { createPrismaTestContext, createTestProjectAndEnvironment } from "@/__tests__/prisma-test.utils";
+import {
+    createPrismaTestContext,
+    createTestOrganizationAndCompute,
+    createTestProjectAndEnvironment,
+} from "@/__tests__/prisma-test.utils";
 import volumeRestoreService from "@/server/backups/volume-restore.service";
 import volumeWorkService from "@/server/backups/volume-work.service";
 import serverStorageService from "@/server/compute/server-storage.service";
@@ -37,13 +40,12 @@ describe("Volume snapshots", () => {
     const db = () => context.getDataAccess().client;
 
     async function volume() {
-        const { compute, organization } = await createGenerationTwoCompute("volume-snapshots");
+        const { compute, organization } = await createTestOrganizationAndCompute("volume-snapshots");
         const server = await db().computeNode.create({
             data: {
                 computeId: compute.id,
                 name: "server-1",
                 status: "ACTIVE",
-                generation: 2,
                 identityPublicKey: `ed25519:${crypto.randomUUID()}`,
                 sealingPublicKey: `age1${crypto.randomUUID()}`,
                 roles: ["general"],

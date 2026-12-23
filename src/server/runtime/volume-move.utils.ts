@@ -64,12 +64,10 @@ export function groupRefusal(volumes: GroupVolume[], sourceServerId: string | nu
 export type MoveTarget = {
     id: string;
     name: string;
-    generation: number;
     status: string;
     roles: string[];
     schedulable: boolean;
     lostAt: Date | null;
-    sealingPublicKey: string | null;
     meshAddress: string | null;
     capabilities: string[] | null;
     roomBytes: number | null;
@@ -85,7 +83,7 @@ const readable = (bytes: number) => formatBytes(Math.max(bytes, 0));
 export function targetRefusal(target: MoveTarget, sourceServerId: string, needs: MoveNeeds): string | undefined {
     const name = target.name;
     if (target.id === sourceServerId) return `The Volume is on ${name} already.`;
-    if (target.generation !== 2 || !target.sealingPublicKey || !target.meshAddress)
+    if (!target.meshAddress)
         return `${name} runs an older Agent, which cannot take a Volume. Install it again to update it.`;
     if (!target.roles.includes("general")) return `${name} does not run Apps. Give it the Apps role first.`;
     if (target.status !== "ACTIVE" || target.lostAt || !target.capabilities)
@@ -110,7 +108,7 @@ function roomRefusal({ name, roomBytes, spareBytes }: MoveTarget, { imageBytes, 
 const SENDING = new Set(["ACTIVE", "DECOMMISSIONING"]);
 
 export function sourceRefusal(source: Omit<MoveTarget, "roomBytes" | "spareBytes">): string | undefined {
-    if (source.generation !== 2 || !source.sealingPublicKey || !source.meshAddress)
+    if (!source.meshAddress)
         return `${source.name} runs an older Agent, which cannot send a Volume. Install it again to update it.`;
     if (!SENDING.has(source.status) || source.lostAt || !source.capabilities)
         return `${source.name}, where the Volume is, is not connected. Move it once the Server is back, or restore a Backup on another Server.`;

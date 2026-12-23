@@ -145,7 +145,7 @@ const server: WorkServer = {
     storageAppliedRevision: null,
     workloadsAppliedRevision: null,
     netAppliedRevision: null,
-    sealingPublicKey: null,
+    sealingPublicKey: "age1server",
     roles: ["general", "ingress"],
     entranceAddress: null,
     entranceLeftAt: null,
@@ -370,8 +370,6 @@ describe("the sources of protocol 1's work", () => {
             expect(await source?.pending({ ...server, proxyAppliedRevision: planned.revision }, context)).toEqual([]);
             const incapable = { ...context, capable: (kind: string) => kind !== "proxy.config" };
             expect(await source?.pending(server, incapable)).toEqual([]);
-            mocks.proxyDesiredFor.mockResolvedValue(undefined);
-            expect(await source?.pending(server, context)).toEqual([]);
         });
 
         it("records a SUCCEEDED result with the certificates the Server now serves, and nothing else", async () => {
@@ -625,8 +623,6 @@ describe("the sources of protocol 1's work", () => {
             expect(await source?.pending({ ...server, storageAppliedRevision: planned.revision }, context)).toEqual([]);
             const incapable = { ...context, capable: (kind: string) => kind !== "storage.credentials" };
             expect(await source?.pending(server, incapable)).toEqual([]);
-            mocks.storageDesiredFor.mockResolvedValue(undefined);
-            expect(await source?.pending(server, context)).toEqual([]);
             mocks.storageDesiredFor.mockResolvedValue(empty);
             expect(await source?.pending(server, context)).toEqual([]);
             const [again] =

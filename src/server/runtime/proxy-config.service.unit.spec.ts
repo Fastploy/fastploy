@@ -222,11 +222,6 @@ describe("each Server's proxy document", () => {
         ]);
     });
 
-    it("is none for a Server without a sealing key, which could open no certificate", async () => {
-        expect(await proxyConfigService.desiredFor({ ...server, sealingPublicKey: null })).toBeUndefined();
-        expect(mocks.appDomains).not.toHaveBeenCalled();
-    });
-
     it("keeps serving the domains after the Web traffic role went, until resolvers forgot the Server", async () => {
         mocks.appDomains.mockResolvedValue([route("web.acme.fastploy.app", null)]);
         const leaving = {

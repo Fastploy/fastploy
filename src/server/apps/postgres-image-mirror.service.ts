@@ -30,7 +30,6 @@ class PostgresImageMirrorService {
         const revision = postgresImagesRevision();
         const computes = await dataAccess.client.compute.findMany({
             where: {
-                generation: { gte: 2 },
                 status: { not: "DECOMMISSIONING" },
                 credentials: { some: { consumer: "REGISTRY", encryptedCredential: { not: null } } },
                 OR: [{ postgresImagesMirrored: null }, { postgresImagesMirrored: { not: revision } }],

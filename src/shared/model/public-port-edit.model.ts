@@ -1,5 +1,6 @@
 import * as z from "zod";
 import { stringToNumber } from "@/shared/utils/zod.utils";
+import { PRIVATE_NETWORK_PORT } from "../utils/private-network.utils";
 import { PUBLIC_POOLED_PORT, SHARED_PUBLIC_PORTS } from "./public-database.model";
 
 /**
@@ -15,7 +16,7 @@ export const RESERVED_PUBLIC_PORTS: readonly number[] = [
     53,
     80,
     443,
-    51_820,
+    PRIVATE_NETWORK_PORT,
     ...Object.values(SHARED_PUBLIC_PORTS),
     PUBLIC_POOLED_PORT,
 ].toSorted((a, b) => a - b);

@@ -1,10 +1,6 @@
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "@prisma/client";
-import {
-    createGenerationTwoCompute,
-    issueTestSetupCode,
-    testServerIdentity,
-} from "@/__tests__/agent-identity-test.utils";
+import { issueTestSetupCode, testServerIdentity } from "@/__tests__/agent-identity-test.utils";
 import { createPrismaTestContext, createTestOrganizationAndCompute } from "@/__tests__/prisma-test.utils";
 import { AgentIdentityUtils } from "@/server/compute/agent-identity.utils";
 import agentRequestService, { AgentRequestRefusedError } from "@/server/compute/agent-request.service";
@@ -47,7 +43,7 @@ describe("Server enrollment with protocol 1", () => {
     }
 
     it("enrolls a Server with its public keys only, and spends the setup code", async () => {
-        const { compute } = await createGenerationTwoCompute("enrollment");
+        const { compute } = await createTestOrganizationAndCompute("enrollment");
         const setupCode = await issueTestSetupCode(compute.id);
         const server = testServerIdentity();
 
@@ -63,7 +59,6 @@ describe("Server enrollment with protocol 1", () => {
         const token = await db().computeRegistrationToken.findFirstOrThrow({ where: { computeId: compute.id } });
         const stored = await db().computeNode.findUniqueOrThrow({ where: { id: answer.serverId } });
         expect(stored).toMatchObject({
-            generation: 2,
             status: "ENROLLING",
             architecture: "arm64",
             identityPublicKey: server.identityKey,
@@ -71,8 +66,6 @@ describe("Server enrollment with protocol 1", () => {
             protocolVersion: 1,
             enrollmentTokenId: token.id,
             observedPublicIpv4: "203.0.113.5",
-            agentCredentialHash: null,
-            privateIp: null,
             revokedAt: null,
         });
         // The roles and facts the setup code and the request named: by default an Apps Server taking web traffic.
@@ -83,7 +76,7 @@ describe("Server enrollment with protocol 1", () => {
     });
 
     it("joins a Server with the roles its setup code was issued for", async () => {
-        const { compute } = await createGenerationTwoCompute("roles");
+        const { compute } = await createTestOrganizationAndCompute("roles");
         const setupCode = await serverEnrollmentService.issueSetupCode(compute.id, ["general"]);
 
         const answer = await enroll(testServerIdentity().enrollRequest(setupCode));
@@ -94,7 +87,7 @@ describe("Server enrollment with protocol 1", () => {
 
     describe("names", () => {
         it("names every Server by its hostname", async () => {
-            const { compute } = await createGenerationTwoCompute("names");
+            const { compute } = await createTestOrganizationAndCompute("names");
             await enrollNew(compute.id, "home-vm-2");
             const { answer } = await enrollNew(compute.id, "Test-Bed-2.example.com");
 
@@ -104,7 +97,7 @@ describe("Server enrollment with protocol 1", () => {
         });
 
         it("lets a replaced machine enroll again under the name its revoked Server had", async () => {
-            const { compute } = await createGenerationTwoCompute("rename");
+            const { compute } = await createTestOrganizationAndCompute("rename");
             await enrollNew(compute.id, "first");
             const old = await enrollNew(compute.id, "home-vm-2");
             await serverEnrollmentService.revoke(old.answer.serverId);
@@ -118,7 +111,7 @@ describe("Server enrollment with protocol 1", () => {
 
     describe("a retry", () => {
         it("answers again only for the same code and both of the same keys", async () => {
-            const { compute } = await createGenerationTwoCompute("retry");
+            const { compute } = await createTestOrganizationAndCompute("retry");
             const setupCode = await issueTestSetupCode(compute.id);
             const server = testServerIdentity();
             const answer = await enroll(server.enrollRequest(setupCode));
@@ -144,7 +137,7 @@ describe("Server enrollment with protocol 1", () => {
         });
 
         it("answers again after the code expired, since a lost answer may be retried at any time", async () => {
-            const { compute } = await createGenerationTwoCompute("retry-expired");
+            const { compute } = await createTestOrganizationAndCompute("retry-expired");
             const setupCode = await issueTestSetupCode(compute.id);
             const server = testServerIdentity();
             const answer = await enroll(server.enrollRequest(setupCode));
@@ -162,7 +155,7 @@ describe("Server enrollment with protocol 1", () => {
         });
 
         it("refuses another used code of the same Compute, and any code of a revoked Server", async () => {
-            const { compute } = await createGenerationTwoCompute("retry-other");
+            const { compute } = await createTestOrganizationAndCompute("retry-other");
             const server = testServerIdentity();
             const setupCode = await issueTestSetupCode(compute.id);
             const answer = await enroll(server.enrollRequest(setupCode));
@@ -175,7 +168,7 @@ describe("Server enrollment with protocol 1", () => {
     });
 
     it("lets only one of two Servers racing for one setup code enroll", async () => {
-        const { compute } = await createGenerationTwoCompute("race");
+        const { compute } = await createTestOrganizationAndCompute("race");
         const setupCode = await issueTestSetupCode(compute.id);
         const [one, two] = [testServerIdentity(), testServerIdentity()];
 
@@ -189,7 +182,7 @@ describe("Server enrollment with protocol 1", () => {
     });
 
     it("refuses a sealing key that is not an age recipient, even one its identity key vouches for", async () => {
-        const { compute } = await createGenerationTwoCompute("sealing");
+        const { compute } = await createTestOrganizationAndCompute("sealing");
         const setupCode = await issueTestSetupCode(compute.id);
         const server = testServerIdentity();
         const broken = `${server.sealingKey.slice(0, -1)}${server.sealingKey.endsWith("q") ? "p" : "q"}`;
@@ -203,7 +196,7 @@ describe("Server enrollment with protocol 1", () => {
     });
 
     it("refuses a proof the identity key did not make over this setup code, before it looks at the code", async () => {
-        const { compute } = await createGenerationTwoCompute("proofs");
+        const { compute } = await createTestOrganizationAndCompute("proofs");
         const setupCode = await issueTestSetupCode(compute.id);
         const server = testServerIdentity();
         const other = testServerIdentity();
@@ -226,13 +219,12 @@ describe("Server enrollment with protocol 1", () => {
         expect([token.usedAt, await db().computeNode.count()]).toEqual([null, 0]);
     });
 
-    it("refuses a code that is expired, unknown, of another generation, or of a Compute or Organization that cannot take Servers", async () => {
+    it("refuses a code that is expired, unknown, or of a Compute or Organization that cannot take Servers", async () => {
         const server = testServerIdentity();
-        const { compute, organization } = await createGenerationTwoCompute("gates");
-        const { compute: generationOne } = await createTestOrganizationAndCompute("generation-one");
-        const removing = (await createGenerationTwoCompute("removing")).compute;
+        const { compute, organization } = await createTestOrganizationAndCompute("gates");
+        const removing = (await createTestOrganizationAndCompute("removing")).compute;
         await db().compute.update({ where: { id: removing.id }, data: { status: "DECOMMISSIONING" } });
-        const suspended = await createGenerationTwoCompute("suspended");
+        const suspended = await createTestOrganizationAndCompute("suspended");
         await db().organization.update({
             where: { id: suspended.organization.id },
             data: { platformStatus: "SUSPENDED" },
@@ -242,7 +234,6 @@ describe("Server enrollment with protocol 1", () => {
             [issueTestSetupCode(compute.id, new Date(Date.now() - 1000)), SETUP_CODE_REFUSED],
             [Promise.resolve("FP-2222-3333-4444-5555"), SETUP_CODE_REFUSED],
             [Promise.resolve("not a code"), SETUP_CODE_REFUSED],
-            [issueTestSetupCode(generationOne.id), "This setup code is not for this Agent."],
             [issueTestSetupCode(removing.id), "This Compute is being removed."],
             [issueTestSetupCode(suspended.compute.id), "This Organization is suspended."],
         ];
@@ -254,7 +245,7 @@ describe("Server enrollment with protocol 1", () => {
     });
 
     it("refuses a taken name, a hostname that cannot name a Node, and an identity enrolled in another Compute", async () => {
-        const { compute } = await createGenerationTwoCompute("names");
+        const { compute } = await createTestOrganizationAndCompute("names");
         const first = await enrollNew(compute.id, "home-vm-2");
         const server = testServerIdentity();
         const setupCode = await issueTestSetupCode(compute.id);
@@ -265,7 +256,7 @@ describe("Server enrollment with protocol 1", () => {
         expect(await refusal(enroll(withHostname(server.enrollRequest(setupCode), "under_score")))).toMatch(
             /cannot name a Server/,
         );
-        const { compute: other } = await createGenerationTwoCompute("names-other");
+        const { compute: other } = await createTestOrganizationAndCompute("names-other");
         const again = first.server.enrollRequest(await issueTestSetupCode(other.id));
         expect(await refusal(enroll(again))).toBe("This Server's identity is already enrolled.");
         // The refused enrollments left their setup codes unspent.
@@ -273,7 +264,7 @@ describe("Server enrollment with protocol 1", () => {
     });
 
     it("refuses the 21st enrollment of one Compute in a minute", async () => {
-        const { compute } = await createGenerationTwoCompute("rate");
+        const { compute } = await createTestOrganizationAndCompute("rate");
         const setupCode = await issueTestSetupCode(compute.id);
         await enroll(testServerIdentity().enrollRequest(setupCode));
         const intruder = testServerIdentity();
@@ -288,7 +279,7 @@ describe("Server enrollment with protocol 1", () => {
 
     describe("the mesh address", () => {
         it("gives the Compute a /24 at its first enrollment and each Server the lowest free host, the same on a retry", async () => {
-            const { compute } = await createGenerationTwoCompute("mesh-address");
+            const { compute } = await createTestOrganizationAndCompute("mesh-address");
             const first = await enrollNew(compute.id, "first");
             const { meshCidr } = await db().compute.findUniqueOrThrow({ where: { id: compute.id } });
             const prefix = meshCidr?.replace(/\.0\/24$/, "");
@@ -304,8 +295,8 @@ describe("Server enrollment with protocol 1", () => {
         });
 
         it("never takes a /24 another Compute holds", async () => {
-            const { compute } = await createGenerationTwoCompute("mesh-collision");
-            const other = await createGenerationTwoCompute("mesh-other");
+            const { compute } = await createTestOrganizationAndCompute("mesh-collision");
+            const other = await createTestOrganizationAndCompute("mesh-other");
             await db().compute.update({
                 where: { id: other.compute.id },
                 data: { meshCidr: MeshAddressUtils.cidrFor(compute.id, 0) },
@@ -316,14 +307,13 @@ describe("Server enrollment with protocol 1", () => {
         });
 
         it("refuses a Server once all 254 addresses are taken", async () => {
-            const { compute } = await createGenerationTwoCompute("mesh-full");
+            const { compute } = await createTestOrganizationAndCompute("mesh-full");
             await enrollNew(compute.id, "first");
             const { meshCidr } = await db().compute.findUniqueOrThrow({ where: { id: compute.id } });
             const prefix = meshCidr?.replace(/\.0\/24$/, "");
             await db().computeNode.createMany({
                 data: Array.from({ length: 253 }, (_, index) => ({
                     computeId: compute.id,
-                    generation: 2,
                     name: `filler-${index + 2}`,
                     identityPublicKey: `ed25519:filler-${index}`,
                     sealingPublicKey: `age1filler${index}`,
@@ -338,7 +328,7 @@ describe("Server enrollment with protocol 1", () => {
 
     describe("the container subnet", () => {
         it("gives each Server the lowest free /23 of 10.42.0.0/16, the same on a retry", async () => {
-            const { compute } = await createGenerationTwoCompute("container-subnet");
+            const { compute } = await createTestOrganizationAndCompute("container-subnet");
             const subnetOf = async (serverId: string) =>
                 (await db().computeNode.findUniqueOrThrow({ where: { id: serverId } })).containerSubnet;
             const first = await enrollNew(compute.id, "first");
@@ -356,12 +346,11 @@ describe("Server enrollment with protocol 1", () => {
         });
 
         it("refuses a Server once all 128 subnets are taken", async () => {
-            const { compute } = await createGenerationTwoCompute("container-full");
+            const { compute } = await createTestOrganizationAndCompute("container-full");
             await enrollNew(compute.id, "first");
             await db().computeNode.createMany({
                 data: Array.from({ length: 127 }, (_, index) => ({
                     computeId: compute.id,
-                    generation: 2,
                     name: `filler-${index + 2}`,
                     identityPublicKey: `ed25519:filler-${index}`,
                     sealingPublicKey: `age1filler${index}`,
@@ -375,7 +364,7 @@ describe("Server enrollment with protocol 1", () => {
     });
 
     it("keeps only an IPv4 address Cloudflare reported", async () => {
-        const { compute } = await createGenerationTwoCompute("address");
+        const { compute } = await createTestOrganizationAndCompute("address");
         const answer = await serverEnrollmentService.enroll(
             testServerIdentity().enrollRequest(await issueTestSetupCode(compute.id)),
             { observedAddress: "2001:db8::1" },
@@ -384,33 +373,9 @@ describe("Server enrollment with protocol 1", () => {
         expect(stored.observedPublicIpv4).toBeNull();
     });
 
-    describe("the database", () => {
-        it("keeps generation 1 Servers without an identity, and every Server of its Compute's generation", async () => {
-            const { compute: generationOne } = await createTestOrganizationAndCompute("constraints");
-            const legacy = {
-                computeId: generationOne.id,
-                name: "legacy",
-                privateIp: "10.0.0.5",
-                networkInterface: "eth0",
-                agentCredentialHash: "f".repeat(64),
-            };
-            await expect(
-                db().computeNode.create({ data: { ...legacy, identityPublicKey: testServerIdentity().identityKey } }),
-            ).rejects.toThrow();
-            const { compute: generationTwo } = await createGenerationTwoCompute("constraints-2");
-            await expect(
-                db().computeNode.create({ data: { ...legacy, computeId: generationTwo.id } }),
-            ).rejects.toThrow();
-            await db().computeNode.create({ data: legacy });
-            await expect(
-                db().compute.update({ where: { id: generationOne.id }, data: { generation: 2 } }),
-            ).rejects.toThrow();
-        });
-    });
-
     describe("signed requests", () => {
         async function enrolledServer() {
-            const { compute } = await createGenerationTwoCompute("signed");
+            const { compute } = await createTestOrganizationAndCompute("signed");
             const identity = testServerIdentity();
             const answer = await enroll(identity.enrollRequest(await issueTestSetupCode(compute.id)));
             return { identity, serverId: answer.serverId };

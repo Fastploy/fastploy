@@ -57,7 +57,7 @@ export type WorkServer = {
     storageAppliedRevision: string | null;
     workloadsAppliedRevision: string | null;
     netAppliedRevision: string | null;
-    sealingPublicKey: string | null;
+    sealingPublicKey: string;
     roles: string[];
     entranceAddress: string | null;
     entranceLeftAt: Date | null;
@@ -492,7 +492,7 @@ const proxyConfig: WorkSource = {
     async pending(server, { now, capable }) {
         if (!capable("proxy.config")) return [];
         const desired = await proxyConfigService.desiredFor(server, now);
-        if (!desired || server.proxyAppliedRevision === desired.revision) return [];
+        if (server.proxyAppliedRevision === desired.revision) return [];
         return [documentWork("proxy.config", desired.revision, desired.payload(), now)];
     },
     async record(server, item, outcome) {
@@ -585,7 +585,7 @@ const storageCredentials: WorkSource = {
     async pending(server, { now, capable }) {
         if (!capable("storage.credentials")) return [];
         const desired = await computeCredentialsService.desiredFor(server);
-        if (!desired || server.storageAppliedRevision === desired.revision) return [];
+        if (server.storageAppliedRevision === desired.revision) return [];
         if (!server.storageAppliedRevision && desired.document.credentials.length === 0) return [];
         return [documentWork("storage.credentials", desired.revision, desired.document, now)];
     },

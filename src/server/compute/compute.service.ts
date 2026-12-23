@@ -1,15 +1,14 @@
-import type { Compute, Prisma } from "@prisma/client";
+import type { Compute } from "@prisma/client";
 import { ServiceException } from "@/shared/model/service.exception.model";
 import dataAccess from "../adapters/db.client";
 import { liveChanges } from "../utils/live-changes.utils";
 
 class ComputeService {
-    async getAllForOrganization(organizationId: string): Promise<Omit<Compute, "agentCredentialHash">[]> {
+    async getAllForOrganization(organizationId: string): Promise<Compute[]> {
         // Read from the database, never a cache, so a stale entry can never resurrect a deleted or newly connected
         // Compute.
         return dataAccess.client.compute.findMany({
             where: { organizationId },
-            omit: { agentCredentialHash: true },
             orderBy: { createdAt: "asc" },
         });
     }
@@ -40,7 +39,7 @@ class ComputeService {
     async create(organizationId: string, name: string): Promise<Compute> {
         try {
             return await dataAccess.client.compute.create({
-                data: { organizationId, name, generation: 2, status: "CONNECTING" },
+                data: { organizationId, name, status: "CONNECTING" },
             });
         } finally {
             liveChanges.publish({ topic: "organization", id: organizationId, kind: "computes" });
@@ -62,18 +61,6 @@ class ComputeService {
             where: { id: computeId, status: { not: "DECOMMISSIONING" } },
             data: { status },
         });
-    }
-
-    async save(input: Prisma.ComputeUncheckedCreateInput | Prisma.ComputeUncheckedUpdateInput): Promise<Compute> {
-        const organizationId = input.organizationId as string;
-        try {
-            if (input.id) {
-                return await dataAccess.client.compute.update({ where: { id: input.id as string }, data: input });
-            }
-            return await dataAccess.client.compute.create({ data: input as Prisma.ComputeUncheckedCreateInput });
-        } finally {
-            liveChanges.publish({ topic: "organization", id: organizationId, kind: "computes" });
-        }
     }
 }
 

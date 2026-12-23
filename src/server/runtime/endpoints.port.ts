@@ -50,11 +50,9 @@ class Desired {
         this.net.add((await netConfigService.desiredFor(computeId)).revision);
     }
 
-    /** An entrance without a proxy document, for want of a sealing key, has none to apply. */
     private async addProxy(entrance: Entrance) {
-        const desired = await proxyConfigService.desiredFor(entrance);
-        if (desired) this.proxy.set(entrance.id, (this.proxy.get(entrance.id) ?? new Set()).add(desired.revision));
-        else this.proxy.delete(entrance.id);
+        const { revision } = await proxyConfigService.desiredFor(entrance);
+        this.proxy.set(entrance.id, (this.proxy.get(entrance.id) ?? new Set()).add(revision));
     }
 
     /** What the entrance applied without the change; empty once it has the change in both documents. */

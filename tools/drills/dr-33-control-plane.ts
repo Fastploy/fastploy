@@ -62,7 +62,7 @@ async function seed(file: string) {
         data: { id: crypto.randomUUID(), name: "DR-33", slug: `dr-33-${crypto.randomUUID()}`, createdAt: new Date() },
     });
     const compute = await client().compute.create({
-        data: { organizationId: organization.id, name: "DR-33", status: "READY", generation: 2 },
+        data: { organizationId: organization.id, name: "DR-33", status: "READY" },
     });
     const server = (name: string) =>
         client().computeNode.create({
@@ -70,7 +70,6 @@ async function seed(file: string) {
                 computeId: compute.id,
                 name,
                 status: "ACTIVE",
-                generation: 2,
                 // Never used: the drill's Agents only apply documents.
                 identityPublicKey: `ed25519:${name}`,
                 sealingPublicKey: `age1${name}`,

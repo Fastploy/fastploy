@@ -22,7 +22,7 @@ describe("Changes to a Compute's Servers with PostgreSQL", () => {
     async function twoServerCompute() {
         const { organization, compute } = await createTestOrganizationAndCompute("server-changes");
         const credentials: Record<string, { id: string; computeId: string }> = {};
-        for (const [index, name] of ["server-a", "server-b"].entries()) {
+        for (const name of ["server-a", "server-b"]) {
             const id = crypto.randomUUID();
             credentials[name] = { id, computeId: compute.id };
             await dataAccess.client.computeNode.create({
@@ -30,9 +30,8 @@ describe("Changes to a Compute's Servers with PostgreSQL", () => {
                     id,
                     computeId: compute.id,
                     name,
-                    privateIp: `10.206.140.${index + 1}`,
-                    networkInterface: "wg0",
-                    agentCredentialHash: crypto.randomUUID(),
+                    identityPublicKey: `ed25519:${crypto.randomUUID()}`,
+                    sealingPublicKey: "age1test",
                     status: "ACTIVE",
                     roles: ["general", "ingress"],
                 },
@@ -109,9 +108,8 @@ describe("Changes to a Compute's Servers with PostgreSQL", () => {
                 data: {
                     computeId,
                     name,
-                    privateIp: `10.206.141.${Number(name.slice(-1))}`,
-                    networkInterface: "wg0",
-                    agentCredentialHash: crypto.randomUUID(),
+                    identityPublicKey: `ed25519:${crypto.randomUUID()}`,
+                    sealingPublicKey: "age1test",
                     status: "ACTIVE",
                     roles: ["general", "ingress"],
                     lastSeenAt,
