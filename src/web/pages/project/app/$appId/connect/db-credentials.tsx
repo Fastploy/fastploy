@@ -5,8 +5,8 @@ import { appContracts } from "@/shared/contracts/app";
 import type { AppExtendedModel } from "@/shared/model/app-extended.model";
 import { referenceName, referenceVariable } from "@/shared/utils/reference-variable.utils";
 import { CopyButton } from "@/web/components/custom/copy-button";
+import { ErrorBlock } from "@/web/components/custom/error-block";
 import { IconEyeOffGlyph } from "@/web/components/custom/eye-off-glyph";
-import RetryNotice from "@/web/components/custom/retry-notice";
 import { Button } from "@/web/components/ui/button";
 import { HelpHint } from "@/web/components/ui/help-hint";
 import { SkeletonRows } from "@/web/components/ui/skeleton";
@@ -19,7 +19,7 @@ import { tunnelCommand } from "./db-credentials.utils";
  * tunnel the CLI opens to it.
  */
 export default function DbCredentials({ app }: { app: AppExtendedModel }) {
-    const { credentials, error, refresh } = useDatabaseCredentials(app.id);
+    const { credentials, problem, refetch } = useDatabaseCredentials(app.id);
     const reference = referenceVariable(referenceName(app), app.appType === "REDIS" ? "URL" : "DATABASE_URL");
     const tunnel = tunnelCommand(app.name, app.environment.name);
 
@@ -33,8 +33,8 @@ export default function DbCredentials({ app }: { app: AppExtendedModel }) {
                     </span>
                     <CopyButton value={reference} label="Reference" />
                 </h3>
-                {error ? (
-                    <RetryNotice message={error} onRetry={refresh} />
+                {problem ? (
+                    <ErrorBlock presentation={problem} onRetry={refetch} />
                 ) : !credentials ? (
                     <SkeletonRows label="Loading connection details" />
                 ) : (
@@ -72,10 +72,8 @@ export function useDatabaseCredentials(appId: string) {
     );
     return {
         credentials: data,
-        error: error ? presentFailure(error).summary : undefined,
-        refresh: async () => {
-            await refetch();
-        },
+        problem: error && !data ? presentFailure(error) : undefined,
+        refetch,
     };
 }
 

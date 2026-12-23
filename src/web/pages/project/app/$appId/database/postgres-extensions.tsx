@@ -9,7 +9,7 @@ import {
 } from "@/shared/model/postgres-database.model";
 import { isPostgresMajor, postgresVersion } from "@/shared/postgres/postgres-catalog";
 import EmptyState from "@/web/components/custom/empty-state";
-import RetryNotice from "@/web/components/custom/retry-notice";
+import { ErrorBlock } from "@/web/components/custom/error-block";
 import { Button } from "@/web/components/ui/button";
 import { Input } from "@/web/components/ui/input";
 import { ListRow, ListRowGroup } from "@/web/components/ui/list-row";
@@ -35,6 +35,9 @@ function matches(extension: PostgresExtensionModel, query: string) {
     return text.some((value) => value?.toLowerCase().includes(query));
 }
 
+/** The running database lists its extensions, so a stopped one is the usual reason they can't be read. */
+const unread = (error: unknown) => ({ ...presentFailure(error), fix: "Check that the database is running." });
+
 /**
  * Every extension the database offers, as the running database reports it, and the ones it mounts from their own
  * images when turned on. Turning on one PostgreSQL preloads (pg_cron, pgaudit) says first that it restarts the
@@ -51,12 +54,6 @@ export default function PostgresExtensions({ app, readonly }: { app: AppExtended
     const install = useApiMutation(appContracts.installPostgresExtension, { problems: "caller" });
     const remove = useApiMutation(appContracts.removePostgresExtension, { problems: "caller" });
     const value = extensions.data;
-    const refresh = async () => {
-        await extensions.refetch();
-    };
-    const loadError = extensions.error
-        ? `${presentFailure(extensions.error).summary} Check that the database is running, then retry.`
-        : undefined;
     const shown = useMemo(() => {
         const needle = query.trim().toLowerCase();
         return (value ?? [])
@@ -109,16 +106,18 @@ export default function PostgresExtensions({ app, readonly }: { app: AppExtended
                         size="icon-sm"
                         aria-label="Refresh extensions"
                         disabled={extensions.isFetching}
-                        onClick={() => void refresh()}
+                        onClick={() => void extensions.refetch()}
                     >
                         <IconRefresh />
                     </Button>
                 </span>
             </div>
-            {loadError ? (
-                <RetryNotice message={loadError} onRetry={refresh} />
-            ) : !value ? (
-                <SkeletonRows label="Loading extensions" />
+            {!value ? (
+                extensions.error ? (
+                    <ErrorBlock presentation={unread(extensions.error)} onRetry={extensions.refetch} />
+                ) : (
+                    <SkeletonRows label="Loading extensions" />
+                )
             ) : shown.length === 0 ? (
                 <EmptyState size="sm" title={`No extensions match “${query.trim()}”`} />
             ) : (

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createTestApi } from "@/__tests__/api-test-client";
 
 const mocks = vi.hoisted(() => ({ success: vi.fn() }));
@@ -132,4 +132,15 @@ it("shows why the options could not be read", async () => {
     api.answer(appContracts.getVolumeMoveOptions, new ApiProblem(404, { detail: "Volume not found." }));
     open();
     expect(await screen.findByRole("button", { name: "Close" })).toBeTruthy();
+});
+
+it("keeps the Servers to choose from when a later read fails", async () => {
+    api.answer(appContracts.getVolumeMoveOptions, options());
+    open();
+    const servers = await screen.findByRole("dialog");
+    const words = await screen.findAllByText(/server-b/);
+    api.answer(appContracts.getVolumeMoveOptions, new ApiProblem(500, {}));
+    await act(async () => api.queryClient.invalidateQueries());
+    expect(servers.contains(words[0] as HTMLElement)).toBe(true);
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
 });

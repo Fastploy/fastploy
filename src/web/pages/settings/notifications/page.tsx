@@ -25,9 +25,9 @@ export default function NotificationsPage() {
 function NotificationSections() {
     const { me, permissions } = usePermissions();
     const allowed = permissions?.can.manageOrganization === true;
-    const { data, error } = useApiQuery(appContracts.getNotifications, {}, { enabled: allowed });
+    const { data, error, refetch } = useApiQuery(appContracts.getNotifications, {}, { enabled: allowed });
     if (permissions && !allowed) return <NoAccess />;
-    if (error && !data) return <ErrorBlock presentation={presentFailure(error)} />;
+    if (error && !data) return <ErrorBlock presentation={presentFailure(error)} onRetry={refetch} />;
     if (!data) return <SectionsLoading sections={3} />;
     return (
         <>

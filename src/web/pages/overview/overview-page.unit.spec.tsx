@@ -66,3 +66,15 @@ it("reads the usage again on its own, as Monitoring does", async () => {
     });
     expect(reads()).toBe(2);
 });
+
+it("keeps the Overview on screen while Alerts that could not be read are read again", async () => {
+    api.answer(appContracts.getOverview, {
+        data: { isAdmin: true, projects: [], deployments: [], computes: [] },
+    });
+    api.answer(appContracts.listAlerts, new ApiProblem(500, {}));
+    renderPage();
+    expect(await screen.findByText("0 Projects")).toBeTruthy();
+    api.answer(appContracts.listAlerts, () => new Promise(() => undefined));
+    act(() => void api.queryClient.invalidateQueries());
+    expect(screen.getByText("0 Projects")).toBeTruthy();
+});

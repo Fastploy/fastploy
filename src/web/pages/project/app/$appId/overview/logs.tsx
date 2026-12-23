@@ -4,10 +4,10 @@ import type { AppExtendedModel } from "@/shared/model/app-extended.model";
 import { type ReplicaInfoModel, replicaLabel } from "@/shared/model/replica-info.model";
 import { RolePermissionEnum } from "@/shared/model/role-extended.model";
 import EmptyState from "@/web/components/custom/empty-state";
+import { ErrorBlock } from "@/web/components/custom/error-block";
 import { FilterPicker } from "@/web/components/custom/filter-picker";
 import { LogsDialog } from "@/web/components/custom/logs-overlay";
 import LogsStreamed from "@/web/components/custom/logs-streamed";
-import RetryNotice from "@/web/components/custom/retry-notice";
 import { Button } from "@/web/components/ui/button";
 import { Skeleton } from "@/web/components/ui/skeleton";
 import { presentFailure } from "@/web/lib/api/problem-ui";
@@ -54,7 +54,7 @@ export default function Logs({ app, role }: { app: AppExtendedModel; role: RoleP
         <section aria-label="Logs" className="flex flex-col gap-3">
             {!replicas &&
                 (error ? (
-                    <RetryNotice message={presentFailure(error).summary} onRetry={refetch} />
+                    <ErrorBlock presentation={presentFailure(error)} onRetry={refetch} />
                 ) : (
                     <Skeleton role="status" aria-label="Loading logs" className="h-40 w-full" />
                 ))}

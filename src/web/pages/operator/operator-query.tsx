@@ -19,9 +19,9 @@ export function OperatorQuery<T>({
     answer?: boolean;
     children: (data: T) => ReactNode;
 }) {
-    if (query.isError) return <ErrorBlock presentation={presentFailure(query.error)} />;
-    if (query.data === undefined) return <ConsoleLoading answer={answer} />;
-    return children(query.data);
+    if (query.data !== undefined) return children(query.data);
+    if (query.isError) return <ErrorBlock presentation={presentFailure(query.error)} onRetry={query.refetch} />;
+    return <ConsoleLoading answer={answer} />;
 }
 
 /** A console page while its reads load: the head's place when it is the answer, and rows at their own height. */

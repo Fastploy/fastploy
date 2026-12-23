@@ -96,16 +96,16 @@ function RestoreElsewhereBody({
     form: ReturnType<typeof useForm<ServerTargetValues>>;
     onClose: () => void;
 }) {
-    const { data: loss, error } = useApiQuery(
-        appContracts.getServerLoss,
-        { params: { appId } },
-        { refetchOnMount: "always" },
-    );
-    if (error)
+    const {
+        data: loss,
+        error,
+        refetch,
+    } = useApiQuery(appContracts.getServerLoss, { params: { appId } }, { refetchOnMount: "always" });
+    if (error && !loss)
         return (
             <>
                 <DialogBody>
-                    <ErrorBlock presentation={presentFailure(error)} />
+                    <ErrorBlock presentation={presentFailure(error)} onRetry={refetch} />
                 </DialogBody>
                 <CloseFooter onClose={onClose} />
             </>

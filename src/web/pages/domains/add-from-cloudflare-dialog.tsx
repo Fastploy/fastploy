@@ -2,6 +2,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import type { OutputOf } from "@/shared/api/client";
 import { domainContracts } from "@/shared/contracts/app/domains";
+import { ErrorBlock } from "@/web/components/custom/error-block";
 import { CloudflareLogo } from "@/web/components/custom/provider-logos";
 import { Button } from "@/web/components/ui/button";
 import {
@@ -89,9 +90,11 @@ function Zones({ onDone }: { onDone: () => void }) {
                         ))}
                         <ZoneList zones={zones.data.zones} adding={adding} onAdd={(name) => addNames([name])} />
                     </>
+                ) : zones.error ? (
+                    <ErrorBlock presentation={presentFailure(zones.error)} onRetry={zones.refetch} />
                 ) : (
                     <p role="status" className="text-copy-13 text-muted-foreground">
-                        {zones.error ? presentFailure(zones.error).summary : "Loading your Cloudflare domains…"}
+                        Loading your Cloudflare domains…
                     </p>
                 )}
             </DialogBody>

@@ -11,6 +11,7 @@ import { formatCron } from "@/shared/format/cron";
 import type { AppExtendedModel } from "@/shared/model/app-extended.model";
 import type { AppJobRun, AppJobsView, CronJobView } from "@/shared/model/app-job.model";
 import { CollectionCard } from "@/web/components/custom/collection-card";
+import { ErrorBlock } from "@/web/components/custom/error-block";
 import { RelativeTime } from "@/web/components/custom/relative-time";
 import { Button } from "@/web/components/ui/button";
 import {
@@ -48,7 +49,8 @@ export default function JobsTab({
     everDeployed: boolean;
 }) {
     const [openRun, setOpenRun] = useState<string>();
-    const { view, error } = useAppJobs(app.id);
+    const jobs = useApiQuery(appContracts.getAppCronJobs, { params: { appId: app.id } });
+    const view = jobs.data;
     const cronJobs = view?.cronJobs ?? [];
     const runs = view?.runs ?? [];
     const shown = runs.find(({ id }) => id === openRun);
@@ -59,7 +61,12 @@ export default function JobsTab({
                 appId={app.id}
                 readonly={readonly}
                 canRun={!readonly && everDeployed}
-                error={error}
+                unread={
+                    jobs.isLoadingError && (
+                        <ErrorBlock presentation={presentFailure(jobs.error)} onRetry={jobs.refetch} className="mt-2" />
+                    )
+                }
+                loaded={view !== undefined}
                 cronJobs={cronJobs}
                 runs={runs}
                 openRun={setOpenRun}
@@ -85,17 +92,12 @@ export default function JobsTab({
     );
 }
 
-/** The App's jobs, read again whenever the App's runs change. */
-function useAppJobs(appId: string) {
-    const { data, error } = useApiQuery(appContracts.getAppCronJobs, { params: { appId } });
-    return { view: data, error: error ? presentFailure(error).summary : undefined };
-}
-
 function CronJobsCard({
     appId,
     readonly,
     canRun,
-    error,
+    unread,
+    loaded,
     cronJobs,
     runs,
     openRun,
@@ -103,7 +105,8 @@ function CronJobsCard({
     appId: string;
     readonly: boolean;
     canRun: boolean;
-    error?: string;
+    unread: React.ReactNode;
+    loaded: boolean;
     cronJobs: CronJobView[];
     runs: AppJobRun[];
     openRun: (runId: string) => void;
@@ -115,15 +118,9 @@ function CronJobsCard({
         <CollectionCard
             title="Cron jobs"
             description={null}
-            empty="No cron jobs."
+            empty={loaded && "No cron jobs."}
             count={cronJobs.length}
-            notice={
-                error && (
-                    <p role="alert" className="text-copy-13 text-danger">
-                        {error}
-                    </p>
-                )
-            }
+            notice={unread}
             action={
                 !readonly && (
                     <CronJobEditDialog appId={appId}>

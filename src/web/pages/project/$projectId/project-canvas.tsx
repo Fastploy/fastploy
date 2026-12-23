@@ -50,6 +50,7 @@ export default function ProjectCanvas({
     const {
         data: canvas,
         error,
+        refetch,
         isPlaceholderData,
     } = useApiQuery(
         appContracts.getProjectCanvas,
@@ -73,8 +74,12 @@ export default function ProjectCanvas({
 
     // Another Organization's Project, one the person may not read, and one without Environments are not found.
     if (error instanceof ApiProblem && error.status === 404) throw notFound();
-    if (error) return <ErrorBlock presentation={presentFailure(error)} className="m-6" />;
-    if (!canvas) return <CanvasSkeleton />;
+    if (!canvas)
+        return error ? (
+            <ErrorBlock presentation={presentFailure(error)} onRetry={refetch} className="m-6" />
+        ) : (
+            <CanvasSkeleton />
+        );
     const environment = canvas.environments.find(({ id }) => id === canvas.environmentId);
     if (!environment) throw notFound();
     return (

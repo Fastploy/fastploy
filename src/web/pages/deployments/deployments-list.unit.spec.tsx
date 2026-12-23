@@ -1,7 +1,8 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { createTestApi } from "@/__tests__/api-test-client";
 import { createTestRouter } from "@/__tests__/router-test.utils";
+import { ApiProblem } from "@/shared/api/problem";
 import { appContracts } from "@/shared/contracts/app";
 import type { DeploymentRow } from "@/shared/contracts/app/deployments";
 import { TooltipProvider } from "@/web/components/ui/tooltip";
@@ -234,4 +235,22 @@ it("writes the CLI command for a Deployment's log, quoting names a shell would s
     expect(cliLogsCommand({ id: "d1", appName: "web", projectName: "Bob's shop", environmentName: "pr 12" })).toBe(
         "fastploy logs web --deployment-id d1 --project 'Bob'\\''s shop' --environment 'pr 12'",
     );
+});
+
+it("keeps the Deployments listed when a later read fails", async () => {
+    const api = renderList([row("d1")]);
+    expect(await screen.findByText("App d1")).toBeTruthy();
+    api.answer(appContracts.listDeployments, new ApiProblem(500, {}));
+    await act(async () => api.queryClient.invalidateQueries());
+    expect(screen.getByText("App d1")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it("says why the Deployments could not be read at first, and reads them again on Try again", async () => {
+    const api = renderList([]);
+    api.answer(appContracts.listDeployments, new ApiProblem(500, {}));
+    const retry = await screen.findByRole("button", { name: "Try again" });
+    api.answer(appContracts.listDeployments, { items: [row("d1")], nextCursor: null });
+    fireEvent.click(retry);
+    expect(await screen.findByText("App d1")).toBeTruthy();
 });

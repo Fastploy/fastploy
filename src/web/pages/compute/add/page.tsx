@@ -77,8 +77,12 @@ export default function AddServerPage() {
 function AddServer() {
     const list = useApiQuery(computeContracts.listComputes);
     const asked = useSearchParams().get("compute") ?? undefined;
-    if (list.error) return <ErrorBlock presentation={presentFailure(list.error)} />;
-    if (!list.data) return <FlowSkeleton />;
+    if (!list.data)
+        return list.error ? (
+            <ErrorBlock presentation={presentFailure(list.error)} onRetry={list.refetch} />
+        ) : (
+            <FlowSkeleton />
+        );
     const computes = list.data.filter(({ status }) => status !== "DECOMMISSIONING");
     if (asked && !computes.some(({ id }) => id === asked)) return <UnknownCompute />;
     // A Compute being removed still holds its name, so a new one can't take it.

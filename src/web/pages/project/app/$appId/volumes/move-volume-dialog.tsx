@@ -74,16 +74,16 @@ function MoveVolumeBody({
     form: ReturnType<typeof useForm<ServerTargetValues>>;
     onClose: () => void;
 }) {
-    const { data: options, error } = useApiQuery(
-        appContracts.getVolumeMoveOptions,
-        { params: { volumeId } },
-        { refetchOnMount: "always" },
-    );
-    if (error)
+    const {
+        data: options,
+        error,
+        refetch,
+    } = useApiQuery(appContracts.getVolumeMoveOptions, { params: { volumeId } }, { refetchOnMount: "always" });
+    if (error && !options)
         return (
             <>
                 <DialogBody>
-                    <ErrorBlock presentation={presentFailure(error)} />
+                    <ErrorBlock presentation={presentFailure(error)} onRetry={refetch} />
                 </DialogBody>
                 <CloseFooter onClose={onClose} />
             </>

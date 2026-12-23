@@ -37,7 +37,7 @@ export default function StackPage({
     stackId: string;
     tab?: string;
 }) {
-    const { data, error } = useApiQuery(appContracts.getStackPage, { params: { stackId } });
+    const { data, error, refetch } = useApiQuery(appContracts.getStackPage, { params: { stackId } });
     if (tab !== undefined && !STACK_TABS.some((known) => known === tab))
         return <ProjectRedirect href={stackPath({ projectId, environmentId, stackId, tab: "overview" })} />;
     if (data?.kind === "imported") return <ProjectRedirect href={environmentPath(data)} />;
@@ -47,10 +47,10 @@ export default function StackPage({
 
     return (
         <PageShell>
-            {error ? (
-                <ErrorBlock presentation={presentFailure(error)} />
-            ) : data ? (
+            {data ? (
                 <StackPageContent {...data} />
+            ) : error ? (
+                <ErrorBlock presentation={presentFailure(error, { thing: "Stack" })} onRetry={refetch} />
             ) : (
                 <Skeleton className="h-40 w-full" />
             )}

@@ -35,7 +35,7 @@ it("shows a retryable error instead of an endless credential spinner", async () 
     vi.mocked(getDatabaseCredentials).mockResolvedValue({ status: "error", message: "Database is unavailable." });
     renderCredentials();
     await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("Database is unavailable."));
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(getDatabaseCredentials).toHaveBeenCalledTimes(2));
 });
 

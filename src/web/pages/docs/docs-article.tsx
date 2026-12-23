@@ -1,8 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo } from "react";
 import BreadcrumbSetter from "@/web/components/breadcrumbs-setter";
-import RetryNotice from "@/web/components/custom/retry-notice";
+import { ErrorBlock } from "@/web/components/custom/error-block";
 import { Link } from "@/web/components/ui/link";
+import { plainFailure } from "@/web/lib/api/problem-ui";
 import { docsPageIcon } from "./docs-icons";
 import { renderMarkdown } from "./docs-markdown";
 import { DocsMenu, DocsToc, useReadingHeading } from "./docs-nav";
@@ -28,6 +29,9 @@ function Pager({ page }: { page: DocsPage }) {
         </nav>
     );
 }
+
+/** The page's Markdown is a file, not an answer of the API, so its failure has no problem to show. */
+const UNREAD = plainFailure("This page didn't load.");
 
 /**
  * One page of the docs: the nav of every page beside it, with this page's sections under its name, and the page's
@@ -61,7 +65,7 @@ export function DocsArticle({ page }: { page: DocsPage }) {
                 </div>
                 {/* The nav's name for the page, so the title stands before the page's Markdown arrives. */}
                 <h1>{page.title}</h1>
-                {isError && !rendered && <RetryNotice message="This page didn't load." onRetry={refetch} />}
+                {isError && !rendered && <ErrorBlock presentation={UNREAD} onRetry={refetch} />}
                 {rendered && (
                     <>
                         <div className="dc-copy">

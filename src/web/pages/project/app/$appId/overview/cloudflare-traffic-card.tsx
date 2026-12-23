@@ -1,7 +1,9 @@
 import { appContracts } from "@/shared/contracts/app";
 import { formatNumber, formatPercent } from "@/shared/format/number";
 import { type CloudflareTraffic, METRIC_RANGES, type MetricRange } from "@/shared/model/metrics.model";
+import { ErrorBlock } from "@/web/components/custom/error-block";
 import { MetricChartCard } from "@/web/components/custom/metric-chart-card";
+import { plainFailure } from "@/web/lib/api/problem-ui";
 import { useApiQuery } from "@/web/lib/api/use-api";
 import { ReconnectCloudflare } from "@/web/pages/settings/integrations/reconnect-cloudflare";
 
@@ -10,6 +12,7 @@ const SERIES = [
     { key: "uncachedRequests", label: "Not cached", color: "var(--chart-2)" },
 ];
 const HOUR = 60 * 60_000;
+const UNASKED = plainFailure("Fastploy couldn't ask Cloudflare just now.");
 
 /**
  * What Cloudflare saw of the App's proxied hostnames over the range. Nothing shows until the answer says the App has
@@ -18,8 +21,12 @@ const HOUR = 60 * 60_000;
 export function CloudflareTrafficCard({ appId, range }: { appId: string; range: MetricRange }) {
     const traffic = useApiQuery(appContracts.getAppCloudflareTraffic, { params: { appId }, query: { range } });
     const answer = traffic.data;
-    if (traffic.isError)
-        return <TrafficNote>Fastploy could not ask Cloudflare just now. Reload to try again.</TrafficNote>;
+    if (traffic.isLoadingError)
+        return (
+            <TrafficNote>
+                <ErrorBlock presentation={UNASKED} onRetry={traffic.refetch} />
+            </TrafficNote>
+        );
     if (!answer || answer.state === "none") return null;
     if (answer.state === "reconnect")
         return (

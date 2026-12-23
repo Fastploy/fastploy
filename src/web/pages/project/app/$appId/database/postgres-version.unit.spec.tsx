@@ -1,8 +1,9 @@
-import { cleanup, fireEvent, render as renderUi, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render as renderUi, screen, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { createTestApi } from "@/__tests__/api-test-client";
 import { settingsWrapper } from "@/__tests__/app-settings-test.utils";
 import { createTestApp } from "@/__tests__/app-test.utils";
+import { ApiProblem } from "@/shared/api/problem";
 import { appContracts } from "@/shared/contracts/app";
 import type { PostgresUpgradeStatus } from "@/shared/model/postgres-database.model";
 import { useConfirmDialog } from "@/web/lib/states/zustand.states";
@@ -152,4 +153,21 @@ it("shows nothing for a database that isn't Fastploy's PostgreSQL", async () => 
     const { container } = render(<PostgresVersion app={app} readonly={false} />);
     await waitFor(() => expect(api.calls).toHaveLength(1));
     await waitFor(() => expect(container.textContent).toBe(""));
+});
+
+it("keeps the version on screen when a later read fails, and asks again for one it never read", async () => {
+    render(<PostgresVersion app={app} readonly={false} />);
+    expect(await screen.findByRole("button", { name: /Upgrade to PostgreSQL 19/ })).toBeTruthy();
+    api.answer(appContracts.getPostgresUpgrade, new ApiProblem(500, {}));
+    await act(async () => api.queryClient.invalidateQueries());
+    expect(screen.getByRole("button", { name: /Upgrade to PostgreSQL 19/ })).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+    cleanup();
+
+    api.queryClient.clear();
+    render(<PostgresVersion app={app} readonly={false} />);
+    const retry = await screen.findByRole("button", { name: "Try again" });
+    api.answer(appContracts.getPostgresUpgrade, on18);
+    fireEvent.click(retry);
+    expect(await screen.findByRole("button", { name: /Upgrade to PostgreSQL 19/ })).toBeTruthy();
 });

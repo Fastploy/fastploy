@@ -30,11 +30,11 @@ export default function AccountPage() {
  */
 function AccountSections() {
     const { me } = usePermissions();
-    const { data: account, error } = useApiQuery(appContracts.getAccount);
-    const { data: keys, error: keysError } = useApiQuery(appContracts.listApiKeys);
+    const { data: account, error, refetch } = useApiQuery(appContracts.getAccount);
+    const { data: keys, error: keysError, refetch: refetchKeys } = useApiQuery(appContracts.listApiKeys);
     const ready = Boolean(me && account && keys);
     useOpenFromLink(ready);
-    if (error && !account) return <ErrorBlock presentation={presentFailure(error)} />;
+    if (error && !account) return <ErrorBlock presentation={presentFailure(error)} onRetry={refetch} />;
     if (!me || !account) return <SectionsLoading sections={4} />;
     const { user } = me;
     return (
@@ -53,7 +53,7 @@ function AccountSections() {
                 <ApiKeysSection apiKeys={keys.apiKeys} projects={keys.projects} />
             ) : keysError ? (
                 <SetSection id="api-keys" title="API keys" wide>
-                    <ErrorBlock presentation={presentFailure(keysError)} />
+                    <ErrorBlock presentation={presentFailure(keysError)} onRetry={refetchKeys} />
                 </SetSection>
             ) : (
                 <SectionsLoading sections={1} rows={2} />

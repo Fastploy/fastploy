@@ -167,8 +167,8 @@ function SelectionForm({
 export function useVaultKeys(appId: string, linked = true): VaultKeys {
     const { data, error } = useApiQuery(appContracts.listAppZeeliVaultKeys, { params: { appId } }, { enabled: linked });
     if (!linked) return {};
-    if (error) return { error: presentFailure(error).summary };
-    return data ? { keys: data } : {};
+    if (data) return { keys: data };
+    return error ? { error: presentFailure(error).summary } : {};
 }
 
 function KeyPicker({ form, available }: { form: UseFormReturn<ZeeliVaultSelectionFormModel>; available: string[] }) {

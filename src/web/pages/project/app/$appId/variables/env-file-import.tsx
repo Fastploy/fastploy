@@ -4,6 +4,7 @@ import { appContracts } from "@/shared/contracts/app";
 import { type DotenvEntry, parseDotenv } from "@/shared/utils/dotenv.utils";
 import EmptyState from "@/web/components/custom/empty-state";
 import { parseEnvironmentVariableNames } from "@/web/components/custom/environment-variable-editor.utils";
+import { ErrorBlock } from "@/web/components/custom/error-block";
 import { Button } from "@/web/components/ui/button";
 import {
     Dialog,
@@ -87,15 +88,19 @@ function EnvFileChoice({
     return (
         <>
             <DialogBody className="space-y-4">
-                <EnvFileBody
-                    loading={files.isPending}
-                    error={files.error ? presentFailure(files.error).summary : undefined}
-                    paths={files.data?.map(({ path }) => path) ?? []}
-                    chosen={file?.path}
-                    onChoose={setChosen}
-                    entries={entries}
-                    present={new Set(parseEnvironmentVariableNames(current))}
-                />
+                {files.isLoadingError && (
+                    <ErrorBlock presentation={presentFailure(files.error)} onRetry={files.refetch} />
+                )}
+                {files.isPending && <FullLoadingSpinner />}
+                {files.data && (
+                    <EnvFileBody
+                        paths={files.data.map(({ path }) => path)}
+                        chosen={file?.path}
+                        onChoose={setChosen}
+                        entries={entries}
+                        present={new Set(parseEnvironmentVariableNames(current))}
+                    />
+                )}
             </DialogBody>
             <DialogFooter>
                 <Button type="button" variant="outline" onClick={onCancel}>
@@ -110,24 +115,18 @@ function EnvFileChoice({
 }
 
 function EnvFileBody({
-    loading,
-    error,
     paths,
     chosen,
     onChoose,
     entries,
     present,
 }: {
-    loading: boolean;
-    error?: string;
     paths: string[];
     chosen?: string;
     onChoose: (path: string) => void;
     entries: DotenvEntry[];
     present: ReadonlySet<string>;
 }) {
-    if (error) return <p className="text-copy-14 text-danger">{error}</p>;
-    if (loading) return <FullLoadingSpinner />;
     if (paths.length === 0)
         return (
             <EmptyState

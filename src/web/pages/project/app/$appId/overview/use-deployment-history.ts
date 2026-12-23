@@ -14,8 +14,6 @@ import { useAppStatus, useConfirmDialog, useDeploymentActivity } from "@/web/lib
 import { Toast } from "@/web/lib/utils/toast.utils";
 import { ACTIVE, rollbackPrompt, withLiveStatus } from "./deployments.utils";
 
-const LOAD_FAILED = "Couldn't load Deployments. Retry in a moment.";
-
 /** The live deploy's ID and status, as the App's live status reports it. */
 const liveDeploy = (liveDeploymentId?: string, liveDeploymentStatus?: DeploymentStatusName) =>
     liveDeploymentStatus ? { deploymentId: liveDeploymentId, deploymentStatus: liveDeploymentStatus } : undefined;
@@ -62,8 +60,8 @@ export function useDeploymentHistory(appId: string) {
         if (live?.deploymentId) void refetch();
     }, [live, refetch]);
 
-    const error = query.error && !query.data ? presentFailure(query.error).summary || LOAD_FAILED : undefined;
-    return { deployments: merged, error, refresh: () => refetch(), activeId };
+    const problem = query.error && !query.data ? presentFailure(query.error) : undefined;
+    return { deployments: merged, problem, refresh: refetch, activeId };
 }
 
 /** The Deployment a rollback brings back, as its confirmation names it. */

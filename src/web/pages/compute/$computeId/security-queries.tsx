@@ -28,11 +28,11 @@ export function Loaded<T>({
     query,
     children,
 }: {
-    query: { data: T | undefined; error: unknown };
+    query: { data: T | undefined; error: unknown; refetch: () => Promise<unknown> };
     children: (data: T) => ReactNode;
 }) {
     if (query.data !== undefined) return children(query.data);
-    if (query.error) return <ErrorBlock presentation={presentFailure(query.error)} />;
+    if (query.error) return <ErrorBlock presentation={presentFailure(query.error)} onRetry={query.refetch} />;
     return <Skeleton className="h-32 w-full" />;
 }
 

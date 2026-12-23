@@ -243,7 +243,7 @@ describe("App Logs replica refresh", () => {
         render(<Logs app={app} role={RolePermissionEnum.READWRITE} />);
         await tick(0);
         expect(screen.queryByRole("status", { name: "Loading logs" })).toBeNull();
-        expect(within(screen.getByRole("alert")).getByRole("button", { name: "Retry" })).toBeTruthy();
+        expect(within(screen.getByRole("alert")).getByRole("button", { name: "Try again" })).toBeTruthy();
         mocks.replicas.mockResolvedValueOnce(new ApiProblem(503, { detail: "Compute is offline." }));
         await tick(31_000);
         expect(mocks.replicas).toHaveBeenCalledTimes(2);
