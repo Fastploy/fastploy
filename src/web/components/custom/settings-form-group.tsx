@@ -13,6 +13,7 @@ import { toast } from "sonner";
 import { describeSaved, type SavedDescription } from "@/shared/settings/field-behaviour";
 import { Button } from "@/web/components/ui/button";
 import { Spinner } from "@/web/components/ui/spinner";
+import { ChangeGroupContext, useChangeGroup } from "@/web/lib/api/change-group";
 import { UNSAVED_ATTRIBUTE } from "./settings-form-group.utils";
 
 /** What a card saved: its toast, and how many changes it saved, which the toast's second line may count. */
@@ -78,7 +79,8 @@ const unsavedChangesLabel = (count: number) => (count === 1 ? "1 unsaved change"
 
 /**
  * One form across a tab's settings cards: every card inside registers its changes, and one bar at the
- * bottom saves or discards them together. The bar shows only while something changed.
+ * bottom saves or discards them together, reading again what they changed once. The bar shows only while something
+ * changed.
  */
 export function SettingsFormGroup({
     onDirtyChange,
@@ -96,6 +98,7 @@ export function SettingsFormGroup({
     const [failedSaves, setFailedSaves] = useState(0);
     const onDirtyChangeRef = useRef(onDirtyChange);
     const reportedDirty = useRef(0);
+    const changes = useChangeGroup();
     useLayoutEffect(() => {
         onDirtyChangeRef.current = onDirtyChange;
     });
@@ -106,18 +109,20 @@ export function SettingsFormGroup({
         const notices: SavedNotice[] = [];
         let failed = false;
         try {
-            for (const member of dirtyMembers(members.current)) {
-                // react-doctor-disable-next-line react-doctor/async-await-in-loop -- cards may save the same App, so each save runs after the last one and reads what it wrote
-                const notice = await member.submit();
-                if (notice) notices.push(notice);
-                else failed = true;
-            }
+            await changes.run(async () => {
+                for (const member of dirtyMembers(members.current)) {
+                    // react-doctor-disable-next-line react-doctor/async-await-in-loop -- cards may save the same App, so each save runs after the last one and reads what it wrote
+                    const notice = await member.submit();
+                    if (notice) notices.push(notice);
+                    else failed = true;
+                }
+            });
         } finally {
             setSaving(false);
         }
         toastSaved(notices);
         if (failed) setFailedSaves((count) => count + 1);
-    }, []);
+    }, [changes]);
 
     const api = useMemo<GroupApi>(
         () => ({
@@ -146,7 +151,7 @@ export function SettingsFormGroup({
     return (
         <GroupContext.Provider value={api}>
             <div ref={container}>
-                {children}
+                <ChangeGroupContext.Provider value={changes}>{children}</ChangeGroupContext.Provider>
                 {dirty > 0 && (
                     <div
                         {...{ [UNSAVED_ATTRIBUTE]: "" }}

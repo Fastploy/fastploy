@@ -1,4 +1,12 @@
-import { type UseQueryOptions, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+    type QueryClient,
+    type UseQueryOptions,
+    useInfiniteQuery,
+    useMutation,
+    useQuery,
+    useQueryClient,
+} from "@tanstack/react-query";
+import { useContext } from "react";
 import { toast } from "sonner";
 import type { ApiClient, InputOf, OutputOf } from "@/shared/api/client";
 import type { Contract, SentInput } from "@/shared/api/contract";
@@ -7,6 +15,7 @@ import { ApiProblem } from "@/shared/api/problem";
 import { useAnnounce } from "@/web/lib/accessibility/live-announcer";
 import { useApiContext } from "./api-provider";
 import { apiPages, apiQuery, callWith, type PagedContract } from "./api-queries";
+import { ChangeGroupContext } from "./change-group";
 import { presentProblem } from "./problem-ui";
 
 /** Shows a failed change as a toast. A 401 shows nothing here, since the sign-in prompt opens for it. */
@@ -39,6 +48,11 @@ type MutationOptions<C extends Contract> = {
      * puts field errors under its fields or `Toast.fromMutation`.
      */
     problems?: "toast" | "caller";
+    /**
+     * Which of the reads the contract's `invalidates` covers the change waits for, all by default. The others are
+     * read again in the background, so a slow one, such as a list from GitHub, does not hold the change up.
+     */
+    waitsFor?: (queryKey: KeyPrefix) => boolean;
 };
 
 /**
@@ -52,21 +66,37 @@ const ORGANIZATION_SUMMARIES: KeyPrefix[] = [
     ["app", "domains"],
 ];
 
+/** Reads again what the prefix covers, and resolves once the reads the change waits for are in. */
+function readAgain(queryClient: QueryClient, queryKey: KeyPrefix, waitsFor: MutationOptions<Contract>["waitsFor"]) {
+    if (!waitsFor) return queryClient.invalidateQueries({ queryKey });
+    const waited = queryClient.invalidateQueries({ queryKey, predicate: (query) => waitsFor(query.queryKey) });
+    void queryClient.invalidateQueries({ queryKey, predicate: (query) => !waitsFor(query.queryKey) });
+    return waited;
+}
+
 /**
  * A change through the API: on success it invalidates what its contract's `invalidates` names and the Organization's
- * summaries, and announces itself; a failure shows its problem.
+ * summaries, and announces itself; a failure shows its problem. In a running `ChangeGroupContext` it leaves those
+ * reads to the group, which reads each once after its last change.
  */
 export function useApiMutation<C extends Contract>(contract: C, options: MutationOptions<C> = {}) {
     const { client } = useApiContext();
     const queryClient = useQueryClient();
+    const group = useContext(ChangeGroupContext);
     const announce = useAnnounce();
+    const { waitsFor } = options;
     const problems = options.problems ?? "toast";
     const mutation = useMutation<OutputOf<C>, unknown, InputOf<C>>({
         mutationFn: (input) => callWith(client, contract, input),
         onSuccess: async (data, input) => {
             for (const queryKey of ORGANIZATION_SUMMARIES) void queryClient.invalidateQueries({ queryKey });
             const stale = contract.invalidates?.(input as SentInput, data) ?? [];
-            await Promise.all(stale.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
+            await Promise.all(
+                stale.map((queryKey) => {
+                    const read = () => readAgain(queryClient, queryKey, waitsFor);
+                    return group?.gather(JSON.stringify(queryKey), read) ? undefined : read();
+                }),
+            );
             if (options.announce)
                 announce(typeof options.announce === "function" ? options.announce(data) : options.announce);
             options.onSuccess?.(data, input);

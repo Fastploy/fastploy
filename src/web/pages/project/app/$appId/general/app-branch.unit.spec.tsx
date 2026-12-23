@@ -1,4 +1,4 @@
-import { render as baseRender, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, render as baseRender, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { createTestApi } from "@/__tests__/api-test-client";
 import { settingRoute, settingsWrapper } from "@/__tests__/app-settings-test.utils";
@@ -93,4 +93,16 @@ it("says Branch once, as the card's title, and still names the field for assisti
     const shown = screen.getAllByText("Branch").filter((element) => !element.classList.contains("sr-only"));
     expect(shown).toHaveLength(1);
     expect(screen.getByLabelText("Branch").textContent).toBe("main");
+});
+
+it("keeps the branches while the App is read again, and lists another repository's", async () => {
+    const listed = vi.fn().mockReturnValue(["main"]);
+    api.answer(appContracts.listAppBranches, listed);
+    const view = render(<GeneralAppBranch app={app} readonly={false} />);
+    await waitFor(() => expect(listed).toHaveBeenCalledOnce());
+    await act(async () => api.queryClient.invalidateQueries({ queryKey: ["app", "apps", app.id] }));
+    expect(listed).toHaveBeenCalledOnce();
+
+    view.rerender(<GeneralAppBranch app={{ ...app, githubRepositoryId: "42" }} readonly={false} />);
+    await waitFor(() => expect(listed).toHaveBeenCalledTimes(2));
 });
