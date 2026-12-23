@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { type ComponentProps, useId } from "react";
 // react-doctor-disable-next-line react-doctor/prefer-dynamic-import -- metric-chart-card.tsx loads this module with React.lazy, and the only other importer, pages/monitoring/monitoring-chart.tsx, is itself lazy, so recharts ships as an on-demand chunk
 import {
     Area,
@@ -7,6 +7,7 @@ import {
     BarChart,
     CartesianGrid,
     ReferenceLine,
+    ResponsiveContainer,
     Tooltip,
     usePlotArea,
     XAxis,
@@ -14,7 +15,6 @@ import {
 } from "recharts";
 import { formatChartTime, formatTooltipTime } from "@/shared/format/date";
 import type { MetricMarker } from "@/shared/model/metrics.model";
-import { ChartContainer } from "@/web/components/ui/chart";
 import { useTimeZoneSetting } from "@/web/lib/hooks/use-date-format";
 import {
     axisTop,
@@ -30,11 +30,12 @@ import {
     valueTicks,
     withGaps,
 } from "@/web/lib/utils/metric-chart.utils";
+import { cn } from "@/web/lib/utils/utils";
 
-type ChartSeries = { key: string; label: string; color: string };
+export type ChartSeries = { key: string; label: string; color: string };
 
 /** An enabled usage Alert rule's level, such as "Alert at 90%". */
-type Threshold = { value: number; label: string };
+export type Threshold = { value: number; label: string };
 
 export type MetricChartProps = {
     points: ChartPoint[];
@@ -62,11 +63,32 @@ export type MetricChartProps = {
 /** Room above the plot for the top value label; PAD_BOTTOM holds the time labels under it. */
 const PAD_TOP = 10;
 
+export const CHART_MARGIN = { top: PAD_TOP, right: 0, bottom: 0, left: 0 };
+
 const MARKER_RESULT: Record<MetricMarker["result"], string> = {
     succeeded: "Succeeded",
     failed: "Failed",
     deploying: "Deploying",
 };
+
+/** The box a chart fills. Its rules reach the marks Recharts draws itself, which take no class names. */
+export function ChartFrame({
+    className,
+    children,
+    ...props
+}: Omit<ComponentProps<"div">, "children"> & Pick<ComponentProps<typeof ResponsiveContainer>, "children">) {
+    return (
+        <div
+            className={cn(
+                "flex w-full justify-center text-xs [&_.recharts-cartesian-axis-tick_text]:fill-muted-foreground [&_.recharts-curve.recharts-tooltip-cursor]:stroke-border [&_.recharts-layer]:outline-none [&_.recharts-rectangle.recharts-tooltip-cursor]:fill-muted [&_.recharts-surface]:outline-none",
+                className,
+            )}
+            {...props}
+        >
+            <ResponsiveContainer>{children}</ResponsiveContainer>
+        </div>
+    );
+}
 
 /**
  * What hovering a point shows, on glass: its time, each series' value from the highest, that a value is past the
@@ -145,15 +167,7 @@ export function LoneDot({
 }
 
 /** A value label flush with the chart's left edge, where the heading above starts. */
-export function ValueTick({
-    y,
-    payload,
-    format,
-}: {
-    y?: number;
-    payload?: { value: number };
-    format: (v: number) => string;
-}) {
+function ValueTick({ y, payload, format }: { y?: number; payload?: { value: number }; format: (v: number) => string }) {
     if (y === undefined || !payload) return null;
     return (
         <text x={0} y={y} dy={3.5} className="chart-axis">
@@ -163,7 +177,7 @@ export function ValueTick({
 }
 
 /** A time label; the first and last sit flush with the plot's edges rather than hanging over them. */
-export function TimeTick({
+function TimeTick({
     x,
     y,
     index,
@@ -188,7 +202,7 @@ export function TimeTick({
 }
 
 /** The level's name, just above its line at the plot's left. */
-export function ThresholdLabel({ viewBox, value }: { viewBox?: { x?: number; y?: number }; value: string }) {
+function ThresholdLabel({ viewBox, value }: { viewBox?: { x?: number; y?: number }; value: string }) {
     if (viewBox?.x === undefined || viewBox.y === undefined) return null;
     return (
         <text x={viewBox.x + 4} y={viewBox.y - 5} className="chart-axis">
@@ -198,7 +212,7 @@ export function ThresholdLabel({ viewBox, value }: { viewBox?: { x?: number; y?:
 }
 
 /** A Deployment's dot, on top of its dashed line. */
-export function MarkerDot({ viewBox, color }: { viewBox?: { x?: number; y?: number }; color: string }) {
+function MarkerDot({ viewBox, color }: { viewBox?: { x?: number; y?: number }; color: string }) {
     if (viewBox?.x === undefined || viewBox.y === undefined) return null;
     return <circle cx={viewBox.x} cy={viewBox.y} r={3.5} fill={color} stroke="var(--surface)" strokeWidth={1.5} />;
 }
@@ -227,8 +241,18 @@ type AxesOptions = Pick<MetricChartProps, "format" | "domain" | "series" | "mark
     timeZone: string;
 };
 
-/** The grid, the time and value axes and the tooltip, shared by the area and bar plots. */
-function chartAxes({ format, domain, series, markers = [], stepMs, threshold, ticks, top, timeZone }: AxesOptions) {
+/** The grid, the time and value axes, the tooltip, the Alert level and the Deployments every chart draws. */
+export function chartAxes({
+    format,
+    domain,
+    series,
+    markers = [],
+    stepMs,
+    threshold,
+    ticks,
+    top,
+    timeZone,
+}: AxesOptions) {
     const span = domain[1] - domain[0];
     return [
         <CartesianGrid key="grid" vertical={false} stroke="var(--chart-grid)" horizontalValues={ticks} />,
@@ -412,20 +436,19 @@ export default function MetricChart({
     const rows = withGaps(points, stepMs);
     const { top, ticks, over } = chartScale({ points, series, kind, bytes, maxValue, threshold });
     const axes = chartAxes({ format, domain, series, markers, stepMs, threshold, ticks, top, timeZone });
-    const margin = { top: PAD_TOP, right: 0, bottom: 0, left: 0 };
     return (
-        <ChartContainer config={{}} className="metric-chart aspect-auto w-full" style={{ height }}>
+        <ChartFrame className="metric-chart" style={{ height }}>
             {kind === "stacked-bar" ? (
-                <BarChart data={rows} margin={margin} barCategoryGap={2}>
+                <BarChart data={rows} margin={CHART_MARGIN} barCategoryGap={2}>
                     {axes}
                     {barSeries(series)}
                 </BarChart>
             ) : (
-                <AreaChart data={rows} margin={margin}>
+                <AreaChart data={rows} margin={CHART_MARGIN}>
                     {axes}
                     {areaSeries({ series, rows, curve, over, overId })}
                 </AreaChart>
             )}
-        </ChartContainer>
+        </ChartFrame>
     );
 }

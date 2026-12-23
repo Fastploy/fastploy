@@ -6,6 +6,7 @@ import type { MetricMarker, MetricRange, ServerMetricPoint } from "@/shared/mode
 import { serverPath } from "@/shared/utils/dashboard-paths.utils";
 import { ErrorBlock } from "@/web/components/custom/error-block";
 import { MoreRows } from "@/web/components/custom/list-limit";
+import type { ChartSeries } from "@/web/components/custom/metric-chart";
 import { ChartMarksLegend } from "@/web/components/custom/metric-chart-card";
 import {
     DropdownMenu,
@@ -36,7 +37,7 @@ import {
     type UsageStat,
     warnLevel,
 } from "./monitoring.utils";
-import type { MonitoringChartProps, MonitoringChartSeries } from "./monitoring-chart";
+import type { MonitoringChartProps } from "./monitoring-chart";
 import { lineRows, networkRows, stretchKey } from "./monitoring-lines.utils";
 import { Spark } from "./spark";
 import type { ServerLine } from "./use-server-lines";
@@ -151,15 +152,7 @@ export function LinesPicker({
     );
 }
 
-function Legend({
-    series,
-    markers,
-    threshold,
-}: {
-    series: MonitoringChartSeries[];
-    markers: boolean;
-    threshold?: string;
-}) {
+function Legend({ series, markers, threshold }: { series: ChartSeries[]; markers: boolean; threshold?: string }) {
     return (
         <div className="legend">
             {series.map(({ key, label, color }) => (
@@ -180,14 +173,14 @@ const NO_MARKERS: MetricMarker[] = [];
 
 type ChartLines = {
     /** One entry per line, for the legend. */
-    legend: MonitoringChartSeries[];
+    legend: ChartSeries[];
     /** One entry per stretch of a line, for the chart; a Server's stretches share its colour and name. */
-    drawn: MonitoringChartSeries[];
+    drawn: ChartSeries[];
     /** Undefined while a line it draws is still loading. */
     rows?: ChartPoint[];
 };
 
-const NETWORK_SERIES: MonitoringChartSeries[] = [
+const NETWORK_SERIES: ChartSeries[] = [
     { key: "out", label: "Out", color: LINE_COLORS[0] },
     { key: "in", label: "In", color: LINE_COLORS[2] },
 ];

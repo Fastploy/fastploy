@@ -223,11 +223,6 @@ export const ALLOWLIST = [
         reason: "xterm.js takes a JS theme object and cannot read CSS custom properties. Keep in sync with --console and --brand by hand.",
     },
     {
-        file: "src/web/components/ui/chart.tsx",
-        rules: ["raw-hex", "arbitrary-radius"],
-        reason: "The hex values are Recharts' own default stroke colours, matched inside attribute selectors precisely so they can be overridden with our tokens. The 2px radii are legend swatches on an 8-10px box, below the smallest scale step.",
-    },
-    {
         file: "src/web/pages/project/app/$appId/general/app-source.tsx",
         rules: ["hand-rolled-empty-state"],
         reason: "Wizard step placeholder, not an empty list. It carries bespoke inline source pickers that EmptyState cannot express.",
