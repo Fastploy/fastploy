@@ -138,7 +138,9 @@ below say what the Agent does with them:
 
 A capability may gate an optional field rather than a kind (`requiredCapabilities` in
 `src/shared/agent-protocol/v1/index.ts`): `security.desired` needs `security.blocking` while it blocks and
-`security.countryRanges` while it blocks countries, and `proxy.stopped` gates a route's `stopped` in `proxy.config`.
+`security.countryRanges` while it blocks countries, and `security.operation` needs `kernel.choice` for
+`SET_BOOT_KERNEL`. A route's `stopped` in `proxy.config` never holds the document back: the control plane writes it only
+for an Agent that names `proxy.stopped` (`src/server/runtime/proxy-config.service.ts`).
 
 **Results** are `{workId, attempt, state, output, error, data}`; `state` is `RUNNING`, `SUCCEEDED`, `FAILED`,
 `RESTARTING` (before a reboot) or `ROLLED_BACK` (an update that never confirmed). `data` is

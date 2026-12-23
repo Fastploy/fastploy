@@ -4,8 +4,8 @@ import { createPublicKey, verify } from "node:crypto";
 
 /**
  * Ed25519 public keys, in standard base64, whose signature on a release Fastploy trusts. Only Fastploy's Release
- * workflow holds the private key; its control plane never does. They must equal publicKeys in the Agent's
- * agent/internal/release/release.go, which tools/release-signing.test.mjs checks.
+ * workflow holds the private key; its control plane never does. Every file that embeds them holds the same ones, which
+ * tools/release-signing.test.mjs checks.
  */
 export const RELEASE_PUBLIC_KEYS = ["bUPl3sHdoOQ+N1E5U05o+x0Gv3RbriNUUFtWvpIks9M="];
 

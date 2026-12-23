@@ -4,12 +4,10 @@ import { appContracts } from "@/shared/contracts/app";
 import { monitoringContracts } from "@/shared/contracts/app/monitoring";
 import { METRIC_RANGES, type MetricRange } from "@/shared/model/metrics.model";
 import { useApiQuery } from "@/web/lib/api/use-api";
+import { retryUnlessJustFailed } from "./use-shown-range";
 
-/**
- * How a chart reads its stored history, which gains a row a minute. `useShownRange` may have watched a read fail just
- * before the chart shows its range: the chart says so and offers to try again rather than reading it once more first.
- */
-export const HISTORY_READ = { refetchInterval: 60_000, retryOnMount: false } as const;
+/** How a chart reads its stored history, which gains a row a minute. */
+export const HISTORY_READ = { refetchInterval: 60_000, retryOnMount: retryUnlessJustFailed } as const;
 /** Live usage is read again at the Compute every ten seconds; see LIVE_SAMPLE_MS. */
 export const LIVE_REFRESH_MS = 10_000;
 

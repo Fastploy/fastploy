@@ -258,9 +258,14 @@ it("tells which App someone aims at: the card the pointer rests on or the keyboa
     fireEvent.mouseEnter(node(container, "api"));
     vi.advanceTimersByTime(50);
     expect(onAimAtApp.mock.calls).toEqual([["api"]]);
+    // A Tab through the cards starts nothing for the ones it passes, and only the last one counts.
+    fireEvent.focus(node(container, "web"));
     fireEvent.focus(node(container, "worker"));
-    expect(onAimAtApp).toHaveBeenLastCalledWith("worker");
+    expect(onAimAtApp).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(50);
+    expect(onAimAtApp.mock.calls).toEqual([["api"], ["worker"]]);
     // A control inside a card is not the card.
     fireEvent.focus(node(container, "db").querySelector("button") as HTMLElement);
+    vi.advanceTimersByTime(50);
     expect(onAimAtApp).toHaveBeenCalledTimes(2);
 });

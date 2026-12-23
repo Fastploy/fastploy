@@ -4,6 +4,8 @@ import { usePageLocation } from "@/web/lib/hooks/use-page-location";
 /** How long a new page may take to render its title before focus stays where it is. */
 const WAIT_FOR_TITLE_MS = 2_000;
 
+const pageTitle = () => document.querySelector<HTMLElement>("main h1, h1");
+
 function focusTitle(title: HTMLElement) {
     // A heading takes focus only when asked, and shows no ring: focus moved there, the person did not tab to it.
     if (!title.hasAttribute("tabindex")) title.setAttribute("tabindex", "-1");
@@ -23,14 +25,13 @@ function useRouteFocus() {
     useEffect(() => {
         if (focusedFor.current === pathname) return;
         focusedFor.current = pathname;
-        const find = () => document.querySelector<HTMLElement>("main h1, h1");
-        const title = find();
+        const title = pageTitle();
         if (title) {
             focusTitle(title);
             return;
         }
         const observer = new MutationObserver(() => {
-            const appeared = find();
+            const appeared = pageTitle();
             if (!appeared) return;
             observer.disconnect();
             focusTitle(appeared);
@@ -42,6 +43,12 @@ function useRouteFocus() {
             observer.disconnect();
         };
     }, [pathname]);
+}
+
+/** Moves focus to the page title once what held it is gone, so the next Tab does not start over from the frame. */
+export function focusPageTitle() {
+    const title = pageTitle();
+    if (title && document.activeElement === document.body) focusTitle(title);
 }
 
 export function RouteFocus() {

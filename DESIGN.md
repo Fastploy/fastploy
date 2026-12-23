@@ -69,9 +69,10 @@ Signature: requests visibly travel: short pulses run along an App's lines toward
   called, public traffic in info blue, private traffic in grey. Selecting an App dims everything
   off its path.
 Motion: one shared stroke-dashoffset loop (NetBird's Control Center technique: one CSS animation,
-  not per-edge SMIL), the only loop on the canvas. A line moves only while an App at one of its ends
-  is open, pointed at or deploying; the others rest. Under reduced motion the pulses go and the
-  arrowheads still show direction.
+  not per-edge SMIL) and the pulses on public lines; besides them only a deploying App's card and a
+  loading panel keep moving. A line moves only while an App at one of its ends is open, pointed at
+  or deploying; the others rest. Under reduced motion the pulses go and the arrowheads still show
+  direction.
 ```
 
 ## Overview

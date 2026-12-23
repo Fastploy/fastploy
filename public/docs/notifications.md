@@ -57,14 +57,14 @@ Every message is a JSON `POST`. `text` is what Slack shows and `content` what Di
 ```json
 {
     "event": "deployment.failed",
-    "text": "Deployment failed for web (Shop · Production) · 3f2a9c1 Fix cart: The build failed: exit code 1.\nhttps://app.fastploy.com/project/app/…?tabName=deployments&logs=…",
+    "text": "Deployment failed for web (Shop · Production) · 3f2a9c1 Fix cart: The build failed: exit code 1.\nhttps://app.fastploy.com/deployments/DEPLOYMENT_ID",
     "content": "…same as text…",
     "app": { "id": "…", "name": "web" },
     "project": "Shop",
     "environment": "Production",
     "deploymentId": "…",
     "commit": "3f2a9c1…",
-    "logsUrl": "https://app.fastploy.com/project/app/…?tabName=deployments&logs=…"
+    "logsUrl": "https://app.fastploy.com/deployments/DEPLOYMENT_ID"
 }
 ```
 
@@ -73,7 +73,7 @@ An Alert message names where the problem is and splits the Alert's detail into a
 ```json
 {
     "event": "alert.opened",
-    "text": "Volume almost full: /var/lib/fp-postgres of PostgreSQL (Shop · Production)\n92% of its 10 GB is used. Free up space or give it more storage before writes fail.\nApp: PostgreSQL · Project: Shop · Environment: Production · Compute: Main\nhttps://app.fastploy.com/project/app/…?tabName=storage",
+    "text": "Volume almost full: /var/lib/fp-postgres of PostgreSQL (Shop · Production)\n92% of its 10 GB is used. Free up space or give it more storage before writes fail.\nApp: PostgreSQL · Project: Shop · Environment: Production · Compute: Main\nhttps://app.fastploy.com/PROJECT_ID/ENVIRONMENT_ID/APP_ID/storage",
     "content": "…same as text…",
     "organization": "Acme",
     "app": { "id": "…", "name": "PostgreSQL" },
@@ -88,7 +88,7 @@ An Alert message names where the problem is and splits the Alert's detail into a
         "summary": "92% of its 10 GB is used. Free up space or give it more storage before writes fail.",
         "technicalDetails": null,
         "detail": "92% of its 10 GB is used. Free up space or give it more storage before writes fail.",
-        "url": "https://app.fastploy.com/project/app/…?tabName=storage",
+        "url": "https://app.fastploy.com/PROJECT_ID/ENVIRONMENT_ID/APP_ID/storage",
         "openedAt": "2026-09-25T11:55:00.000Z",
         "resolvedAt": null
     }

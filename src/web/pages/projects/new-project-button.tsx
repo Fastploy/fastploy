@@ -7,6 +7,7 @@ import { environmentPath } from "@/shared/utils/dashboard-paths.utils";
 import { Button } from "@/web/components/ui/button";
 import { useApiQuery } from "@/web/lib/api/use-api";
 import { useSearchParams } from "@/web/lib/hooks/use-search-params";
+import { Actions } from "@/web/lib/utils/actions.utils";
 import { type CreatedProject, NewProjectDialog } from "./new-project-dialog";
 
 /**
@@ -28,17 +29,22 @@ const LINKS = new Map<string, string>([
  * Overview.
  */
 export function NewProjectButton({ variant = "default" }: { variant?: "default" | "secondary" }) {
-    const { data } = useApiQuery(appContracts.listProjectNames, {});
+    const { data, error, refetch } = useApiQuery(appContracts.listProjectNames, {});
     const searchParams = useSearchParams();
     const navigate = useNavigate();
     const pathname = useLocation({ select: (location) => location.pathname });
     const then = LINKS.get(searchParams.get("new") ?? "");
     const linked = then !== undefined;
     const [asked, setAsked] = useState(false);
-    // Held in place, disabled, until the Computes are read, so the header never moves when it appears.
+    // Held in place until the Computes are read, so the header never moves when it appears; after a failed read a
+    // press reads them again.
+    const readAgain = Actions.handler(async () => {
+        await Actions.reported(refetch({ throwOnError: true }));
+        setAsked(true);
+    });
     if (!data)
         return (
-            <Button variant={variant} disabled>
+            <Button variant={variant} disabled={!error} onClick={readAgain}>
                 <IconCirclePlusFilled /> New Project
             </Button>
         );

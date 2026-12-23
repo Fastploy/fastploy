@@ -86,7 +86,10 @@ export function RestoreElsewhereDialog({
     );
 }
 
-/** Mounted only while the dialog is open, so each opening reads the Backups and Servers as they are now. */
+/**
+ * Mounted only while the dialog is open. Each opening waits for the Backups and Servers as they are now, and shows a
+ * failed read instead of an earlier answer, which the App's page may still hold.
+ */
 function RestoreElsewhereBody({
     appId,
     form,
@@ -99,9 +102,10 @@ function RestoreElsewhereBody({
     const {
         data: loss,
         error,
+        isFetchedAfterMount,
         refetch,
     } = useApiQuery(appContracts.getServerLoss, { params: { appId } }, { refetchOnMount: "always" });
-    if (error && !loss)
+    if (error)
         return (
             <>
                 <DialogBody>
@@ -110,7 +114,7 @@ function RestoreElsewhereBody({
                 <CloseFooter onClose={onClose} />
             </>
         );
-    if (!loss)
+    if (!loss || !isFetchedAfterMount)
         return (
             <DialogBody>
                 <SkeletonRows label="Loading the Backups" />

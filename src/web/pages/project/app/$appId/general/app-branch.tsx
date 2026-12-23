@@ -10,6 +10,7 @@ import { SettingsFormCard } from "@/web/components/custom/settings-form-card";
 import { FormControl, FormDescription, FormField, FormItem, FormMessage } from "@/web/components/ui/form";
 import { Input } from "@/web/components/ui/input";
 import { useApiContext } from "@/web/lib/api/api-provider";
+import { apiQuery } from "@/web/lib/api/api-queries";
 import { useSavedValuesForm } from "@/web/lib/hooks/use-saved-values-form";
 import type { AppSettingsProps } from "../app-settings.types";
 import { deployNowAction } from "../deploy-now";
@@ -25,16 +26,11 @@ import { FieldLabel } from "./setting-fields";
  */
 function useBranches(app: AppExtendedModel, enabled: boolean) {
     const { client } = useApiContext();
-    const { githubRepositoryId, gitUrl, gitConnectionId } = app;
+    const { sourceType, githubRepositoryId, gitUrl, gitConnectionId } = app;
+    const read = apiQuery(client, appContracts.listAppBranches, { params: { appId: app.id } });
     return useQuery({
-        queryKey: [
-            "app",
-            "repository-branches",
-            app.id,
-            app.sourceType,
-            { githubRepositoryId, gitUrl, gitConnectionId },
-        ],
-        queryFn: ({ signal }) => client.call(appContracts.listAppBranches, { params: { appId: app.id } }, { signal }),
+        queryKey: ["repository", { sourceType, githubRepositoryId, gitUrl, gitConnectionId }, ...read.queryKey],
+        queryFn: read.queryFn,
         enabled,
     });
 }

@@ -458,33 +458,41 @@ const AIM_MS = 50;
 function useAim(onAimAtApp: ProjectNetworkGraphProps["onAimAtApp"]) {
     const [appId, setAppId] = useState<string>();
     const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+    // The pointer and the keyboard may be on different cards: the later one aims, and only it lets go.
+    const aimedBy = useRef<"pointer" | "keyboard">(undefined);
     useEffect(() => () => clearTimeout(timer.current), []);
-    const aimAt = useCallback(
-        (id: string) => {
-            setAppId(id);
-            onAimAtApp(id);
+    const aim = useCallback(
+        (by: "pointer" | "keyboard", id: string) => {
+            clearTimeout(timer.current);
+            aimedBy.current = by;
+            timer.current = setTimeout(() => {
+                setAppId(id);
+                onAimAtApp(id);
+            }, AIM_MS);
         },
         [onAimAtApp],
     );
-    const release = useCallback(() => {
+    const release = useCallback((by: "pointer" | "keyboard") => {
+        if (aimedBy.current !== by) return;
         clearTimeout(timer.current);
         setAppId(undefined);
     }, []);
     const onNodeMouseEnter = useCallback(
         (_event: ReactMouseEvent, node: Node) => {
-            clearTimeout(timer.current);
-            if (node.type === "appNode") timer.current = setTimeout(() => aimAt(node.id), AIM_MS);
+            if (node.type === "appNode") aim("pointer", node.id);
         },
-        [aimAt],
+        [aim],
     );
+    const onNodeMouseLeave = useCallback(() => release("pointer"), [release]);
     const onFocus = useCallback(
         (event: ReactFocusEvent) => {
             const id = focusedAppId(event.target);
-            if (id) aimAt(id);
+            if (id) aim("keyboard", id);
         },
-        [aimAt],
+        [aim],
     );
-    return { appId, onNodeMouseEnter, onNodeMouseLeave: release, onFocus, onBlur: release };
+    const onBlur = useCallback(() => release("keyboard"), [release]);
+    return { appId, onNodeMouseEnter, onNodeMouseLeave, onFocus, onBlur };
 }
 
 /** React Flow's instance and event handlers, kept stable so a render of the canvas hands it nothing new. */

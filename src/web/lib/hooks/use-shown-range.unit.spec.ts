@@ -3,7 +3,7 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { createTestApi } from "@/__tests__/api-test-client";
 import type { MetricRange } from "@/shared/model/metrics.model";
-import { useShownRange } from "./use-shown-range";
+import { retryUnlessJustFailed, useShownRange } from "./use-shown-range";
 
 it("keeps the range on screen until the picked one's reads answered or failed, and shows a cached one at once", async () => {
     const api = createTestApi();
@@ -31,4 +31,10 @@ it("keeps the range on screen until the picked one's reads answered or failed, a
     for (const { queryKey } of readsOf("24h")) api.queryClient.setQueryData(queryKey, []);
     rerender({ picked: "24h" });
     expect(result.current).toEqual({ range: "24h", loading: false });
+});
+
+it("shows a failure from just now without reading again, and reads again for a chart opened later", () => {
+    const failed = (ago: number) => retryUnlessJustFailed({ state: { errorUpdatedAt: Date.now() - ago } });
+    expect(failed(100)).toBe(false);
+    expect(failed(30_000)).toBe(true);
 });

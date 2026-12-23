@@ -34,16 +34,19 @@ describe("a page's first reads", () => {
         });
     });
 
-    it("starts a read only for someone the frame's /me allows", async () => {
-        const clients = clientsAnswering(async () => ({}));
-        const reads = [readIfAllowed("manageTeam", read(appContracts.getTeam))];
-        await startPageData(clients, reads);
-        clients.queryClient.setQueryData(keys.of(appContracts.getMe), testMe({ admin: false }));
-        await startPageData(clients, reads);
-        expect(clients.client.call).not.toHaveBeenCalled();
-        clients.queryClient.setQueryData(keys.of(appContracts.getMe), testMe());
-        await startPageData(clients, reads);
-        expect(clients.client.call).toHaveBeenCalledOnce();
+    it("leaves out a read the frame's /me refuses, and waits for no /me on the first load", async () => {
+        const started = async (me?: ReturnType<typeof testMe>) => {
+            const clients = clientsAnswering(async () => ({}));
+            if (me) clients.queryClient.setQueryData(keys.of(appContracts.getMe), me);
+            await startPageData(clients, [
+                readIfAllowed("manageTeam", read(appContracts.getTeam)),
+                readIfAllowed("operator", read(appContracts.getOperatorHealth)),
+            ]);
+            return vi.mocked(clients.client.call).mock.calls.map(([contract]) => contract);
+        };
+        expect(await started(testMe({ admin: false }))).toEqual([]);
+        expect(await started(testMe())).toEqual([appContracts.getTeam]);
+        expect(await started()).toEqual([appContracts.getTeam, appContracts.getOperatorHealth]);
     });
 
     it("keeps an answer already cached, even a stale one, rather than waiting for it again", async () => {

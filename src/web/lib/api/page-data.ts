@@ -28,14 +28,17 @@ export function read<C extends Contract>(contract: C, input: InputOf<C> = {} as 
     };
 }
 
-/** A permission `/me` answers with yes or no, such as `manageTeam`. */
-type Permission = Exclude<keyof Me["can"], "operator">;
+/** What `/me` says someone may do: yes or no, such as `manageTeam`, or for `operator` their level, if any. */
+type Permission = keyof Me["can"];
 
-/** A read only for someone who may, by the `/me` the frame has read: the page shows anyone else No access instead. */
+/**
+ * A read left out for someone who may not, by the `/me` the frame has read: the page shows them No access instead. On
+ * the first load, before `/me` has answered, it starts at once, and the API refuses whoever may not.
+ */
 export function readIfAllowed(permission: Permission, start: PageRead): PageRead {
     return (clients) => {
         const me = clients.queryClient.getQueryData<Me>(keys.of(appContracts.getMe));
-        return me?.can[permission] ? start(clients) : Promise.resolve();
+        return me && !me.can[permission] ? Promise.resolve() : start(clients);
     };
 }
 

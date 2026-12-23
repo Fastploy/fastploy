@@ -1,5 +1,6 @@
 import type { ApiClient } from "@/shared/api/client";
 import { createQueryClient } from "./lib/api/query-client";
+import { SignInForm } from "./lib/api/sign-in-form";
 import { router } from "./router";
 
 /** The route a path opens, and the IDs it names. */
@@ -125,5 +126,26 @@ describe("the dashboard's routes", () => {
         expect(hovered()).toBe(true);
         router.stores.resolvedLocation.set(shown);
         vi.useRealTimers();
+    });
+
+    it("loads the sign-in prompt's form once the first page shows, waiting for no page's code", async () => {
+        const preload = vi.spyOn(SignInForm, "preload").mockResolvedValue(undefined);
+        vi.useFakeTimers();
+        const { location } = router.state;
+        router.emit({
+            type: "onResolved",
+            toLocation: location,
+            pathChanged: true,
+            hrefChanged: true,
+            hashChanged: false,
+        });
+        expect(preload).not.toHaveBeenCalled();
+        // The browser is idle once: the first page's code has only started to load.
+        vi.advanceTimersByTime(200);
+        expect(preload).toHaveBeenCalledOnce();
+        vi.clearAllTimers();
+        vi.useRealTimers();
+        // The page that started loading, so its import does not outlive the test.
+        await import("./pages/page");
     });
 });

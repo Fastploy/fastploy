@@ -166,6 +166,8 @@ const operatorConsoleLayout = createRoute({
     component: layout(() => import("./pages/operator/console/layout")),
     ...notFoundHere,
 });
+/** A console read, only for someone with a platform role. */
+const readAsOperator: typeof read = (contract, input) => readIfAllowed("operator", read(contract, input));
 const operator = () => operatorConsoleRoute;
 const console_ = () => operatorConsoleLayout;
 
@@ -231,19 +233,19 @@ const routeTree = rootRoute.addChildren([
         root,
         "compute",
         () => import("./pages/compute/page"),
-        () => [read(api.listComputes)],
+        () => [readIfAllowed("manageCompute", read(api.listComputes))],
     ),
     pageRoute(
         root,
         "compute/add",
         () => import("./pages/compute/add/page"),
-        () => [read(api.listComputes)],
+        () => [readIfAllowed("manageCompute", read(api.listComputes))],
     ),
     pageRoute(
         root,
         "compute/$computeId",
         () => import("./pages/compute/$computeId/page"),
-        ({ params }) => [read(api.getCompute, { params })],
+        ({ params }) => [readIfAllowed("manageCompute", read(api.getCompute, { params }))],
     ),
     pageRoute(
         root,
@@ -280,7 +282,10 @@ const routeTree = rootRoute.addChildren([
         "domains",
         () => import("./pages/domains/page"),
         // Each App domain names its App's Project and Environment; certificate Alerts show on their domain.
-        () => [read(api.listDomains), read(api.listProjectNames), read(api.listAlerts)],
+        () =>
+            [read(api.listDomains), read(api.listProjectNames), read(api.listAlerts)].map((each) =>
+                readIfAllowed("manageDomains", each),
+            ),
     ),
     pageRoute(root, "error", () => import("./pages/error/page")),
     pageRoute(
@@ -310,81 +315,83 @@ const routeTree = rootRoute.addChildren([
                 console_,
                 "/",
                 () => import("./pages/operator/console/page"),
-                () => [read(api.getOperatorOverview), read(api.listOperatorComputes)],
+                () => [readAsOperator(api.getOperatorOverview), readAsOperator(api.listOperatorComputes)],
             ),
             pageRoute(
                 console_,
                 "audit",
                 () => import("./pages/operator/console/audit/page"),
-                () => [read(api.listOperatorAudit)],
+                () => [readAsOperator(api.listOperatorAudit)],
             ),
             pageRoute(
                 console_,
                 "computes",
                 () => import("./pages/operator/console/computes/page"),
-                () => [read(api.listOperatorComputes)],
+                () => [readAsOperator(api.listOperatorComputes)],
             ),
             pageRoute(
                 console_,
                 "dependencies",
                 () => import("./pages/operator/console/dependencies/page"),
-                () => [read(api.listOperatorDependencies)],
+                () => [readAsOperator(api.listOperatorDependencies)],
             ),
             pageRoute(
                 console_,
                 "health",
                 () => import("./pages/operator/console/health/page"),
-                () => [read(api.getOperatorHealth)],
+                () => [readAsOperator(api.getOperatorHealth)],
             ),
             pageRoute(
                 console_,
                 "maintenance",
                 () => import("./pages/operator/console/maintenance/page"),
-                () => [read(api.getOperatorMaintenance)],
+                () => [readAsOperator(api.getOperatorMaintenance)],
             ),
             pageRoute(
                 console_,
                 "operations",
                 () => import("./pages/operator/console/operations/page"),
                 ({ search }) => [
-                    read(api.listOperatorOperations, { query: search.before ? { before: search.before } : {} }),
+                    readAsOperator(api.listOperatorOperations, {
+                        query: search.before ? { before: search.before } : {},
+                    }),
                 ],
             ),
             pageRoute(
                 console_,
                 "organizations",
                 () => import("./pages/operator/console/organizations/page"),
-                () => [read(api.listOperatorOrganizations)],
+                () => [readAsOperator(api.listOperatorOrganizations)],
             ),
             pageRoute(
                 console_,
                 "organizations/$organizationId",
                 () => import("./pages/operator/console/organizations/$organizationId/page"),
-                ({ params }) => [read(api.getOperatorOrganization, { params })],
+                ({ params }) => [readAsOperator(api.getOperatorOrganization, { params })],
             ),
             pageRoute(
                 console_,
                 "settings",
                 () => import("./pages/operator/console/settings/page"),
-                () => [read(api.getOperatorSettings)],
+                () => [readAsOperator(api.getOperatorSettings)],
             ),
             pageRoute(
                 console_,
                 "team",
                 () => import("./pages/operator/console/team/page"),
-                () => [read(api.getOperatorTeam)],
+                () => [readAsOperator(api.getOperatorTeam)],
             ),
             pageRoute(
                 console_,
                 "users",
                 () => import("./pages/operator/console/users/page"),
-                () => [read(api.listOperatorUsers)],
+                () => [readAsOperator(api.listOperatorUsers)],
             ),
             pageRoute(
                 console_,
                 "users/$userId",
                 () => import("./pages/operator/console/users/$userId/page"),
-                ({ params }) => [read(api.getOperatorUser, { params })],
+                ({ params }) => [readAsOperator(api.getOperatorUser, { params })],
             ),
         ]),
     ]),
@@ -474,10 +481,11 @@ const whenIdle = (work: () => void) =>
  * Once the first page shows, the sidebar's other pages and a Project's canvas load their code, one at a time while
  * the browser is idle. A switch to one then waits only for its first reads, at most `page-data.ts`'s wait, rather than
  * for its code's chunks over a slow connection, while the page left behind stays on screen. The sign-in prompt's form
- * comes last, ready for a session that ends.
+ * loads beside them, so a page's code that never answers cannot leave a session that ends without it.
  */
 function warmFramePages() {
-    const pending = [...framePageCode, canvasCode, () => SignInForm.preload?.()];
+    whenIdle(() => CatchUtils.detach(Promise.resolve(SignInForm.preload?.()), "Loading the sign-in form ahead"));
+    const pending = [...framePageCode, canvasCode];
     const next = () => {
         const code = pending.shift();
         if (!code) return;

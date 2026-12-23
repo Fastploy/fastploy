@@ -1,6 +1,6 @@
 # When a deployment fails
 
-A deployment ends as soon as Fastploy knows how it went. It succeeds once every Replica runs the new version. It fails within about a minute when a problem cannot fix itself, such as an image that does not exist or an App that crashes on start, and otherwise after five minutes without a Replica becoming ready. A Health Check that gives the App longer to start extends that window. When something the deployment needs is unavailable, such as an offline Server, Fastploy tries it again for 10 minutes before it fails.
+A deployment ends as soon as Fastploy knows how it went. It succeeds once every Replica runs the new version. It fails within about a minute when a problem cannot fix itself, such as an image that does not exist or an App that crashes on start, and otherwise after five minutes without a Replica becoming ready. A Health Check that gives the App longer to start extends that window, and so does the grace period of an App with a Volume, whose old Replica stops before the new one starts. When something the deployment needs is unavailable, such as an offline Server, Fastploy tries it again for 10 minutes before it fails.
 
 ## Image problems stop before the deploy
 
@@ -12,6 +12,7 @@ Most image problems never reach a Server. Before an image deploys, Fastploy reso
 | `REGISTRY` rejected the token of Registry connection `NAME` for `IMAGE` | Check the image name. If it is right, update the token, or give it access to the repository. Registries such as GHCR answer a repository that doesn't exist like a private one. |
 | Fastploy can't pull `IMAGE`: it doesn't exist, or the token of Registry connection `NAME` has no access to `REPOSITORY` | Check the image name, or give the token access to the repository. |
 | `IMAGE` doesn't exist. Check the image name and tag | Push the tag, or fix the name. |
+| `IMAGE` doesn't exist, or the token of Registry connection `NAME` can't see `REPOSITORY` | Check the image name and tag. If they are right, give the token access to the repository. |
 | Neither Fastploy nor the Compute's Servers could reach `REGISTRY` to check `IMAGE` | Check that the Servers reach the registry, then deploy again. |
 | Fastploy couldn't reach `REGISTRY` to check `IMAGE`, and no Server of the Compute that runs Apps is connected to check it instead | Deploy again once a Server is connected. |
 

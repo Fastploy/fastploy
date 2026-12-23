@@ -581,7 +581,7 @@ Empty surfaces use `EmptyState`. Hand-rolling `border-dashed … text-center`
 fails `yarn lint:design` (`hand-rolled-empty-state`).
 
 Loading keeps the layout: `SkeletonRows` (three rows in a bordered list) for a list or table,
-`PageSkeleton` (title, description, rows) for a whole page (`custom/route-skeleton.tsx`). A
+`PageSkeleton` (title, description, rows) for a whole page (`custom/page-header.tsx`). A
 `Loader` is for a button, a chip, a dialog, or an overlay, not the middle of an empty card.
 
 ## Settings sections

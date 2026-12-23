@@ -1,7 +1,8 @@
-import { useTransition } from "react";
+import { useLayoutEffect, useRef, useTransition } from "react";
 import { Alert, AlertDescription } from "@/web/components/ui/alert";
 import { Button } from "@/web/components/ui/button";
 import { Link } from "@/web/components/ui/link";
+import { focusPageTitle } from "@/web/lib/accessibility/use-route-focus";
 import type { ProblemPresentation, ProblemTechnical } from "@/web/lib/api/problem-ui";
 import { usePageLocation } from "@/web/lib/hooks/use-page-location";
 import { TechnicalDetails } from "./technical-details";
@@ -49,14 +50,33 @@ function SignInAgain() {
     );
 }
 
+/**
+ * Keeps the focus while it reads again, and hands it to the page's title when what loaded takes the button's place. A
+ * dialog keeps the focus inside itself.
+ */
 function RetryButton({ onRetry }: { onRetry: () => Promise<unknown> }) {
+    const button = useRef<HTMLButtonElement>(null);
     const [retrying, startRetry] = useTransition();
+    useLayoutEffect(() => {
+        const held = button.current;
+        return () => {
+            if (held && document.activeElement === held && !held.closest("[role=dialog], [role=alertdialog]"))
+                queueMicrotask(focusPageTitle);
+        };
+    }, []);
     const retry = () =>
         startRetry(async () => {
             await onRetry();
         });
     return (
-        <Button type="button" variant="outline" size="sm" disabled={retrying} onClick={retry}>
+        <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            ref={button}
+            aria-disabled={retrying}
+            onClick={retrying ? undefined : retry}
+        >
             {retrying ? "Trying again…" : "Try again"}
         </Button>
     );

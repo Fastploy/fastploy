@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createTestRouter } from "@/__tests__/router-test.utils";
 import { ApiProblem } from "@/shared/api/problem";
 import { plainFailure, presentFailure, presentProblem } from "@/web/lib/api/problem-ui";
@@ -52,15 +52,36 @@ describe("ErrorBlock", () => {
         );
         const { rerender } = render(block(500), { wrapper: createTestRouter("/p-1/e-1").wrapper });
         fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-        const waiting = await screen.findByRole<HTMLButtonElement>("button", { name: "Trying again…" });
-        expect(waiting.disabled).toBe(true);
+        const waiting = await screen.findByRole("button", { name: "Trying again…" });
+        expect(waiting.getAttribute("aria-disabled")).toBe("true");
+        fireEvent.click(waiting);
         await act(async () => read.resolve());
-        expect(screen.getByRole<HTMLButtonElement>("button", { name: "Try again" }).disabled).toBe(false);
+        expect(screen.getByRole("button", { name: "Try again" }).getAttribute("aria-disabled")).toBe("false");
         expect(onRetry).toHaveBeenCalledOnce();
         for (const status of [401, 403, 404]) {
             rerender(block(status));
             expect(screen.queryByRole("button")).toBeNull();
         }
+    });
+
+    it("keeps the focus while it reads again, then hands it to the page's title once what loaded shows", async () => {
+        const read = Promise.withResolvers<void>();
+        const page = (failed: boolean) => (
+            <main>
+                <h1>Domains</h1>
+                {failed && (
+                    <ErrorBlock presentation={presentFailure(new ApiProblem(500, {}))} onRetry={() => read.promise} />
+                )}
+            </main>
+        );
+        const { rerender } = render(page(true), { wrapper: createTestRouter("/domains").wrapper });
+        const button = screen.getByRole("button", { name: "Try again" });
+        button.focus();
+        fireEvent.click(button);
+        expect(document.activeElement).toBe(await screen.findByRole("button", { name: "Trying again…" }));
+        await act(async () => read.resolve());
+        rerender(page(false));
+        await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Domains" })));
     });
 
     it("shows a failure the page words itself, without technical details it does not have", () => {

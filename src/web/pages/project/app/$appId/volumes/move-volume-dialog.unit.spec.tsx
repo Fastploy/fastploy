@@ -7,6 +7,7 @@ vi.mock("sonner", async (importOriginal) => ({
     toast: { success: mocks.success, error: vi.fn() },
 }));
 
+import { keys } from "@/shared/api/keys";
 import { ApiProblem } from "@/shared/api/problem";
 
 vi.mock("@/web/components/custom/choice-select", () => ({
@@ -143,4 +144,16 @@ it("keeps the Servers to choose from when a later read fails", async () => {
     await act(async () => api.queryClient.invalidateQueries());
     expect(servers.contains(words[0] as HTMLElement)).toBe(true);
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+});
+
+it("shows a failed read, never the Servers an earlier opening read", async () => {
+    api.queryClient.setQueryData(
+        keys.of(appContracts.getVolumeMoveOptions, { params: { volumeId: "volume-1" } }),
+        options(),
+    );
+    api.answer(appContracts.getVolumeMoveOptions, () => new ApiProblem(500, { title: "Unavailable" }));
+    open();
+    expect(screen.queryByText("server-a")).toBeNull();
+    expect(await screen.findByRole("button", { name: "Try again" })).toBeTruthy();
+    expect(screen.queryByText("server-a")).toBeNull();
 });

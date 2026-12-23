@@ -7,7 +7,7 @@ import { useApiContext } from "@/web/lib/api/api-provider";
 import { apiQuery } from "@/web/lib/api/api-queries";
 import { plainFailure } from "@/web/lib/api/problem-ui";
 import { useApiQuery } from "@/web/lib/api/use-api";
-import { useShownRange } from "@/web/lib/hooks/use-shown-range";
+import { retryUnlessJustFailed, useShownRange } from "@/web/lib/hooks/use-shown-range";
 import { ReconnectCloudflare } from "@/web/pages/settings/integrations/reconnect-cloudflare";
 
 const SERIES = [
@@ -30,7 +30,7 @@ export function CloudflareTrafficCard({ appId, range: picked }: { appId: string;
     const traffic = useApiQuery(
         appContracts.getAppCloudflareTraffic,
         { params, query: { range } },
-        { retryOnMount: false },
+        { retryOnMount: retryUnlessJustFailed },
     );
     const answer = traffic.data;
     if (traffic.isLoadingError)
