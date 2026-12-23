@@ -1,17 +1,15 @@
 import { useQueries } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
+import type { ApiClient } from "@/shared/api/client";
 import { monitoringContracts } from "@/shared/contracts/app/monitoring";
 import type { MetricRange, ServerMetricPoint } from "@/shared/model/metrics.model";
 import { useApiContext } from "@/web/lib/api/api-provider";
 import { apiQuery } from "@/web/lib/api/api-queries";
-import { appendLivePoint, mergeHistory } from "@/web/lib/hooks/use-metric-series";
+import { appendLivePoint, HISTORY_READ, LIVE_REFRESH_MS, mergeHistory } from "@/web/lib/hooks/use-metric-series";
 import { type ServerUsage, serverKey } from "./monitoring.utils";
 
-/** Stored history gains a row a minute; Live reads the Compute every ten seconds, as use-metric-series.ts does. */
-const HISTORY_REFRESH_MS = 60_000;
-const LIVE_REFRESH_MS = 10_000;
-
-export type ServerLine = { key: string; name: string; points?: ServerMetricPoint[] };
+/** `points` is unset while its history loads, and null when it couldn't be read. */
+export type ServerLine = { key: string; name: string; points?: ServerMetricPoint[] | null };
 
 type ServerScope = Pick<ServerUsage, "computeId" | "name">;
 
@@ -33,7 +31,8 @@ function useSameServers(servers: ServerScope[]): ServerScope[] {
 }
 
 /** Each Server's stored points; TanStack shares the result's structure, so it keeps its identity until one changes. */
-const storedPoints = (results: { data?: { points: ServerMetricPoint[] } }[]) => results.map(({ data }) => data?.points);
+const storedPoints = (results: { data?: { points: ServerMetricPoint[] }; isLoadingError: boolean }[]) =>
+    results.map(({ data, isLoadingError }) => (isLoadingError ? null : data?.points));
 
 type LiveAnswer = { data?: { point?: ServerMetricPoint | null }; dataUpdatedAt: number };
 
@@ -60,6 +59,10 @@ function liveAfter(shown: LiveState, range: MetricRange, servers: ServerScope[],
     return next;
 }
 
+/** The read of one Server's stored history over the range. */
+export const serverHistory = (client: ApiClient, server: ServerScope, range: MetricRange) =>
+    apiQuery(client, monitoringContracts.getServerSeries, { query: { ...scope(server), range } });
+
 /**
  * Each Server's own usage over the range, for the Servers given: stored history read again every minute, and in the
  * Live range a point read every ten seconds from each Compute in `live`, the lines the chart draws, kept for the
@@ -71,8 +74,8 @@ export function useServerLines(range: MetricRange, given: ServerScope[], live: R
     const servers = useSameServers(given);
     const stored = useQueries({
         queries: servers.map((server) => ({
-            ...apiQuery(client, monitoringContracts.getServerSeries, { query: { ...scope(server), range } }),
-            refetchInterval: HISTORY_REFRESH_MS,
+            ...serverHistory(client, server, range),
+            ...HISTORY_READ,
         })),
         combine: storedPoints,
     });

@@ -4,6 +4,7 @@ import { lazy, memo, type ReactNode, Suspense, useMemo } from "react";
 import { formatByteRate, formatBytes, formatPercent } from "@/shared/format/number";
 import type { MetricMarker, MetricRange, ServerMetricPoint } from "@/shared/model/metrics.model";
 import { serverPath } from "@/shared/utils/dashboard-paths.utils";
+import { ErrorBlock } from "@/web/components/custom/error-block";
 import { MoreRows } from "@/web/components/custom/list-limit";
 import { ChartMarksLegend } from "@/web/components/custom/metric-chart-card";
 import {
@@ -15,6 +16,7 @@ import {
     DropdownMenuTrigger,
 } from "@/web/components/ui/dropdown-menu";
 import { Link } from "@/web/components/ui/link";
+import type { ProblemPresentation } from "@/web/lib/api/problem-ui";
 import { type ChartPoint, hasValue, rangeWindow } from "@/web/lib/utils/metric-chart.utils";
 import { cn } from "@/web/lib/utils/utils";
 import {
@@ -201,7 +203,7 @@ function chartLines(
         return { legend: NETWORK_SERIES, drawn: NETWORK_SERIES, rows: summed && networkRows(summed) };
     const legend = lines.map((line, index) => ({
         key: line.key,
-        label: line.name,
+        label: line.points === null ? `${line.name} couldn't be read` : line.name,
         color: LINE_COLORS[index % LINE_COLORS.length],
     }));
     if (lines.some(({ points }) => points === undefined)) return { legend, drawn: legend };
@@ -260,6 +262,8 @@ export function UsageChart({
     markers = NO_MARKERS,
     threshold,
     picker,
+    loading,
+    failure,
 }: {
     stat: Exclude<UsageStat, "disk">;
     range: MetricRange;
@@ -271,6 +275,10 @@ export function UsageChart({
     /** The Organization's Alert level for a share; the network has none. */
     threshold?: number;
     picker?: ReactNode;
+    /** Another range is on its way: the chart dims and stays until it is in. */
+    loading: boolean;
+    /** Why there is nothing to draw, and what reads it again. */
+    failure?: { presentation: ProblemPresentation; onRetry: () => Promise<unknown> };
 }) {
     const span = rangeWindow(range, now);
     // Live points take rows of their own ten seconds between the stored minute rows; a line breaks only where a
@@ -291,19 +299,27 @@ export function UsageChart({
                 <Legend series={chart.legend} markers={marked.length > 0} threshold={level?.label} />
                 <span className="end">{rangeNote(range)}</span>
             </div>
-            <ChartPlot
-                label={`${STAT_NAMES[stat]}, ${rangeWords(range)}`}
-                rows={ready ? chart.rows : undefined}
-                series={chart.drawn}
-                joined={!network}
-                format={network ? formatByteRate : formatPercent}
-                domain={span.domain}
-                stepMs={span.stepMs}
-                maxValue={network ? undefined : 100}
-                bytes={network}
-                threshold={level}
-                markers={marked}
-            />
+            <div aria-busy={loading} className={cn("transition-opacity duration-fast", loading && "opacity-60")}>
+                {failure ? (
+                    <div className="chart-plot">
+                        <ErrorBlock {...failure} />
+                    </div>
+                ) : (
+                    <ChartPlot
+                        label={`${STAT_NAMES[stat]}, ${rangeWords(range)}`}
+                        rows={ready ? chart.rows : undefined}
+                        series={chart.drawn}
+                        joined={!network}
+                        format={network ? formatByteRate : formatPercent}
+                        domain={span.domain}
+                        stepMs={span.stepMs}
+                        maxValue={network ? undefined : 100}
+                        bytes={network}
+                        threshold={level}
+                        markers={marked}
+                    />
+                )}
+            </div>
         </div>
     );
 }
@@ -313,7 +329,7 @@ export function UsageChart({
  * shorter range it says what the disk gained, which the trend column says too, so that line shows only where the
  * trend column is hidden.
  */
-function DiskProjection({ points, range }: { points?: ServerMetricPoint[]; range: MetricRange }) {
+function DiskProjection({ points, range }: { points?: ServerLine["points"]; range: MetricRange }) {
     const trend = points && diskTrend(points);
     if (!trend) return <div className="proj" />;
     if (trend.perDay === undefined)
@@ -343,7 +359,7 @@ function DiskGrowth({
     tone,
     range,
 }: {
-    points?: ServerMetricPoint[];
+    points?: ServerLine["points"];
     tone?: "warn" | "danger";
     range: MetricRange;
 }) {
@@ -373,7 +389,7 @@ function DiskRow({
     threshold,
 }: {
     server: ServerUsage;
-    points?: ServerMetricPoint[];
+    points?: ServerLine["points"];
     range: MetricRange;
     threshold?: number;
 }) {

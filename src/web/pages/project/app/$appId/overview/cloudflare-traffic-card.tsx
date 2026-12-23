@@ -3,8 +3,11 @@ import { formatNumber, formatPercent } from "@/shared/format/number";
 import { type CloudflareTraffic, METRIC_RANGES, type MetricRange } from "@/shared/model/metrics.model";
 import { ErrorBlock } from "@/web/components/custom/error-block";
 import { MetricChartCard } from "@/web/components/custom/metric-chart-card";
+import { useApiContext } from "@/web/lib/api/api-provider";
+import { apiQuery } from "@/web/lib/api/api-queries";
 import { plainFailure } from "@/web/lib/api/problem-ui";
 import { useApiQuery } from "@/web/lib/api/use-api";
+import { useShownRange } from "@/web/lib/hooks/use-shown-range";
 import { ReconnectCloudflare } from "@/web/pages/settings/integrations/reconnect-cloudflare";
 
 const SERIES = [
@@ -18,8 +21,17 @@ const UNASKED = plainFailure("Fastploy couldn't ask Cloudflare just now.");
  * What Cloudflare saw of the App's proxied hostnames over the range. Nothing shows until the answer says the App has
  * one, so an App without proxied hostnames never flashes an empty card.
  */
-export function CloudflareTrafficCard({ appId, range }: { appId: string; range: MetricRange }) {
-    const traffic = useApiQuery(appContracts.getAppCloudflareTraffic, { params: { appId }, query: { range } });
+export function CloudflareTrafficCard({ appId, range: picked }: { appId: string; range: MetricRange }) {
+    const { client } = useApiContext();
+    const params = { appId };
+    const { range, loading } = useShownRange(picked, (next) => [
+        apiQuery(client, appContracts.getAppCloudflareTraffic, { params, query: { range: next } }),
+    ]);
+    const traffic = useApiQuery(
+        appContracts.getAppCloudflareTraffic,
+        { params, query: { range } },
+        { retryOnMount: false },
+    );
     const answer = traffic.data;
     if (traffic.isLoadingError)
         return (
@@ -35,7 +47,7 @@ export function CloudflareTrafficCard({ appId, range }: { appId: string; range: 
             </TrafficNote>
         );
     if (answer.state === "error") return <TrafficNote>{answer.message}</TrafficNote>;
-    return <TrafficChart traffic={answer} range={range} now={traffic.dataUpdatedAt || Date.now()} />;
+    return <TrafficChart traffic={answer} range={range} loading={loading} now={traffic.dataUpdatedAt || Date.now()} />;
 }
 
 function TrafficNote({ children }: { children: React.ReactNode }) {
@@ -52,10 +64,12 @@ function TrafficNote({ children }: { children: React.ReactNode }) {
 function TrafficChart({
     traffic,
     range,
+    loading,
     now,
 }: {
     traffic: Extract<CloudflareTraffic, { state: "ready" }>;
     range: MetricRange;
+    loading: boolean;
     now: number;
 }) {
     const points = traffic.points.map(({ at, requests, cachedRequests }) => ({
@@ -67,6 +81,7 @@ function TrafficChart({
         <MetricChartCard
             title="Cloudflare traffic"
             range={range}
+            loading={loading}
             now={now}
             points={points}
             headline={`${formatNumber(traffic.requests)} requests`}

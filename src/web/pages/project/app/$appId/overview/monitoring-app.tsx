@@ -1,8 +1,9 @@
-import { useCallback, useState } from "react";
+import { useState } from "react";
 import { appContracts } from "@/shared/contracts/app";
 import { formatNumber, formatPerSecond } from "@/shared/format/number";
 import type { AppExtendedModel } from "@/shared/model/app-extended.model";
-import type { AppMetricPoint, MetricMarker, MetricRange } from "@/shared/model/metrics.model";
+import { type AppMetricPoint, METRIC_RANGES, type MetricMarker, type MetricRange } from "@/shared/model/metrics.model";
+import { ErrorBlock } from "@/web/components/custom/error-block";
 import {
     ChartMarksLegend,
     MetricChartBody,
@@ -13,7 +14,10 @@ import { Button } from "@/web/components/ui/button";
 import { HelpHint } from "@/web/components/ui/help-hint";
 import { Skeleton } from "@/web/components/ui/skeleton";
 import { useApiContext } from "@/web/lib/api/api-provider";
-import { useMetricSeries } from "@/web/lib/hooks/use-metric-series";
+import { apiQuery } from "@/web/lib/api/api-queries";
+import { presentFailure } from "@/web/lib/api/problem-ui";
+import { useAppMetricSeries } from "@/web/lib/hooks/use-metric-series";
+import { useShownRange } from "@/web/lib/hooks/use-shown-range";
 import { useTabNavigation } from "@/web/lib/hooks/use-tab-navigation";
 import { RefreshNote } from "@/web/pages/monitoring/use-monitoring-refresh";
 import { CloudflareTrafficCard } from "./cloudflare-traffic-card";
@@ -30,41 +34,18 @@ const REFUSED_SERIES = [
  * follow as sections of their own.
  */
 export default function MonitoringTab({ app }: { app: AppExtendedModel }) {
-    const [range, setRange] = useState<MetricRange>("1h");
+    const [picked, setPicked] = useState<MetricRange>("1h");
     const [measure, setMeasure] = useState("cpu");
-    return <AppUsage key={range} app={app} range={range} onRange={setRange} measure={measure} onMeasure={setMeasure} />;
-}
-
-type Shared = { range: MetricRange; now: number; points: UsagePoint[] | undefined; markers: MetricMarker[] };
-
-function AppUsage({
-    app,
-    range,
-    onRange,
-    measure,
-    onMeasure,
-}: {
-    app: AppExtendedModel;
-    range: MetricRange;
-    onRange: (range: MetricRange) => void;
-    measure: string;
-    onMeasure: (id: string) => void;
-}) {
     const { client } = useApiContext();
-    const loadSeries = useCallback(
-        (selected: MetricRange) =>
-            client.call(appContracts.getAppMetrics, { params: { appId: app.id }, query: { range: selected } }),
-        [client, app.id],
-    );
-    const loadLive = useCallback(
-        () => client.call(appContracts.getLiveAppMetrics, { params: { appId: app.id } }),
-        [client, app.id],
-    );
-    const { series, stale, now } = useMetricSeries(range, loadSeries, loadLive);
+    const params = { appId: app.id };
+    const { range, loading } = useShownRange(picked, (next) => [
+        apiQuery(client, appContracts.getAppMetrics, { params, query: { range: next } }),
+    ]);
+    const { series, stale, failed, retry, now } = useAppMetricSeries(range, app.id);
     const points = series && usagePoints(series.points, app);
-    const shared: Shared = { range, now, points, markers: series?.markers ?? [] };
+    const shared: Shared = { range, loading, now, points, markers: series?.markers ?? [] };
     const measures = usageMeasures(app, points, series?.alertLevels);
-    const picked = measures.find(({ id }) => id === measure) ?? measures[0];
+    const charted = measures.find(({ id }) => id === measure) ?? measures[0];
     return (
         <>
             <section className="sp-section" aria-labelledby="app-usage-title">
@@ -74,22 +55,38 @@ function AppUsage({
                         Every Replica together. A dot above the chart marks a Deployment.
                     </HelpHint>
                     <span className="actions">
-                        <MetricRangePicker value={range} onChange={onRange} className="sm" />
+                        <MetricRangePicker value={picked} onChange={setPicked} className="sm" />
                     </span>
                 </div>
                 <RefreshNote stale={stale} />
-                <UsageTiles measures={measures} picked={picked.id} loading={!points} onPick={onMeasure} />
-                <UsageChart shared={shared} measure={picked} />
+                <span role="status" className="sr-only">
+                    {loading && `Loading ${METRIC_RANGES[picked].label}`}
+                </span>
+                <UsageTiles measures={measures} picked={charted.id} loading={!points && !failed} onPick={setMeasure} />
+                {failed ? (
+                    <ErrorBlock presentation={presentFailure(failed.error, { thing: "Usage" })} onRetry={retry} />
+                ) : (
+                    <UsageChart shared={shared} measure={charted} />
+                )}
             </section>
             {app.appType === "APP" && (
                 <>
-                    <RefusedChart shared={shared} app={app} />
-                    <CloudflareTrafficCard appId={app.id} range={range} />
+                    {!failed && <RefusedChart shared={shared} app={app} />}
+                    <CloudflareTrafficCard appId={app.id} range={picked} />
                 </>
             )}
         </>
     );
 }
+
+type Shared = {
+    range: MetricRange;
+    /** Another range is on its way, and the points are still this one's. */
+    loading: boolean;
+    now: number;
+    points: UsagePoint[] | undefined;
+    markers: MetricMarker[];
+};
 
 /** The strip of measures in one row; the tile picked is the chart under it. Two a row on a phone. */
 function UsageTiles({
