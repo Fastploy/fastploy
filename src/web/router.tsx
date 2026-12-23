@@ -12,7 +12,7 @@ import { appContracts as api } from "@/shared/contracts/app";
 import { CatchUtils } from "@/shared/utils/catch.utils";
 import { PAGE_SCROLL_ID } from "./components/custom/page-viewport";
 import { createDashboardClients, type DashboardClients } from "./lib/api/dashboard-clients";
-import { type PageRead, read, readPages, readQuery, readThen, startPageData } from "./lib/api/page-data";
+import { type PageRead, read, readIfAllowed, readPages, readQuery, readThen, startPageData } from "./lib/api/page-data";
 import { SignInForm } from "./lib/api/sign-in-dialog";
 import { LOAD_MORE_STEP } from "./lib/utils/list-limit.utils";
 import { docsMarkdownQuery } from "./pages/docs/docs-pages";
@@ -199,6 +199,9 @@ const appReads: PageReads<{ appId: string }> = ({ params: { appId } }) => [
     read(api.getAppSettings, { params: { appId } }),
 ];
 const stackPage = () => import("./pages/project/stack/$stackId/page");
+const stackReads: PageReads<{ stackId: string }> = ({ params: { stackId } }) => [
+    read(api.getStackPage, { params: { stackId } }),
+];
 
 const routeTree = rootRoute.addChildren([
     pageRoute(
@@ -222,7 +225,7 @@ const routeTree = rootRoute.addChildren([
         root,
         "backups",
         () => import("./pages/backups/page"),
-        () => [read(api.listBackups)],
+        () => [readIfAllowed("accessBackups", read(api.listBackups))],
     ),
     pageRoute(
         root,
@@ -404,9 +407,27 @@ const routeTree = rootRoute.addChildren([
         ),
         pageRoute(settings, "cli", () => import("./pages/settings/cli/page")),
         pageRoute(settings, "general", () => import("./pages/settings/general/page")),
-        pageRoute(settings, "integrations", () => import("./pages/settings/integrations/page")),
-        pageRoute(settings, "notifications", () => import("./pages/settings/notifications/page")),
-        pageRoute(settings, "team", () => import("./pages/settings/team/page")),
+        pageRoute(
+            settings,
+            "integrations",
+            () => import("./pages/settings/integrations/page"),
+            () =>
+                [read(api.getIntegrations), read(api.getCloudflare), read(api.getZeeliVault)].map((each) =>
+                    readIfAllowed("manageIntegrations", each),
+                ),
+        ),
+        pageRoute(
+            settings,
+            "notifications",
+            () => import("./pages/settings/notifications/page"),
+            () => [readIfAllowed("manageOrganization", read(api.getNotifications))],
+        ),
+        pageRoute(
+            settings,
+            "team",
+            () => import("./pages/settings/team/page"),
+            () => [readIfAllowed("manageTeam", read(api.getTeam))],
+        ),
     ]),
     pageRoute(root, "unauthorized", () => import("./pages/unauthorized/page")),
     pageRoute(
@@ -427,8 +448,8 @@ const routeTree = rootRoute.addChildren([
         createRoute({ getParentRoute: environment, path: "$appId", ...loads(appReads) }),
         createRoute({ getParentRoute: environment, path: "$appId/$tab", ...loads(appReads) }),
     ]),
-    pageRoute(root, "$projectId/$environmentId/stacks/$stackId", stackPage),
-    pageRoute(root, "$projectId/$environmentId/stacks/$stackId/$tab", stackPage),
+    pageRoute(root, "$projectId/$environmentId/stacks/$stackId", stackPage, stackReads),
+    pageRoute(root, "$projectId/$environmentId/stacks/$stackId/$tab", stackPage, stackReads),
 ]);
 
 export const router = createRouter({

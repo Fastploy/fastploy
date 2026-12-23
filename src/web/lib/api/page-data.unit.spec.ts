@@ -1,9 +1,10 @@
+import { testMe } from "@/__tests__/api-test-client";
 import type { ApiClient } from "@/shared/api/client";
 import { keys } from "@/shared/api/keys";
 import { ApiProblem } from "@/shared/api/problem";
 import { appContracts } from "@/shared/contracts/app";
 import type { DashboardClients } from "./dashboard-clients";
-import { read, readPages, readThen, startPageData } from "./page-data";
+import { read, readIfAllowed, readPages, readThen, startPageData } from "./page-data";
 import { createQueryClient } from "./query-client";
 
 function clientsAnswering(call: (contract: unknown, input: unknown) => Promise<unknown>): DashboardClients {
@@ -51,6 +52,18 @@ describe("a page's first reads", () => {
         await startPageData(clients, reads);
         expect(clients.queryClient.getQueryData(appKey)).toBeDefined();
         expect(clients.client.call).toHaveBeenCalledTimes(3);
+    });
+
+    it("starts a read only for someone the frame's /me allows", async () => {
+        const clients = clientsAnswering(async () => ({}));
+        const reads = [readIfAllowed("manageTeam", read(appContracts.getTeam))];
+        await startPageData(clients, reads);
+        clients.queryClient.setQueryData(keys.of(appContracts.getMe), testMe({ admin: false }));
+        await startPageData(clients, reads);
+        expect(clients.client.call).not.toHaveBeenCalled();
+        clients.queryClient.setQueryData(keys.of(appContracts.getMe), testMe());
+        await startPageData(clients, reads);
+        expect(clients.client.call).toHaveBeenCalledOnce();
     });
 
     it("keeps an answer already cached, even a stale one, rather than waiting for it again", async () => {
