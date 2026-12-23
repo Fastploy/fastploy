@@ -15,10 +15,9 @@ type LossContext = Parameters<typeof serverLeaseService.verdict>[1];
 
 const CRON = "cron:";
 
+const JOB_APPS = { deletionStatus: null, previewSourceAppId: null } satisfies Prisma.AppWhereInput;
 const computeJobs = (computeId: string) =>
-    ({
-        app: { environment: { computeId }, deletionStatus: null, previewSourceAppId: null },
-    }) satisfies Prisma.AppCronJobWhereInput;
+    ({ app: { environment: { computeId }, ...JOB_APPS } }) satisfies Prisma.AppCronJobWhereInput;
 
 /**
  * A move is fenced by revision: the job first leaves its Server's document, and only once that Server acknowledged it
@@ -27,12 +26,20 @@ const computeJobs = (computeId: string) =>
  */
 class CronJobPlacementService {
     /**
-     * A Compute held after a restore of the control plane waits: its jobs' owners and epochs are only known once its
-     * Agents reported them.
+     * Of those with a Cron job, or a Server that still owns one; there is nothing to place on any other. A Compute held
+     * after a restore of the control plane waits: its jobs' owners and epochs are only known once its Agents reported
+     * them.
      */
     async reconcileAll() {
         const computes = await dataAccess.client.compute.findMany({
-            where: { status: { not: "DECOMMISSIONING" }, restoreHeldSince: null },
+            where: {
+                status: { not: "DECOMMISSIONING" },
+                restoreHeldSince: null,
+                OR: [
+                    { environments: { some: { apps: { some: { ...JOB_APPS, cronJobs: { some: {} } } } } } },
+                    { nodes: { some: { ownedWorkloads: { some: { workload: { startsWith: CRON } } } } } },
+                ],
+            },
             select: { id: true },
         });
         for (const { id } of computes) {
