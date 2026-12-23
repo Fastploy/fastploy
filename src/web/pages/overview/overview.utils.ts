@@ -363,6 +363,11 @@ export function groupDeployments(deployments: OverviewDeployment[]): DeploymentG
     return groups;
 }
 
+/** The commit or tag to show beside a Deployment's title; none when the title is an image that ends in that tag. */
+export function sourceBesideTitle({ source, title }: Pick<OverviewDeployment, "source" | "title">) {
+    return source && !title?.endsWith(`:${source}`) ? source : undefined;
+}
+
 function sameChange([first, ...rest]: OverviewDeployment[], next: OverviewDeployment) {
     const sameKey = (["source", "projectName", "environmentName", "status"] as const).every(
         (key) => first[key] === next[key],

@@ -187,6 +187,23 @@ it("leads with a failure: the title, why it failed, and where it sits in its Pro
     expect(within(deployments).getByText("0123456")).toBeTruthy();
 });
 
+it("names an image Deployment's tag once, and keeps the short tag beside an image that has a long one", () => {
+    const [deployment] = data().deployments;
+    const long = "7f3c9e0b1a2d4c5e6f708192a3b4c5d6e7f80912";
+    renderDashboard(
+        data({
+            deployments: [
+                { ...deployment, id: "d1", status: "APPLIED", title: "nginx:1.29", source: "1.29" },
+                { ...deployment, id: "d2", status: "APPLIED", title: `ghcr.io/acme/web:${long}`, source: "7f3c9e0" },
+            ],
+        }),
+    );
+    const recent = screen.getByRole("heading", { name: "Recent Deployments" }).closest("section") as HTMLElement;
+    expect(within(recent).getByText("nginx:1.29")).toBeTruthy();
+    expect(within(recent).queryByText("1.29")).toBeNull();
+    expect(within(recent).getByText("7f3c9e0")).toBeTruthy();
+});
+
 it("says Apps on an unreachable Compute cannot be reached instead of checking them forever", () => {
     renderDashboard(data({ deployments: [] }));
     setStatuses({ web: "UNKNOWN", api: "UNKNOWN", worker: "UNKNOWN" });

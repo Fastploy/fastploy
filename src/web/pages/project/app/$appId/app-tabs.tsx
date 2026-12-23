@@ -164,7 +164,7 @@ function OverviewTab(props: TabProps) {
                 projectApps={projectApps}
                 readonly={readonly}
                 serviceName={stackMembership?.serviceName}
-                usage={<MonitoringTab app={app} />}
+                usage={everDeployed ? <MonitoringTab app={app} /> : <NoUsageYet />}
             />
             {app.appType !== "APP" && app.appVolumes.length > 0 && (
                 <FlatSection label="Backups">
@@ -178,6 +178,18 @@ function OverviewTab(props: TabProps) {
             )}
             {app.appType !== "APP" && <UsedBy app={app} usedBy={usedBy} projectApps={projectApps} />}
         </div>
+    );
+}
+
+/** Usage before the first Deployment, when no Replica has ever run: one line where the charts will be. */
+function NoUsageYet() {
+    return (
+        <section className="sp-section" aria-labelledby="app-usage-title">
+            <div className="sp-heading">
+                <h3 id="app-usage-title">Usage</h3>
+            </div>
+            <p className="text-copy-13 text-muted-foreground">Available after the first deploy.</p>
+        </section>
     );
 }
 

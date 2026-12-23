@@ -195,6 +195,12 @@ it("shows the facts and usage on the overview, and the logs on their own tab", (
     expect(screen.getAllByText("Logs").length).toBeGreaterThan(1);
 });
 
+it("says when usage starts instead of drawing empty charts for an App that never deployed", () => {
+    renderTabs("overview", createTestApp({ containerImageSource: "nginx:1" }), { everDeployed: false });
+    expect(screen.getByRole("region", { name: "Usage" }).textContent).toBe("UsageAvailable after the first deploy.");
+    expect(text("Monitoring")).toBeNull();
+});
+
 it("gives a database's overview its Backups, with what restores them, then the Apps that use it; an App's neither", () => {
     const volume = { id: "v", containerMountPath: "/data" } as AppExtendedModel["appVolumes"][number];
     renderTabs("overview", createTestApp({ appType: "POSTGRES", appVolumes: [volume] }));
