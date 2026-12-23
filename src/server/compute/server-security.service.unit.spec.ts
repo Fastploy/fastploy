@@ -13,7 +13,6 @@ const mocks = vi.hoisted(() => ({
     signalNodeWork: vi.fn(),
     policyFindMany: vi.fn(),
     ruleFindMany: vi.fn(),
-    computeFindMany: vi.fn(),
     trafficBlockingFindMany: vi.fn(),
     recordSignIns: vi.fn(),
 }));
@@ -31,7 +30,6 @@ vi.mock("../adapters/db.client", () => ({
             app: { findMany: mocks.databaseFindMany },
             computeSecurityPolicy: { findMany: mocks.policyFindMany },
             computeFirewallRule: { findMany: mocks.ruleFindMany },
-            compute: { findMany: mocks.computeFindMany },
             computeTrafficBlocking: { findMany: mocks.trafficBlockingFindMany },
             failedKernel: { findMany: async () => [] },
             computeFailedKernel: { findMany: async () => [] },
@@ -94,7 +92,6 @@ describe("ServerSecurityService", () => {
         mocks.databaseFindMany.mockResolvedValue([]);
         mocks.policyFindMany.mockResolvedValue([]);
         mocks.ruleFindMany.mockResolvedValue([]);
-        mocks.computeFindMany.mockResolvedValue([{ id: "compute-1", generation: 1 }]);
         mocks.trafficBlockingFindMany.mockResolvedValue([]);
     });
 
@@ -397,10 +394,6 @@ describe("ServerSecurityService", () => {
                 "blocked-port:tcp:5432",
             ]);
             expect(existing.summary?.openTcpPorts).toContainEqual({ port: 51820, purpose: null });
-
-            mocks.computeFindMany.mockResolvedValue([{ id: "compute-1", generation: 2 }]);
-            const [generationTwo] = (await serverSecurityService.getComputeSecurity("compute-1", now)).servers;
-            expect(generationTwo.summary?.openTcpPorts).toContainEqual({ port: 51820, purpose: null });
             await expect(serverSecurityService.intendedTcpPorts("node-1", "compute-1")).resolves.toEqual([
                 [80, 80],
                 [443, 443],
@@ -435,7 +428,6 @@ describe("ServerSecurityService", () => {
         });
 
         it("leaves ports open only to an App's allowed addresses out of those open to anyone, while the firewall is on", async () => {
-            mocks.computeFindMany.mockResolvedValue([{ id: "compute-1", generation: 1 }]);
             mocks.ruleFindMany.mockResolvedValue([]);
             mocks.databaseFindMany.mockResolvedValue([
                 {

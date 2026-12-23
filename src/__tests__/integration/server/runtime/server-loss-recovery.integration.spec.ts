@@ -462,7 +462,7 @@ describe("A Server loss", () => {
         // Back on its Server it runs from that data, and nothing offers to restore it elsewhere.
         await comeBack(source);
         expect(await volumeRelocationService.workFor(source.id)).toEqual([]);
-        const { ownership } = (await workloadDesiredService.desiredFor(source.id)).document;
+        const { ownership } = await workloadDesiredService.desiredFor(source.id);
         expect(ownership).toEqual([{ workload: `volume:${volume.handle}`, epoch: 2 }]);
         expect((await volumeRelocationService.optionsFor(organizationId, app.id)).lostServer).toBeNull();
         await expect(volumeRelocationService.restore(organizationId, app.id, {})).rejects.toThrow("is connected");
@@ -682,7 +682,10 @@ describe("A Server loss", () => {
         /** The WAL streams the Server's workloads document holds, by their state. */
         async function streamStates(serverId: string) {
             const plan = await workloadDesiredService.desiredFor(serverId);
-            return plan.document.replicas.filter(({ walStream }) => walStream).map(({ state }) => state);
+            return plan
+                .document()
+                .replicas.filter(({ walStream }) => walStream)
+                .map(({ state }) => state);
         }
 
         it("keeps one WAL stream, beside the database on its new Server, once the lost Server is back", async () => {
@@ -886,23 +889,23 @@ describe("A Server loss", () => {
         const TEN_GB = 10 * 1024;
         const tomorrow = () => new Date(Date.now() + 24 * 3_600_000);
 
-        /**
-         * Databases of these sizes (MiB) on fake-server-1, lost past the lease rule's wait, which fake-server-2 (`b`)
-         * and fake-server-3 (`c`), with this much volume space, confirmed.
-         */
-        async function lostDatabases(sizes: number[], space: { b: number; c: number }) {
+        /** fake-server-1, whose databases move, and the two that may take them, with this much volume space. */
+        async function threeServers(space: { b: number; c: number }) {
             fake = await startFakeAgent({ servers: 3 });
-            const { computeId } = fake;
-            const [source, b, c] = fake.servers;
-            if (!source || !b || !c) throw new Error("three Servers");
+            const [source, b, c] = fake.servers as [FakeServer, FakeServer, FakeServer];
             const spaces = [100 * GIB, space.b, space.c];
             for (const [index, server] of [source, b, c].entries()) {
                 await db().computeNode.update({
                     where: { id: server.id },
                     data: { roles: ["general"], meshAddress: `10.192.38.${index + 4}/24`, schedulable: true },
                 });
-                await serverStorageService.recordReport(server.id, report(spaces[index] ?? 0));
+                await serverStorageService.recordReport(server.id, report(spaces[index] as number));
             }
+            return { source, b, c, computeId: fake.computeId };
+        }
+
+        /** Where the databases run, and the Storage Connection of their Backups. */
+        async function placeFor(computeId: string) {
             const { organizationId } = await db().compute.findUniqueOrThrow({ where: { id: computeId } });
             const { project, environment } = await createTestProjectAndEnvironment(
                 "server-loss",
@@ -920,75 +923,75 @@ describe("A Server loss", () => {
                     encryptedSecretKey: "secret",
                 },
             });
-            const databases = [];
-            for (const [index, size] of sizes.entries()) {
-                const app = await db().app.create({
-                    data: {
-                        name: `ledger-${index + 1}`,
-                        appType: "POSTGRES",
-                        projectId: project.id,
-                        environmentId: environment.id,
-                    },
-                });
-                const volume = await db().appVolume.create({
-                    data: {
-                        appId: app.id,
-                        containerMountPath: "/var/lib/fp-postgres",
-                        size,
-                        imageSize: size,
-                        serverId: source.id,
-                        state: "READY",
-                    },
-                });
-                const deploymentId = `ledger-deployment-${index + 1}`;
-                await db().appDeployment.create({
-                    data: {
-                        id: deploymentId,
-                        appId: app.id,
-                        encryptedApp: "unused",
-                        forceBuild: false,
-                        trigger: "deploy",
-                    },
-                });
-                await sealedArtifactService.sealDeployment(
+            return { organizationId, computeId, project, environment, storageId: storage.id };
+        }
+
+        /** The database of this number: deployed and ready on the Server, with an hour-old Continuous Backup. */
+        async function databaseOn(
+            serverId: string,
+            { project, environment, ...place }: Awaited<ReturnType<typeof placeFor>>,
+            number: number,
+            size: number,
+        ) {
+            const app = await db().app.create({
+                data: {
+                    name: `ledger-${number}`,
+                    appType: "POSTGRES",
+                    projectId: project.id,
+                    environmentId: environment.id,
+                },
+            });
+            const volume = await db().appVolume.create({
+                data: {
+                    appId: app.id,
+                    containerMountPath: "/var/lib/fp-postgres",
+                    size,
+                    imageSize: size,
+                    serverId,
+                    state: "READY",
+                },
+            });
+            const deploymentId = `ledger-deployment-${number}`;
+            await db().appDeployment.create({
+                data: { id: deploymentId, appId: app.id, encryptedApp: "unused", forceBuild: false, trigger: "deploy" },
+            });
+            await sealedArtifactService.sealDeployment(
+                deploymentId,
+                place.computeId,
+                protocolV1Fixture<SealedBundle>("sealed-bundle.json"),
+            );
+            await workloadDesiredService.saveSpec(
+                deploymentId,
+                appRuntimeSpec(
+                    createTestApp({ appType: "POSTGRES", appPorts: [{ port: 5432 }] } as never),
+                    `postgres:18@sha256:${"e".repeat(64)}`,
+                    [{ volume: volume.handle, path: "/var/lib/fp-postgres", readOnly: false, snapshot: null }],
+                ),
+            );
+            await db().replica.create({
+                data: {
+                    id: `r-ledger-${number}`,
+                    appId: app.id,
+                    environmentId: environment.id,
                     deploymentId,
-                    computeId,
-                    protocolV1Fixture<SealedBundle>("sealed-bundle.json"),
-                );
-                await workloadDesiredService.saveSpec(
-                    deploymentId,
-                    appRuntimeSpec(
-                        createTestApp({ appType: "POSTGRES", appPorts: [{ port: 5432 }] } as never),
-                        `postgres:18@sha256:${"e".repeat(64)}`,
-                        [{ volume: volume.handle, path: "/var/lib/fp-postgres", readOnly: false, snapshot: null }],
-                    ),
-                );
-                await db().replica.create({
-                    data: {
-                        id: `r-ledger-${index + 1}`,
-                        appId: app.id,
-                        environmentId: environment.id,
-                        deploymentId,
-                        serverId: source.id,
-                        ready: true,
-                    },
-                });
-                const setupState = { organizationId, computeId, app, volume, storageId: storage.id };
-                await backup(setupState, "POSTGRES_PHYSICAL", new Date(Date.now() - 3_600_000));
-                databases.push({ app, volume });
-            }
-            await volumeRelocationService.reconcileOwnership();
-            for (const server of [source, b, c]) {
-                await agentWorkService.deliver(server.id);
-                await server.report(server.journal.snapshot());
-                await server.report(server.journal.heartbeat());
-            }
-            const [clock] = await db().$queryRaw<{ now: Date }[]>`SELECT clock_timestamp() AS "now"`;
-            const now = clock?.now ?? new Date();
-            const t0 = new Date(now.getTime() - MOVE_WAIT_MS.postgres - 20_000);
+                    serverId,
+                    ready: true,
+                },
+            });
+            await backup({ ...place, app, volume }, "POSTGRES_PHYSICAL", new Date(Date.now() - 3_600_000));
+            return { app, volume };
+        }
+
+        /** The source, gone for the lease rule's wait and 20 seconds, as the other Servers confirm. */
+        async function loseConfirmed(source: FakeServer, confirming: FakeServer[]) {
+            const [clock] = await db().$queryRaw<[{ now: Date }]>`SELECT clock_timestamp() AS "now"`;
+            const t0 = new Date(clock.now.getTime() - MOVE_WAIT_MS.postgres - 20_000);
             await lose(source, true, t0);
-            await db().computeNode.update({ where: { id: source.id }, data: { netTakeover: [b.id, c.id] } });
-            for (const member of [b, c]) {
+            await db().computeNode.update({
+                where: { id: source.id },
+                data: { netTakeover: confirming.map(({ id }) => id) },
+            });
+            for (const member of confirming) {
                 await member.report(
                     member.journal.heartbeat({
                         watchingMs: 3_600_000,
@@ -998,24 +1001,41 @@ describe("A Server loss", () => {
                     }),
                 );
             }
-            vi.spyOn(backupStorageService, "walBytesAfter").mockResolvedValue(0);
-            const confirmedAt = new Date(t0.getTime() + 30_000);
-            vi.spyOn(backupStorageService, "archiveEnd").mockResolvedValue({ at: confirmedAt, confirmedAt });
-            vi.spyOn(postgresPhysicalRestoreService, "plan").mockResolvedValue({
-                volumeId: databases[0]?.volume.id ?? "",
-                environmentId: environment.id,
-                recoveryMode: "LATEST",
-                recoveryTargetTime: undefined,
-            });
-            vi.spyOn(postgresPhysicalRestoreService, "taskSpec").mockResolvedValue({} as never);
-            const lost = {
+            return {
                 id: source.id,
                 name: "fake-server-1",
                 lostAt: t0,
                 signals: LOST,
                 disturbed: false,
-                observingSince: new Date(now.getTime() - 3_600_000),
+                observingSince: new Date(clock.now.getTime() - 3_600_000),
             };
+        }
+
+        /** Databases of these sizes (MiB) on fake-server-1, whose Backups end 30 seconds after it was lost. */
+        async function lostDatabases(sizes: [number, ...number[]], space: { b: number; c: number }) {
+            const { source, b, c, computeId } = await threeServers(space);
+            const place = await placeFor(computeId);
+            const databases: Awaited<ReturnType<typeof databaseOn>>[] = [];
+            for (const [index, size] of sizes.entries())
+                databases.push(await databaseOn(source.id, place, index + 1, size));
+            await volumeRelocationService.reconcileOwnership();
+            for (const server of [source, b, c]) {
+                await agentWorkService.deliver(server.id);
+                await server.report(server.journal.snapshot());
+                await server.report(server.journal.heartbeat());
+            }
+            const lost = await loseConfirmed(source, [b, c]);
+            vi.spyOn(backupStorageService, "walBytesAfter").mockResolvedValue(0);
+            const confirmedAt = new Date(lost.lostAt.getTime() + 30_000);
+            vi.spyOn(backupStorageService, "archiveEnd").mockResolvedValue({ at: confirmedAt, confirmedAt });
+            const [{ volume }] = databases as [(typeof databases)[number]];
+            vi.spyOn(postgresPhysicalRestoreService, "plan").mockResolvedValue({
+                volumeId: volume.id,
+                environmentId: place.environment.id,
+                recoveryMode: "LATEST",
+                recoveryTargetTime: undefined,
+            });
+            vi.spyOn(postgresPhysicalRestoreService, "taskSpec").mockResolvedValue({} as never);
             // The lease rule's wait passes on the worker's own clock.
             const monotonic = vi.spyOn(performance, "now").mockReturnValue(0);
             const leaseWaits = await volumeRelocationService.relocateLost([lost]);
@@ -1219,7 +1239,7 @@ describe("A Server loss", () => {
              */
             async function heldBy({ source, computeId, volume }: Pick<Relocating, "source" | "computeId" | "volume">) {
                 const workload = `volume:${volume.handle}`;
-                const { document } = await workloadDesiredService.desiredFor(source.id);
+                const document = (await workloadDesiredService.desiredFor(source.id)).document();
                 return {
                     replicas: document.replicas.map(({ id, state }) => `${id} ${state}`),
                     movedAt: (await moved(computeId)).find((entry) => entry.workload === workload)?.epoch,

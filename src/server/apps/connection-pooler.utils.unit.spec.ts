@@ -104,7 +104,7 @@ describe("the pooler on the runtime", () => {
             ["/etc/pgbouncer/userlist.txt", 0o400],
         ]);
         expect(Buffer.from(bundle.files[2]?.content ?? "", "base64").toString()).toBe(files(20)["userlist.txt"]);
-        const { document } = withGeneration(
+        const document = withGeneration(
             workloadPlan([
                 {
                     id: "r-pooler",
@@ -118,7 +118,7 @@ describe("the pooler on the runtime", () => {
                 },
             ]),
             1,
-        );
+        ).document();
         expect(workloadsDesiredZodModel.parse(document).replicas[0]?.role).toBe("POOLER");
     });
 });

@@ -95,14 +95,21 @@ describe("the start command migration", () => {
     const ctx = createPrismaTestContext("start-command-migration");
     const db = () => ctx.getDataAccess().client;
 
-    it("gives each App the entrypoint and start command that run the words it ran, as a snapshot reads them", async () => {
+    const execute = (sql: string, ...values: (string | null)[]) => db().$executeRawUnsafe(sql, ...values);
+
+    type Commands = { entrypoint: string | null; startCommand: string | null };
+
+    /** Apps with the three commands of before the migration, and a Stack that manages one's, all migrated. */
+    async function migrate(): Promise<Record<string, Commands>> {
         const { organization, compute } = await createTestOrganizationAndCompute("start");
         const { project, environment } = await createTestProjectAndEnvironment("start", organization.id, compute.id);
-        await db().$executeRawUnsafe(
+        // The functions the migration makes for its own session, of a test before.
+        await execute("DISCARD TEMP");
+        await execute(
             `ALTER TABLE "App" DROP COLUMN "entrypoint", DROP COLUMN "startCommand", ADD COLUMN "containerCommand" TEXT, ADD COLUMN "containerEntrypointJson" TEXT, ADD COLUMN "containerArgs" TEXT`,
         );
         for (const [name, command, entrypoint, args] of [...ROWS, ...FILES.map(fileRow)])
-            await db().$executeRawUnsafe(
+            await execute(
                 `INSERT INTO "App" ("id", "name", "projectId", "environmentId", "containerCommand", "containerEntrypointJson", "containerArgs", "updatedAt") VALUES ($1, $1, $2, $3, $4, $5, $6, now())`,
                 name,
                 project.id,
@@ -119,20 +126,22 @@ describe("the start command migration", () => {
                 environmentId: environment.id,
             },
         });
-        await db().$executeRawUnsafe(
+        await execute(
             `INSERT INTO "StackMember" ("id", "stackId", "serviceName", "appId", "managedFields", "overriddenFields", "updatedAt") VALUES ('member', $1, 'web', 'typed', $2, $3, now())`,
             stack.id,
             JSON.stringify(["containerCommand", "containerEntrypointJson", "containerArgs", "replicas"]),
             JSON.stringify(["containerArgs"]),
         );
+        for (const statement of await migrationStatements("20270124090000_app_start_command")) await execute(statement);
+        const apps = await db().$queryRawUnsafe<({ name: string } & Commands)[]>(
+            `SELECT "name", "entrypoint", "startCommand" FROM "App"`,
+        );
+        return Object.fromEntries(apps.map(({ name, ...commands }) => [name, commands]));
+    }
 
-        for (const statement of await migrationStatements("20270124090000_app_start_command"))
-            await db().$executeRawUnsafe(statement);
-
-        const apps = await db().$queryRawUnsafe<
-            { name: string; entrypoint: string | null; startCommand: string | null }[]
-        >(`SELECT "name", "entrypoint", "startCommand" FROM "App"`);
-        const migrated = Object.fromEntries(apps.map(({ name, ...commands }) => [name, commands]));
+    it("gives each App the entrypoint and start command that run the words it ran, as a snapshot reads them", async () => {
+        const migrated = await migrate();
+        const words = (name: string, command: keyof Commands) => commandWords(migrated[name]?.[command] ?? "");
         for (const [name, containerCommand, containerEntrypointJson, containerArgs] of ROWS)
             expect({ name, ...migrated[name] }).toEqual({
                 name,
@@ -145,26 +154,20 @@ describe("the start command migration", () => {
             list: { entrypoint: 'sh -c "yarn migrate && yarn start"', startCommand: "--port 3000" },
             cleared: { entrypoint: "/app run", startCommand: "" },
             "cleared alone": { entrypoint: null, startCommand: null },
+            "typed escaped space": { entrypoint: "a\\ ", startCommand: null },
+            "typed blank in U+00A0 and U+FEFF": { entrypoint: null, startCommand: null },
         });
-        expect(commandWords(migrated.quoted?.entrypoint ?? "")).toEqual(["printf", "%s\\n", 'say "hi"', ""]);
-        expect(migrated["typed escaped space"]).toEqual({ entrypoint: "a\\ ", startCommand: null });
-        expect(migrated["typed blank in U+00A0 and U+FEFF"]).toEqual({ entrypoint: null, startCommand: null });
-        expect(commandWords(migrated["args in U+00A0, U+202F, U+FEFF"]?.startCommand ?? "")).toEqual([
-            "b\u00a0``",
-            ",=\ufeff",
-            "x\u202fy",
-        ]);
-        expect(commandWords(migrated["typed on lines"]?.entrypoint ?? "")).toEqual([
-            "sh",
-            "-c",
-            "yarn migrate\nyarn start",
-        ]);
+        expect(words("quoted", "entrypoint")).toEqual(["printf", "%s\\n", 'say "hi"', ""]);
+        expect(words("args in U+00A0, U+202F, U+FEFF", "startCommand")).toEqual(["b\u00a0``", ",=\ufeff", "x\u202fy"]);
+        expect(words("typed on lines", "entrypoint")).toEqual(["sh", "-c", "yarn migrate\nyarn start"]);
         expect(await db().stackMember.findUniqueOrThrow({ where: { id: "member" } })).toMatchObject({
             managedFields: JSON.stringify(["entrypoint", "startCommand", "replicas"]),
             overriddenFields: JSON.stringify(["startCommand"]),
         });
+    });
 
-        // A file Stack applied again sets what its Apps were migrated to, so its plan changes nothing.
+    it("changes nothing when a file Stack is applied again, which sets what its Apps were migrated to", async () => {
+        const migrated = await migrate();
         for (const [name, service] of FILES) {
             const desired = fileCommands(service);
             expect({ name, ...migrated[name] }).toEqual({ name, ...desired.settings });

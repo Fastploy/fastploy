@@ -2,10 +2,9 @@ import type { UserSession } from "@/shared/model/sim-session.model";
 
 const mocks = vi.hoisted(() => ({
     getSession: vi.fn(),
-    findMember: vi.fn(),
+    membership: vi.fn(),
     updateSessions: vi.fn(),
     findSession: vi.fn(),
-    getRole: vi.fn(),
 }));
 
 // `getSession` answers what a read returns; with `returnHeaders`, Better Auth wraps it with the cookies it set.
@@ -19,11 +18,10 @@ vi.mock("./better-auth", () => ({
         },
     },
 }));
-vi.mock("./user-group.service", () => ({ default: { getRoleByUserMail: mocks.getRole } }));
+vi.mock("./user-group.service", () => ({ default: { getMembership: mocks.membership } }));
 vi.mock("../adapters/db.client", () => ({
     default: {
         client: {
-            member: { findFirst: mocks.findMember },
             session: { updateMany: mocks.updateSessions, findFirst: mocks.findSession },
         },
     },
@@ -63,8 +61,7 @@ describe("UserSessionService.getFromHeaders", () => {
     beforeEach(() => {
         vi.clearAllMocks();
         mocks.getSession.mockResolvedValue(authSession("organization-1"));
-        mocks.findMember.mockResolvedValue({ organizationId: "organization-1", role: "member" });
-        mocks.getRole.mockResolvedValue(null);
+        mocks.membership.mockResolvedValue({ organizationId: "organization-1", role: "member" });
         mocks.updateSessions.mockResolvedValue({ count: 1 });
     });
 
@@ -79,31 +76,19 @@ describe("UserSessionService.getFromHeaders", () => {
         });
         expect(mocks.getSession).toHaveBeenCalledWith(read);
         expect(mocks.getSession).toHaveBeenCalledOnce();
-        expect(mocks.findMember).toHaveBeenCalledOnce();
-        expect(mocks.getRole).toHaveBeenCalledWith("member@example.com", "organization-1");
+        expect(mocks.membership).toHaveBeenCalledOnce();
     });
 
     it("finds no membership for a suspended person, so a suspension cuts off the next read", async () => {
         await userSessionService.getFromHeaders(headers);
-        expect(mocks.findMember).toHaveBeenCalledWith({
-            where: expect.objectContaining({ userId: "user-1", user: { banned: false } }),
-        });
-    });
-
-    it("looks up the membership and the role of the active Organization at once", async () => {
-        let resolveMember: (member: unknown) => void = () => undefined;
-        mocks.findMember.mockReturnValue(new Promise((resolve) => (resolveMember = resolve)));
-
-        const pending = userSessionService.getFromHeaders(headers);
-        await vi.waitFor(() => expect(mocks.getRole).toHaveBeenCalledOnce());
-        resolveMember({ organizationId: "organization-1", role: "member" });
-
-        await expect(pending).resolves.toMatchObject({ organizationId: "organization-1" });
+        expect(mocks.membership).toHaveBeenCalledWith(
+            expect.objectContaining({ userId: "user-1", user: { banned: false } }),
+        );
     });
 
     it("includes the platform role and user group", async () => {
         const userGroup = { id: "group-1" };
-        mocks.getRole.mockResolvedValue(userGroup);
+        mocks.membership.mockResolvedValue({ organizationId: "organization-1", role: "member", userGroup });
         mocks.getSession.mockResolvedValue(authSession("organization-1", { role: "platform_owner" }));
 
         await expect(userSessionService.getFromHeaders(headers)).resolves.toMatchObject({
@@ -116,32 +101,31 @@ describe("UserSessionService.getFromHeaders", () => {
         mocks.getSession.mockResolvedValue(null);
 
         await expect(userSessionService.getFromHeaders(headers)).resolves.toBeNull();
-        expect(mocks.findMember).not.toHaveBeenCalled();
+        expect(mocks.membership).not.toHaveBeenCalled();
     });
 
     it("switches to the oldest active membership when none is selected", async () => {
         mocks.getSession.mockResolvedValue(authSession(null));
-        mocks.findMember.mockResolvedValue({ organizationId: "organization-2", role: "owner" });
+        mocks.membership.mockResolvedValue({ organizationId: "organization-2", role: "owner" });
 
         await expect(userSessionService.getFromHeaders(headers)).resolves.toMatchObject({
             organizationId: "organization-2",
             organizationRole: "owner",
         });
-        expect(mocks.findMember).toHaveBeenCalledExactlyOnceWith({
-            where: { userId: "user-1", organization: { platformStatus: "ACTIVE" }, user: { banned: false } },
-            orderBy: { createdAt: "asc" },
-        });
+        expect(mocks.membership).toHaveBeenCalledExactlyOnceWith(
+            { userId: "user-1", organization: { platformStatus: "ACTIVE" }, user: { banned: false } },
+            { createdAt: "asc" },
+        );
         expect(mocks.updateSessions).toHaveBeenCalledWith({
             where: { token: "token-1", activeOrganizationId: null },
             data: { activeOrganizationId: "organization-2" },
         });
-        expect(mocks.getRole).toHaveBeenCalledExactlyOnceWith("member@example.com", "organization-2");
     });
 
     it("keeps an Organization chosen while it read, as right after sign-in, rather than the oldest membership", async () => {
         // The read saw no Organization, as right after sign-in; a switch to organization-3 landed meanwhile.
         mocks.getSession.mockResolvedValue(authSession(null));
-        mocks.findMember
+        mocks.membership
             .mockResolvedValueOnce({ organizationId: "organization-2", role: "owner" })
             .mockResolvedValueOnce({ organizationId: "organization-3", role: "admin" });
         mocks.updateSessions.mockResolvedValueOnce({ count: 0 });
@@ -151,13 +135,11 @@ describe("UserSessionService.getFromHeaders", () => {
             organizationId: "organization-3",
             organizationRole: "admin",
         });
-        expect(mocks.findMember).toHaveBeenLastCalledWith({
-            where: {
-                organizationId: "organization-3",
-                userId: "user-1",
-                organization: { platformStatus: "ACTIVE" },
-                user: { banned: false },
-            },
+        expect(mocks.membership).toHaveBeenLastCalledWith({
+            organizationId: "organization-3",
+            userId: "user-1",
+            organization: { platformStatus: "ACTIVE" },
+            user: { banned: false },
         });
 
         // Still none, or one the person no longer belongs to: the oldest membership, for this request.
@@ -165,8 +147,8 @@ describe("UserSessionService.getFromHeaders", () => {
             [{ activeOrganizationId: null }, undefined],
             [{ activeOrganizationId: "organization-4" }, null],
         ] as const) {
-            mocks.findMember.mockReset().mockResolvedValueOnce({ organizationId: "organization-2", role: "owner" });
-            if (switched === null) mocks.findMember.mockResolvedValueOnce(null);
+            mocks.membership.mockReset().mockResolvedValueOnce({ organizationId: "organization-2", role: "owner" });
+            if (switched === null) mocks.membership.mockResolvedValueOnce(null);
             mocks.updateSessions.mockResolvedValueOnce({ count: 0 });
             mocks.findSession.mockResolvedValueOnce(current);
             await expect(userSessionService.getFromHeaders(headers)).resolves.toMatchObject({
@@ -176,19 +158,19 @@ describe("UserSessionService.getFromHeaders", () => {
     });
 
     it("returns null when the user has no active membership", async () => {
-        mocks.findMember.mockResolvedValue(null);
+        mocks.membership.mockResolvedValue(null);
 
         await expect(userSessionService.getFromHeaders(headers)).resolves.toBeNull();
-        expect(mocks.findMember).toHaveBeenCalledTimes(2);
+        expect(mocks.membership).toHaveBeenCalledTimes(2);
         expect(mocks.updateSessions).not.toHaveBeenCalled();
     });
 
     it("neither extends the session nor falls back to another Organization on a recheck", async () => {
-        mocks.findMember.mockResolvedValue(null);
+        mocks.membership.mockResolvedValue(null);
 
         await expect(userSessionService.getFromHeaders(headers, { recheck: true })).resolves.toBeNull();
         expect(mocks.getSession).toHaveBeenCalledWith(recheckRead);
-        expect(mocks.findMember).toHaveBeenCalledOnce();
+        expect(mocks.membership).toHaveBeenCalledOnce();
         expect(mocks.updateSessions).not.toHaveBeenCalled();
     });
 
@@ -196,7 +178,7 @@ describe("UserSessionService.getFromHeaders", () => {
         mocks.getSession.mockResolvedValue(authSession("organization-1", { banned: true }));
 
         await expect(userSessionService.getFromHeaders(headers)).resolves.toBeNull();
-        expect(mocks.findMember).not.toHaveBeenCalled();
+        expect(mocks.membership).not.toHaveBeenCalled();
     });
 });
 
@@ -270,28 +252,24 @@ describe("UserSessionService.inOrganization", () => {
 
     it("keeps the session for its own Organization without asking again", async () => {
         await expect(userSessionService.inOrganization(session, "organization-1")).resolves.toBe(session);
-        expect(mocks.findMember).not.toHaveBeenCalled();
+        expect(mocks.membership).not.toHaveBeenCalled();
     });
 
     it("reads the membership and group of another active Organization, or none", async () => {
-        mocks.findMember.mockResolvedValue({ organizationId: "organization-2", role: "member" });
-        mocks.getRole.mockResolvedValue(null);
+        mocks.membership.mockResolvedValue({ organizationId: "organization-2", role: "member" });
         await expect(userSessionService.inOrganization(session, "organization-2")).resolves.toEqual({
             ...session,
             organizationId: "organization-2",
             organizationRole: "member",
             userGroup: undefined,
         });
-        expect(mocks.findMember).toHaveBeenCalledWith({
-            where: {
-                organizationId: "organization-2",
-                userId: "user-1",
-                organization: { platformStatus: "ACTIVE" },
-                user: { banned: false },
-            },
+        expect(mocks.membership).toHaveBeenCalledWith({
+            organizationId: "organization-2",
+            userId: "user-1",
+            organization: { platformStatus: "ACTIVE" },
+            user: { banned: false },
         });
-        expect(mocks.getRole).toHaveBeenCalledWith("member@example.com", "organization-2");
-        mocks.findMember.mockResolvedValue(null);
+        mocks.membership.mockResolvedValue(null);
         await expect(userSessionService.inOrganization(session, "organization-3")).resolves.toBeNull();
     });
 });

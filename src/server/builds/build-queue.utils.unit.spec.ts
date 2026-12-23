@@ -62,7 +62,6 @@ describe("buildServerFor", () => {
         ["is not active", { status: "DRAINING" }],
         ["is not connected", { connected: false }],
         ["has an Agent that does not build", { capabilities: ["tasks"] }],
-        ["has no key to seal the build's secrets to", { sealingPublicKey: null }],
     ] as const)("never builds on a Server that %s", (_reason, overrides) => {
         expect(buildServerFor([server("only", overrides)], [], null)).toBeUndefined();
         expect(buildServerFor([server("only", overrides)], [], "only")).toBeUndefined();

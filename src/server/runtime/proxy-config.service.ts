@@ -22,7 +22,7 @@ import { proxyProtection } from "./proxy-protection.utils";
 type ProxyServer = DnsListing & {
     id: string;
     computeId: string;
-    sealingPublicKey: string | null;
+    sealingPublicKey: string;
     roles: readonly string[];
     /** Its Agent's, from its last hello. */
     capabilities: readonly string[];
@@ -85,10 +85,7 @@ const appDomainSelect = {
  * Servers.
  */
 class ProxyConfigService {
-    /** Undefined for a Server without a sealing key, which could open no certificate. */
-    async desiredFor(server: ProxyServer, now = new Date()): Promise<ProxyPlan | undefined> {
-        const recipient = server.sealingPublicKey;
-        if (!recipient) return undefined;
+    async desiredFor(server: ProxyServer, now = new Date()): Promise<ProxyPlan> {
         // A Server without the Web traffic role serves no App domain once resolvers forgot it: its proxy drains.
         const serves = servesWebTraffic(server, now);
         const [domains, databases, issued, blocking, own] = await Promise.all([
@@ -134,7 +131,7 @@ class ProxyConfigService {
             tellsStopped: server.capabilities.includes("proxy.stopped"),
             seal: (certificate) =>
                 AgeSealUtils.seal(
-                    recipient,
+                    server.sealingPublicKey,
                     Buffer.from(certificateService.keyOf({ encryptedKey: encryptedKeys.get(certificate.id) ?? null })),
                 ).toString("base64"),
         });

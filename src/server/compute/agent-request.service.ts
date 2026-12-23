@@ -60,7 +60,7 @@ class AgentRequestService {
                 protocolVersion: true,
             },
         });
-        if (!server?.identityPublicKey) throw new AgentRequestRefusedError("unknown");
+        if (!server) throw new AgentRequestRefusedError("unknown");
         if (server.revokedAt || server.fencedAt) throw new AgentRequestRefusedError("revoked");
         const signed = { host: agentsHost(), serverId: server.id, method: request.method, target, body };
         const message = AgentIdentityUtils.requestMessage(signed, header.timestamp, header.nonce);

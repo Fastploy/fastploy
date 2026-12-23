@@ -6,7 +6,7 @@
 - a Volume Backup read from a snapshot on the Volume's Server, with a credential that writes only its run's folder and deletes nothing, read back whole by the control plane;
 - a restore into a new image, the Volume saved first and swapped in one step, and Undo restore;
 - restore points: save, restore and delete, and the oldest deleted when the Server runs short of room;
-- the default Volume Backup schedule on every new Volume, kept 7 days, deleted by the worker;
+- the default Volume Backup schedule on every new Volume but a preview's, kept 7 days, deleted by the worker;
 - deleting an App: its image and its Backups at once, with nothing quarantined;
 - downloading a stopped App's Volume.
 

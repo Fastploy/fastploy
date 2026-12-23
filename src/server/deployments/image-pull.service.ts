@@ -224,7 +224,6 @@ class ImagePullService {
                 status: "ACTIVE",
                 lostAt: null,
                 roles: { has: "general" },
-                sealingPublicKey: { not: null },
                 agentSessions: { some: { closedAt: null, capabilities: { has: "runtime.streams" } } },
             },
             select: {
@@ -238,7 +237,7 @@ class ImagePullService {
         return servers
             .sort((a, b) => Number(b._count.replicas > 0) - Number(a._count.replicas > 0))
             .slice(0, SERVERS_ASKED)
-            .map(({ id, name, sealingPublicKey }) => ({ id, name, sealingPublicKey: sealingPublicKey ?? "" }));
+            .map(({ id, name, sealingPublicKey }) => ({ id, name, sealingPublicKey }));
     }
 }
 

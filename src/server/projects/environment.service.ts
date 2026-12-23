@@ -35,6 +35,19 @@ class EnvironmentService {
         });
     }
 
+    /** As getAllForProject, with the Apps of each Environment counted in the same statement. */
+    async getAllForProjectWithAppCounts(organizationId: string, projectId: string) {
+        const environments = await dataAccess.client.environment.findMany({
+            where: { organizationId, projectId },
+            include: {
+                compute: { select: { id: true, name: true, status: true } },
+                _count: { select: { apps: true } },
+            },
+            orderBy: [{ type: "asc" }, { name: "asc" }],
+        });
+        return environments.map(({ _count, ...environment }) => ({ ...environment, appCount: _count.apps }));
+    }
+
     /** The breadcrumb shows the Environment as a compact chip while it is one. */
     async countForProject(projectId: string) {
         return dataAccess.client.environment.count({ where: { projectId } });

@@ -28,7 +28,6 @@ function facts(change: (report: ServerSecurityReport) => void = () => {}, extra:
         sshPasswordKept: false,
         automaticSecurityUpdates: true,
         restartWindow: "Sundays at 03:00 (UTC)" as string | null,
-        privateNetworkUdpPort: 51820 as number | null,
         failedKernels: new Map([["7.0.0-42-generic", "Databases cannot start on it."]]) as ReadonlyMap<string, string>,
         now,
         ...extra,
@@ -438,26 +437,24 @@ describe("findSecurityIssues", () => {
         ).toEqual([]);
     });
 
-    it("reads the lockdown in a generation 2 Server's one table from the Agent's word", () => {
-        const generationTwo = (filtering: boolean) => (report: ServerSecurityReport) => {
+    it("reads the lockdown from the Agent's word", () => {
+        const lockdown = (filtering: boolean) => (report: ServerSecurityReport) => {
             report.firewall = { nftablesTables: ["inet fastploy"], ufwActive: false, filtering };
             report.listening.push({ protocol: "udp", address: "0.0.0.0", port: 5353, processes: [], scope: "public" });
         };
-        const meshPort = { privateNetworkUdpPort: 51820 };
-        expect(ids(facts(generationTwo(true), meshPort))).toEqual([]);
+        expect(ids(facts(lockdown(true)))).toEqual([]);
         // wg0's port is expected open; another listener is open while the lockdown's chain is missing.
-        expect(ids(facts(generationTwo(false), meshPort))).toEqual(["exposed-port:udp:5353"]);
+        expect(ids(facts(lockdown(false)))).toEqual(["exposed-port:udp:5353"]);
     });
 
     it("finds the firewall in a report by its table, and by the lockdown's chain while a lockdown is on", () => {
-        const reported = (nftablesTables: string[], filtering?: boolean) => ({
+        const reported = (nftablesTables: string[], filtering: boolean) => ({
             firewall: { nftablesTables, ufwActive: false, filtering },
         });
         expect(reportsFirewall(reported(["inet fastploy"], true), "STANDARD")).toBe(true);
         expect(reportsFirewall(reported(["inet fastploy"], false), "STANDARD")).toBe(false);
         expect(reportsFirewall(reported(["inet fastploy"], false), "OFF")).toBe(true);
         expect(reportsFirewall(reported([], false), "OFF")).toBe(false);
-        expect(reportsFirewall(reported(["inet fastploy"]), "STRICT")).toBe(false);
     });
 
     it("expects only the Compute's own private network port to listen on every address", () => {
@@ -465,10 +462,7 @@ describe("findSecurityIssues", () => {
         const unfiltered = (report: ServerSecurityReport) => {
             report.firewall = { nftablesTables: ["inet fastploy"], ufwActive: false, filtering: false };
         };
-        // Generation 2's mesh is that port.
-        expect(ids(facts(unfiltered, { privateNetworkUdpPort: 51820 }))).toEqual([]);
-        // A generation 1 Compute brings its own network, so the same listener is someone else's WireGuard.
-        expect(ids(facts(unfiltered, { privateNetworkUdpPort: null }))).toEqual(["exposed-port:udp:51820"]);
+        expect(ids(facts(unfiltered))).toEqual([]);
     });
 
     it("reports a firewall that does not work, whether or not the lockdown is on", () => {

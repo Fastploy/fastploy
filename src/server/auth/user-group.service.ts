@@ -17,6 +17,17 @@ const rolePermissionsSelect = {
     roleAppPermissions: true,
 } satisfies Prisma.RoleProjectPermissionSelect;
 
+const groupSelect = {
+    name: true,
+    id: true,
+    organizationId: true,
+    createdAt: true,
+    updatedAt: true,
+    canAccessBackups: true,
+    everyProject: true,
+    roleProjectPermissions: { select: rolePermissionsSelect },
+} satisfies Prisma.UserGroupSelect;
+
 const RESERVED_GROUP_NAMES = new Set(["owner", "admin", memberGroupName.toLowerCase()]);
 
 export function memberGroupData(organizationId: string) {
@@ -63,25 +74,20 @@ async function withEveryProject<T extends UserGroupExtended>(group: T | null, or
 }
 
 class UserGroupService {
-    async getRoleByUserMail(email: string, organizationId: string): Promise<UserGroupExtended | null> {
+    /** With the group that limits it, in one read. */
+    async getMembership(where: Prisma.MemberWhereInput, orderBy?: Prisma.MemberOrderByWithRelationInput) {
         const member = await dataAccess.client.member.findFirst({
-            where: { organizationId, user: { email } },
-            select: {
-                userGroup: {
-                    select: {
-                        name: true,
-                        id: true,
-                        organizationId: true,
-                        createdAt: true,
-                        updatedAt: true,
-                        canAccessBackups: true,
-                        everyProject: true,
-                        roleProjectPermissions: { select: rolePermissionsSelect },
-                    },
-                },
-            },
+            where,
+            orderBy,
+            select: { organizationId: true, role: true, userGroup: { select: groupSelect } },
         });
-        return withEveryProject(member?.userGroup ?? null, organizationId);
+        if (!member) return null;
+        return { ...member, userGroup: await withEveryProject(member.userGroup, member.organizationId) };
+    }
+
+    async getRoleByUserMail(email: string, organizationId: string): Promise<UserGroupExtended | null> {
+        const member = await this.getMembership({ organizationId, user: { email } });
+        return member?.userGroup ?? null;
     }
 
     async saveWithPermissions(organizationId: string, item: RoleEditModel): Promise<void> {

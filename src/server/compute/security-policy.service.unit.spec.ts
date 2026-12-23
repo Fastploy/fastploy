@@ -12,7 +12,6 @@ const mocks = vi.hoisted(() => ({
     nodeUpdate: vi.fn(),
     exposureFindMany: vi.fn(),
     appFindMany: vi.fn(),
-    computeFindUniqueOrThrow: vi.fn(),
     authorize: vi.fn(),
     signalNodeWork: vi.fn(),
     record: vi.fn(),
@@ -40,7 +39,6 @@ vi.mock("../adapters/db.client", () => {
         },
         appPublicPort: { findMany: mocks.exposureFindMany },
         app: { findMany: mocks.appFindMany },
-        compute: { findUniqueOrThrow: mocks.computeFindUniqueOrThrow },
         $transaction: (work: (tx: unknown) => Promise<unknown>) => work(client),
     };
     return { default: { client } };
@@ -60,13 +58,11 @@ function node(overrides: Record<string, unknown> = {}) {
         id: "node-1",
         name: "test-bed-1",
         computeId: "compute-1",
-        networkInterface: "eth1",
         agentVersion: "0.3.0",
         securityAppliedRevision: null,
         securityAppliedAt: null,
         securityApplyError: null,
         sshPasswordKept: false,
-        compute: { generation: 1 },
         ...overrides,
     };
 }
@@ -134,7 +130,7 @@ describe("desiredStateFor", () => {
         await expect(securityPolicyService.desiredStateFor("missing")).resolves.toBeUndefined();
     });
 
-    it("opens web traffic, App public ports and the rules for this Server, and trusts its private interface", async () => {
+    it("opens web traffic, App public ports and the rules for this Server, and the private network", async () => {
         mocks.nodeFindUnique.mockResolvedValue(node());
         mocks.ruleFindMany.mockResolvedValue([
             rule(),
@@ -157,9 +153,7 @@ describe("desiredStateFor", () => {
             },
             { id: "exposure-2", protocol: "UDP", publicPort: 30053, app: { name: "dns", allowedAddresses: [] } },
         ]);
-        mocks.nodeFindMany.mockResolvedValue([
-            { id: "node-1", observedPublicIpv4: "198.51.100.20", privateIp: "10.10.0.2" },
-        ]);
+        mocks.nodeFindMany.mockResolvedValue([{ id: "node-1", observedPublicIpv4: "198.51.100.20" }]);
         const database = (name: string, appType: string, connectionPooling = false, publicPort?: number) => ({
             name,
             appType,
@@ -190,15 +184,15 @@ describe("desiredStateFor", () => {
             revision: expect.stringMatching(/^[0-9a-f]{64}$/),
             lockdown: "STANDARD",
             automaticUpdates: true,
-            trustedInterfaces: ["eth1"],
+            trustedInterfaces: [],
             blocking: noBlocking,
             rules: [
                 { protocol: "tcp", portStart: 80, portEnd: 80, source: "" },
                 { protocol: "tcp", portStart: 443, portEnd: 443, source: "" },
+                { protocol: "udp", portStart: 51820, portEnd: 51820, source: "" },
                 { protocol: "tcp", portStart: 30432, portEnd: 30432, source: "203.0.113.7" },
                 { protocol: "tcp", portStart: 30432, portEnd: 30432, source: "2001:db8::/32" },
                 { protocol: "tcp", portStart: 30432, portEnd: 30432, source: "10.42.0.0/16" },
-                { protocol: "tcp", portStart: 30432, portEnd: 30432, source: "10.10.0.2" },
                 { protocol: "tcp", portStart: 30432, portEnd: 30432, source: "198.51.100.20" },
                 { protocol: "udp", portStart: 30053, portEnd: 30053, source: "" },
                 { protocol: "tcp", portStart: 5432, portEnd: 5432, source: "" },
@@ -222,7 +216,7 @@ describe("desiredStateFor", () => {
                 keepOpen: "ALWAYS",
             }).success,
         ).toBe(true);
-        mocks.nodeFindUnique.mockResolvedValue(node({ networkInterface: "n".repeat(32) }));
+        mocks.nodeFindUnique.mockResolvedValue(node());
         mocks.ruleFindMany.mockResolvedValue(
             Array.from({ length: 200 }, (_, index) =>
                 rule({
@@ -269,7 +263,7 @@ describe("desiredStateFor", () => {
             terminal: { id: crypto.randomUUID() },
         };
 
-        expect(desired?.rules).toHaveLength(2 + 2768 + 4 + 200);
+        expect(desired?.rules).toHaveLength(3 + 2768 + 4 + 200);
         // maxRules in agent/internal/hostpolicy/desired.go: the most rules the Server Agent applies.
         expect(desired?.rules.length).toBeLessThanOrEqual(4096);
         expect(Buffer.byteLength(JSON.stringify(work))).toBeLessThan(agentWorkLimit / 4);
@@ -293,16 +287,14 @@ describe("desiredStateFor", () => {
         expect((await securityPolicyService.desiredStateFor("node-1"))?.revision).not.toBe(first?.revision);
     });
 
-    it("opens a generation 2 Server's mesh port, UDP 51820, and trusts no interface of its own", async () => {
-        const server = node({ networkInterface: null, compute: { generation: 2 } });
-        mocks.nodeFindUnique.mockResolvedValue(server);
-        mocks.nodeFindMany.mockResolvedValue([server]);
+    it("opens the private network's port, UDP 51820, and trusts no interface", async () => {
+        mocks.nodeFindUnique.mockResolvedValue(node());
+        mocks.nodeFindMany.mockResolvedValue([node()]);
         const desired = await securityPolicyService.desiredStateFor("node-1");
         const network = desired?.rules.filter((rule) => rule.portStart === 51820);
         expect(network).toEqual([{ protocol: "udp", portStart: 51820, portEnd: 51820, source: "" }]);
         expect(desired?.trustedInterfaces).toEqual([]);
 
-        mocks.computeFindUniqueOrThrow.mockResolvedValue({ generation: 2 });
         const { rules } = await securityPolicyService.getView("compute-1");
         expect(rules.find((view) => view.id === "private-network")).toMatchObject({
             locked: true,
@@ -312,11 +304,9 @@ describe("desiredStateFor", () => {
         });
     });
 
-    it("opens no private network port on a generation 1 Server's own network, and changes the revision on Re-apply", async () => {
+    it("changes the revision on Re-apply", async () => {
         mocks.nodeFindUnique.mockResolvedValue(node());
         const first = await securityPolicyService.desiredStateFor("node-1");
-        expect(first?.rules.some((desired) => desired.protocol === "udp" && desired.portStart === 51820)).toBe(false);
-        expect(first?.trustedInterfaces).toEqual(["eth1"]);
         expect((await securityPolicyService.desiredStateFor("node-1"))?.revision).toBe(first?.revision);
 
         mocks.policyFindUnique.mockResolvedValue({ lockdown: "STANDARD", reappliedAt: new Date() });
@@ -374,12 +364,12 @@ describe("TCP and UDP on one public port", () => {
         expect(desired?.rules).toEqual([
             { protocol: "tcp", portStart: 80, portEnd: 80, source: "" },
             { protocol: "tcp", portStart: 443, portEnd: 443, source: "" },
+            { protocol: "udp", portStart: 51820, portEnd: 51820, source: "" },
             { protocol: "tcp", portStart: 22, portEnd: 22, source: "" },
         ]);
     });
 
     it("lists each protocol's exposure as its own locked rule, a public MySQL's own port only for TCP", async () => {
-        mocks.computeFindUniqueOrThrow.mockResolvedValue({ generation: 1 });
         mocks.nodeFindMany.mockResolvedValue([]);
         mocks.exposureFindMany.mockResolvedValue([
             { ...exposure("tcp", "TCP", "shop", ["198.51.100.0/24"]), publicPort: 30306 },
@@ -402,6 +392,7 @@ describe("TCP and UDP on one public port", () => {
                 .map(({ id, protocols, ports, source }) => ({ id, protocols, ports, source })),
         ).toEqual([
             { id: "web-traffic", protocols: "TCP", ports: "80, 443", source: null },
+            { id: "private-network", protocols: "UDP", ports: "51820", source: null },
             { id: "exposure-udp", protocols: "UDP", ports: "30882", source: "203.0.113.7" },
             { id: "exposure-udp-mysql", protocols: "UDP", ports: "30306", source: "198.51.100.0/24" },
             { id: "database-30306", protocols: "TCP", ports: "30306", source: "198.51.100.0/24" },
@@ -409,7 +400,6 @@ describe("TCP and UDP on one public port", () => {
     });
 
     it("lists an exposure on every port of the range, for both protocols, each with its own App's addresses", async () => {
-        mocks.computeFindUniqueOrThrow.mockResolvedValue({ generation: 1 });
         mocks.nodeFindMany.mockResolvedValue([]);
         const ports = Array.from({ length: 2768 }, (_, index) => 30000 + index);
         const address = (protocol: string, port: number) =>
@@ -665,7 +655,6 @@ describe("recordApplied", () => {
 
 describe("getView", () => {
     it("shows each Server's apply state and every rule, Fastploy's own first and locked", async () => {
-        mocks.computeFindUniqueOrThrow.mockResolvedValue({ generation: 1 });
         mocks.exposureFindMany.mockResolvedValue([
             { id: "exposure-1", protocol: "TCP", publicPort: 30432, app: { name: "db", allowedAddresses: [] } },
             {
@@ -746,6 +735,17 @@ describe("getView", () => {
                 expiresAt: null,
             },
             {
+                id: "private-network",
+                locked: true,
+                label: "Private network",
+                protocols: "UDP",
+                ports: "51820",
+                source: null,
+                nodeId: null,
+                serverName: null,
+                expiresAt: null,
+            },
+            {
                 id: "exposure-exposure-1",
                 locked: true,
                 label: "db · App public port",
@@ -802,12 +802,5 @@ describe("getView", () => {
             },
         ]);
         expect(view.serverOptions.map(({ id }) => id)).toEqual(["node-1", "node-2", "node-3", "node-4"]);
-    });
-
-    it("has no private network rule on an existing network", async () => {
-        mocks.computeFindUniqueOrThrow.mockResolvedValue({ generation: 1 });
-        mocks.nodeFindMany.mockResolvedValue([]);
-        const view = await securityPolicyService.getView("compute-1");
-        expect(view.rules.map(({ id }) => id)).toEqual(["web-traffic"]);
     });
 });

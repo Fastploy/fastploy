@@ -139,7 +139,7 @@ request again and builds as it did.
 Each Deployment keeps the settings and variables it ran with, encrypted, in `AppDeployment.encryptedApp`;
 rollbacks and retries run from that snapshot. The daily maintenance clears it for each App's Deployments
 beyond its 20 newest (`AppDeploymentService.forgetOldSnapshots`), so secret values an App no longer uses
-are not kept forever. Roll back offers the Deployments that rolled out among the 20 newest the App's history
+are not kept forever, and with it the sealed bundles and runtime specs it ran from. Roll back offers the Deployments that rolled out among the 20 newest the App's history
 lists, so each still has its snapshot. A Deployment that is open or
 `APPLIED` keeps its snapshot however old. Running an older one again fails with `That Deployment is too old
 to run again: its settings are no longer kept.`

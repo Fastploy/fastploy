@@ -78,9 +78,9 @@ class EntranceService {
     private async publishHeld(computeId: string, now: Date) {
         const compute = await dataAccess.client.compute.findUnique({
             where: { id: computeId },
-            select: { generation: true, status: true, entranceAddresses: true, entranceDnsPending: true },
+            select: { status: true, entranceAddresses: true, entranceDnsPending: true },
         });
-        if (!compute || compute.generation !== 2 || compute.status === "DECOMMISSIONING") return;
+        if (!compute || compute.status === "DECOMMISSIONING") return;
         const rows = await readCandidates(computeId);
         const entrances = chooseEntrances(rows.map((row) => candidate(row, now)));
         // Never an empty list: when every Server fails at once (an outage of the control plane, a probe that cannot get
@@ -119,7 +119,7 @@ class EntranceService {
 
     async reconcile(now = new Date()): Promise<void> {
         const computes = await dataAccess.client.compute.findMany({
-            where: { generation: 2, status: { not: "DECOMMISSIONING" } },
+            where: { status: { not: "DECOMMISSIONING" } },
             select: { id: true },
         });
         for (const { id } of computes) {

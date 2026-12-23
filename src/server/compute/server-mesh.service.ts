@@ -55,7 +55,6 @@ type Client = Prisma.TransactionClient | typeof dataAccess.client;
 const meshMembers = (computeId: string) =>
     ({
         computeId,
-        generation: 2,
         revokedAt: null,
         fencedAt: null,
         wgPublicKey: { not: null },
@@ -300,9 +299,9 @@ class ServerMeshService {
     async recordFacts(serverId: string, facts: Pick<AgentHello["facts"], "mesh" | "addresses">) {
         const server = await dataAccess.client.computeNode.findUnique({
             where: { id: serverId },
-            select: { computeId: true, wgPublicKey: true, endpoints: true, generation: true },
+            select: { computeId: true, wgPublicKey: true, endpoints: true },
         });
-        if (server?.generation !== 2) return;
+        if (!server) return;
         const endpoints = endpointsOf(server.endpoints);
         const key = facts.mesh?.publicKey ?? server.wgPublicKey;
         const lan = facts.addresses.lan.filter((cidr) => z.cidrv4().safeParse(cidr).success);

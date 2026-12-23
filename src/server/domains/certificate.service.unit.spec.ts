@@ -233,7 +233,7 @@ describe("ordering a certificate", () => {
 });
 
 describe("the worker's pass", () => {
-    it("lists every generation 2 Compute's certificates, then orders the ones due", async () => {
+    it("lists every Compute's certificates, then orders the ones due", async () => {
         mocks.compute.findMany.mockResolvedValue([{ id: "compute-1" }]);
         mocks.domain.findMany.mockResolvedValue([]);
         mocks.certificate.findMany

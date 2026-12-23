@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
     prune: vi.fn(),
     missingDefaults: vi.fn(),
     forgetSnapshots: vi.fn(),
+    pruneRuntime: vi.fn(),
     pruneActivity: vi.fn(),
     pruneBuckets: vi.fn(),
     pruneOldActivity: vi.fn(),
@@ -46,6 +47,7 @@ vi.mock("@/server/builds/registry.service", () => ({ default: { pruneAll: mocks.
 vi.mock("@/server/apps/postgres-image-mirror.service", () => ({ default: { ensureAll: mocks.mirrorPostgres } }));
 vi.mock("@/server/compute/compute-storage-usage.service", () => ({ default: { measure: mocks.measureStorage } }));
 vi.mock("./schedule.service", () => ({ default: { scheduleJob: vi.fn() } }));
+vi.mock("@/server/runtime/runtime-record-retention.utils", () => ({ pruneRuntimeRecords: mocks.pruneRuntime }));
 vi.mock("@/server/utils/rate-limit-bucket.utils", () => ({ pruneRateLimitBuckets: mocks.pruneBuckets }));
 vi.mock("@/server/utils/activity-retention.utils", () => ({ pruneActivity: mocks.pruneOldActivity }));
 vi.mock("@/server/utils/record-retention.utils", () => ({ pruneExpiredRecords: mocks.pruneRecords }));
@@ -88,6 +90,7 @@ beforeEach(() => {
     mocks.prune.mockResolvedValue([]);
     mocks.missingDefaults.mockResolvedValue(undefined);
     mocks.forgetSnapshots.mockResolvedValue(0);
+    mocks.pruneRuntime.mockResolvedValue({ artifacts: 0, specs: 0 });
     mocks.pruneActivity.mockResolvedValue(0);
 });
 
@@ -139,12 +142,16 @@ it("clears the settings of old Deployments daily", async () => {
     const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
     onTestFinished(() => log.mockRestore());
     mocks.forgetSnapshots.mockResolvedValue(3);
+    mocks.pruneRuntime.mockResolvedValue({ artifacts: 8, specs: 2 });
     maintenanceService.configureMaintenanceCronJobs();
 
     await cronJob(0).run();
 
     expect(mocks.forgetSnapshots).toHaveBeenCalledOnce();
-    expect(log).toHaveBeenCalledWith("[Maintenance] Cleared the settings of 3 old Deployments.");
+    expect(log.mock.calls).toEqual([
+        ["[Maintenance] Cleared the settings of 3 old Deployments."],
+        ["[Maintenance] Deleted 8 sealed bundles and 2 runtime specs nothing uses."],
+    ]);
 });
 
 it("reconciles traffic blocking every ten minutes and logs a failure instead of rejecting", async () => {

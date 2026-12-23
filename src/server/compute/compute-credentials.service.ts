@@ -77,7 +77,7 @@ async function wantedTargets(
     now: Date,
 ): Promise<CredentialTarget[]> {
     const rows = await dataAccess.client.computeNode.findMany({
-        where: { computeId: compute.id, status: "ACTIVE", sealingPublicKey: { not: null }, revokedAt: null },
+        where: { computeId: compute.id, status: "ACTIVE", revokedAt: null },
         select: {
             id: true,
             roles: true,
@@ -237,7 +237,7 @@ class ComputeCredentialsService {
 
     async followRegistries(now = new Date()): Promise<void> {
         const computes = await dataAccess.client.compute.findMany({
-            where: { generation: { gte: 2 }, status: { not: "DECOMMISSIONING" } },
+            where: { status: { not: "DECOMMISSIONING" } },
             select: { id: true, organizationId: true },
         });
         await eachApart(
@@ -267,7 +267,7 @@ class ComputeCredentialsService {
     /** A Storage Connection's new keys or role make each credential minted with the old ones due. */
     async renew({ now = new Date(), organizationId }: { now?: Date; organizationId?: string } = {}): Promise<void> {
         const computes = await dataAccess.client.compute.findMany({
-            where: { generation: { gte: 2 }, status: { not: "DECOMMISSIONING" }, organizationId },
+            where: { status: { not: "DECOMMISSIONING" }, organizationId },
             select: { id: true },
         });
         await mapConcurrent(computes, COMPUTE_CONCURRENCY, ({ id }) =>
@@ -318,9 +318,8 @@ class ComputeCredentialsService {
     }
 
     /** The revision names the credentials without their keys, so sealing them again changes nothing. */
-    async desiredFor(server: { id: string; sealingPublicKey: string | null }) {
+    async desiredFor(server: { id: string; sealingPublicKey: string }) {
         const recipient = server.sealingPublicKey;
-        if (!recipient) return undefined;
         const rows = await dataAccess.client.computeCredential.findMany({
             where: { serverId: server.id, encryptedCredential: { not: null } },
             orderBy: [{ consumer: "asc" }, { subject: "asc" }],

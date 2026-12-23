@@ -2,7 +2,7 @@
  * The control plane's side of the traffic drill (tools/drills/dr-traffic.sh), run against the same database as
  * the real control plane the drill starts (API, worker and Agent gateway), whose worker carries out every rollout:
  *
- *   tsx tools/drills/dr-traffic-control-plane.ts compute LABEL                  a generation 2 Compute; prints its ID
+ *   tsx tools/drills/dr-traffic-control-plane.ts compute LABEL                  a Compute; prints its ID
  *   tsx tools/drills/dr-traffic-control-plane.ts setup-code COMPUTE             a one-hour setup code for one Server
  *   tsx tools/drills/dr-traffic-control-plane.ts domain COMPUTE                 the Compute's domain
  *   tsx tools/drills/dr-traffic-control-plane.ts app COMPUTE IMAGE PORT CHAIN KEY
@@ -49,7 +49,6 @@ async function compute(label: string) {
             organizationId: organization.id,
             name: "Traffic drill",
             status: "READY",
-            generation: 2,
             addressLabel: label,
         },
     });

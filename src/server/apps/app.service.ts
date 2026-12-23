@@ -326,9 +326,10 @@ class AppService {
         });
     }
 
-    async getAllAppsByProjectID(projectId: string): Promise<AppExtendedModel[]> {
+    /** Of one of its Environments when `environmentId` names one. */
+    async getAllAppsByProjectID(projectId: string, environmentId?: string): Promise<AppExtendedModel[]> {
         const apps = await dataAccess.client.app.findMany({
-            where: { projectId },
+            where: { projectId, environmentId },
             ...appViewQuery,
             orderBy: { name: "asc" },
         });
@@ -1482,10 +1483,9 @@ async function freePublicPort(client: Prisma.TransactionClient, computeId: strin
     return port;
 }
 
-/** The Compute's agent credential hash never leaves the database. */
 const appRelations = {
     project: true,
-    environment: { include: { compute: { omit: { agentCredentialHash: true } } } },
+    environment: { include: { compute: true } },
     // Whether a hostname may use Cloudflare's proxy depends on its Domain's zone.
     domains: { include: { domain: { select: { name: true, cloudflareZoneId: true, cloudflareZoneName: true } } } },
     appVolumes: true,

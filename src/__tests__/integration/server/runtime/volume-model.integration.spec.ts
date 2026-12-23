@@ -1,5 +1,9 @@
-import { createGenerationTwoCompute } from "@/__tests__/agent-identity-test.utils";
-import { createPrismaTestContext, createTestProjectAndEnvironment } from "@/__tests__/prisma-test.utils";
+import type { AppVolume } from "@prisma/client";
+import {
+    createPrismaTestContext,
+    createTestOrganizationAndCompute,
+    createTestProjectAndEnvironment,
+} from "@/__tests__/prisma-test.utils";
 import alertDetectionService from "@/server/alerts/alert-detection.service";
 import serverStorageService from "@/server/compute/server-storage.service";
 import placementService from "@/server/runtime/placement.service";
@@ -44,7 +48,7 @@ describe("the volume model", () => {
 
     /** A Compute with Servers of 4 CPUs and 4 GB each, connected, with volume filesystems of these sizes. */
     async function compute(servers: Record<string, number>) {
-        const { compute, organization } = await createGenerationTwoCompute("volume-model");
+        const { compute, organization } = await createTestOrganizationAndCompute("volume-model");
         const ids: Record<string, string> = {};
         for (const [name, volumeBytes] of Object.entries(servers)) {
             const server = await db().computeNode.create({
@@ -52,7 +56,6 @@ describe("the volume model", () => {
                     computeId: compute.id,
                     name,
                     status: "ACTIVE",
-                    generation: 2,
                     identityPublicKey: `ed25519:${crypto.randomUUID()}`,
                     sealingPublicKey: `age1${crypto.randomUUID()}`,
                     roles: ["general"],
@@ -106,7 +109,10 @@ describe("the volume model", () => {
         });
 
     /** An App with one Volume of this many MB. */
-    async function appWithVolume(setup: Awaited<ReturnType<typeof compute>>, size: number) {
+    async function appWithVolume(
+        setup: Pick<Awaited<ReturnType<typeof compute>>, "environment" | "project">,
+        size: number,
+    ) {
         return db().app.create({
             data: {
                 name: `app-${crypto.randomUUID().slice(0, 6)}`,
@@ -120,66 +126,60 @@ describe("the volume model", () => {
     }
 
     it("places a new Volume on a Server with room, makes its image there, and mounts it once made", async () => {
-        const setup = await compute({ small: 1 * GIB, large: 20 * GIB });
-        const app = await appWithVolume(setup, 5 * 1024);
-        const [volume] = app.appVolumes;
+        const { computeId, environment, ids, project } = await compute({ small: 1 * GIB, large: 20 * GIB });
+        const { large } = ids as { large: string };
+        const app = await appWithVolume({ environment, project }, 5 * 1024);
+        const [{ id, handle }] = app.appVolumes as [AppVolume];
 
-        const placement = await placeOne(setup.computeId, app.id, setup.environment.id);
+        expect(await placeOne(computeId, app.id, environment.id)).toMatchObject({ serverId: large });
 
-        expect(placement).toMatchObject({ serverId: setup.ids.large });
-        expect(await db().appVolume.findUniqueOrThrow({ where: { id: volume?.id } })).toMatchObject({
-            serverId: setup.ids.large,
-            state: "CREATING",
-            imageSize: 5 * 1024,
-        });
-        const large = setup.ids.large as string;
-        expect(await volumeService.mountableOn(large)).not.toContain(volume?.handle);
-        const [create] = await volumeService.workFor(large);
-        expect(create).toEqual({
-            kind: "volume.create",
-            source: `create:${volume?.handle}`,
-            payload: { volume: volume?.handle, sizeBytes: 5 * GIB },
-        });
+        const stored = () => db().appVolume.findUniqueOrThrow({ where: { id } });
+        expect(await stored()).toMatchObject({ serverId: large, state: "CREATING", imageSize: 5 * 1024 });
+        expect(await volumeService.mountableOn(large)).not.toContain(handle);
+        const work = await volumeService.workFor(large);
+        const create = {
+            kind: "volume.create" as const,
+            source: `create:${handle}`,
+            payload: { volume: handle, sizeBytes: 5 * GIB },
+        };
+        expect(work).toEqual([create]);
 
-        await volumeService.recordResult(large, create as NonNullable<typeof create>, {
-            state: "SUCCEEDED",
-            error: null,
-        });
+        await volumeService.recordResult(large, create, { state: "SUCCEEDED", error: null });
 
-        expect((await db().appVolume.findUniqueOrThrow({ where: { id: volume?.id } })).state).toBe("READY");
-        expect(await volumeService.mountableOn(large)).toContain(volume?.handle);
+        expect((await stored()).state).toBe("READY");
+        expect(await volumeService.mountableOn(large)).toContain(handle);
         expect(await volumeService.workFor(large)).toEqual([]);
         // A second Replica runs where the Volume is.
-        expect(await placeOne(setup.computeId, app.id, setup.environment.id)).toMatchObject({ serverId: large });
+        expect(await placeOne(computeId, app.id, environment.id)).toMatchObject({ serverId: large });
     });
 
     it("measures an App's Volumes from their Server's last report, an attached one as its original", async () => {
         const setup = await compute({ server: 20 * GIB });
         const server = setup.ids.server as string;
         const owner = await appWithVolume(setup, 1024);
-        const [original] = owner.appVolumes;
-        await db().appVolume.update({ where: { id: original?.id }, data: { serverId: server, state: "READY" } });
+        const [original] = owner.appVolumes as [AppVolume];
+        await db().appVolume.update({ where: { id: original.id }, data: { serverId: server, state: "READY" } });
         // A second Volume of the App not made yet: its Server's report does not list it.
         await db().appVolume.create({ data: { appId: owner.id, containerMountPath: "/cache", size: 512 } });
         const reader = await appWithVolume(setup, 512);
         await db().appVolume.create({
-            data: { appId: reader.id, containerMountPath: "/shared", size: 1024, sharedVolumeId: original?.id },
+            data: { appId: reader.id, containerMountPath: "/shared", size: 1024, sharedVolumeId: original.id },
         });
         await db().computeNode.update({
             where: { id: server },
-            data: { storageReport: report(20 * GIB, [{ id: original?.handle ?? "", sizeBytes: 300 * MIB }]) },
+            data: { storageReport: report(20 * GIB, [{ id: original.handle, sizeBytes: 300 * MIB }]) },
         });
 
-        expect(await volumeService.usageOfApp(owner.id)).toEqual([{ volumeId: original?.id, usedBytes: 300 * MIB }]);
+        expect(await volumeService.usageOfApp(owner.id)).toEqual([{ volumeId: original.id, usedBytes: 300 * MIB }]);
         // The reader's own Volume is not made; the one it attaches is measured as the original it mounts.
-        expect(await volumeService.usageOfApp(reader.id)).toEqual([{ volumeId: original?.id, usedBytes: 300 * MIB }]);
+        expect(await volumeService.usageOfApp(reader.id)).toEqual([{ volumeId: original.id, usedBytes: 300 * MIB }]);
         // While a Replica mounts it, what its filesystem uses counts, as the App's usage shows it.
-        const filesystemUsed = new Map([[original?.handle ?? "", 480 * MIB]]);
+        const filesystemUsed = new Map([[original.handle, 480 * MIB]]);
         expect(await volumeService.usageOfApp(owner.id, filesystemUsed)).toEqual([
-            { volumeId: original?.id, usedBytes: 480 * MIB },
+            { volumeId: original.id, usedBytes: 480 * MIB },
         ]);
         expect(await volumeService.usageOfApp(reader.id, filesystemUsed)).toEqual([
-            { volumeId: original?.id, usedBytes: 480 * MIB },
+            { volumeId: original.id, usedBytes: 480 * MIB },
         ]);
     });
 

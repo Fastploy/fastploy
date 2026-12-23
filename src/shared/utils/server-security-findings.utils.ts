@@ -2,6 +2,7 @@ import { formatMonthYear } from "@/shared/format/date";
 import type { Lockdown } from "@/shared/model/compute-lockdown.model";
 import type { ServerSecurityReport } from "@/shared/model/server-security-report.model";
 import { bootTarget, needsRestart } from "./kernel-choice.utils";
+import { PRIVATE_NETWORK_PORT } from "./private-network.utils";
 
 export type SecuritySeverity = "critical" | "high" | "medium" | "low";
 
@@ -43,11 +44,6 @@ export type ServerSecurityFacts = {
     restartWindow: string | null;
     /** Kernels that failed Fastploy's check after a restart on some Server, with why; no restart boots them. */
     failedKernels: ReadonlyMap<string, string>;
-    /**
-     * The Compute's private network's UDP port, which listens on every address on purpose: `wg0`'s 51820 on generation
-     * 2, null on a generation 1 Compute, which brings its own network.
-     */
-    privateNetworkUdpPort: number | null;
     now: Date;
 };
 
@@ -362,7 +358,7 @@ function exposedPortFindings(report: ServerSecurityReport, facts: ServerSecurity
                         : "Make the program listen on a private address.",
             };
         });
-    return [...tcp, ...udpListenerFindings(report, facts.privateNetworkUdpPort)];
+    return [...tcp, ...udpListenerFindings(report)];
 }
 
 /**
@@ -384,14 +380,14 @@ function blockedPortFindings(report: ServerSecurityReport, facts: ServerSecurity
 }
 
 /** UDP cannot be scanned from outside, so a public UDP listener counts as open while no firewall runs. */
-function udpListenerFindings(report: ServerSecurityReport, privateNetworkPort: number | null): SecurityFinding[] {
+function udpListenerFindings(report: ServerSecurityReport): SecurityFinding[] {
     if (hasFirewall(report)) return [];
     const ports = [
         ...new Set(
             report.listening
                 .filter((listener) => listener.protocol === "udp" && listener.scope === "public")
                 .map((listener) => listener.port)
-                .filter((port) => !EXPECTED_PUBLIC_UDP_PORTS.has(port) && port !== privateNetworkPort),
+                .filter((port) => !EXPECTED_PUBLIC_UDP_PORTS.has(port) && port !== PRIVATE_NETWORK_PORT),
         ),
     ];
     return ports.map((port) => ({
@@ -412,17 +408,14 @@ function processesOn(report: ServerSecurityReport, protocol: "tcp" | "udp", port
 
 /** Whether a firewall filters incoming traffic: Fastploy's lockdown or ufw. */
 export function hasFirewall(report: ServerSecurityReport) {
-    return report.firewall.ufwActive || lockdownLoaded(report);
-}
-
-/** Whether the lockdown's chain is loaded in Fastploy's table, which the Agent reports. */
-function lockdownLoaded({ firewall }: Pick<ServerSecurityReport, "firewall">) {
-    return firewall.filtering === true;
+    return report.firewall.ufwActive || report.firewall.filtering;
 }
 
 /** Whether a report shows Fastploy's table, and in it the lockdown's rules while a lockdown is on. */
 export function reportsFirewall(report: Pick<ServerSecurityReport, "firewall">, lockdown: Lockdown) {
-    return report.firewall.nftablesTables.includes("inet fastploy") && (lockdown === "OFF" || lockdownLoaded(report));
+    return (
+        report.firewall.nftablesTables.includes("inet fastploy") && (lockdown === "OFF" || report.firewall.filtering)
+    );
 }
 
 function firewallFindings(facts: ServerSecurityFacts): SecurityFinding[] {

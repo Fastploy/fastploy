@@ -5,8 +5,8 @@ describe("Compute client models", () => {
         id: "compute-1",
         name: "Production",
         status: "READY",
-        agentCredentialHash: "hashed-agent-credential",
-        agentVersion: "0.1.0",
+        organizationId: "organization-1",
+        registryHost: "10.192.37.1:5000",
     };
 
     it("projects only the fields needed by Compute selectors", () => {

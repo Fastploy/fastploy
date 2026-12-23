@@ -563,7 +563,7 @@ async function handOut(
         registry: { host: registry.host, ...login },
     };
     const sealed = AgeSealUtils.seal(
-        server.sealingPublicKey ?? "",
+        server.sealingPublicKey,
         Buffer.from(JSON.stringify(buildSecretsZodModel.parse(secrets))),
     );
     // Checked here, so a payload the Agent would refuse fails its build instead of holding the Server's slot.

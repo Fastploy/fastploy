@@ -38,7 +38,6 @@ async function plan(sealingKey: string, serverName: string, address: string, pub
             organizationId: organization.id,
             name: "Proxy drill",
             status: "READY",
-            generation: 2,
             addressLabel: label,
         },
     });
@@ -48,7 +47,6 @@ async function plan(sealingKey: string, serverName: string, address: string, pub
             name: serverName,
             role: "WORKER_SERVER",
             status: "ACTIVE",
-            generation: 2,
             // The stand-in control plane holds the session; this database only needs a well-formed key.
             identityPublicKey: `ed25519:${Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64url")}`,
             sealingPublicKey: sealingKey,
@@ -95,10 +93,10 @@ async function plan(sealingKey: string, serverName: string, address: string, pub
     );
 
     const desired = await proxyConfigService.desiredFor(server);
-    if (!desired) throw new Error("No proxy document for the Server.");
-    await writeFile(out, JSON.stringify(desired.payload));
+    const document = desired.payload();
+    await writeFile(out, JSON.stringify(document));
     console.log(
-        `Proxy document ${desired.revision}: ${desired.payload.routes.map((route) => `${route.host} -> ${route.targets.map((target) => target.address).join(", ")}`).join("; ")}.`,
+        `Proxy document ${desired.revision}: ${document.routes.map((route) => `${route.host} -> ${route.targets.map((target) => target.address).join(", ")}`).join("; ")}.`,
     );
     console.log(hostname);
 }

@@ -258,11 +258,9 @@ class AgentSessionService {
         const helloBytes = AgentSessionUtils.helloBytes(request.hello);
         const server = await dataAccess.client.computeNode.findUnique({
             where: { id: request.serverId },
-            select: { computeId: true, generation: true, identityPublicKey: true, sealingPublicKey: true },
+            select: { computeId: true, identityPublicKey: true, sealingPublicKey: true },
         });
-        if (!helloBytes || server?.generation !== 2 || !server.identityPublicKey) {
-            throw new AgentSessionRefusedError("unknown");
-        }
+        if (!helloBytes || !server) throw new AgentSessionRefusedError("unknown");
         const message = AgentIdentityUtils.sessionMessage(request.challenge, request.serverId, helloBytes);
         if (!AgentIdentityUtils.verify(server.identityPublicKey, message, request.signature)) {
             throw new AgentSessionRefusedError("signature");
@@ -357,7 +355,7 @@ class AgentSessionService {
 function sameServer(
     hello: AgentHello,
     serverId: string,
-    server: { identityPublicKey: string | null; sealingPublicKey: string | null },
+    server: { identityPublicKey: string; sealingPublicKey: string },
 ) {
     const keys = hello.server;
     return (

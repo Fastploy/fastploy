@@ -69,7 +69,7 @@ export class DeploymentSealingService {
             JOIN "App" AS app ON app."id" = deployment."appId" AND app."deletionStatus" IS NULL
             JOIN "Environment" AS environment ON environment."id" = app."environmentId"
             JOIN "ComputeNode" AS server ON server."computeId" = environment."computeId" ${ofServer}
-                AND server."sealingPublicKey" IS NOT NULL AND server."revokedAt" IS NULL
+                AND server."revokedAt" IS NULL
                 AND server."status" NOT IN (${Prisma.join(LEAVING_SERVER_STATUSES)})
             WHERE NOT EXISTS (
                 SELECT 1 FROM "sealed_artifact" AS artifact

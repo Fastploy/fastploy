@@ -98,24 +98,24 @@ const BUDGETS = {
     "add template PostgreSQL": 52,
     "add template Redis": 46,
     "add image App": 34,
-    "save App resource limits": 12,
+    "save App resource limits": 9,
     // Through /api/app, which records the deploy in Activity.
-    "deploy App": 54,
+    "deploy App": 48,
     // The cards' facts about every App (logo, reach, newest Deployment) are one more read; the preview's connections,
     // read as the canvas reads them (the Apps with their Stack names, and the shared variables), are three.
     "Projects page": 8,
-    "project canvas": 52,
+    "project canvas": 43,
     // Connects to reads the Environment's connections as the canvas does: three reads.
-    "App page": 51,
-    "Deployments page": 10,
+    "App page": 50,
+    "Deployments page": 9,
     "Compute page": 5,
     "link file Stack": 3,
-    "plan file Stack": 25,
-    "apply file Stack, creating its services": 129,
-    "apply file Stack, deploying them": 121,
-    "open preview": 372,
-    "refresh preview": 199,
-    "close preview": 16,
+    "plan file Stack": 24,
+    "apply file Stack, creating its services": 127,
+    "apply file Stack, deploying them": 113,
+    "open preview": 359,
+    "refresh preview": 189,
+    "close preview": 15,
 };
 type Operation = keyof typeof BUDGETS;
 

@@ -13,10 +13,10 @@ import {
 } from "@/shared/model/compute-lockdown.model";
 import { type PublicDatabasePort, publicDatabasePorts } from "@/shared/model/public-database.model";
 import { ServiceException } from "@/shared/model/service.exception.model";
+import { PRIVATE_NETWORK_PORT } from "@/shared/utils/private-network.utils";
 import dataAccess from "../adapters/db.client";
 import { signalNodeWork } from "./node-work-signal.utils";
 import { ownAddresses, withOwnAddresses } from "./own-addresses.utils";
-import { privateNetworkPort } from "./private-network.utils";
 import securityActivityService from "./security-activity.service";
 import { agentSupportsBlocking, agentSupportsSecurity } from "./security-agent.utils";
 import serverActivationService from "./server-activation.service";
@@ -40,7 +40,6 @@ const nodeSelect = {
     id: true,
     name: true,
     computeId: true,
-    networkInterface: true,
     agentVersion: true,
     securityAppliedRevision: true,
     securityAppliedAt: true,
@@ -48,7 +47,6 @@ const nodeSelect = {
     securityFailedAt: true,
     securityApplyError: true,
     sshPasswordKept: true,
-    compute: { select: { generation: true } },
 } satisfies Prisma.ComputeNodeSelect;
 
 type PolicyNode = Prisma.ComputeNodeGetPayload<{ select: typeof nodeSelect }>;
@@ -243,22 +241,18 @@ class SecurityPolicyService {
     }
 
     async getView(computeId: string): Promise<ComputeLockdownView> {
-        const [inputs, nodes, compute] = await Promise.all([
+        const [inputs, nodes] = await Promise.all([
             this.inputs(computeId),
             dataAccess.client.computeNode.findMany({
                 where: { computeId, status: "ACTIVE" },
                 select: nodeSelect,
                 orderBy: { name: "asc" },
             }),
-            dataAccess.client.compute.findUniqueOrThrow({
-                where: { id: computeId },
-                select: { generation: true },
-            }),
         ]);
         return {
             lockdown: inputs.policy.lockdown,
             servers: nodes.map((node) => serverStatus(node, desiredState(node, inputs))),
-            rules: ruleViews(inputs, privateNetworkPort(compute)),
+            rules: ruleViews(inputs),
             serverOptions: nodes.map(({ id, name }) => ({ id, name })),
         };
     }
@@ -312,7 +306,7 @@ class SecurityPolicyService {
 }
 
 function desiredState(
-    node: Pick<PolicyNode, "id" | "networkInterface" | "compute">,
+    node: Pick<PolicyNode, "id">,
     { policy, rules, exposures, databasePorts, blocking, own }: ComputeSecurityInputs,
 ): DesiredSecurityState {
     const rule = (protocol: string, portStart: number, portEnd = portStart, source: string | null = null) => ({
@@ -321,19 +315,17 @@ function desiredState(
         portEnd,
         source: source ?? "",
     });
-    const networkPort = privateNetworkPort(node.compute);
-    const privateNetwork = networkPort ? [rule("UDP", networkPort)] : [];
     const state = {
         lockdown: policy.lockdown,
         automaticUpdates: policy.automaticSecurityUpdates,
-        trustedInterfaces: [node.networkInterface].filter((name) => name !== null),
+        trustedInterfaces: [],
         blocking: blocking.blocking,
         rules: uniqueRules([
             ...(blocking.webSources ?? [null]).flatMap((source) => [
                 rule("TCP", 80, 80, source),
                 rule("TCP", 443, 443, source),
             ]),
-            ...privateNetwork,
+            rule("UDP", PRIVATE_NETWORK_PORT),
             ...exposures.flatMap(({ protocol, publicPort, app }) =>
                 (app.allowedAddresses.length ? withOwnAddresses(app.allowedAddresses, own) : [null]).map((source) =>
                     rule(protocol, publicPort, publicPort, source),
@@ -398,10 +390,7 @@ function firstExposureByPort(exposures: ComputeSecurityInputs["exposures"]) {
     return byPort;
 }
 
-function ruleViews(
-    { rules, exposures, databasePorts, blocking }: ComputeSecurityInputs,
-    networkPort: number | null,
-): FirewallRuleView[] {
+function ruleViews({ rules, exposures, databasePorts, blocking }: ComputeSecurityInputs): FirewallRuleView[] {
     const locked = (
         id: string,
         label: string,
@@ -428,7 +417,7 @@ function ruleViews(
         exposure.protocol === "TCP" && databasePortNumbers.has(exposure.publicPort);
     return [
         { ...locked("web-traffic", "Web traffic", "TCP", "80, 443"), source: blocking.webSources && "Cloudflare" },
-        ...(networkPort ? [locked("private-network", "Private network", "UDP", String(networkPort))] : []),
+        locked("private-network", "Private network", "UDP", String(PRIVATE_NETWORK_PORT)),
         ...exposures
             .filter((exposure) => !databasePort(exposure))
             .map((exposure) =>

@@ -130,8 +130,8 @@ describe("what a Server may report", () => {
         await volumeRelocationService.reconcileOwnership();
         expect(await owner(own.database)).toMatchObject({ serverId: own.server.id, epoch: 1 });
         expect(await owner(other.database)).toMatchObject({ serverId: other.server.id, epoch: 1 });
-        const { document } = await workloadDesiredService.desiredFor(own.server.id);
-        expect(document.ownership).toEqual([{ workload: own.database, epoch: 1 }]);
+        const { ownership } = await workloadDesiredService.desiredFor(own.server.id);
+        expect(ownership).toEqual([{ workload: own.database, epoch: 1 }]);
         expect(await db().compute.findUnique({ where: { id: own.computeId } })).toMatchObject({
             restoreHeldSince: null,
         });

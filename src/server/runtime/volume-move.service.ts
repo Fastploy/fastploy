@@ -65,12 +65,10 @@ const receiveSource = (copyId: string) => `move-receive:${copyId}`;
 const serverSelect = {
     id: true,
     name: true,
-    generation: true,
     status: true,
     roles: true,
     schedulable: true,
     lostAt: true,
-    sealingPublicKey: true,
     meshAddress: true,
     agentSessions: { where: { closedAt: null }, select: { capabilities: true }, take: 1 },
 } as const;
@@ -501,7 +499,7 @@ class VolumeMoveService {
         const sourceKey = keyOf(move.sourceServerId);
         const targetKey = keyOf(move.targetServerId);
         if (!sourceKey || !targetKey) {
-            await this.fail(move, "A Server of the move has no sealing key, so the Volume stays where it was.");
+            await this.fail(move, "A Server of the move is gone, so the Volume stays where it was.");
             return;
         }
         const seal = (key: string, token: Buffer) => AgeSealUtils.seal(key, token).toString("base64");

@@ -214,7 +214,7 @@ describe("public databases through the proxy", () => {
             defaultCertificateId: CERTIFICATE_ID,
             seal: () => "unused",
         });
-        await putConfig(socketPath, proxyDocument(payload));
+        await putConfig(socketPath, proxyDocument(payload()));
     }
 
     function proxyDocument(payload: ProxyConfig) {

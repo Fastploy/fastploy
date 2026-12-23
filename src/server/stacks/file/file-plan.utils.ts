@@ -34,7 +34,7 @@ export type CurrentService = {
     basicAuths: { username: string; passwordVariable: string | null }[];
     volumes: (VolumeSpec & { id: string })[];
     cronJobs: CronJobSpec[];
-    /** Its continuous one when it has no daily one. A PostgreSQL database has both by default. */
+    /** Its continuous one when it has no daily one. */
     backup?: BackupSpec & { enabled: boolean };
     continuousBackup?: BackupSpec & { enabled: boolean };
     extensions: string[];

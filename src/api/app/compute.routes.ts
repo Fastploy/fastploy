@@ -198,9 +198,6 @@ export const computeRoutes = [
     }),
     bind(contracts.createServerSetup, async ({ body: { roles }, resolved: { compute } }) => {
         if (compute.status === "DECOMMISSIONING") throw new ServiceException("This Compute is being removed.");
-        if (compute.generation !== 2) {
-            throw new ServiceException("This Compute takes no new Servers. Add a new Compute for them.");
-        }
         return serverSetup(compute.id, roles);
     }),
     bind(contracts.getServerInstall, ({ body: { setupCode }, resolved: { compute } }) =>

@@ -15,7 +15,7 @@ import {
 } from "./server-loss.utils";
 import workloadDesiredService from "./workload-desired.service";
 import { HIGHEST_REPORTED, postgresWorkload, volumeWorkload } from "./workload-ownership.utils";
-import { cronWorkload, isEmptyWorkloads } from "./workload-plan.utils";
+import { cronWorkload } from "./workload-plan.utils";
 
 type Transaction = Prisma.TransactionClient;
 
@@ -104,20 +104,14 @@ class ServerLeaseService {
 
     /** While its Compute is held after a restore, neither: a renewal then lets no fenced workload run again. */
     async answer(serverId: string): Promise<{ revision: string | null; epochs: AgentOwnershipEpoch[] }> {
-        const held = await dataAccess.client.computeNode.findUnique({
+        const server = await dataAccess.client.computeNode.findUnique({
             where: { id: serverId },
-            select: { compute: { select: { restoreHeldSince: true } } },
+            select: { workloadsAppliedRevision: true, compute: { select: { restoreHeldSince: true } } },
         });
-        if (held?.compute.restoreHeldSince) return { revision: null, epochs: [] };
-        const [desired, server] = await Promise.all([
-            workloadDesiredService.desiredFor(serverId),
-            dataAccess.client.computeNode.findUnique({
-                where: { id: serverId },
-                select: { workloadsAppliedRevision: true },
-            }),
-        ]);
-        const none = !server?.workloadsAppliedRevision && isEmptyWorkloads(desired.document);
-        return { revision: none ? null : desired.revision, epochs: desired.document.ownership };
+        if (server?.compute.restoreHeldSince) return { revision: null, epochs: [] };
+        const desired = await workloadDesiredService.desiredFor(serverId);
+        const none = !server?.workloadsAppliedRevision && desired.empty;
+        return { revision: none ? null : desired.revision, epochs: desired.ownership };
     }
 
     async verdict(lostServerId: string, context: LossContext): Promise<LossVerdict> {

@@ -19,7 +19,7 @@
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import dataAccess from "@/server/adapters/db.client";
-import { sourceOf } from "@/server/compute/agent-work-sources";
+import { pendingContext, sourceOf } from "@/server/compute/agent-work-sources";
 import controlPlaneRestoreService from "@/server/runtime/control-plane-restore.service";
 import netConfigService from "@/server/runtime/net-config.service";
 import serverLeaseService from "@/server/runtime/server-lease.service";
@@ -30,10 +30,7 @@ const client = () => dataAccess.client;
 const NIGHTLY = "cron:nightly";
 const HOURLY = "cron:hourly";
 
-type Applied = {
-    revision: string;
-    document: Awaited<ReturnType<typeof workloadDesiredService.desiredFor>>["document"];
-};
+type Applied = Awaited<ReturnType<typeof desiredBy>>;
 /** What the drill's two Agents hold: the documents they applied and the epochs they have seen. */
 type State = {
     computeId: string;
@@ -46,12 +43,17 @@ type State = {
 const load = async (file: string) => JSON.parse(await readFile(file, "utf8")) as State;
 const save = (file: string, state: State) => writeFile(file, `${JSON.stringify(state, null, 2)}\n`);
 
+/** The document the control plane makes for a Server now, and its revision. */
+async function desiredBy(serverId: string) {
+    const desired = await workloadDesiredService.desiredFor(serverId);
+    return { revision: desired.revision, document: desired.document() };
+}
+
 /** Each Agent applies the document the control plane makes for it now. */
 async function applyAll(state: State) {
     for (const key of ["a", "b"] as const) {
-        const { revision, document } = await workloadDesiredService.desiredFor(state[key]);
-        await workloadDesiredService.recordApplied(state[key], revision);
-        state.applied[key] = { revision, document };
+        state.applied[key] = await desiredBy(state[key]);
+        await workloadDesiredService.recordApplied(state[key], state.applied[key].revision);
     }
 }
 
@@ -60,7 +62,7 @@ async function seed(file: string) {
         data: { id: crypto.randomUUID(), name: "DR-33", slug: `dr-33-${crypto.randomUUID()}`, createdAt: new Date() },
     });
     const compute = await client().compute.create({
-        data: { organizationId: organization.id, name: "DR-33", status: "READY", generation: 2 },
+        data: { organizationId: organization.id, name: "DR-33", status: "READY" },
     });
     const server = (name: string) =>
         client().computeNode.create({
@@ -68,7 +70,6 @@ async function seed(file: string) {
                 computeId: compute.id,
                 name,
                 status: "ACTIVE",
-                generation: 2,
                 // Never used: the drill's Agents only apply documents.
                 identityPublicKey: `ed25519:${name}`,
                 sealingPublicKey: `age1${name}`,
@@ -127,7 +128,7 @@ const owner = () =>
 /** The kinds the Server's work sources would send it now. */
 async function pending(serverId: string) {
     const server = await client().computeNode.findUniqueOrThrow({ where: { id: serverId } });
-    const context = { now: new Date(), unfinished: [], capable: () => true };
+    const context = pendingContext(server, { now: new Date(), unfinished: [], capable: () => true });
     const kinds = [];
     for (const kind of ["workloads.desired", "net.config"] as const) {
         const candidates = await sourceOf(kind)?.pending(server as never, context);
@@ -151,16 +152,16 @@ async function restored(file: string, directory: string) {
     report.held = await controlPlaneRestoreService.held(state.computeId);
     report.sentWhileHeld = { a: await pending(state.a), b: await pending(state.b) };
     // The document the restored control plane would send B, made from what it remembers.
-    const stale = await workloadDesiredService.desiredFor(state.b);
+    const stale = await desiredBy(state.b);
     report.staleGeneration = stale.document.generation;
     report.renewalWhileHeld = await heartbeat(state.a, state.seen.a, state.applied.a.document.generation);
     report.releasedBeforeB = await controlPlaneRestoreService.releaseAdopted();
     await heartbeat(state.b, state.seen.b, state.applied.b.document.generation);
     report.ownerAfterAdoption = await owner();
     report.released = await controlPlaneRestoreService.releaseAdopted();
-    const caughtUp = await workloadDesiredService.desiredFor(state.b);
+    const caughtUp = await desiredBy(state.b);
     report.caughtUp = { generation: caughtUp.document.generation, ownership: caughtUp.document.ownership };
-    report.aOwnership = (await workloadDesiredService.desiredFor(state.a)).document.ownership;
+    report.aOwnership = (await workloadDesiredService.desiredFor(state.a)).ownership;
     report.moved = (await netConfigService.desiredFor(state.computeId)).document.moved;
     report.sentAfter = { a: await pending(state.a), b: await pending(state.b) };
     const documents = { applied: state.applied.b, stale, "caught-up": caughtUp };

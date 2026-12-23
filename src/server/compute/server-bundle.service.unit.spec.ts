@@ -15,7 +15,7 @@ async function fresh() {
     return (await import("./server-bundle.service")).default;
 }
 
-describe("the Server bundle a generation 2 Server should run", () => {
+describe("the Server bundle a Server should run", () => {
     beforeEach(() => {
         vi.resetAllMocks();
         mocks.register.mockResolvedValue(release);

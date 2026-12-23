@@ -74,15 +74,16 @@ const input = (changes: Partial<ProxyPlanInput> = {}): ProxyPlanInput => ({
 describe("proxyPlan", () => {
     it("routes every Route of the Compute to its Replicas on every Server, as a valid proxy document", () => {
         const plan = proxyPlan(input());
-        expect(proxyConfigZodModel.parse(plan.payload)).toEqual(plan.payload);
-        expect(plan.payload).toMatchObject({
+        const document = plan.payload();
+        expect(proxyConfigZodModel.parse(document)).toEqual(document);
+        expect(plan.payload()).toMatchObject({
             cloudflareRanges: ["173.245.48.0/20", "2400:cb00::/32"],
             defaultCertificate: compute.id,
             blocking: { countries: ["IR", "KP"], addresses: ["203.0.113.0/24"] },
             drainSeconds: 30,
             tcpRoutes: [],
         });
-        expect(plan.payload.routes).toEqual([
+        expect(plan.payload().routes).toEqual([
             {
                 id: "6f1c2a3b-4d5e-4f60-8a71-b2c3d4e5f607",
                 app: "4a3b2c1d-0e9f-4a8b-8c7d-6e5f4a3b2c1d",
@@ -102,31 +103,34 @@ describe("proxyPlan", () => {
 
     it("carries only the certificates the Routes need and the default, each sealed to the Server", () => {
         const plan = proxyPlan(input({ routes: [route({}), route({ hostname: "example.com", pathPrefix: "/api" })] }));
-        expect(plan.payload.certificates.map(({ id }) => id)).toEqual([compute.id, domain.id]);
-        expect(plan.payload.certificates[0]?.chain).toBe(compute.chain);
-        expect(plan.payload.certificates[0]?.sealedKey).toMatch(/^YWdlLWVuY3J5cHRpb24ub3JnL3Yxcccc\d+$/);
+        expect(plan.payload().certificates.map(({ id }) => id)).toEqual([compute.id, domain.id]);
+        expect(plan.payload().certificates[0]?.chain).toBe(compute.chain);
+        expect(plan.payload().certificates[0]?.sealedKey).toMatch(/^YWdlLWVuY3J5cHRpb24ub3JnL3Yxcccc\d+$/);
         expect(plan.fingerprints).toEqual([compute.fingerprint, domain.fingerprint]);
     });
 
     it("leaves out a Route until a certificate for its hostname is issued, so 443 never serves it with another", () => {
         const deeper = route({ hostname: "api.eu.example.com" });
         const plan = proxyPlan(input({ routes: [route({}), deeper] }));
-        expect(plan.payload.routes.map(({ host }) => host)).toEqual(["web.acme.fastploy.app"]);
+        expect(plan.payload().routes.map(({ host }) => host)).toEqual(["web.acme.fastploy.app"]);
         const issued = proxyPlan(
             input({
                 routes: [route({}), deeper],
                 certificates: [...input().certificates, { ...other, id: other.id, names: ["api.eu.example.com"] }],
             }),
         );
-        expect(issued.payload.routes.map(({ host }) => host)).toEqual(["api.eu.example.com", "web.acme.fastploy.app"]);
+        expect(issued.payload().routes.map(({ host }) => host)).toEqual([
+            "api.eu.example.com",
+            "web.acme.fastploy.app",
+        ]);
         const none = proxyPlan(input({ certificates: [] }));
-        expect(none.payload).toMatchObject({ routes: [], certificates: [], defaultCertificate: null });
+        expect(none.payload()).toMatchObject({ routes: [], certificates: [], defaultCertificate: null });
     });
 
     it("keeps its revision while only the sealing differs, and changes it with anything served", () => {
         const first = proxyPlan(input());
         const again = proxyPlan(input({ routes: [route({ replicas: [...route({}).replicas].reverse() })] }));
-        expect(again.payload.certificates[0]?.sealedKey).not.toBe(first.payload.certificates[0]?.sealedKey);
+        expect(again.payload().certificates[0]?.sealedKey).not.toBe(first.payload().certificates[0]?.sealedKey);
         expect(again.revision).toBe(first.revision);
         expect(first.revision).toMatch(/^sha256:[a-f0-9]{64}$/);
         const renewed = proxyPlan(input({ certificates: [{ ...compute, fingerprint: "f".repeat(64) }] }));
@@ -155,7 +159,7 @@ describe("proxyPlan", () => {
                 ],
             }),
         );
-        expect(plan.payload.routes[0]).toMatchObject({
+        expect(plan.payload().routes[0]).toMatchObject({
             throughCloudflare: true,
             targets: [{ address: "[fd00::5]:3000", server: "s" }],
             healthCheck: { path: "/up" },
@@ -168,7 +172,7 @@ describe("proxyPlan", () => {
         const normal = proxyPlan(
             input({ routes: [route({ traffic: { ...DEFAULT_TRAFFIC_SETTINGS, rateLimit: "NORMAL" } })] }),
         );
-        expect(normal.payload.routes[0]?.traffic.limit).toEqual({
+        expect(normal.payload().routes[0]?.traffic.limit).toEqual({
             average: 30,
             periodSeconds: 1,
             burst: 300,
@@ -187,8 +191,9 @@ describe("proxyPlan", () => {
             allowedAddresses: ["203.0.113.7", "10.42.0.0/16", "203.0.113.7"],
         });
         const plan = proxyPlan(input({ routes: [], tcpRoutes: [shop, pooled, database({})] }));
-        expect(proxyConfigZodModel.parse(plan.payload)).toEqual(plan.payload);
-        expect(plan.payload.tcpRoutes).toEqual([
+        const document = plan.payload();
+        expect(proxyConfigZodModel.parse(document)).toEqual(document);
+        expect(plan.payload().tcpRoutes).toEqual([
             {
                 id: expect.any(String),
                 app: "7b6a5c4d-3e2f-4a1b-9c8d-7e6f5a4b3c2d",
@@ -206,24 +211,24 @@ describe("proxyPlan", () => {
                 allowedAddresses: ["10.42.0.0/16", "203.0.113.7"],
             }),
         ]);
-        const ids = plan.payload.tcpRoutes.map(({ id }) => id);
+        const ids = plan.payload().tcpRoutes.map(({ id }) => id);
         expect(new Set(ids).size).toBe(3);
-        expect(proxyPlan(input({ routes: [], tcpRoutes: [database({})] })).payload.tcpRoutes[0]?.id).toBe(ids[0]);
-        expect(plan.payload.certificates.map(({ id }) => id)).toEqual([compute.id]);
+        expect(proxyPlan(input({ routes: [], tcpRoutes: [database({})] })).payload().tcpRoutes[0]?.id).toBe(ids[0]);
+        expect(plan.payload().certificates.map(({ id }) => id)).toEqual([compute.id]);
     });
 
     it("leaves out a database's TLS route until its certificate is issued; a MySQL gate needs none", () => {
         const elsewhere = database({ hostname: "orders.other.app" });
         const gate = database({ protocol: "mysql", port: 30306, hostname: "shop.other.app" });
         const plan = proxyPlan(input({ routes: [], tcpRoutes: [elsewhere, gate], defaultCertificateId: null }));
-        expect(plan.payload.tcpRoutes.map(({ host }) => host)).toEqual(["shop.other.app"]);
-        expect(plan.payload.certificates).toEqual([]);
+        expect(plan.payload().tcpRoutes.map(({ host }) => host)).toEqual(["shop.other.app"]);
+        expect(plan.payload().certificates).toEqual([]);
     });
 
     it("marks the Route of a stopped App, so its proxy says so, and changes the revision when it stops", () => {
         const running = proxyPlan(input());
         const stopped = proxyPlan(input({ routes: [route({ stopped: true, replicas: [] })] }));
-        expect(proxyConfigZodModel.parse(stopped.payload).routes[0]).toMatchObject({ stopped: true, targets: [] });
+        expect(proxyConfigZodModel.parse(stopped.payload()).routes[0]).toMatchObject({ stopped: true, targets: [] });
         expect(stopped.revision).not.toBe(running.revision);
     });
 
@@ -233,17 +238,17 @@ describe("proxyPlan", () => {
         const stoppedRoute = route({ stopped: true, replicas: [] });
         for (const tellsStopped of [true, false]) {
             const running = proxyPlan(input({ tellsStopped }));
-            expect(running.payload.routes[0]).not.toHaveProperty("stopped");
-            expect(() => releasedRoute.parse(running.payload.routes[0])).not.toThrow();
+            expect(running.payload().routes[0]).not.toHaveProperty("stopped");
+            expect(() => releasedRoute.parse(running.payload().routes[0])).not.toThrow();
         }
         // A running App's document is the same for both, with the same revision.
         expect(proxyPlan(input({ tellsStopped: false })).revision).toBe(proxyPlan(input()).revision);
 
         const older = proxyPlan(input({ tellsStopped: false, routes: [stoppedRoute] }));
-        expect(older.payload.routes[0]).not.toHaveProperty("stopped");
-        expect(() => releasedRoute.parse(older.payload.routes[0])).not.toThrow();
+        expect(older.payload().routes[0]).not.toHaveProperty("stopped");
+        expect(() => releasedRoute.parse(older.payload().routes[0])).not.toThrow();
         const newer = proxyPlan(input({ routes: [stoppedRoute] }));
-        expect(() => releasedRoute.parse(newer.payload.routes[0])).toThrow();
+        expect(() => releasedRoute.parse(newer.payload().routes[0])).toThrow();
     });
 
     it("carries each App's protection, and changes the revision when it changes", () => {
@@ -255,9 +260,9 @@ describe("proxyPlan", () => {
         };
         const open = proxyPlan(input());
         const locked = proxyPlan(input({ routes: [route({ protection: password })] }));
-        expect(open.payload.routes[0]?.protection).toBeNull();
-        expect(locked.payload.routes[0]?.protection).toEqual(password);
-        expect(proxyConfigZodModel.parse(locked.payload).routes[0]?.protection).toEqual(password);
+        expect(open.payload().routes[0]?.protection).toBeNull();
+        expect(locked.payload().routes[0]?.protection).toEqual(password);
+        expect(proxyConfigZodModel.parse(locked.payload()).routes[0]?.protection).toEqual(password);
         expect(locked.revision).not.toBe(open.revision);
         const changed = proxyPlan(
             input({
