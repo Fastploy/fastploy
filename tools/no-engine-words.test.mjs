@@ -30,11 +30,8 @@ describe("the product's copy", () => {
 });
 
 describe("the engine rule", () => {
-    it("finds no engine named in the repository outside its history and the docs still to clean", () => {
-        const { refused, cleanDocs } = engineFindings();
-        expect(refused.map(({ file, line, text }) => `${file}:${line} ${text}`)).toEqual([]);
-        // A doc that is clean leaves DOCS_TO_CLEAN, so nothing can name an engine there again.
-        expect(cleanDocs).toEqual([]);
+    it("finds no engine named in the repository outside its history", () => {
+        expect(engineFindings().map(({ file, line, text }) => `${file}:${line} ${text}`)).toEqual([]);
     });
 
     it.each([

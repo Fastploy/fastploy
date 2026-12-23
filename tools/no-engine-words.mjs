@@ -234,9 +234,6 @@ const HISTORY = [
     "tools/no-engine-words.test.mjs",
 ];
 
-/** The docs still to rewrite. Remove a file once it names no engine. */
-const DOCS_TO_CLEAN = ["CONTEXT.md"];
-
 /** The files git tracks, as they are on disk: binary files, links and files deleted from the work tree are left out. */
 function trackedTextFiles() {
     const files = execFileSync("git", ["ls-files", "-z"], { cwd: ROOT, encoding: "utf8", maxBuffer: 64 << 20 });
@@ -257,18 +254,13 @@ export function engineLines(file, source) {
         );
 }
 
-/** The tracked files that name an engine, by whether the rule allows them for now. */
+/** The lines of tracked files, outside the history, that name an engine. */
 export function engineFindings() {
     // go.sum holds only checksums beside module paths that go.mod names too, and a base64 checksum can spell `k8s`.
     const kept = (file) =>
         path.basename(file) === "go.sum" ||
         HISTORY.some((prefix) => file === prefix || (prefix.endsWith("/") && file.startsWith(prefix)));
-    const named = trackedTextFiles()
+    return trackedTextFiles()
         .filter(([file]) => !kept(file))
-        .map(([file, source]) => engineLines(file, source));
-    const files = new Set(named.flatMap((lines) => lines.map(({ file }) => file)));
-    return {
-        refused: named.flat().filter(({ file }) => !DOCS_TO_CLEAN.includes(file)),
-        cleanDocs: DOCS_TO_CLEAN.filter((file) => !files.has(file)),
-    };
+        .flatMap(([file, source]) => engineLines(file, source));
 }
