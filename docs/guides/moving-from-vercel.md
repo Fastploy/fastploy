@@ -37,12 +37,12 @@ functions. Most frameworks Vercel hosts, Next.js included, run unchanged as a No
    `*.fastploy.app` domain to test the App before moving traffic.
 6. **Move your domain.** If the domain is on Cloudflare, connect Cloudflare under **Settings →
    Integrations** first: Fastploy then writes and maintains the records itself, and each domain can go through Cloudflare's proxy.
-   Otherwise, on the **Domains** page, add your domain, pick the Compute its App domains point to, and
-   create the two CNAME records it shows once, like Vercel's: `_acme-challenge` lets Fastploy keep
-   your HTTPS certificates, and `*` points at your Compute, which follows its Servers on its own.
-   Remove the old Vercel records, then add custom domains such as `www.example.com` to the App; they go
-   live without further DNS changes, and HTTPS follows automatically. The domain itself and deeper
-   subdomains need records of their own, which the Domains page shows.
+   Otherwise, on the **Domains** page, add your domain and create the `_acme-challenge` record it
+   shows, which proves the domain is yours and lets Fastploy keep its HTTPS certificates. Then add custom
+   domains such as `www.example.com` to the App, and replace the old Vercel records with the record the
+   Domains page shows for each. Or turn on **Serve every subdomain** in the domain's details, choose a
+   Compute and create the `*` record once: every name one label below the domain then reaches that Compute
+   without a record of its own.
 7. **Turn on previews.** Add a staging or development Environment to the Project, ideally on its
    own Compute. In the App's **Settings → Previews**, switch on **Pull request previews**, choose
    that Environment, and paste your Vercel Preview variables into **Preview variables**. Each pull

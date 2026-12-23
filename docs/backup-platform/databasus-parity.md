@@ -38,7 +38,7 @@ Connections, authorization, and UI remain Fastploy concepts.
 | Recovery-key export | Signed recovery package per Backup schedule on an own Storage Connection, with explicit confirmation | Implemented; offline recovery drill pending |
 | Metadata reconstruction | Not ported: the control-plane backup restores artifact metadata with its Backup schedules | Not planned |
 | External database connection | Organization-scoped database connection independent of an App | Required |
-| PostgreSQL physical full backup | PostgreSQL 17/18 `pg_basebackup`, self-contained WAL fetch, reconstructed native manifest | Implemented; runner matrix and PostgreSQL 18 Compute drill passed |
+| PostgreSQL physical full backup | PostgreSQL 17 to 19 `pg_basebackup`, self-contained WAL fetch, reconstructed native manifest | Implemented; runner matrix and PostgreSQL 18 Compute drill passed |
 | PostgreSQL incremental backup | Native WAL-summary incremental chain, `pg_combinebackup` restore, and Full-chain reset after Restore | Implemented; runner matrix, PostgreSQL 18 Compute drill, and post-Restore reset passed |
 | WAL streaming and PITR | Persistent slot and queue, finalized-only encrypted upload, signed catalog, timeline history, recovery target | Implemented; real PITR passed, failover drill pending |
 | Physical-chain retention | Ancestor-safe artifact retention and authenticated WAL-range cleanup | Implemented; real retention drill pending |

@@ -76,7 +76,7 @@ _Avoid_: internal hostname, private address (for the name)
 
 **Private address**:
 The fixed virtual IP behind a **Private domain**, inside one **Compute** (model `PrivateAddress`). Internal: the UI shows the **Private domain**.
-_Avoid_: service IP, ClusterIP (outside Kubernetes adapters)
+_Avoid_: service IP, ClusterIP
 
 **Public access**:
 A database's switch that lets clients outside Fastploy connect over TLS, at a domain below its **Compute**'s **Built-in domain**: PostgreSQL, Redis and MongoDB on their usual port, shared and routed by name; MySQL and MariaDB on a port of their own.
@@ -99,7 +99,7 @@ The versioned operating layer (the Agent, the container runtime and the proxy, s
 _Avoid_: containerd version, runc version, Server bundle (outside diagnostics and the operator console)
 
 **REST API Key**:
-A user-owned credential for authenticating REST API requests. It never does more than its owning **User** may, and its role (Full, Deploy or Read) and Project limits can make it do less. A key the CLI's login creates lasts 90 days after its last use.
+A user-owned credential for authenticating REST API requests. It never does more than its owning **User** may, and its role (Full, Deploy or Read) and Project limits can make it do less. A key the CLI's login creates lapses 60 to 90 days after its last use.
 _Avoid_: token, secret, API token (when this specific credential type is meant)
 
 **REST API Key Name**:
@@ -191,8 +191,8 @@ Connected infrastructure owned by one **Organization** where Fastploy runs Apps.
 _Avoid_: Cluster, customer cluster, remote cluster when the product concept is meant
 
 **Compute Agent**:
-The Compute-local process that opens an authenticated outbound tunnel to the Fastploy control plane and proxies authorized Kubernetes operations. Fastploy stores only its credential hash; Kubernetes credentials remain inside the Compute.
-_Avoid_: direct Kubernetes connection, stored kubeconfig, SSH tunnel
+The process on every **Server** that opens an authenticated outbound connection to the **Control plane**, runs the Server's containers and reports their state. It signs in with a key of its own that never leaves the Server.
+_Avoid_: SSH tunnel, daemon
 
 **Server**:
 A machine that belongs to exactly one **Compute** and supplies workload capacity.
@@ -219,12 +219,8 @@ An S3-compatible destination owned by exactly one **Organization** and reused fo
 _Avoid_: S3 Target, Backup Target, global bucket
 
 **Fastploy Backups**:
-The **Storage Connection** every **Organization** has on Fastploy's own storage, where database backups go unless they name another. It holds 10 GB per connected **Server**; while that is used, new backups fail until fewer are kept. Its Servers get short-lived keys that add one backup or read one schedule's, never a lasting key and never one that deletes; Fastploy deletes expired backups itself. Volume and Continuous PostgreSQL backups need an own Storage Connection.
+The **Storage Connection** every **Organization** has on Fastploy's own storage, where database and Volume backups, Continuous PostgreSQL included, go unless they name another. It holds 10 GB per connected **Server**; while that is used, new backups fail until fewer are kept. Its Servers get short-lived keys that add one backup or read one schedule's, never a lasting key and never one that deletes; Fastploy deletes expired backups itself.
 _Avoid_: managed storage, default bucket
-
-**Deleted schedule**:
-A backup schedule deleted by a person, by fastploy.yaml moving it, or with its database. Its backups stay restorable on the Backups page for 7 days, into a new database or any database of the same engine and the same or a newer version.
-_Avoid_: archived schedule, orphaned backups
 
 **Restore**:
 Replacing a database's data with one of its backups, from the Backups page or `fastploy backups restore`. Fastploy backs up the data it replaces first, and restoring that backup undoes the Restore. A Restore into a new database replaces nothing: Fastploy adds a database of the backup's engine to an Environment, deploys it and loads the backup into it, from the Backups page, the database's backup schedules or `fastploy backups restore-new`.
@@ -268,14 +264,14 @@ _Avoid_: Docker Compose runtime, Compose container
 
 **Cron job**:
 A command an **App** runs on a five-field UTC cron schedule, in a new container of its current **Deployment** (model `AppCronJob`). Set in the Cron jobs section of the App's Settings, under `cronJobs` in **fastploy.yaml**, or with `fastploy cron`.
-_Avoid_: scheduled job, CronJob (outside Kubernetes adapters)
+_Avoid_: scheduled job, CronJob
 
 **Command**:
 A command someone who can change an **App** runs once, in a new container of its current **Deployment**.
 _Avoid_: exec, one-off dyno, console
 
 **Run**:
-One execution of a **Cron job** or a **Command**, with its status and output, kept by the **Compute** for a limited time.
+One execution of a **Cron job** or a **Command**, with its status and output, kept by the **Control plane** for 7 days.
 _Avoid_: job (for one execution), pod
 
 **Task**:
@@ -380,7 +376,7 @@ _Avoid_: webhook token, webhook password
 - An **App public port** is unique within one **Compute**, not across all Compute resources.
 - A **Stack** belongs to exactly one **Project** and one **Environment**.
 - Every **Compose Service Mapping** belongs to one **Stack** and one **App** in that Stack's Project and Environment.
-- One Compose service maps to one **App** and one Kubernetes Deployment; a Stack never combines Compose services into one Pod.
+- One Compose service maps to one **App**; a Stack never combines Compose services into one App.
 - A **Stack Draft** may be invalid and resumable, but only a valid Stack Draft can become a **Stack Release**.
 - A **Stack Deployment** consumes exactly one immutable **Stack Release**.
 - A GitHub-backed **Compose Source** records its repository, Git Branch, path, commit SHA, and content hash.
@@ -442,9 +438,8 @@ _Avoid_: webhook token, webhook password
 - "deployment trigger endpoint" may refer to a **Deploy hook** or REST deployment endpoints and must be named explicitly.
 - "API key management API" is not part of REST `/api/v1`; API key management is the profile UI over `/api/app`, and the CLI's device login creates keys under `/api/cli/device`.
 - "immutable app projectId on update" means the field must always be provided and must equal the existing **App Project Assignment**; it can never be changed or omitted.
-- "cluster" means **Compute** in the product domain. Kubernetes-specific adapters may use cluster for the underlying runtime.
-- "node" means **Server** in the product domain. Kubernetes-specific adapters may use Node for the underlying Kubernetes object.
-- "pod" means an App **Replica** in product copy. Kubernetes-specific adapters and raw diagnostic logs retain Pod.
+- "cluster" means **Compute**.
+- "node" means **Server**, as in the model `ComputeNode`.
+- "pod" means an App **Replica**.
 - "tenant" means **Organization** and must not appear in product copy.
-- "cron job" means **Cron job**. In Kubernetes adapters, CronJob and Job keep their Kubernetes meaning.
 - "one-off command" and "Run command" mean a **Command**.

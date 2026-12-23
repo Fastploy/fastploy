@@ -107,7 +107,7 @@ platform and BuildKit's attestations, by digest), mounts every config and layer 
 repository (`POST /v2/<app>/blobs/uploads/?mount=<digest>&from=<other app>`, which must answer 201), then
 puts the manifest's bytes unchanged, so the copy has the same digest. The Deployment records the new build
 name, the digest and the fingerprint before the turn ends, and its log says `Reused the image web in Staging built for
-abc1234 12 minutes ago; no build.` If anything fails, the log says so and the commit builds; reuse never
+abc1234 at <time in UTC>; no build.` If anything fails, the log says so and the commit builds; reuse never
 fails a Deployment. The copy is an ordinary tag of the App's repository, so cleanup, rollbacks and
 deleting either App treat each image as their own: the blobs are shared, and garbage collection keeps a
 blob while any tagged manifest references it. A changed build
@@ -131,8 +131,8 @@ A rollback restores the earlier variables and Zeeli Vault version and runs the i
 ran: `reserveRetryInTransaction` copies that Deployment's `buildJobName`, the image's tag in the
 registry, and its `buildDigest`, and `BuildService.buildApp` deploys that digest while the registry has it, however long
 ago its build ended. The open request names the tag, so the registry cleanup below keeps it until the rollback
-ran. A rollback never builds because the Deployment it goes back to was forced to, as every push to a
-branch is. When the image is gone, it builds the commit again, and its log says
+ran. A rollback never builds because the Deployment it goes back to was forced to. When the image is
+gone, it builds the commit again, and its log says
 `The image of build ... is no longer in the registry, so commit ... builds again.` A retry is the same
 request again and builds as it did.
 
@@ -473,8 +473,8 @@ grace period on top, since nothing starts until the old Replica has stopped. The
 download does not count: while a Server reports that a Replica still pulls, the deadline waits, for a day at most, and
 the App then gets the whole of it to start. The Agent itself ends a pull whose registry sends nothing for minutes.
 
-A failure is recorded in the request's `errorMessage`, with its stage in `failedStage` (`IMAGE` or `ROLLOUT`), and in
-the deployment log: `[ERROR] Rollout failed: ...`, then the failed Replica's last output. The request fails in the
+A failure is recorded in the request's `errorMessage`, with its stage in `failedStage` (`prisma/schema.prisma` lists
+them), and in the deployment log: `[ERROR] Rollout failed: ...`, then the failed Replica's last output. The request fails in the
 same pass that ends its rollout, before the entrances are told to stop its Replicas, so no reading finds the rollout
 ended and its request still `DEPLOYING`; the live status stream reads one change at a time, so an earlier read never
 replaces a later one in an open page. The live status

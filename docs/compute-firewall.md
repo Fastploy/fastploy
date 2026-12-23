@@ -1,10 +1,8 @@
 # Compute infrastructure firewall
 
 A Server of Fastploy's own runtime ([ADR 0034](adr/0034-fastploy-runtime.md), "The network") has one nftables table,
-`inet fastploy`, owned by its Agent (`agent/internal/firewall`). It replaces generation 1's two tables, the installer's
-port protection and the lockdown's `inet fastploy_access` ([Server security](server-security.md#firewall)), and keeps
-their hooks and priorities. Generation 1 Servers keep those two tables, rendered by the installer and by
-`agent/internal/hostpolicy`.
+`inet fastploy`, owned by its Agent (`agent/internal/firewall`). It holds the Server's port protection and the
+lockdown's chains ([Server security](server-security.md#firewall)).
 
 ## The table
 
@@ -23,10 +21,10 @@ is written only after the table loaded, and the file only holds what is live.
 - **`protect_ports`**, `prerouting` priority -160, after connection tracking and before the lockdown and destination
   NAT. Past the mesh and the Server's own containers, it accepts every packet in a connection's reply direction, then
   on a fenced Server drops the fenced ports; a connection opened from outside is dropped whatever its state, so fencing
-  cuts the ones already open too. There is no public port range any more (ADR 0034 decision 5): an App public port's
+  cuts the ones already open too. No range of public ports is set aside (ADR 0034 decision 5): an App public port's
   public port is a destination NAT rule of the Agent's `ip fastploy_ports` table ([Agent protocol](agent-protocol.md),
   "TCP and UDP ports"), and the lockdown decides who reaches it, as any other port a rule opens.
-- **`inbound`** and **`blocks`**, the lockdown's chains, exactly as generation 1's `inet fastploy_access` holds them
+- **`inbound`** and **`blocks`**, the lockdown's chains
   ([Server security](server-security.md#firewall)), present only while a lockdown runs. The trusted interfaces are
   `lo`, `wg0` and `tailscale0`, and the Server's containers as below. The control plane opens UDP 51820 for `wg0` as a
   locked rule.

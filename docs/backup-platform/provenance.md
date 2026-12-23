@@ -8,8 +8,8 @@ Databasus project:
 - Upstream copyright: 2025-2026 Rostislav Dugin and contributors
 - Database-tool image, pinned in `backup-runner/Dockerfile`: `databasus/databasus:v3.71.0@sha256:ed28097ee88ce0754516e9115b10f3876b96920bcf39d9f35ee71222bd3a334d`.
   The original audit covered `databasus/databasus@sha256:18fd2e22f6a2ccb04e30ff0dd4805f518b1d1ef2157490c9e3841f083ef67197`.
-  The runner copies its PostgreSQL 17 and 18 clients over the image's from the official
-  `postgres:17.12-trixie` and `postgres:18.7-trixie` images, and installs PostgreSQL 18's libpq. Its Debian trixie
+  The runner takes its PostgreSQL 17, 18 and 19 clients and servers from the official
+  `postgres:17.12-trixie`, `postgres:18.7-trixie` and `postgres:19.0-trixie` images, with PostgreSQL 19's libpq. Its Debian trixie
   base no longer ships ncurses 5, so it copies the image's `libncurses.so.5` and `libtinfo.so.5` for the MySQL 5.7
   client.
 

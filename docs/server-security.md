@@ -184,7 +184,7 @@ removes the firewall table and every block with it.
 
 **The firewall.** The desired state carries a `blocking` part: the blocked addresses, the blocked countries
 with a hash of their ranges, and the addresses that are never blocked. The Agent renders them into
-`inet fastploy_access` as interval sets (`blocked4`, `blocked6`) and interval maps from each country's ranges to
+`inet fastploy` as interval sets (`blocked4`, `blocked6`) and interval maps from each country's ranges to
 its named counter (`countries4`, `countries6`), merging overlapping and adjacent entries first, since nft refuses
 overlapping intervals. The inbound chain jumps to `chain blocks` after ICMP and DHCP replies and before any port
 it opens, so a blocked country cannot reach public database ports or App public ports either. `flush table`
@@ -229,7 +229,7 @@ stop answering, and so do HTTP-01 certificate checks for those domains; the Secu
 confirmation. Public databases and App public ports are not affected.
 
 **Counts.** Each Server's security report reads the firewall's drop counters with
-`nft -j reset counters table inet fastploy_access` (`inet fastploy` on the Agent's Servers), so each report carries the packets dropped since the last
+`nft -j reset counters table inet fastploy`, so each report carries the packets dropped since the last
 one (`firewall.blockedDrops`, by country code, or `addresses`). The control plane adds them to
 `ComputeBlockedTrafficDay` by UTC day and keeps 90 days. The map counts firewall drops only; the requests the
 proxy refuses count in its own metrics, not on the map. A report that cannot be delivered loses its counts.
@@ -252,7 +252,7 @@ network ACL. Fastploy cannot change those, so allow these ports there:
 | Each firewall rule's ports | As in the rule | As in the rule | Your own rules |
 
 Allow everything else the Security tab lists too. When a TCP port Fastploy opens to anyone stays silent from
-outside, the Servers tab shows "Port 443 is blocked before it reaches the Server" and an Alert opens, as
+outside, the Security tab shows "Port 443 is blocked before it reaches the Server" and an Alert opens, as
 [the outside scan](#the-outside-scan) explains. ufw on the Server drops traffic the same way, and the finding
 says so when ufw runs.
 
@@ -277,7 +277,7 @@ at most one run per window, and a Compute runs at most one system update at a ti
 guarded by a Postgres advisory lock. **Update now** starts a run by hand: install security updates,
 install all updates, restart if needed, or restart, on every Server or on one.
 
-A run is a list of steps, one Server at a time, App Servers first and Control Servers last. A step:
+A run is a list of steps, one Server at a time, in order of name. A step:
 
 1. **Waits** until its Server is online and no Server of the Compute is in the middle of its step of a
    [Fastploy OS update](compute-maintenance.md). A restart on a Compute with another Apps Server also waits

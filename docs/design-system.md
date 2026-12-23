@@ -67,7 +67,7 @@ deploy family alone is orange: `bg-deploy text-deploy-ink`, hover `bg-deploy-hov
 `bg-deploy-soft text-deploy`. Do not use orange for generic emphasis, usage bars, the active tab or
 a wizard step. When the Deploy button is the only orange on a screen, it reads as intentional.
 
-The modal backdrop is `SCRIM_CLASS` from `@/components/ui/overlay`. `bg-black/…` fails
+The modal backdrop is `SCRIM_CLASS` from `@/web/components/ui/overlay`. `bg-black/…` fails
 `yarn lint:design`.
 
 Provider logos are their owner's official files in `public/provider-icons`, like App logos in
@@ -75,9 +75,9 @@ Provider logos are their owner's official files in `public/provider-icons`, like
 
 Colour still carries meaning everywhere else — a screen of grey hides what needs attention:
 
-- **Usage** is a traffic light from `usageTone`: green while healthy, amber from 80 %, red from
-  90 %. Bars, meter percentages and the disk chart all follow it, so a filling disk changes
-  colour before it runs out.
+- **Usage** takes its colour from `usageTone` (`usage-tone.utils.ts`): plain ink while healthy, then
+  amber and red from the levels in `USAGE_LEVELS`. Bars, meter percentages and the disk chart all
+  follow it, so a filling disk changes colour before it runs out.
 - **Charts** draw data in a colour (`text-info` for trend lines), never in grey.
 - **Actions** show their consequence: `DropdownMenuItem tone="destructive"` for Stop, Delete and
   Remove, `tone="success"` for Start. Destructive buttons outside menus use `text-danger`.
@@ -188,7 +188,7 @@ widths of the visual tests.
 | `z-toast`   | 70    | Toasts                                                     |
 | `z-tooltip` | 80    | Tooltips, above everything                                 |
 
-**The focus ring** is `focus-visible:focus-ring`: 2px of `--focus` (the brand orange), 2px outside
+**The focus ring** is `focus-visible:focus-ring`: 2px of `--focus` (the blue accent), 2px outside
 the element. A row that fills its container, whose overflow would clip the ring, uses
 `focus-visible:focus-ring-inset`. Hand-written `focus-visible:ring-2` rings fail the lint. Fields
 keep their own one-line outline (see Control heights).
@@ -268,12 +268,12 @@ wrong — use `PublicPage` with a `PublicCard` (`src/web/components/custom/publi
 
 ## Project workspace
 
-`/project/[projectId]` uses a full-height workspace in place of the usual `PageShell`.
-Canvas is the default view; List is the alternative (`?view=list`). The Environment switcher
-sits in the breadcrumb bar. The canvas toolbar holds the changes bar, view toggle, and New menu.
-The graph fills the remaining space, with draggable App nodes and controls for zoom, Fit to
-screen, Tidy up layout, and Lock canvas. Node positions persist in `localStorage` per Project
-and Environment.
+An Environment's page uses a full-height workspace in place of the usual `PageShell`. A desktop
+shows the canvas; a phone lists the Apps and switches between List and Canvas from the bar above
+them. The Environment switcher and the changes bar sit in the top bar, and New in the dock at the
+canvas's foot, beside its shortcuts and the zoom, Fit everything, Tidy layout and Lock layout
+controls. The graph fills the remaining space, with draggable App nodes. Node positions persist in
+`localStorage` per Project and Environment.
 
 The graph draws traffic, as set out under "Canvas" in [DESIGN.md](../DESIGN.md):
 
@@ -298,12 +298,11 @@ Selecting an App opens its service panel on the right. Desktop keeps the canvas 
 beside an inset, rounded panel; mobile gives the panel the full workspace width. Keep App
 identity and status readable, with actions on a separate row on mobile. The header stays
 visible while the body scrolls, and the tab strip scrolls horizontally when needed.
-`AppContent` and `AppTabs` supply the same settings, permissions, forms, and save behavior
-as the standalone App page.
+The panel is the only view of an App (`AppContent` and `AppTabs`).
 
-The URL carries Environment, selected App (`app`), tab (`tabName`), `view`, `logs`, and Compose
-`import` state. App and tab
-navigation preserve browser Back behavior. Close or Escape dismisses the active panel
+The path carries the Project, Environment, selected App and tab
+(`src/shared/utils/dashboard-paths.utils.ts`), and the query an open Deployment's `logs` and the
+Compose `import` state. App and tab navigation preserve browser Back behavior. Close or Escape dismisses the active panel
 without leaving the Project; an open dialog or menu handles Escape before the workspace does.
 
 New is one search. Its first page lists the sources (GitHub Repository, Container Image,
@@ -336,8 +335,8 @@ that scrolls, and a footer pinned to the bottom.
 
 Rules that make this hold:
 
-- **Modal content is opaque from its first frame.** Dialogs and their scrim appear together,
-  without transparency, zoom, or backdrop blur over the live canvas. The workspace has an
+- **Dialogs and their scrim appear together:** the scrim fades in with its blur while the dialog
+  lifts into place (`.scrim` and `.dialog` in `design-components.css`). The workspace has an
   isolated stacking context; modal portals remain outside it. Background updates must not
   remount an open dialog or interrupt keyboard focus.
 - **The content sets no padding.** Each slot owns its own, so full-bleed content — a log
@@ -425,11 +424,11 @@ app-tabs.tsx      Tabs driven by the path tab segment (useTabNavigation), Overvi
 stack-tabs.tsx
 ```
 
-App tabs: **Overview · Deployments · Variables · Networking · Storage · Jobs (Apps) · Connect (databases) ·
-Extensions (PostgreSQL) · Settings**. Stack tabs: **Overview · Plan · Deployments · File · Settings**.
+App tabs: **Overview · Deployments · Logs · Variables · Connect (databases) · Extensions (PostgreSQL) ·
+Settings**. Stack tabs: **Overview · Plan · Deployments · File · Settings**.
 
 `Tabs` switch between panels, and every `TabsTrigger` has its `TabsContent`. A control that only sets a value,
-such as a time zone, a chart range or Fixed and Autoscale, is a `SegmentedControl` (`@/components/ui/segmented-control`):
+such as a time zone, a chart range or Fixed and Autoscale, is a `SegmentedControl` (`@/web/components/ui/segmented-control`):
 a radio group in the segmented look, with arrow keys between its options.
 
 ## Cards
@@ -582,7 +581,7 @@ Empty surfaces use `EmptyState`. Hand-rolling `border-dashed … text-center`
 fails `yarn lint:design` (`hand-rolled-empty-state`).
 
 Loading keeps the layout: `SkeletonRows` (three rows in a bordered list) for a list or table,
-`PageSkeleton` (title, description, rows) for a whole page, which is also `app/loading.tsx`. A
+`PageSkeleton` (title, description, rows) for a whole page (`custom/route-skeleton.tsx`). A
 `Loader` is for a button, a chip, a dialog, or an overlay, not the middle of an empty card.
 
 ## Settings sections
@@ -602,7 +601,7 @@ the Account, General and Notifications settings pages, so no card sits inside th
 
 `src/web/components/ui/` holds shadcn/Radix primitives. `src/web/components/custom/` holds composed
 product components. Reach for an existing composed component before building one:
-`StatusBadge`, `Surface`, `EmptyState`, `Kpi`, `PageShell`, `PageHeader`, `PublicPage`,
+`StatusBadge`, `EmptyState`, `PageShell`, `PageHeader`, `PublicPage`,
 `Table`, `ListRow`, `SubmitButton`, `Loader`. A key to press is a `Kbd` keycap.
 
 The primitives draw the redesign's own component classes. `src/web/design-components.css` is the
@@ -621,7 +620,7 @@ Tailwind's utilities of the same name don't collide: `.list-group` (the mockup's
 `.stat-label`/`.stat-value`/`.stat-ctx`. To change a component's look, change the mockup and port
 it again; never restyle a primitive at its call site.
 
-- **Work in progress** is `Loader`, the design's drawn caret (`@/components/ui/loader`), never a
+- **Work in progress** is `Loader`, the design's drawn caret (`@/web/components/ui/loader`), never a
   spinning icon. A busy chip is warn-tinted with the loader inside it; connecting and setting up
   (enrolling, verifying, connecting) stay accent, since nothing is wrong yet.
 - **Tab sets** are the segmented control: the chosen option sits on a pill that slides to the next
@@ -630,9 +629,6 @@ it again; never restyle a primitive at its call site.
   danger.
 - **Red** is only for a failure or a destructive confirmation. An icon-only trash button stays quiet;
   the confirmation it opens has the red `destructive-solid` button.
-
-`Card` is a section container (`rounded-xl`); `Surface` is a single element inside one
-(`rounded-lg`). Two radii, two scales — not two ways to draw the same box.
 
 Variants belong in `cva`, not in conditional class strings.
 
@@ -655,9 +651,8 @@ hand-rolled card headers and empty states. In the stylesheets it wants each `bac
 right after its `-webkit-backdrop-filter` line: in the other order the build's CSS minifier keeps
 only the prefixed one, which Chrome ignores, and the glass loses its blur.
 
-Exceptions live in the `ALLOWLIST` in that file, each with a reason. There are five: the xterm.js
-theme and Recharts defaults (third-party surfaces that cannot read CSS custom properties), two
-source-wizard placeholders, and `EmptyState` itself. Adding one should require an argument.
+Exceptions live in the `ALLOWLIST` in that file, each with a reason, such as the
+xterm.js theme, which cannot read CSS custom properties. Adding one should require an argument.
 
 ## Consistency contract (2026-10)
 

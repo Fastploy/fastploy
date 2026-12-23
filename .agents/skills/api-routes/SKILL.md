@@ -88,7 +88,7 @@ Add a new contract object to `v1Contracts` in `src/shared/contracts/v1/index.ts`
 - A list that grows without bound pages (Deployments, Builds, backup and restore runs, Security activity, Operations, the operator's Organizations, Users, Computes and audit log, Alerts): `query: pageQuery({ ...filters })` and `response: page(item)` from `src/shared/api/paging.ts`. `pageQuery` adds `cursor` (opaque base64url JSON of the last row's `createdAt` and `id`, plus `kind` for a list that merges kinds; a forged one answers 422) and `limit` (1 to 100, default 50).
 - The handler reads with `pageRead(query.cursor, query.limit)` and answers `takePage(rows, query.limit)` (`src/server/utils/cursor-page.utils.ts`): newest first, ties broken by ID, so no row is skipped or repeated. Operations (`operations-page.utils.ts`) merges five kinds on the same helpers.
 - Filters are typed query parameters: `z.enum` for a status, `z.coerce` for numbers and dates, `q` for search. Nothing is filtered on the client. A list bounded by its parent (an App's ports, variables, domains) returns an array.
-- The dashboard keeps a list's filters in the address with `useListSearch(schema)` (`src/web/lib/api/list-search.ts`).
+- The dashboard keeps a list's filters in the address with `useSearchParams` (`src/web/lib/hooks/use-search-params.ts`).
 
 ## Errors: problem+json
 
