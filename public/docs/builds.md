@@ -51,9 +51,9 @@ The deployment log names what the build reads, never a value: `The build reads 2
 
 ## The registry
 
-Each Compute keeps the images it builds in its own private registry, a 10 GB volume on its Servers. Every hour Fastploy removes what no deployment needs any more: images older than each service's last 5 live deployments, every image of a deleted service, and build caches no build uses. An image something still runs or waits to run, such as a command, stays. The cleanup waits while a build is queued or running, and builds queued meanwhile start once it is done.
+Each Compute has its own private registry for the images it builds. The registry runs on one of its Servers and keeps the images in object storage, so they fill no Server's disk and survive losing a Server: in Fastploy's storage, or in a bucket of yours. Every hour Fastploy removes what no deployment needs any more: images older than each service's last 5 live deployments, every image of a deleted service, and build caches no build uses. An image something still runs or waits to run, such as a command, stays. The cleanup waits while a build is queued or running, and builds queued meanwhile start once it is done.
 
-When the registry is full anyway, a build fails with "The Compute's image registry is full", and Fastploy removes old images right away: deploy again a few minutes later. To lift the limit, keep the registry in an S3 bucket, such as Cloudflare R2: in the Compute's Settings, choose a Storage Connection under Image storage. Each Compute keeps its images in its own directory of the bucket (`fastploy-registry/COMPUTE_ID`), so one bucket can serve several Computes and your backups.
+To keep the images in your own S3 bucket, such as Cloudflare R2, choose a Storage Connection in the Compute's Settings, under Image storage, **Keep images in**. Each Compute keeps its images in its own directory of the bucket (`organizations/ORGANIZATION_ID/computes/COMPUTE_ID/registry/`), so one bucket can serve several Computes and your backups.
 
 Switching storage starts the registry empty: images built before stay where they were. Deploy every service built from source once afterwards. Until then, rolling back builds again, and a Replica that moves to another Server cannot download its image.
 
@@ -88,7 +88,7 @@ Every image a Build Server builds travels over the Compute's private network to 
 The Compute's **Build capacity** settings apply to all of its builds:
 
 - **Resources.** Each build may use up to 4 CPUs and 6 GB of memory, and reserves 1 CPU and 1 GB, unless you set other values. Enter memory in MB or GB and CPU in cores. A build on a Build Server may use that whole Server instead, since it runs one build at a time and nothing else; the reservation still applies.
-- **Build Server.** **Auto** builds on the Build Servers, or else on the Server with the most free memory. **Automatic scheduling** lets the cluster choose any Server with room. A Server's name builds every build there, one at a time.
+- **Run builds on.** **Automatic** builds on the Build Servers, or else on the Server with the most free memory. A Server's name runs every build there, one at a time.
 
 ## Build in CI instead
 
