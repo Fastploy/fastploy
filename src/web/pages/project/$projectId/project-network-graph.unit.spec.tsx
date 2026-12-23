@@ -36,6 +36,7 @@ beforeEach(() => {
 });
 afterEach(() => {
     cleanup();
+    vi.useRealTimers();
     window.localStorage.clear();
 });
 
@@ -60,6 +61,7 @@ function renderGraph(selectedAppId?: string, stacks: Parameters<typeof ProjectNe
 }
 
 const onSelectApp = vi.fn();
+const onAimAtApp = vi.fn();
 const onOpenDeployment = vi.fn();
 
 function graph(selectedAppId?: string, stacks: Parameters<typeof ProjectNetworkGraph>[0]["stacks"] = []) {
@@ -74,6 +76,7 @@ function graph(selectedAppId?: string, stacks: Parameters<typeof ProjectNetworkG
             selectedAppId={selectedAppId}
             rightInset={0}
             onSelectApp={onSelectApp}
+            onAimAtApp={onAimAtApp}
             onOpenDeployment={onOpenDeployment}
         />
     );
@@ -135,6 +138,7 @@ it("folds the Internet card's domains past six rows into one link to the Domains
             environmentId="production"
             rightInset={0}
             onSelectApp={vi.fn()}
+            onAimAtApp={vi.fn()}
             onOpenDeployment={vi.fn()}
         />,
     );
@@ -159,6 +163,7 @@ it("draws no Internet card when nothing is public", () => {
             environmentId="production"
             rightInset={0}
             onSelectApp={vi.fn()}
+            onAimAtApp={vi.fn()}
             onOpenDeployment={vi.fn()}
         />,
     );
@@ -183,6 +188,7 @@ it("lists a public database's address and port on the Internet card, and counts 
             environmentId="production"
             rightInset={0}
             onSelectApp={vi.fn()}
+            onAimAtApp={vi.fn()}
             onOpenDeployment={vi.fn()}
         />,
     );
@@ -206,6 +212,7 @@ it("grows a Stack's frame around the Volume rows its database hangs under its ca
                 environmentId="production"
                 rightInset={0}
                 onSelectApp={vi.fn()}
+                onAimAtApp={vi.fn()}
                 onOpenDeployment={vi.fn()}
             />,
         );
@@ -237,4 +244,23 @@ it("opens a focused App with Enter, one tab stop per card, and leaves Enter on t
     fireEvent.keyDown(name, { key: "Enter" });
     fireEvent.keyDown(web, { key: "a" });
     expect(onSelectApp).not.toHaveBeenCalled();
+});
+
+it("tells which App someone aims at: the card the pointer rests on or the keyboard reaches, never one it crosses", () => {
+    vi.useFakeTimers();
+    onAimAtApp.mockClear();
+    const { container } = renderGraph();
+    fireEvent.mouseEnter(node(container, "web"));
+    fireEvent.mouseLeave(node(container, "web"));
+    fireEvent.mouseEnter(node(container, "INTERNET"));
+    vi.advanceTimersByTime(50);
+    expect(onAimAtApp).not.toHaveBeenCalled();
+    fireEvent.mouseEnter(node(container, "api"));
+    vi.advanceTimersByTime(50);
+    expect(onAimAtApp.mock.calls).toEqual([["api"]]);
+    fireEvent.focus(node(container, "worker"));
+    expect(onAimAtApp).toHaveBeenLastCalledWith("worker");
+    // A control inside a card is not the card.
+    fireEvent.focus(node(container, "db").querySelector("button") as HTMLElement);
+    expect(onAimAtApp).toHaveBeenCalledTimes(2);
 });

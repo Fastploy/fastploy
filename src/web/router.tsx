@@ -192,6 +192,11 @@ const environmentRoute = createRoute({
     ...notFoundHere,
 });
 const environment = () => environmentRoute;
+/** An App's panel on the canvas; its code comes with the canvas's. */
+const appReads: PageReads<{ appId: string }> = ({ params: { appId } }) => [
+    read(api.getApp, { params: { appId } }),
+    read(api.getAppSettings, { params: { appId } }),
+];
 const stackPage = () => import("./pages/project/stack/$stackId/page");
 
 const routeTree = rootRoute.addChildren([
@@ -416,8 +421,8 @@ const routeTree = rootRoute.addChildren([
         ...notFoundHere,
     }),
     environmentRoute.addChildren([
-        createRoute({ getParentRoute: environment, path: "$appId" }),
-        createRoute({ getParentRoute: environment, path: "$appId/$tab" }),
+        createRoute({ getParentRoute: environment, path: "$appId", ...loads(appReads) }),
+        createRoute({ getParentRoute: environment, path: "$appId/$tab", ...loads(appReads) }),
     ]),
     pageRoute(root, "$projectId/$environmentId/stacks/$stackId", stackPage),
     pageRoute(root, "$projectId/$environmentId/stacks/$stackId/$tab", stackPage),

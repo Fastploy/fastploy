@@ -21,6 +21,7 @@ import {
 } from "@xyflow/react";
 import {
     memo,
+    type FocusEvent as ReactFocusEvent,
     type KeyboardEvent as ReactKeyboardEvent,
     type MouseEvent as ReactMouseEvent,
     type ReactNode,
@@ -86,6 +87,8 @@ interface ProjectNetworkGraphProps {
     /** Screen pixels the App panel covers on the right, so focus and fit keep Apps visible beside it. */
     rightInset: number;
     onSelectApp: (appId?: string) => void;
+    /** Someone aims at an App, with the pointer or the keyboard, and may open it next. */
+    onAimAtApp: (appId: string) => void;
     /** Right-click on an App card, at the pointer's screen position. */
     onAppContextMenu?: (appId: string, position: { x: number; y: number }) => void;
     /** Opens the App panel on its Deployments, at one deploy when given. */
@@ -299,12 +302,14 @@ export default function ProjectNetworkGraph({
     selectedAppId,
     rightInset,
     onSelectApp,
+    onAimAtApp,
     onAppContextMenu,
     onOpenDeployment,
     dock,
     children,
 }: ProjectNetworkGraphProps) {
     const { flowRef, handlers, openOnEnter } = useCanvasHandlers(onSelectApp, onAppContextMenu);
+    const aim = useAim(onAimAtApp);
     const minimapNodeClass = useMinimapNodeClass();
     const { frameRef, fitted, markFitted, autoFit, fit, fitAll } = useCanvasFit(flowRef, rightInset);
     const { canvasNodes, edges, onNodesChange, persistLayout, tidyLayout } = useCanvasGraph(
@@ -313,7 +318,12 @@ export default function ProjectNetworkGraph({
     );
 
     return (
-        <div ref={frameRef} className="relative size-full min-h-0 overflow-hidden" onKeyDownCapture={openOnEnter}>
+        <div
+            ref={frameRef}
+            className="relative size-full min-h-0 overflow-hidden"
+            onKeyDownCapture={openOnEnter}
+            onFocusCapture={aim.onFocus}
+        >
             <TooltipProvider delayDuration={300}>
                 <ReactFlow<Node, Edge>
                     nodes={canvasNodes}
@@ -340,6 +350,8 @@ export default function ProjectNetworkGraph({
                     onNodeDragStop={persistLayout}
                     onMoveStart={autoFit.onMoveStart}
                     {...handlers}
+                    onNodeMouseEnter={aim.onNodeMouseEnter}
+                    onNodeMouseLeave={aim.onNodeMouseLeave}
                     deleteKeyCode={null}
                 >
                     <CanvasFocus appId={selectedAppId} rightInset={rightInset} shown={fitted} />
@@ -436,6 +448,37 @@ function useCanvasGraph(
     return { ...view, onNodesChange, persistLayout, tidyLayout };
 }
 
+/** The App whose card holds the focus itself, not a control inside it. */
+function focusedAppId(target: EventTarget) {
+    const card = target instanceof HTMLElement && target.classList.contains("react-flow__node-appNode");
+    return card ? target.dataset.id : undefined;
+}
+
+/** How long the pointer rests on a card before it counts as aimed at, so crossing the canvas starts nothing. */
+const AIM_MS = 50;
+
+/** Tells which App someone is about to open: the card the pointer rests on, or the one the keyboard is on. */
+function useAim(onAimAtApp: ProjectNetworkGraphProps["onAimAtApp"]) {
+    const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+    const onNodeMouseLeave = useCallback(() => clearTimeout(timer.current), []);
+    useEffect(() => onNodeMouseLeave, [onNodeMouseLeave]);
+    const onNodeMouseEnter = useCallback(
+        (_event: ReactMouseEvent, node: Node) => {
+            clearTimeout(timer.current);
+            if (node.type === "appNode") timer.current = setTimeout(() => onAimAtApp(node.id), AIM_MS);
+        },
+        [onAimAtApp],
+    );
+    const onFocus = useCallback(
+        (event: ReactFocusEvent) => {
+            const appId = focusedAppId(event.target);
+            if (appId) onAimAtApp(appId);
+        },
+        [onAimAtApp],
+    );
+    return { onNodeMouseEnter, onNodeMouseLeave, onFocus };
+}
+
 /** React Flow's instance and event handlers, kept stable so a render of the canvas hands it nothing new. */
 function useCanvasHandlers(
     onSelectApp: ProjectNetworkGraphProps["onSelectApp"],
@@ -463,9 +506,7 @@ function useCanvasHandlers(
     // React Flow's Enter only selects a focused node; here it opens the App, as a click does. Arrows still move it.
     const openOnEnter = useCallback(
         (event: ReactKeyboardEvent) => {
-            const target = event.target as HTMLElement;
-            if (event.key !== "Enter" || !target.classList.contains("react-flow__node-appNode")) return;
-            const appId = target.dataset.id;
+            const appId = event.key === "Enter" ? focusedAppId(event.target) : undefined;
             if (!appId) return;
             event.preventDefault();
             onSelectApp(appId);

@@ -52,6 +52,19 @@ describe("the dashboard's routes", () => {
         expect(router.routesById["/$projectId/$environmentId"].options.loader).toBeTypeOf("function");
     });
 
+    it("reads an App with its route, as a hover on its card or a link to it does", async () => {
+        const queryClient = createQueryClient({ onProblem: () => undefined });
+        const call = vi.fn(async (contract: { path: string }) => contract.path);
+        const clients = { queryClient, client: { call } as unknown as ApiClient };
+        const context = { context: { clients }, params: { appId: "a-1", tab: "settings" }, deps: { search: {} } };
+        for (const id of ["/$projectId/$environmentId/$appId", "/$projectId/$environmentId/$appId/$tab"] as const) {
+            const loader = router.routesById[id].options.loader as unknown as (context: unknown) => Promise<void>;
+            await loader({ ...context, cause: "preload", location: { pathname: "/p-1/e-1/a-1" } });
+        }
+        // Both routes read the same App, so the second finds the first one's answers.
+        expect(call.mock.calls.map(([contract]) => contract.path)).toEqual(["/apps/:appId", "/apps/:appId/settings"]);
+    });
+
     it("keeps the frame while a page loads or fails: only the page area shows it", () => {
         expect(router.options.defaultPreload).toBe("intent");
         // TanStack Query decides what is fresh, so every hover or navigation asks the loader.

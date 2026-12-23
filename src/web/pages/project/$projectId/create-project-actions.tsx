@@ -37,6 +37,7 @@ import {
 } from "@/web/components/ui/command";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/web/components/ui/dialog";
 import { Loader } from "@/web/components/ui/loader";
+import { Skeleton } from "@/web/components/ui/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/web/components/ui/tooltip";
 import { useApiContext } from "@/web/lib/api/api-provider";
 import { presentFailure } from "@/web/lib/api/problem-ui";
@@ -1003,8 +1004,8 @@ function LoadingRows() {
         <div className="space-y-1 p-1" role="status" aria-label="Loading repositories">
             {["one", "two", "three", "four"].map((row) => (
                 <div key={row} className="flex h-11 items-center gap-3 px-2">
-                    <span className="size-4 animate-pulse rounded bg-surface-active" />
-                    <span className="h-3.5 w-48 animate-pulse rounded bg-surface-active" />
+                    <Skeleton className="size-4" />
+                    <Skeleton className="h-3.5 w-48" />
                 </div>
             ))}
         </div>
