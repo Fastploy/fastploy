@@ -1,6 +1,5 @@
 import { createHash, createHmac, generateKeyPairSync, randomBytes, sign } from "node:crypto";
 import { protocolV1Fixture } from "@/__tests__/agent-protocol.utils";
-import { createTestOrganizationAndCompute } from "@/__tests__/prisma-test.utils";
 import dataAccess from "@/server/adapters/db.client";
 import { AgeRecipientUtils } from "@/server/compute/age-recipient.utils";
 import { AgentIdentityUtils } from "@/server/compute/agent-identity.utils";
