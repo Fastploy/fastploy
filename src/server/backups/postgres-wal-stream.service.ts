@@ -233,23 +233,33 @@ class PostgresWalStreamService {
 
     /** Until one completes, the generation has nothing to restore from. */
     private async startGenerationBases(policyIds: string[], now: Date) {
-        const ready = await dataAccess.client.replica.findMany({
+        const streaming = await dataAccess.client.replica.findMany({
             where: { backupPolicyId: { in: policyIds }, ...BACKUP, desiredState: "RUN", ready: true },
             select: { backupPolicy: { select: { id: true, organizationId: true, walGeneration: true } } },
         });
-        for (const { backupPolicy: policy } of ready) {
-            if (!policy) continue;
-            const based = await dataAccess.client.backupArtifact.count({
-                where: {
-                    walGeneration: policy.walGeneration,
-                    run: { policyId: policy.id },
-                    OR: [
-                        { completedAt: { not: null }, deletedAt: null },
-                        { createdAt: { gt: new Date(now.getTime() - GENERATION_BASE_RETRY_MS) } },
-                    ],
-                },
-            });
-            if (based > 0) continue;
+        const ready = streaming.flatMap(({ backupPolicy }) => (backupPolicy ? [backupPolicy] : []));
+        if (ready.length === 0) return;
+        const based = await dataAccess.client.backupPolicy.findMany({
+            where: {
+                OR: ready.map(({ id, walGeneration }) => ({
+                    id,
+                    runs: {
+                        some: {
+                            artifact: {
+                                walGeneration,
+                                OR: [
+                                    { completedAt: { not: null }, deletedAt: null },
+                                    { createdAt: { gt: new Date(now.getTime() - GENERATION_BASE_RETRY_MS) } },
+                                ],
+                            },
+                        },
+                    },
+                })),
+            },
+            select: { id: true },
+        });
+        const basedIds = new Set(based.map(({ id }) => id));
+        for (const policy of ready.filter(({ id }) => !basedIds.has(id))) {
             await backupExecutionService.startGenerationBase(policy.organizationId, policy.id).catch((error: unknown) =>
                 console.error("[WalStream] The first Backup of a WAL generation did not start.", {
                     policyId: policy.id,
@@ -427,7 +437,8 @@ class PostgresWalStreamService {
     }
 
     private async publish(serverIds: string[], environmentId: string) {
-        if (serverIds.length > 0) await workloadDesiredService.publish([...new Set(serverIds)]);
+        if (serverIds.length === 0) return;
+        await workloadDesiredService.publish([...new Set(serverIds)]);
         await netConfigService.publishForEnvironment(environmentId);
     }
 }

@@ -9,7 +9,6 @@ const mocks = vi.hoisted(() => ({
     replicaCreate: vi.fn(),
     replicaDeleteMany: vi.fn(),
     replicaUpdateMany: vi.fn(),
-    artifactCount: vi.fn(),
     getApp: vi.fn(),
     exec: vi.fn(),
     keepSpec: vi.fn(),
@@ -36,7 +35,6 @@ vi.mock("../adapters/db.client", () => {
             deleteMany: mocks.replicaDeleteMany,
             updateMany: mocks.replicaUpdateMany,
         },
-        backupArtifact: { count: mocks.artifactCount },
         $transaction: (task: (tx: unknown) => Promise<unknown>) => task(client),
     };
     return { default: { client } };
@@ -145,6 +143,7 @@ describe("PostgresWalStreamService", () => {
 
         expect(mocks.replicaCreate).not.toHaveBeenCalled();
         expect(mocks.publish).not.toHaveBeenCalled();
+        expect(mocks.publishNet).not.toHaveBeenCalled();
         expect(mocks.deliverCredentials).not.toHaveBeenCalled();
     });
 
@@ -287,20 +286,23 @@ describe("PostgresWalStreamService", () => {
 
     it("starts the first Backup of a ready stream's generation, unless it has one or one started within the hour", async () => {
         const now = new Date("2026-12-08T12:00:00Z");
-        mocks.policyFindMany.mockResolvedValue([{ id: policy.id }]);
-        const ready = [{ backupPolicy: { id: policy.id, organizationId: "organization-1", walGeneration: 2 } }];
+        const based = { ...policy, id: "policy-based", walGeneration: 1 };
+        mocks.policyFindMany.mockImplementation(async ({ where }) =>
+            where.OR ? [{ id: based.id }] : [{ id: policy.id }, { id: based.id }],
+        );
+        const ready = [{ backupPolicy: { ...policy, walGeneration: 2 } }, { backupPolicy: based }];
         mocks.replicaFindMany.mockImplementation(async ({ where }) => (where.ready ? ready : []));
 
-        mocks.artifactCount.mockResolvedValueOnce(0);
         await postgresWalStreamService.tidy(now);
-        expect(mocks.startGenerationBase).toHaveBeenCalledWith("organization-1", policy.id);
-        expect(mocks.artifactCount).toHaveBeenCalledWith({
-            where: expect.objectContaining({ walGeneration: 2, run: { policyId: policy.id } }),
-        });
 
-        mocks.startGenerationBase.mockClear();
-        mocks.artifactCount.mockResolvedValueOnce(1);
-        await postgresWalStreamService.tidy(now);
-        expect(mocks.startGenerationBase).not.toHaveBeenCalled();
+        expect(mocks.startGenerationBase).toHaveBeenCalledExactlyOnceWith("organization-1", policy.id);
+        // One read for every schedule, each asked about the generation it streams.
+        const asked = mocks.policyFindMany.mock.calls.flatMap(([{ where }]) => (where.OR ? [where.OR] : []));
+        expect(asked).toEqual([
+            [
+                { id: policy.id, runs: { some: { artifact: expect.objectContaining({ walGeneration: 2 }) } } },
+                { id: based.id, runs: { some: { artifact: expect.objectContaining({ walGeneration: 1 }) } } },
+            ],
+        ]);
     });
 });

@@ -611,6 +611,9 @@ describe("Continuous PostgreSQL Backups on the runtime", () => {
             include: { artifact: true },
         });
         expect(fullRun).toMatchObject({ status: "COMPLETED", artifact: { walGeneration: 1 } });
+        // The next pass finds it, and starts no second one.
+        await postgresWalStreamService.tidy();
+        expect(await db().backupRun.count({ where: { policyId: policy.id } })).toBe(1);
         await waitFor("The stream's first confirmation", async () => !!(await confirmation(walPrefix)), 120);
         return { stream, spec, firstKey, walPrefix, fullRun };
     }
