@@ -33,6 +33,14 @@ test("production runs one image as a one-shot migrate step, then the API and the
     assert.match(read("deploy/deploy.sh"), /up --detach --wait .*--remove-orphans/);
 });
 
+test("an upgrade takes a changed auth-secret once, with the marker its runbook makes", () => {
+    const deploy = read("deploy/deploy.sh");
+    assert.match(deploy, /cmp -s "\$current\/auth-secret" .* \|\| \[ -e "\$rotate_auth_secret" \] \|\|\n\s+fail /);
+    // Removed only once the new secret is installed, so a deployment refused before that can run again.
+    assert.ok(deploy.indexOf('rm -f "$rotate_auth_secret"') > deploy.indexOf('"$incoming"/secrets/* "$root/secrets/"'));
+    assert.match(read("docs/security-incident-response.md"), /touch \/opt\/fastploy\/rotate-auth-secret/);
+});
+
 test("the worker reaches Compute through the API's Agent gateway, and never starts one of its own", () => {
     const api = services.fastploy;
     const worker = services["fastploy-worker"];

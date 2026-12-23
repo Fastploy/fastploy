@@ -14,6 +14,7 @@ root=/opt/fastploy
 incoming="$root/incoming"
 # A move to a newer PostgreSQL major works here; its target file marks one in progress (postgres_major).
 upgrade_work="$root/postgres-upgrade"
+rotate_auth_secret="$root/rotate-auth-secret"
 mode="${1:-upgrade}"
 fail() {
   echo "$1" >&2
@@ -51,10 +52,14 @@ if [ "$mode" = upgrade ]; then
     --filter label=com.docker.compose.service=fastploy | head -n 1)"
   [ -n "$container" ] || fail 'The fastploy container is missing, so its secrets cannot be compared.'
   current="$(docker inspect --format '{{range .Mounts}}{{if eq .Destination "/run/secrets"}}{{.Source}}{{end}}{{end}}' "$container")"
-  for name in postgres-password auth-secret agent-gateway-key; do
+  for name in postgres-password agent-gateway-key; do
     cmp -s "$current/$name" "$incoming/secrets/$name" ||
       fail "The vault's $name differs from the one production runs with. Stable secrets need a planned rotation."
   done
+  # A new one signs everyone out and breaks every two-factor enrollment, so only the marker its runbook makes on this
+  # host lets it through, once (docs/security-incident-response.md).
+  cmp -s "$current/auth-secret" "$incoming/secrets/auth-secret" || [ -e "$rotate_auth_secret" ] ||
+    fail "The vault's auth-secret differs from the one production runs with. To rotate a leaked one, follow docs/security-incident-response.md."
   # The encryption key rotates: a new key needs the running one as the previous key,
   # and a running key leaves only once no stored value needs it.
   kept() {
@@ -88,6 +93,7 @@ for file in "$root"/secrets/*; do
   [ -e "$incoming/secrets/$(basename "$file")" ] || rm -f "$file"
 done
 install -m 0600 "$incoming"/secrets/* "$root/secrets/"
+rm -f "$rotate_auth_secret"
 # The application runs as UID 1001. uutils install, Ubuntu 26.04's, takes no numeric owner, so chown sets it.
 chown -R 1001:1001 "$root/secrets"
 install -m 0644 "$incoming/fastploy-backup.service" "$incoming/fastploy-backup.timer" /etc/systemd/system/

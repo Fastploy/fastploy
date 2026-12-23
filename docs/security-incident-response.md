@@ -42,11 +42,12 @@ With the secret, someone can forge team-login cookies for protected Apps and dow
 - every team-login cookie of a protected App: visitors sign in again;
 - every two-factor enrollment, whose secret and backup codes Better Auth encrypts with it. Nobody with two-factor authentication can sign in, operators included, until it is reset.
 
-Better Auth 1.7.7 can keep an old secret for decryption only (`BETTER_AUTH_SECRETS=2:new,1:old`), but Fastploy's own keyed hashes read only `BETTER_AUTH_SECRET` and the deployment carries one value, so Fastploy does not use it. A leaked secret should not stay in use anyway. Instead:
+Better Auth can keep an old secret for decryption only (`BETTER_AUTH_SECRETS=2:new,1:old`), but Fastploy's own keyed hashes read only `BETTER_AUTH_SECRET` and the deployment carries one value, so Fastploy does not use it. A leaked secret should not stay in use anyway. Instead:
 
 1. `zeeli-vault set production BETTER_AUTH_SECRET --stdin` with a new value from `openssl rand -hex 32`.
-2. Deploy it. `deploy/deploy.sh` refuses a changed `auth-secret` like any stable secret; follow the planned rotation in [encryption key rotation](encryption-key-rotation.md) to get a changed stable secret past that check.
-3. Once the new release runs, reset two-factor authentication for everyone and revoke again:
+2. On the control-plane host, `touch /opt/fastploy/rotate-auth-secret`. `deploy/deploy.sh` refuses a changed `auth-secret` without this file, and removes the file at the next deployment.
+3. Deploy it: `gh workflow run build-release.yml --ref main`.
+4. Once it runs, reset two-factor authentication for everyone and revoke again:
 
    ```sh
    compose exec fastploy node dist/revoke-credentials.js --yes-revoke-every-credential --reset-two-factor
