@@ -436,7 +436,9 @@
     color: var(--ink-3);
 }
 
-/* Edges: private traffic grey and dashed, public traffic in accent with pulses running toward the callee */
+/* Edges: private traffic grey and dashed, public traffic in accent. A line moves toward the callee, the public one with
+   pulses, only while an App at its end is open, aimed at or deploying (traffic-edge.tsx): motion on every line at once
+   would point at nothing. */
 .fastploy-canvas .react-flow__edge {
     pointer-events: none;
     transition: opacity var(--normal) var(--ease);
@@ -446,6 +448,8 @@
     stroke: var(--edge);
     stroke-width: 1.5;
     stroke-dasharray: 5 5;
+}
+.fastploy-canvas .fastploy-traffic-moving .fastploy-traffic-line {
     animation: edge-march 1.2s linear infinite;
 }
 .fastploy-canvas .fastploy-edge-public .fastploy-traffic-line {
@@ -456,7 +460,7 @@
 .fastploy-canvas .fastploy-traffic-pulse {
     display: none;
 }
-.fastploy-canvas .fastploy-edge-public .fastploy-traffic-pulse {
+.fastploy-canvas .fastploy-edge-public .fastploy-traffic-moving .fastploy-traffic-pulse {
     display: inline;
     fill: none;
     stroke: var(--accent);
@@ -500,12 +504,8 @@
         stroke-dashoffset: -24;
     }
 }
-/* The panel over the canvas pauses what it covers; the open App's own traffic keeps moving until it spans the canvas */
-.canvas:has(.side-panel.full) .fastploy-canvas :is(.fastploy-traffic-line, .fastploy-traffic-pulse),
-.canvas:has(.side-panel)
-    .fastploy-canvas
-    .react-flow__edge:not(.fastploy-edge-focused)
-    :is(.fastploy-traffic-line, .fastploy-traffic-pulse) {
+/* A panel that spans the canvas covers every line */
+.canvas:has(.side-panel.full) .fastploy-canvas :is(.fastploy-traffic-line, .fastploy-traffic-pulse) {
     animation-play-state: paused;
 }
 
@@ -1111,10 +1111,10 @@
     }
 }
 @media (prefers-reduced-motion: reduce) {
-    .fastploy-canvas .fastploy-edge-public .fastploy-traffic-pulse {
+    .fastploy-canvas .fastploy-edge-public .fastploy-traffic-moving .fastploy-traffic-pulse {
         display: none;
     }
-    .fastploy-canvas .fastploy-traffic-line {
+    .fastploy-canvas .fastploy-traffic-moving .fastploy-traffic-line {
         animation: none;
     }
     .node.deploying .node-card::before {
