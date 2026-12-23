@@ -114,39 +114,36 @@ has none.
 
 **Work.** Every item is `{id, kind, revision, payload, deadline}` with a UUID, safe to deliver twice. A desired-state
 document (`bundle.apply`, `mesh.config`, `security.desired`) carries the revision it describes; an operation carries
-`revision: null`. Kinds and their payloads (`agent/internal/proto/v1/work.go`):
+`revision: null`. `kinds` in [kinds.go](../agent/internal/proto/v1/kinds.go) lists every kind, with whether it is a
+document, whether it is still provisional, the capability an Agent must name to be sent it, its payload and its result;
+the structs beside it say what each field means, most of them in [work.go](../agent/internal/proto/v1/work.go).
+`src/shared/agent-protocol/v1/index.ts` holds the same kinds, and `kinds.json` holds both to one list. The sections
+below say what the Agent does with them:
 
-| Kind | Payload | Sent only to an Agent with | Frozen |
-| --- | --- | --- | --- |
-| `bundle.apply` | the bundle version and the signed release that pins it | `bundle` | frozen |
-| `cleanup` | `mode` (`UNINSTALL`, `FINALIZE`), `eraseData` | `cleanup` | frozen |
-| `mesh.config` | the mesh document ("The mesh"): this Server's `wg0` (address, port, container subnet, and on a hub the `{from, to}` networks it forwards) and each peer's path, endpoint, `allowedIps`, `keepalive`, `via` for a hub, `probe` for a move off the hub being probed, and `revertAfter` (seconds) with `previousEndpoint` for an endpoint swap or with `via` for a move off the hub; answered with the trials the Agent reverted | `mesh` | provisional |
-| `mesh.probe` | the outside probe's nonces (1 to 8), announced before they are sent; answered at once | `mesh.probe` | provisional |
-| `proxy.upgrade` | the Server bundle's version, whose `fastploy-proxy` takes over every listener ("The proxy") | `proxy.upgrade` | provisional |
-| `reboot` | the kernel to boot and the one to fall back to, or `null` | `reboot` | provisional |
-| `runtime.check` | nothing: check that containerd answers and a container drops to an unprivileged user ("The runtime check") | `runtime.check` | provisional |
-| `security.desired` | the lockdown, trusted interfaces, firewall rules, automatic updates and blocking (ADR 0013) | none; `security.blocking` while it blocks, `security.countryRanges` while it blocks countries | frozen |
-| `security.keyRemoval` | the account and the key's fingerprint | `security.keyRemoval` | frozen |
-| `security.operation` | `UPDATE_SECURITY`, `UPDATE_ALL`, or `SET_BOOT_KERNEL` with its kernel | none; `kernel.choice` for `SET_BOOT_KERNEL` | frozen |
-| `security.report` | nothing: send a fresh security report | `security.report` | frozen |
-| `storage.credentials` | the storage credentials document ("Storage credentials"): each credential's id, consumer (`REGISTRY` or `WAL`), subject, bucket, endpoint, region, addressing, prefix, expiry or `null`, and its key sealed to the Server | `storage.credentials` | provisional |
-| `update` | the release manifest in base64, its signature, the version, SHA-256 and size (ADR 0025) | `update` | frozen |
-| `volume.create` | the volume (its image's name), its size, the owner of its root or `null`, its extent size hint or `null`; answered with the size made | `volume.images` | provisional |
-| `volume.delete` | the volume | `volume.images` | provisional |
-| `volume.quarantine` | the volume, an image the control plane does not know | `volume.images` | provisional |
-| `volume.resize` | the volume and its new size; answered with the size made | `volume.images` | provisional |
-| `volumes.copy` | the volume, `send` or `receive`, the peer Server's name, its `wg0` address and the copy port, a one-time token sealed to the Server, and the volume's size | `volumes` | provisional |
-| `volumes.grow` | the loop file's new size, or `null` to grow to a named device's size | `volumes` | provisional |
-| `workloads.desired` | the workloads document ("The runtime"): every Replica the Server holds, with its priority, desired state and runtime spec | `workloads` | provisional |
+| Kinds | Section |
+| --- | --- |
+| `build.*` | [Builds](#builds) |
+| `bundle.apply`, `reboot`, `runtime.check`, `update` | [Updates and the Server bundle](#updates-and-the-server-bundle) |
+| `cleanup` | [Install, repair and uninstall](#install-repair-and-uninstall) |
+| `mesh.*` | [The mesh](#the-mesh) |
+| `net.config` | [The container network](#the-container-network) |
+| `proxy.*` | [The proxy](#the-proxy) |
+| `registry.gc` | [The registry](#the-registry) |
+| `security.*` | [Server security](server-security.md) |
+| `storage.credentials` | [Storage credentials](#storage-credentials) |
+| `task.*` | [Tasks](#tasks) |
+| `volume.*`, `volumes.copy` | [Volumes](#volumes) |
+| `volumes.grow` | [The volume filesystem](#the-volume-filesystem) |
+| `workloads.desired` | [The runtime](#the-runtime) |
 
-Each kind's capability is in `kinds.json`. `cleanup`, `proxy.upgrade` and `runtime.check` were added after the
-hello was frozen; adding one is not a version bump ("What is frozen"). A capability may gate an optional field
-rather than a kind: `proxy.stopped` gates a route's `stopped` in `proxy.config`, sent only to an Agent that names it.
+A capability may gate an optional field rather than a kind (`requiredCapabilities` in
+`src/shared/agent-protocol/v1/index.ts`): `security.desired` needs `security.blocking` while it blocks and
+`security.countryRanges` while it blocks countries, and `proxy.stopped` gates a route's `stopped` in `proxy.config`.
 
 **Results** are `{workId, attempt, state, output, error, data}`; `state` is `RUNNING`, `SUCCEEDED`, `FAILED`,
-`RESTARTING` (before a reboot) or `ROLLED_BACK` (an update that never confirmed). `data` is `{sshPasswordKept}` for
-`security.desired`, `{removed}` for `security.keyRemoval`, `{reverted}` for `mesh.config`, `{kernel}` for `reboot`
-(the kernel the Server booted, sent by the Agent after the boot), and `null` for every other kind.
+`RESTARTING` (before a reboot) or `ROLLED_BACK` (an update that never confirmed). `data` is
+what the kind answers with, such as the kernel the Server booted for `reboot`, sent by the Agent after the boot:
+`result` in [kinds.go](../agent/internal/proto/v1/kinds.go) names its struct, and it is `null` for a kind without one.
 
 **Progress** names a step of `fastploy-agent install` (`preflight`, `enroll`, `packages`, `session`, `firewall`,
 `volumes`, `mesh`, `runtime`, `network`, `proxy`, `checks`, `installed`) and its state (`RUNNING`, `SUCCEEDED`,
@@ -173,9 +170,9 @@ and the installer under `/api/agent/install.sh` (listed in the same route table)
 
 | Endpoint | Auth | Answers |
 | --- | --- | --- |
-| `POST /v1/enroll` | the setup code in the body | `200` the enrollment answer; `400 {"error"}` for a body the schema refuses; `403 {"error"}` for a proof that does not verify, a sealing key that is not an age recipient, a setup code that is unknown, expired, used or not a generation 2 Server's, a Compute being removed, a suspended Organization, a taken name or identity, or a hostname that cannot name a Node; `413` over 16 KiB; `429` past 60 attempts a minute from one address  or 20 a minute for one Compute |
+| `POST /v1/enroll` | the setup code in the body | `200` the enrollment answer; `400 {"error"}` for a body the schema refuses; `403 {"error"}` for a proof that does not verify, a sealing key that is not an age recipient, a setup code that is unknown, expired, used or not a Server's, a Compute being removed, a suspended Organization, a taken name or identity, or a hostname that cannot name a Node; `413` over 16 KiB; `429` past 60 attempts a minute from one address  or 20 a minute for one Compute |
 | `GET /install.sh` | none | `200` the installer as `text/x-shellscript`, never cached |
-| `GET /v1/install/release.json`, `/release.json.sig`, `/fastploy-agent-linux-amd64`, `/fastploy-agent-linux-arm64` | `Bearer <setup code>` | `200` from the current platform release: `release.json`'s exact bytes, its signature in base64 and a newline, or the Agent binary, which takes a `Range` (`206`, `416`); `404 {"error"}` without a setup code that could still enroll (unknown, expired, used, not a generation 2 Server's, a Compute being removed, a suspended Organization), saying no more; `429 {"error"}` past 60 downloads a minute from one address, counted before the setup code is looked up; `503 {"error"}` while the control plane has no signed release, as in development |
+| `GET /v1/install/release.json`, `/release.json.sig`, `/fastploy-agent-linux-amd64`, `/fastploy-agent-linux-arm64` | `Bearer <setup code>` | `200` from the current platform release: `release.json`'s exact bytes, its signature in base64 and a newline, or the Agent binary, which takes a `Range` (`206`, `416`); `404 {"error"}` without a setup code that could still enroll (unknown, expired, used, not a Server's, a Compute being removed, a suspended Organization), saying no more; `429 {"error"}` past 60 downloads a minute from one address, counted before the setup code is looked up; `503 {"error"}` while the control plane has no signed release, as in development |
 | `POST /v1/progress` (provisional) | `Bearer <setup code>` before enrollment, a signed request after | `200` `recorded.json`; `400 {"error"}` for a body the schema refuses; `401 {"error": "The signed request is refused."}` for every refused signed request; `403 {"error"}` for a setup code refused as by the downloads, all alike, for a step other than `preflight` and `enroll` sent with a setup code, for a Server without an installation, or for a protocol the control plane does not serve; `413` over 16 KiB; `429` past 120 reports a minute from one address with a setup code |
 
 - **`install.sh`** (`src/api/agent/v1/install-script.ts`, POSIX sh under 100 lines) is what a person runs:
@@ -212,22 +209,21 @@ and the installer under `/api/agent/install.sh` (listed in the same route table)
   loopback address but still checks `agents.<platform domain>`.
 - The Agent refuses an enrollment answer that names no Server or Compute.
 - The control plane checks that the sealing key is an age recipient, then the proof and the sealing key's signature,
-  before it looks at the setup code. The code must be a generation 2 Server's (`purpose = SERVER`) for a generation 2
+  before it looks at the setup code. The code must be a Server's (`purpose = SERVER`) for a
   Compute that is not being removed, in an Organization that is not suspended. It is spent in one transaction that
-  locks the Compute. The Server is stored with `generation = 2`, its public keys, the setup code, its enrollment as its first contact (`lastSeenAt`), and the IPv4 address in `CF-Connecting-IP`, never one it
+  locks the Compute. The Server is stored with its public keys, the setup code, its enrollment as its first contact (`lastSeenAt`), and the IPv4 address in `CF-Connecting-IP`, never one it
   reports itself. That header is Cloudflare's only because the API is reached only through Cloudflare Tunnel and the
   gateway: an origin reachable directly would let a client name any address, so the outside probe treats the
-  value as a hint to verify, never as proof. The database refuses a generation 1 Server with an identity, a Server of
-  another generation than its Compute, and a Compute changing generation while it has Servers.
+  value as a hint to verify, never as proof.
 - **A retry** of a lost answer gets the same answer only with the same setup code and both of the same keys; anything
   else is refused as a used code.
-- **A name** belongs to one live Server of a Compute. A revoked generation 2 Server gives its name up: enrolling a
+- **A name** belongs to one live Server of a Compute. A revoked Server gives its name up: enrolling a
   machine under it deletes the revoked row, so a replaced machine keeps its hostname.
 - **A signed request** is checked in this order, and nothing is written before the signature verifies: the header's
   form; the target exactly as received, which the custom server records in `X-Fastploy-Request-Target` before any URL
   parser can fold `..` or drop an empty `?` (replacing any copy a client sent), which must equal the path and query of
   the URL the handler answers (so a server that does not record it cannot be fooled by a client's header) and be one
-  no parser rewrites; the time within ±120 s; a generation 2 Server that is neither revoked nor fenced; the signature
+  no parser rewrites; the time within ±120 s; a Server that is neither revoked nor fenced; the signature
   over `agents.<platform domain>`, the Server, the method, the target and the body; then its nonce in
   `AgentRequestNonce` as `request:<nonce>` (a session challenge is `challenge:<random>`, below), recorded once across
   every API instance, and the contact in `lastSeenAt`. The maintenance schedule deletes expired nonces every ten
@@ -359,7 +355,7 @@ sessions.ts` and `src/server/compute/agent-session.service.ts` (the API), the `A
    `localhost`, `fastploy-agent-gateway` or a `.internal` name, the rule the API holds it to before it sends the
    gateway key there). The API checks, writing nothing before the signature verifies: the challenge again (its HMAC,
    and its expiry within the ±120 s a signed request's time may differ), that `gatewayUrl` passes that rule (a refusal
-   it logs, since only a misconfigured gateway sends another), a generation 2 Server, the identity key's signature
+   it logs, since only a misconfigured gateway sends another), a Server that enrolled, the identity key's signature
    over `fastploy-session-v1`, a hello that parses with its strict schema and names this Server and the keys it
    enrolled, and a challenge this Server has not spent yet (found by `AgentRequestNonce`'s primary key, since the
    signature binds the challenge to the Server). Then 30 sessions a minute per Server (`agent-session:<serverId>`, in
@@ -617,11 +613,11 @@ or `FASTPLOY_IDENTITY_DIR`), holds the session, runs the security work (`securit
 `security.keyRemoval`, `security.operation`, each step outside the Agent's sandbox), its own
 `update` and `bundle.apply` (below), the mesh ("The mesh") and the proxy ("The proxy"), and sends a security report
 after its first welcome and every 6 hours. It writes each welcomed session's ID to `/run/fastploy-agent/session` (its
-runtime directory), which the install's `session` step waits for. Its hello names `bundle`, `cleanup`, `kernel.choice`, `mesh`,
-`mesh.probe`, `runtime.streams`, `security.blocking`, `security.countryRanges`, `security.keyRemoval`,
-`security.report`, `update`, `volume.images`, `volumes` and `workloads`, `proxy` once install step 10 wrote `fastploy-proxy.service`,
-`mesh.hub` on a Server whose firewall holds the hub's forwarding, and the bundle it installed; the control plane
-sends it no work whose capability it does not name. `cleanup` runs `fastploy-agent uninstall` outside the sandbox ("Install, repair and uninstall"):
+runtime directory), which the install's `session` step waits for. Its hello names what this
+Agent can do (`Capabilities` in [agentrun.go](../agent/internal/agentrun/agentrun.go)) and the bundle it installed. Some
+of it depends on the Server: the proxy's once install step 10 wrote `fastploy-proxy.service`, the runtime's once step 8
+put Fastploy's containerd in place, `update` and `reboot` once install wrote the Agent's own unit, and `mesh.hub` where
+the firewall holds the hub's forwarding. The control plane sends it no work whose capability it does not name. `cleanup` runs `fastploy-agent uninstall` outside the sandbox ("Install, repair and uninstall"):
 `UNINSTALL` with `--keep-agent` (and `--erase-data` when asked) in a transient unit named after the work item, once
 the Agent retired: it writes `/var/lib/fastploy/agent/retired`, ends every loop that changes the Server (the runtime,
 the private addresses and resolver, Docker's accepts, housekeeping, the lease, Cron jobs, the mesh, the proxy and the
@@ -922,7 +918,7 @@ the Compute of any Agent whose heartbeat reports a higher workloads generation t
 Compute is held, none of its Servers is sent a `workloads.desired` or `net.config` document, a renewal names no
 revision and no epochs (so no fenced workload runs again), no Cron job is placed or moved, and a lost Server's jobs do
 not move (verdict `wait`, `RESTORED`). Each heartbeat meanwhile adopts its Agent's held epochs and generation. Once
-every Server of the Compute (generation 2, neither enrolling nor being removed) renewed its lease after the hold began,
+every Server of the Compute (neither enrolling nor being removed) renewed its lease after the hold began,
 the worker releases it within 10 seconds and wakes its Servers: their first documents keep every move made in the lost
 time at its epoch, tell the old owner the workload moved, and come at a generation the Agents take. A Server that does
 not come back keeps its Compute held, and says so in the worker's log, until it is removed from the Compute. Volume
@@ -1190,6 +1186,24 @@ Proven by `builds_test.go` (T0: the payload checks, the containers each step mak
 the digest and the clean-up) and `builds_integration_test.go` (T1: a real rootless BuildKit under containerd clones over
 SSH from a local Git server, pushes to a local registry, logs no secret, removes its workspace, and its second build
 reads the first's cache).
+
+### The mesh
+
+`agent/internal/mesh` runs the encrypted private network between a Compute's Servers: kernel WireGuard on `wg0`, UDP
+51820, MTU 1,280. It applies the mesh document (`mesh.config`), which names this Server's address and container subnet,
+each peer's path, endpoint and allowed networks, and on a hub the networks it forwards. The document is kept on disk,
+so `fastploy-agent boot mesh` brings `wg0` up before the containers start while the control plane is unreachable. A
+revision changes only the peers it changes, so the other sessions go on.
+
+The control plane plans each pair's path (`src/server/compute/mesh-planner.service.ts`), the first that fits: `LAN` when
+both share a private network, proven by a trial; `DIRECT` when the outside probe reaches either side; `HUB`, through
+another Server of the Compute, when both are behind NAT; `RELAY` otherwise. It never drops a working path for one that
+is not proven yet: a changed endpoint or path is a trial with `revertAfter`, which the Agent checks with a ping over
+`wg0` and undoes on its own, naming it in the result's `reverted`.
+
+**The outside probe.** The control plane announces nonces with `mesh.probe` and then sends them as UDP datagrams to the
+Server's address. The firewall logs them, the Agent reads them there and names the nonces that arrived in its mesh report
+(`POST /v1/reports/mesh`), beside each peer's last handshake. A Server whose nonces do not arrive counts as behind NAT.
 
 ### The container network
 

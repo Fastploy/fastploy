@@ -1,6 +1,6 @@
 # ADR 0015: fastploy.yaml, planned and applied on the server
 
-Status: Accepted. Replaces Compose-managed Stacks from [ADR 0004](0004-compose-stack-translation.md); Compose import stays.
+Status: Accepted. Replaces Compose-managed Stacks from [ADR 0004](0004-compose-stack-translation.md); Compose import stays. Amended by [ADR 0023](0023-fastploy-yaml-without-locks.md): the dashboard may change what the file sets, and Production deploys on push by default like every other Environment.
 
 ## Problem
 

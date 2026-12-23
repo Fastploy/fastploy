@@ -72,7 +72,7 @@ Production gets the commit Staging runs, and every image at the exact digest Sta
 
 | Input | Default | What it does |
 | --- | --- | --- |
-| `token` | required | A REST API key from Settings > API keys; a Deploy key limited to the Environment is enough |
+| `token` | required | A REST API key from Settings > Account and security, API keys; a Deploy key limited to the Project is enough |
 | `command` | `deploy` | `deploy`, `promote`, or `status` to wait for the deployment a push started |
 | `environment` | the linked one | The Environment to act on |
 | `from` | | For `promote`, the Environment to promote |

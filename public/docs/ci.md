@@ -6,12 +6,14 @@ A pipeline uses the CLI with a key instead of a login. It can deploy, or it can 
 
 In the dashboard, open Settings, then Account and security, and under API keys create a key:
 
-- **Role:** Deploy. It can plan, apply, deploy and set variables, but cannot change the Organization.
+- **Role:** Deploy only. It can plan, apply, deploy and set variables, but cannot change the Organization.
 - **Projects:** only those the pipeline deploys. A key reaches every Environment of its Projects, Production included, so store the key of a pipeline that may deploy Production behind a GitHub Environment with required reviewers.
 
 Store it as a secret of your CI, such as a GitHub Actions repository secret named `FASTPLOY_TOKEN`. The CLI reads `FASTPLOY_TOKEN` and uses it instead of a login.
 
 ## Deploy with the Fastploy action
+
+Link the Environment with `fastploy link --no-auto-deploy` first, so that only the workflow deploys it: an Environment deploys on push by itself unless you turn that off.
 
 ```yaml
 name: Deploy
@@ -35,7 +37,13 @@ The job hands the action your key, so pin it to a full commit SHA, which nobody 
 
 ## Deploy from GitHub Actions with the CLI
 
-For an Environment that applies plans on request, such as Production:
+Every Environment deploys on push unless you turn that off, so first link the one the pipeline deploys with deploying on push off, and commit `.fastploy/link.json`. Otherwise each push deploys twice, once by itself and once from the pipeline:
+
+```sh
+fastploy link --project "My project" --environment Production --no-auto-deploy
+```
+
+Then the workflow deploys each push to `main`:
 
 ```yaml
 name: Deploy
@@ -63,7 +71,7 @@ This install script comes from Fastploy, so the job trusts that server for the C
 
 `--yes` applies any plan without review. To keep a person in the loop, drop `--yes`: the job then fails with exit code 2 whenever the plan changes a service, such as a setting, a variable name or a new service, and deploys by itself a commit that changes only code, or only an image's tag.
 
-When the pipeline deploys an Environment that also deploys on push, each push deploys twice. Link it with `fastploy link --no-auto-deploy` so only the pipeline deploys. Either way, Fastploy runs one deployment of an Environment at a time: `deploy` waits for the one that runs.
+Fastploy runs one deployment of an Environment at a time: `deploy` waits for the one that runs.
 
 `--idempotency-key "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"` makes a step retried within the same run attempt follow the deployment it already started. The exit code says where a deployment stopped: `4` its build or image, `5` its pre-deploy command, `6` its Replicas never became ready, `7` the wait ran out (`--timeout`, 30 minutes by default). [The CLI](cli.md#output-and-exit-codes) lists every code.
 

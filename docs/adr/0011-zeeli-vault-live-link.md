@@ -1,6 +1,8 @@
 # ADR 0011: Zeeli Vault as a live link, with Fastploy as a token issuer
 
 Status: Accepted. Replaces the earlier push integration, in which Zeeli Vault copied values into App variables through a pasted REST API key. Extended by [ADR 0020](0020-zeeli-vault-installation.md): with Zeeli Vault installed for the Organization, Environments link without the browser request.
+Amended by [ADR 0034](0034-fastploy-runtime.md): a Deployment's values travel in a bundle sealed to its Servers, not in a Kubernetes
+Secret.
 
 ## Problem
 

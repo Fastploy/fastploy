@@ -3,8 +3,8 @@
 Status: Accepted.
 
 Amended by [ADR 0034](0034-fastploy-runtime.md) (2026-12-04): pull credentials reach containerd sealed, per
-pull; there is no `registries.yaml` and no Kubernetes pull Secret, and the registry runs on every Server behind the
-Agent's auth proxy.
+pull; there is no `registries.yaml` and no Kubernetes pull Secret, and the registry runs behind the Agent's auth
+proxy, on one Server of the Compute (the next paragraph).
 
 Built on the runtime (2026-12-08): the rules below now live in the Agent's auth proxy
 (`agent/internal/registry/access.go`), in front of one registry per Compute that one Server's Agent runs; the key is

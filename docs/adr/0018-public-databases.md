@@ -100,7 +100,7 @@ certificate arrives writes it again and runs the reload SQL in the running serve
 - `redis-cli` needs `--sni`; client libraries send the name on their own.
 - MySQL and MariaDB addresses carry a port of their own instead of 3306.
 - Allowing only some IP addresses is not offered yet; public databases rely on TLS and their
-  generated passwords.
+  generated passwords. *(Offered since the update of 2026-12-08 above.)*
 - The security tab counts the ports public databases open as intended and names the databases behind
   each; a database port open with no public database behind it is still a finding.
 - Public addresses outside Production carry their Environment's slug (`db-staging`), like web
