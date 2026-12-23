@@ -1,6 +1,7 @@
 # ADR 0025: Releases are signed with a key the control plane never holds
 
-Status: Accepted.
+Status: Accepted. [ADR 0034](0034-fastploy-runtime.md) removed the Compute Agent and the private network client named
+below: the manifest pins the Agent for each architecture and the Server bundle ([Agent protocol](../agent-protocol.md#updates-and-the-server-bundle)).
 
 ## Context
 
@@ -27,7 +28,7 @@ builds have no key and are unsigned: there is no development key and no unsigned
 refuses an unsigned release.
 
 **Every verifier that does not trust the control plane embeds the public keys as a constant in source**:
-`releasePublicKeys` in `agent/internal/nodeagent/release_signature.go`, and `RELEASE_PUBLIC_KEYS` in
+`publicKeys` in `agent/internal/release/release.go`, and `RELEASE_PUBLIC_KEYS` in
 `integrations/deploy-action/release-signature.mjs`, which the deploy action uses and the CLI bundles. A tools test
 keeps the two lists equal. A list holds more than one key only during a rotation.
 

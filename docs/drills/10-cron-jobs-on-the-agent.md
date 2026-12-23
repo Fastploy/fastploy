@@ -36,7 +36,7 @@ Each job's command writes where it ran, so two Servers running one due time show
    1. Change the command's `sleep 50` to `sleep 90`.
    2. Click **Run now** 10 seconds before a due time.
 
-   Pass: the due time is recorded **Skipped** ("the run before it was still running"); a second **Run now** is refused
+   Pass: the due time is recorded **Skipped** ("the previous run was still running"); a second **Run now** is refused
    with "This cron job is running"; no two runs of the job overlap in `runs every-minute`.
 3. **DR-25: the control plane down for an hour.** On the two-Server Compute, then again with B out of the Apps role
    (a one-Server Compute):

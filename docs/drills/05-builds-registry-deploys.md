@@ -18,7 +18,7 @@
    2. While they run, trigger the hourly cleanup by hand, or wait for it at minute 37.
 
    Pass:
-   - the cleanup logs that it skipped while builds were unfinished;
+   - the worker's log says `[Registry] Skipped the cleanup of <Compute ID>'s registry while a build runs.`;
    - every build's image deploys;
    - `crane manifest` (or a deploy) of each new tag succeeds.
 2. **101 repositories.** Create 101 Apps that build from the lab repository; a script with `fastploy` or the REST API is fine. Pass:

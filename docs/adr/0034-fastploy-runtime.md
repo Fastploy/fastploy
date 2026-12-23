@@ -237,7 +237,7 @@ Go structs and Zod schemas are checked against the same JSON fixtures in both su
 - **Builds** are queued in PostgreSQL and assigned with `FOR UPDATE SKIP LOCKED`, Build Servers first.
 - **The failure detector, drains and autoscaling** are worker loops over the same rows. Autoscaling reads CPU,
   memory, and the proxy's per-App request rate and latency; it scales out fast, scales in after a stable calm
-  period, and opens a forecast Alert when the pool nears full (decision 40).
+  period, and opens a forecast Alert when the pool nears full (decision 40). *Built 2026-12: CPU only.*
 
 ### The network
 
@@ -411,7 +411,7 @@ owner chose. The first four are the owner's own answers.
    database gets the daily logical Backup by default (ADR 0019, amendment of 2026-12-19). *Why:* a lost Server then
    costs seconds of writes, not a day, for the databases whose owners chose it.
 8. **Every Volume gets a daily Volume Backup schedule by default,** kept 7 days, as databases already do; the user can
-   change it. A database's Volume gets one only if the database never had a database Backup schedule, so every database is backed up by default; once an enabled one covers it, the Volume Backup made by default goes, and one a person made or changed stays. Turning a schedule off or deleting it brings no other. *Why:* without Longhorn's copies, a backup is what brings a volume App back after a Server loss.
+   change it. *(Amended 2026-12-23: a preview's Volumes get none.)* A database's Volume gets one only if the database never had a database Backup schedule, so every database is backed up by default; once an enabled one covers it, the Volume Backup made by default goes, and one a person made or changed stays. Turning a schedule off or deleting it brings no other. *Why:* without Longhorn's copies, a backup is what brings a volume App back after a Server loss.
 9. **Fastploy never silently loses committed data after a Server loss, and never runs a workload twice** (the one
    exception, a guest stopped by its hypervisor, overlaps for at most P + G after its first answer and never more than
    L + P + G, 130 s; see "Server leases" above).
@@ -451,7 +451,8 @@ owner chose. The first four are the owner's own answers.
 18. **"Fastploy OS" keeps its name** and means the signed Server release: the Agent, the container runtime and the
     proxy.
 19. **The `EVICTED` run failure folds into `OUT_OF_RESOURCES`; "Volume at risk" means the volume filesystem running
-    out of space or a quarantined image.** *Why:* both named Kubernetes and Longhorn behaviour.
+    out of space or a quarantined image.** *Why:* both named Kubernetes and Longhorn behaviour. *Status: neither reason
+    exists; a run fails with one of `APP_JOB_RUN_FAILURE_REASONS` in `src/shared/model/app-job.model.ts`.*
 20. **Volumes stay image files on the volume filesystem,** which snapshots and branching need. The fsync preflight of
     ADR 0031 decides at install whether a loop file is fast enough and names the block device to use when it is not.
 21. **Daily log archives stay on the control plane,** as today.
@@ -537,7 +538,8 @@ owner chose. The first four are the owner's own answers.
 40. **Autoscaling reads CPU, memory, and the proxy's per-App request rate and latency.** It scales out fast and scales
     in only after a stable calm period, and opens a forecast Alert when the trend says the pool will soon be full.
     *Why:* request rate and latency see load that CPU alone misses (an App waiting on its database), fast-out and
-    slow-in avoids flapping, and the user hears about a full pool before a deploy refuses.
+    slow-in avoids flapping, and the user hears about a full pool before a deploy refuses. *Status: built for CPU only
+    (`src/server/runtime/autoscale.utils.ts`); memory, request rate, latency and the forecast Alert are not built.*
 41. **Reservations are right-sized automatically from measured usage, applied by a rolling deploy, after the
     restore.** *Why:* reservations guessed by hand waste the pool or starve Apps, and a rolling deploy changes them
     without downtime; it is a new feature, so it waits for the restore (decision 25).

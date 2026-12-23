@@ -3,7 +3,8 @@
 Status: Accepted. Replaces the Domain Connect flow and the wildcard A records of
 [ADR 0008](0008-domains-and-routes.md), and its rule that Fastploy never holds a customer DNS credential.
 Its per-domain proxy switch is superseded by [ADR 0017](0017-compute-addresses.md), which sets Cloudflare's
-proxy per hostname.
+proxy per hostname. Amended by [ADR 0035](0035-domains-up-front.md): a Domain needs only its `_acme-challenge` record, each
+hostname points at the Compute of its App's Environment, and the wildcard record is optional.
 
 ## Problem
 

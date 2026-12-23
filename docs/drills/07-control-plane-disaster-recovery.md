@@ -22,7 +22,7 @@ A restored control plane holds production tokens: Cloudflare, GitHub, Agent gate
 
 ## Steps
 
-1. On the scratch VM, install restic and PostgreSQL 18 client tools.
+1. On the scratch VM, install restic and PostgreSQL 19 client tools.
 2. Restore the newest snapshot with restic.
    - `deploy/backup.sh` shows how the repository is addressed: `s3:<endpoint>/<FP_CHECKPOINT_REMOTE path>/restic`.
    - It also shows the S3 keys it reads from the rclone remote, and that the restic password is `FP_CHECKPOINT_KEY`.
@@ -36,12 +36,12 @@ A restored control plane holds production tokens: Cloudflare, GitHub, Agent gate
    Pass:
    - `restic check` is clean;
    - the restore holds the Fastploy database dump and the application volume.
-3. Start a scratch PostgreSQL 18 (`docker run --network none …`) and load the Fastploy dump. Pass:
+3. Start a scratch PostgreSQL 19 (`docker run --network none …`) and load the Fastploy dump. Pass:
    - `prisma migrate status` against it reports no pending migration for the restored release;
    - row counts of `Organization`, `Compute`, `App`, `AppDeployment` and `BackupRun` match production within the backup's age (read production counts with the owner).
 4. **Credentials decrypt.** With the restored database and `FP_ENCRYPTION_KEY` from the vault, run a one-off script from a release checkout (`yarn tsx`) that decrypts one stored credential of the drill Organization, such as its Storage Connection key. Print only its length. Pass: the length is non-zero, and it decrypts without error.
 5. **Pending work.** Before taking the backup, leave one Backup run PENDING and one deployment PENDING in the drill Organization. Pass: both rows are in the restored database with their state, so a restored control plane would resume them through the startup and minute-by-minute recovery, and not run them twice (their IDs are unique and reserved).
-6. **Point in time.** Restore the newest base backup (`base.tar` in the snapshot's `backup-work`) into a second scratch PostgreSQL 18 with `recovery.signal`, `restore_command` reading the WAL archive (`FP_CHECKPOINT_REMOTE/wal/<cluster>/`, an rclone crypt remote with `FP_CHECKPOINT_KEY`; `deploy/backup.sh wal-config` shows how) and `recovery_target_time` set to a minute before the drill started. Pass:
+6. **Point in time.** Restore the newest base backup (`base.tar` in the snapshot's `backup-work`) into a second scratch PostgreSQL 19 with `recovery.signal`, `restore_command` reading the WAL archive (`FP_CHECKPOINT_REMOTE/wal/<cluster>/`, an rclone crypt remote with `FP_CHECKPOINT_KEY`; `deploy/backup.sh wal-config` shows how) and `recovery_target_time` set to a minute before the drill started. Pass:
    - recovery reaches the target and promotes;
    - the last commit it restored (`SELECT max("updatedAt") FROM "Compute"` or another busy table) is under a minute before the target;
    - replayed to the archive's end instead, the last commit is under a minute before production's at the same moment.
