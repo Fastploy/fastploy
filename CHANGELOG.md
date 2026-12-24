@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.93.1](https://github.com/Fastploy/fastploy/compare/v0.93.0...v0.93.1) (2026-12-24)
+
+### Bug Fixes
+
+* **web:** open a deploying App at its deploy, and stop keeping replaced Deployments' settings ([#200](https://github.com/Fastploy/fastploy/issues/200)) ([66ba4eb](https://github.com/Fastploy/fastploy/commit/66ba4ebf13063f5afd73c400f5da726704783b64))
+
 ## [0.93.0](https://github.com/Fastploy/fastploy/compare/v0.92.1...v0.93.0) (2026-12-23)
 
 ### Features
