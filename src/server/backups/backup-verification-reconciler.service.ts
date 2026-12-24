@@ -236,7 +236,7 @@ class BackupVerificationReconcilerService {
                     ...measured,
                     activeKey: null,
                     errorCode: "SHRANK_SINCE_PREVIOUS",
-                    errorMessage: shrank,
+                    errorMessage: `${shrank} If you removed data on purpose, all is well: the next Backup is compared with this one.`,
                     finishedAt: result.completedAt,
                     status: "FAILED",
                 },

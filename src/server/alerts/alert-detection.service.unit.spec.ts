@@ -141,6 +141,7 @@ describe("Backup and Fastploy OS checks", () => {
             .mockResolvedValueOnce([
                 tested("untested", "FAILED", "No tables came back."),
                 tested("no-room", "FAILED", "The Server ran out of disk space.", "DISK_FULL"),
+                tested("smaller", "FAILED", "It has 19 tables.", "SHRANK_SINCE_PREVIOUS"),
                 tested("fine", "COMPLETED"),
             ] as never);
         const run = (createdAt: string) => ({ createdAt: new Date(createdAt) });
@@ -194,6 +195,10 @@ describe("Backup and Fastploy OS checks", () => {
             expect.objectContaining({
                 subjectId: "no-room",
                 detail: "The latest Backup could not be tested. The Server ran out of disk space.",
+            }),
+            expect.objectContaining({
+                subjectId: "smaller",
+                detail: "The latest Backup restores, but holds less than the one before. It has 19 tables.",
             }),
         ]);
         expect(reconciled("BACKUP_OVERDUE").problems).toEqual([

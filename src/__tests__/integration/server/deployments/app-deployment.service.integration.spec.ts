@@ -240,23 +240,14 @@ describe("durable App deployment ordering", () => {
         });
     });
 
-    it("forgets the settings of Deployments a rollback no longer reaches, keeping open and running ones", async () => {
+    it("refuses to run a Deployment again whose settings are no longer kept", async () => {
         const db = ctx.getDataAccess().client;
-        const ids = Array.from({ length: 23 }, () => randomUUID());
-        for (const id of ids) await reserve(id);
-        await db.appDeployment.update({ where: { id: ids[0] }, data: { status: "APPLIED" } });
-
-        await expect(service.forgetOldSnapshots()).resolves.toBe(2);
-
-        const kept = await db.appDeployment.findMany({
-            where: { appId: app.id, encryptedApp: { not: null } },
-            select: { id: true },
-        });
-        expect(kept.map(({ id }) => id).sort()).toEqual([ids[0], ...ids.slice(3)].sort());
-        await expect(service.forgetOldSnapshots()).resolves.toBe(0);
+        const id = randomUUID();
+        await reserve(id);
+        await db.appDeployment.update({ where: { id }, data: { encryptedApp: null, status: "SUPERSEDED" } });
         await expect(
             db.$transaction((tx) =>
-                service.reserveRetryInTransaction(tx, app.id, ids[1], randomUUID(), {
+                service.reserveRetryInTransaction(tx, app.id, id, randomUUID(), {
                     trigger: "rollback",
                     triggeredBy: "Ana",
                 }),

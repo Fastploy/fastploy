@@ -128,7 +128,7 @@ describe("deployment-logs.service", () => {
         }
         await fs.writeFile(PathUtils.appDeploymentLogOwnerFile("queued"), "app-1", "utf-8");
         deployments.set("old", expired);
-        deployments.set("running", { ...expired, status: "APPLIED" });
+        deployments.set("running", { ...expired, status: "APPLIED", rollbackable: true });
         deployments.set("latest", { ...expired, newer: 0 });
 
         await deploymentLogService.deleteLogsPastRetention();

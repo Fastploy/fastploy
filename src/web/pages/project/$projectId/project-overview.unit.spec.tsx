@@ -3,8 +3,9 @@ import type { ReactNode } from "react";
 import { createTestApp } from "@/__tests__/app-test.utils";
 import { createTestRouter } from "@/__tests__/router-test.utils";
 import type { PendingAppChange } from "@/shared/contracts/app/projects";
+import type { DeploymentStatus } from "@/shared/model/deployment-info.model";
 import { TooltipProvider } from "@/web/components/ui/tooltip";
-import { useConfirmDialog } from "@/web/lib/states/zustand.states";
+import { useAppStatus, useConfirmDialog } from "@/web/lib/states/zustand.states";
 import { useNewMenuLink } from "./new-menu";
 import ProjectOverview from "./project-overview";
 import { PANEL_MIN, panelRightInset, panelWidth } from "./project-overview.utils";
@@ -21,6 +22,7 @@ type GraphProps = {
     children?: ReactNode;
     dock?: ReactNode;
     onSelectApp: (appId?: string) => void;
+    onOpenDeployment: (appId: string, deploymentId?: string) => void;
     onAimAtApp: (appId: string) => void;
     onAppContextMenu: (appId: string, position: { x: number; y: number }) => void;
 };
@@ -52,14 +54,20 @@ vi.mock("./use-bulk-app-actions", async () => {
     };
 });
 vi.mock("./project-network-graph", () => ({
-    default: function Graph({ rightInset, children, dock, onSelectApp, onAimAtApp, onAppContextMenu }: GraphProps) {
+    default: function Graph({ rightInset, children, dock, ...on }: GraphProps) {
         return (
             <div>
                 <span>inset {rightInset}</span>
-                <button type="button" onFocus={() => onAimAtApp("api")} onClick={() => onSelectApp("api")}>
+                <button type="button" onFocus={() => on.onAimAtApp("api")} onClick={() => on.onSelectApp("api")}>
                     select api
                 </button>
-                <button type="button" onClick={() => onAppContextMenu("api", { x: 4, y: 8 })}>
+                <button type="button" onClick={() => on.onSelectApp()}>
+                    empty canvas
+                </button>
+                <button type="button" onClick={() => on.onOpenDeployment("api", "failed")}>
+                    failed api
+                </button>
+                <button type="button" onClick={() => on.onAppContextMenu("api", { x: 4, y: 8 })}>
                     right-click api
                 </button>
                 {dock}
@@ -137,6 +145,19 @@ const stack = {
     members: [],
 };
 
+const setLive = (live: { deploymentStatus: DeploymentStatus; deploymentId: string }) =>
+    act(() =>
+        useAppStatus.getState().updateAppStatus({
+            appId: "api",
+            appName: "API",
+            projectId: "project",
+            projectName: "Shop",
+            environmentId: "env",
+            hasDeployment: true,
+            ...live,
+        }),
+    );
+
 type OverviewProps = {
     selectedAppId?: string;
     createActions?: ReactNode;
@@ -196,6 +217,7 @@ afterEach(() => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
     mocks.toastError.mockClear();
+    useAppStatus.setState({ appStatus: new Map() });
 });
 
 describe("panelRightInset", () => {
@@ -249,6 +271,38 @@ describe("ProjectOverview", () => {
         );
         slot.remove();
         actions.remove();
+    });
+
+    it.each(["PENDING", "BUILDING", "DEPLOYING"] as const)(
+        "opens an App that is %s at its deploy's log, from its card and its menu, also over another tab",
+        (deploymentStatus) => {
+            setLive({ deploymentStatus, deploymentId: "release" });
+            const atItsLog = expect.objectContaining({ href: "/project/env/api/deployments?logs=release" });
+            for (const selectedAppId of [undefined, "api"]) {
+                renderOverview({ selectedAppId });
+                fireEvent.click(screen.getByRole("button", { name: "select api" }));
+                expect(routing.navigate).toHaveBeenLastCalledWith(atItsLog);
+                fireEvent.click(screen.getByRole("button", { name: "right-click api" }));
+                fireEvent.click(screen.getByRole("button", { name: "menu open" }));
+                expect(routing.navigate).toHaveBeenCalledTimes(2);
+                expect(routing.navigate).toHaveBeenLastCalledWith(atItsLog);
+                cleanup();
+            }
+        },
+    );
+
+    it("opens an App whose deploy failed on its Overview, and leaves an open one on its tab", () => {
+        setLive({ deploymentStatus: "ERROR", deploymentId: "release" });
+        renderOverview();
+        fireEvent.click(screen.getByRole("button", { name: "select api" }));
+        expect(routing.navigate).toHaveBeenLastCalledWith(expect.objectContaining({ href: "/project/env/api" }));
+        cleanup();
+
+        renderOverview({ selectedAppId: "api" });
+        fireEvent.click(screen.getByRole("button", { name: "select api" }));
+        expect(routing.navigate).not.toHaveBeenCalled();
+        fireEvent.click(screen.getByRole("button", { name: "empty canvas" }));
+        expect(routing.navigate).toHaveBeenLastCalledWith(expect.objectContaining({ href: "/project/env" }));
     });
 
     it("starts an App's reads while someone aims at it", () => {
@@ -335,13 +389,19 @@ describe("ProjectOverview", () => {
     it("asks before closing the panel over unsaved edits, and closes once they are discarded", async () => {
         const answer = Promise.withResolvers<boolean>();
         const { openConfirmDialog } = useConfirmDialog.getState();
-        useConfirmDialog.setState({ openConfirmDialog: () => answer.promise });
         mocks.search = new URLSearchParams();
         renderOverview({ selectedAppId: "api" });
         const edited = document.createElement("div");
         edited.setAttribute("data-unsaved-changes", "");
         document.body.append(edited);
 
+        // A deploy of the App the panel shows opens in another of its tabs, which takes the edits too.
+        useConfirmDialog.setState({ openConfirmDialog: () => Promise.resolve(false) });
+        fireEvent.click(screen.getByRole("button", { name: "failed api" }));
+        await act(async () => {});
+        expect(routing.navigate).not.toHaveBeenCalled();
+
+        useConfirmDialog.setState({ openConfirmDialog: () => answer.promise });
         fireEvent.click(screen.getByRole("button", { name: "Close App panel" }));
         expect(routing.navigate).not.toHaveBeenCalled();
         answer.resolve(true);

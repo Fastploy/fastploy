@@ -2,6 +2,7 @@ import { openTestSession } from "@/__tests__/agent-identity-test.utils";
 import { type FakeServer, startFakeAgent } from "@/__tests__/fake-agent.utils";
 import { createPrismaTestContext, createTestProjectAndEnvironment } from "@/__tests__/prisma-test.utils";
 import runtimeAlertsService from "@/server/alerts/runtime-alerts.service";
+import { STAYS_SHORT_OF_DISK } from "@/server/alerts/runtime-alerts.utils";
 import appEventService from "@/server/apps/app-event.service";
 import agentSessionService from "@/server/compute/agent-session.service";
 import computeStatusService from "@/server/compute/compute-status.service";
@@ -239,22 +240,65 @@ describe("live status, App events and Alerts on the runtime", () => {
         expect(listed.map(({ serverReach }) => serverReach)).toEqual(["CONNECTED", "UNREACHABLE"]);
     });
 
-    it("opens Server unhealthy from the heartbeat's pressure and resolves it once the pressure is gone", async () => {
+    it("opens Server unhealthy once its Agent's cleanup left the disk short for 10 minutes, and resolves it once it is not", async () => {
         const { servers } = await runningApp();
         const [first] = servers;
         first.journal.pressure = { memory: false, disk: true, pids: false };
         expect((await first.report(first.journal.heartbeat())).status).toBe(200);
 
-        await runtimeAlertsService.checkServers();
+        const start = Date.now();
+        const checkAfter = (minutes: number) => runtimeAlertsService.checkServers(new Date(start + minutes * MINUTE));
+        const heartbeatAt = (minutes: number) =>
+            db().serverEventCursor.updateMany({ data: { heartbeatAt: new Date(start + minutes * MINUTE) } });
+        await checkAfter(0);
+        await heartbeatAt(9);
+        await checkAfter(9);
+        expect(await openAlerts("SERVER_UNHEALTHY")).toEqual([]);
+        await heartbeatAt(10);
+        await checkAfter(10);
         const [alert] = await db().alert.findMany({ where: { kind: "SERVER_UNHEALTHY", resolvedAt: null } });
         expect(alert).toMatchObject({ subjectId: first.id });
-        expect(alert?.detail).toMatch(/^The Server is low on disk space/);
+        expect(alert?.detail).toBe(STAYS_SHORT_OF_DISK);
 
         first.journal.pressure = { memory: false, disk: false, pids: false };
         expect((await first.report(first.journal.heartbeat())).status).toBe(200);
         await runtimeAlertsService.checkServers();
         expect(await openAlerts("SERVER_UNHEALTHY")).toEqual([]);
         expect(await resolvedAlerts("SERVER_UNHEALTHY")).toBe(1);
+    });
+
+    it("keeps an open Alert about disk through a worker restart, and adds disk to another only after 10 minutes", async () => {
+        const { servers } = await runningApp();
+        const [first] = servers;
+        const { compute } = await db().computeNode.findUniqueOrThrow({
+            where: { id: first.id },
+            include: { compute: true },
+        });
+        const open = (detail: string) =>
+            db().alert.create({
+                data: {
+                    organizationId: compute.organizationId,
+                    kind: "SERVER_UNHEALTHY",
+                    subjectId: first.id,
+                    subjectName: "Server",
+                    path: "/compute",
+                    openKey: `SERVER_UNHEALTHY:${first.id}`,
+                    detail,
+                },
+            });
+        const detailAfterCheck = async () => {
+            await runtimeAlertsService.checkServers();
+            return (await db().alert.findFirst({ where: { kind: "SERVER_UNHEALTHY", resolvedAt: null } }))?.detail;
+        };
+        first.journal.pressure = { memory: true, disk: true, pids: false };
+        expect((await first.report(first.journal.heartbeat())).status).toBe(200);
+        // This process has not seen the disk short before, as after a restart.
+        await open("The Server is low on memory.");
+        expect(await detailAfterCheck()).not.toContain(STAYS_SHORT_OF_DISK);
+
+        await db().alert.deleteMany();
+        await open(STAYS_SHORT_OF_DISK);
+        expect(await detailAfterCheck()).toContain(STAYS_SHORT_OF_DISK);
     });
 
     it.each([

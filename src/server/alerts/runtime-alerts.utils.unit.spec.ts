@@ -73,7 +73,7 @@ describe("serverHealthDetail", () => {
         });
         expect(detail).toMatch(/^The Server is up and its Agent checks in, but the service that runs Apps/);
         expect(detail).toContain("low on memory");
-        expect(detail).toContain("low on disk space");
+        expect(detail).toContain("stays low on disk space");
         expect(detail).toContain("too many processes");
         expect(detail).not.toMatch(/containerd|node/i);
     });

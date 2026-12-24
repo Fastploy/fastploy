@@ -333,6 +333,24 @@ describe("AppNode", () => {
     });
 });
 
+it("opens a deploy without the click reaching the card, which would open the App's Overview over it", () => {
+    const onCardClick = vi.fn();
+    document.addEventListener("click", onCardClick);
+    for (const [status, name] of [
+        [{ deploymentStatus: "DEPLOYING" }, /Deploying/],
+        [{ deploymentStatus: "ERROR" }, "Failed"],
+        [{ deploymentStatus: "ERROR", readyReplicas: 1 }, "Last deploy failed"],
+    ] as const) {
+        setStatus({ ...status, deploymentId: "release" });
+        const { data } = renderNode();
+        fireEvent.click(screen.getByRole("button", { name }));
+        expect(data.onOpenDeployment).toHaveBeenCalledExactlyOnceWith("demo-app", "release");
+        cleanup();
+    }
+    expect(onCardClick).not.toHaveBeenCalled();
+    document.removeEventListener("click", onCardClick);
+});
+
 describe("AppNode hints", () => {
     const hinted = () =>
         renderNode({

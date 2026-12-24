@@ -9,9 +9,6 @@ const EMBEDDED_CIPHERTEXT = "v1:[A-Za-z0-9+/]{16}:[A-Za-z0-9+/]{22}==:";
 
 type Column = { table: string; column: string };
 
-/** Columns that held plaintext before secrets were encrypted at rest. */
-const FORMERLY_PLAINTEXT: Column[] = [{ table: "App", column: "encryptedHealthCheckHttpHeadersJson" }];
-
 /** Only columns where a pass found something are reported. */
 type ColumnReport = Column & {
     /** With `check`, only counted. */
@@ -53,7 +50,7 @@ const TEXT_COLUMNS: Column[] = Prisma.dmmf.datamodel.models
     )
     .sort((a, b) => (`${a.table}.${a.column}` < `${b.table}.${b.column}` ? -1 : 1));
 
-// Names come only from TEXT_COLUMNS and FORMERLY_PLAINTEXT, Fastploy's own schema compiled into the client, never from data
+// Names come only from TEXT_COLUMNS, Fastploy's own schema compiled into the client, never from data
 const identifier = (name: string) => Prisma.raw(`"${name}"`);
 
 /**
@@ -94,35 +91,18 @@ class EncryptionKeyRotationService {
 
     private async reencryptColumn(column: Column, check: boolean) {
         const counts = { previous: 0, unreadable: 0, embedded: await this.countEmbedded(column) };
-        await this.rewriteColumn(column, true, (value) => {
+        await this.rewriteColumn(column, (value) => {
             const replacement = this.replacement(value, counts);
             return check ? undefined : replacement;
         });
         return counts;
     }
 
-    /**
-     * SQL cannot encrypt, so values that predate encryption at rest are encrypted here at startup, before anything
-     * reads these columns. Returns how many it encrypted.
-     */
-    async encryptFormerPlaintext() {
-        let encrypted = 0;
-        for (const column of FORMERLY_PLAINTEXT) {
-            // One column at a time caps the pass at one batch transaction, as in reencryptAll
-            await this.rewriteColumn(column, false, (value) => {
-                encrypted++;
-                return CryptoUtils.encrypt(value);
-            });
-        }
-        if (encrypted > 0) console.log(`Encrypted ${encrypted} stored values that were plaintext.`);
-        return encrypted;
-    }
-
     /** Rows go by their physical position: a rewritten row moves, and is read once more and skipped. */
-    private async rewriteColumn(column: Column, ciphertext: boolean, rewrite: (value: string) => string | undefined) {
+    private async rewriteColumn(column: Column, rewrite: (value: string) => string | undefined) {
         let after = "(0,0)";
         for (;;) {
-            const rows = await this.readBatch(column, after, ciphertext);
+            const rows = await this.readBatch(column, after);
             if (rows.length === 0) return;
             after = rows[rows.length - 1].row;
             const updates = rows.flatMap(({ row, value }) => {
@@ -144,12 +124,11 @@ class EncryptionKeyRotationService {
         }
     }
 
-    private readBatch({ table, column }: Column, after: string, ciphertext: boolean) {
+    private readBatch({ table, column }: Column, after: string) {
         const value = Prisma.sql`${identifier(column)}::text`;
-        const matches = Prisma.raw(ciphertext ? "~" : "!~");
         return dataAccess.client.$queryRaw<{ row: string; value: string }[]>`
             SELECT ctid::text AS row, ${value} AS value FROM ${identifier(table)}
-            WHERE ctid > ${after}::tid AND ${value} ${matches} ${CIPHERTEXT_PATTERN}
+            WHERE ctid > ${after}::tid AND ${value} ~ ${CIPHERTEXT_PATTERN}
             ORDER BY ctid LIMIT ${BATCH_SIZE}`;
     }
 

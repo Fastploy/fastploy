@@ -45,7 +45,7 @@ class MaintenanceService {
                     // Only what no operation still uses: none runs for a day.
                     () => maintenanceTasksService.deleteTempFiles(DAY_MS),
                     () => this.pruneStoredReleases(),
-                    () => this.forgetOldDeploymentSnapshots(),
+                    () => this.forgetOldDeployments(),
                     () => securityActivityService.prune(),
                 ];
                 await Promise.all(
@@ -181,10 +181,9 @@ class MaintenanceService {
             .catch((error) => console.error("[Maintenance] Default Backups could not be checked.", error));
     }
 
-    async forgetOldDeploymentSnapshots() {
-        const cleared = await appDeploymentService.forgetOldSnapshots();
-        if (cleared) console.log(`[Maintenance] Cleared the settings of ${cleared} old Deployments.`);
-        const { artifacts, specs } = await pruneRuntimeRecords();
+    async forgetOldDeployments() {
+        const { snapshots, artifacts, specs } = await pruneRuntimeRecords();
+        if (snapshots) console.log(`[Maintenance] Cleared the settings of ${snapshots} old Deployments.`);
         if (artifacts || specs)
             console.log(`[Maintenance] Deleted ${artifacts} sealed bundles and ${specs} runtime specs nothing uses.`);
     }

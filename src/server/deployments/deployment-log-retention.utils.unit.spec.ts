@@ -28,12 +28,13 @@ describe("isLogKept", () => {
         expect(isLogKept({ ...expired, createdAt: daysAgo(30) }, now)).toBe(false);
     });
 
-    it("keeps the log of an open or running Deployment, however old", () => {
-        for (const status of ["PENDING", "BUILDING", "DEPLOYING", "APPLIED"])
+    it("keeps the log of an open Deployment, however old, and not of one that ran until a later one replaced it", () => {
+        expect(isLogKept({ ...expired, status: "APPLIED" }, now)).toBe(false);
+        for (const status of ["PENDING", "BUILDING", "DEPLOYING"])
             expect(isLogKept({ ...expired, status }, now)).toBe(true);
     });
 
-    it("keeps the log of a Deployment Roll back can still reach", () => {
+    it("keeps the log of a Deployment that keeps its settings, which Roll back reaches or the App runs", () => {
         expect(isLogKept({ ...expired, rollbackable: true }, now)).toBe(true);
     });
 });

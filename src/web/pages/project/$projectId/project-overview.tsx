@@ -49,6 +49,8 @@ import { useResizeHandle } from "@/web/lib/hooks/use-resize-handle";
 import { useSearchParams } from "@/web/lib/hooks/use-search-params";
 import { usePermissions } from "@/web/lib/permissions/use-permissions";
 import { CanvasPanelContext } from "@/web/lib/states/canvas-panel.context";
+import { useAppStatus } from "@/web/lib/states/zustand.states";
+import { appState } from "@/web/lib/utils/app-state.utils";
 import { documentCookies, rememberPref } from "@/web/lib/utils/browser-prefs.utils";
 import { cn } from "@/web/lib/utils/utils";
 import { BREADCRUMB_SLOT_ID, TOPBAR_ACTIONS_SLOT_ID } from "@/web/shell/breadcrumbs-generator";
@@ -155,12 +157,24 @@ function useAppSelection(selectedAppId: string | undefined, environment: Environ
             if (deploymentId) query.set("logs", deploymentId);
             else query.delete("logs");
             const path = appPath({ projectId, environmentId, appId, tab: "deployments" });
-            if (appId === shownAppId) navigate(appId, path, query);
-            else afterDiscardConfirmed(() => navigate(appId, path, query));
+            // Also within the open App: only the open tab is mounted, so its unsaved edits go with it.
+            afterDiscardConfirmed(() => navigate(appId, path, query));
         },
-        [shownAppId, projectId, environmentId, navigate],
+        [projectId, environmentId, navigate],
     );
-    return { pending, shownAppId, selectedAppId, selectApp, preloadApp, openDeployment };
+    /**
+     * Opens an App from its card: at its deploy's log while one runs, as that is what it is doing, else its Overview.
+     * Without an App, closes the panel.
+     */
+    const openApp = useCallback(
+        (appId?: string) => {
+            const live = appId ? useAppStatus.getState().appStatus.get(appId) : undefined;
+            if (appId && appState(live?.deploymentStatus) === "busy") openDeployment(appId, live?.deploymentId);
+            else selectApp(appId);
+        },
+        [openDeployment, selectApp],
+    );
+    return { pending, shownAppId, selectedAppId, selectApp, openApp, preloadApp, openDeployment };
 }
 
 type AppSelection = ReturnType<typeof useAppSelection>;
@@ -403,7 +417,7 @@ function ProjectViews({
                     projectId={projectId}
                     environmentId={environmentId}
                     select={select}
-                    onSelectApp={selection.selectApp}
+                    onSelectApp={selection.openApp}
                 />
             ) : (
                 <ProjectNetworkGraph
@@ -415,7 +429,7 @@ function ProjectViews({
                     environmentId={environmentId}
                     selectedAppId={selection.shownAppId}
                     rightInset={rightInset}
-                    onSelectApp={selection.selectApp}
+                    onSelectApp={selection.openApp}
                     onAimAtApp={selection.preloadApp}
                     onOpenDeployment={selection.openDeployment}
                     onAppContextMenu={openContextMenu}
@@ -905,7 +919,7 @@ function CanvasContextMenu({
             key={`${menu.appId}:${menu.x}:${menu.y}`}
             app={app}
             position={menu}
-            onOpenApp={() => selection.selectApp(app.id)}
+            onOpenApp={() => selection.openApp(app.id)}
             onClose={onClose}
             managedBy={managedBy}
             onDeleted={() => {

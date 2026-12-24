@@ -41,9 +41,13 @@ type ServerHealth = {
     /** False once Fastploy knows that the firewall isn't protecting the Server. */
     firewallWorks: boolean | null;
     memoryPressure: boolean;
+    /** True only once its Agent had time to remove unused images. */
     diskPressure: boolean;
     pidPressure: boolean;
 };
+
+export const STAYS_SHORT_OF_DISK =
+    "The Server stays low on disk space, also after its Agent had time to remove unused images, so images, logs and Volumes may fail to write. Delete Volumes you no longer need or add disk.";
 
 /** Worst first. */
 const SERVER_PROBLEMS: { matches: (health: ServerHealth) => boolean; detail: string }[] = [
@@ -62,7 +66,7 @@ const SERVER_PROBLEMS: { matches: (health: ServerHealth) => boolean; detail: str
     },
     {
         matches: ({ diskPressure }) => diskPressure,
-        detail: "The Server is low on disk space, so images, logs and Volumes may fail to write. Delete Volumes you no longer need or add disk.",
+        detail: STAYS_SHORT_OF_DISK,
     },
     {
         matches: ({ pidPressure }) => pidPressure,

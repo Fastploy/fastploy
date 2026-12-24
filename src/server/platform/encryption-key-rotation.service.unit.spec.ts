@@ -164,20 +164,4 @@ describe("re-encrypting stored values after a key rotation", () => {
         // The tables, then the column's embedded count and its batches: one with the value, one past it.
         expect(queries).toHaveBeenCalledTimes(tables.size + 3);
     });
-
-    it("encrypts health check headers stored before they were encrypted", async () => {
-        const headers = JSON.stringify([{ name: "Authorization", value: "Bearer probe-token" }]);
-        const encrypted = CryptoUtils.encrypt("[]");
-        seed("App", "encryptedHealthCheckHttpHeadersJson", headers);
-        seed("App", "encryptedHealthCheckHttpHeadersJson", encrypted);
-        seed("App", "encryptedHealthCheckHttpHeadersJson", null);
-
-        await expect(encryptionKeyRotationService.encryptFormerPlaintext()).resolves.toBe(1);
-
-        const stored = valuesOf("App", "encryptedHealthCheckHttpHeadersJson");
-        expect(stored).toContain(encrypted);
-        expect(stored).toContain(null);
-        expect(stored.filter(Boolean).map((value) => CryptoUtils.decrypt(value ?? ""))).toEqual([headers, "[]"]);
-        await expect(encryptionKeyRotationService.encryptFormerPlaintext()).resolves.toBe(0);
-    });
 });

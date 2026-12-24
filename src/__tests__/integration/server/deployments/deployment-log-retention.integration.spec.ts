@@ -69,8 +69,9 @@ describe("Deployment log retention", () => {
         const app = await createApp("busy");
         const other = await createApp("quiet");
         const ids = await deploy(app.id, 35, {
+            // Replaced long ago: it stays APPLIED, without its settings. The one that runs keeps its own.
             0: { status: "APPLIED" },
-            1: { encryptedApp: "settings" },
+            1: { status: "APPLIED", encryptedApp: "settings" },
             2: { createdAt: new Date(Date.now() - 29 * DAY_MS) },
             4: { status: "ERROR" },
         });
@@ -79,7 +80,7 @@ describe("Deployment log retention", () => {
         await deploymentLogService.deleteLogsPastRetention();
 
         const kept = await Promise.all(ids.map(hasLog));
-        expect(kept.slice(0, 5)).toEqual([true, true, true, false, false]);
+        expect(kept.slice(0, 5)).toEqual([false, true, true, false, false]);
         expect(kept.slice(5)).toEqual(Array(30).fill(true));
         expect(await hasLog(otherId as string)).toBe(true);
         await expect(deploymentLogService.appOfPrunedLog(ids[3] as string)).resolves.toBe(app.id);

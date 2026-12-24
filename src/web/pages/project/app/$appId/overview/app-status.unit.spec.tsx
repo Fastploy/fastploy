@@ -19,9 +19,9 @@ import { TooltipProvider } from "@/web/components/ui/tooltip";
 import { notReadyNote, replicaSummary } from "@/web/lib/utils/app-replicas.utils";
 import AppStatusSummary, { UsedBy } from "./app-status";
 
-/** Renders inside the tooltip provider the dashboard's shell gives every page, for the private domain's hint. */
+/** Renders inside a router, for the links, and the tooltip provider the dashboard's shell gives every page. */
 const render = (ui: ReactElement, options: RenderOptions = {}) => {
-    const Outer = options.wrapper ?? (({ children }) => children);
+    const Outer = options.wrapper ?? createTestRouter().wrapper;
     return renderUi(ui, {
         ...options,
         wrapper: ({ children }) => (
@@ -34,7 +34,6 @@ const render = (ui: ReactElement, options: RenderOptions = {}) => {
 
 const mocks = vi.hoisted(() => ({
     appStatus: new Map<string, unknown>(),
-    openTab: vi.fn(),
     deploy: vi.fn(),
     replicaCpu: new Map<string, number[]>(),
 }));
@@ -44,7 +43,6 @@ vi.mock("@/web/lib/states/zustand.states", () => ({
     useAppStatus: (selector: (state: { appStatus: Map<string, unknown> }) => unknown) =>
         selector({ appStatus: mocks.appStatus }),
 }));
-vi.mock("@/web/lib/hooks/use-tab-navigation", () => ({ useTabNavigation: () => ["overview", mocks.openTab] }));
 
 const live = (patch: Partial<AppLiveStatusModel>): AppLiveStatusModel => ({
     appId: "demo-app",
@@ -54,6 +52,7 @@ const live = (patch: Partial<AppLiveStatusModel>): AppLiveStatusModel => ({
     environmentId: "env-1",
     deploymentStatus: "DEPLOYED",
     hasDeployment: true,
+    deploymentId: "release",
     ...patch,
 });
 const route = (hostname: string, status: string) => ({
@@ -131,7 +130,7 @@ describe("AppStatusSummary", () => {
         expect(screen.getByText("None")).toBeTruthy();
     });
 
-    it("shows Replicas, the first domain with TLS and a chip for the rest, and the last Deployment that opens the Deployments tab", () => {
+    it("shows Replicas, the first domain with TLS and a chip for the rest, and the last Deployment that opens its log", () => {
         mocks.appStatus.set(
             "demo-app",
             live({
@@ -158,11 +157,10 @@ describe("AppStatusSummary", () => {
         expect(screen.queryByText("new.example.com")).toBeNull();
         expect(screen.getByRole("button", { name: "+1" })).toBeTruthy();
 
-        const last = screen.getByRole("button", { name: /Deployed/ });
+        const last = screen.getByRole("link", { name: /Deployed/ });
         expect(last.textContent).toContain("1 hour ago");
         expect(screen.getByText("1 hour ago").getAttribute("title")).toMatch(/UTC$/);
-        fireEvent.click(last);
-        expect(mocks.openTab).toHaveBeenCalledWith("deployments");
+        expect(last.getAttribute("href")).toBe("/p/env-1/demo-app/deployments?logs=release");
         cleanup();
 
         // A domain not serving yet is no link, and says what it waits for instead of TLS.
@@ -234,7 +232,7 @@ describe("AppStatusSummary", () => {
         );
         render(<AppStatusSummary app={createTestApp({ appType: "APP" })} everDeployed connectsTo={[]} />);
         expect(screen.getAllByText("Stopped")).toHaveLength(2);
-        expect(screen.getByRole("button", { name: /Stopped/ }).textContent).toContain("2 minutes ago");
+        expect(screen.getByRole("link", { name: /Stopped/ }).textContent).toContain("2 minutes ago");
         cleanup();
 
         // A deploy that keeps it stopped reads Building from its own time; a stale Stop time never shows beside it.
@@ -248,7 +246,7 @@ describe("AppStatusSummary", () => {
             }),
         );
         render(<AppStatusSummary app={createTestApp({ appType: "APP" })} everDeployed connectsTo={[]} />);
-        expect(screen.getByRole("button", { name: /Building/ }).textContent).toContain("1 minute ago");
+        expect(screen.getByRole("link", { name: /Building/ }).textContent).toContain("1 minute ago");
     });
 
     it("says a rollout whose Replicas are all ready checks they stay up, so 2/2 beside Deploying never looks stuck", () => {
@@ -341,8 +339,9 @@ describe("AppStatusSummary", () => {
         const banner = screen.getByRole("status");
         expect(banner.textContent).toContain("Last deploy failed");
         expect(banner.textContent).toContain("Build failed · Still serving the previous Deployment");
-        fireEvent.click(within(banner).getByRole("button", { name: "View Deployment" }));
-        expect(mocks.openTab).toHaveBeenCalledWith("deployments");
+        expect(within(banner).getByRole("link", { name: "View Deployment" }).getAttribute("href")).toBe(
+            "/p/env-1/demo-app/deployments?logs=release",
+        );
         cleanup();
 
         // Nothing serving: the panel's header says it failed, so no banner repeats it.

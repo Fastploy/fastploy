@@ -38,12 +38,22 @@ const unusedDeployments = (settledBefore: Date) => Prisma.sql`
         AND NOT EXISTS (SELECT 1 FROM "task" WHERE "appId" = deployment."appId" AND "finishedAt" IS NULL)`;
 
 /**
- * Run daily by the worker. Every Deployment seals its variables to each Server of its Compute, and both those bundles
- * and the runtime specs would otherwise stay as long as its App does.
+ * Run daily by the worker. Every Deployment keeps the settings it ran with, encrypted, and seals its variables to each
+ * Server of its Compute: secret values an App no longer uses would otherwise stay as long as it does, in both. Roll
+ * back offers only the Deployments that keep their settings.
  */
 export async function pruneRuntimeRecords(now = new Date()) {
     const settledBefore = new Date(now.getTime() - SETTLED_MS);
     const client = dataAccess.client;
+    // The one that was live before keeps its settings too: a restart that fails or is cancelled takes the APPLIED from
+    // the one that runs, and Cancel and a restore then go by the one before.
+    const snapshots = await client.$executeRaw`
+        UPDATE "AppDeployment" AS old SET "encryptedApp" = NULL
+        WHERE old."encryptedApp" IS NOT NULL AND old."id" IN (${unusedDeployments(settledBefore)})
+            AND (old."status" <> 'APPLIED' OR (
+                SELECT count(*) FROM "AppDeployment" AS later
+                WHERE later."appId" = old."appId" AND later."sequence" > old."sequence" AND later."status" = 'APPLIED'
+            ) >= 2)`;
     const artifacts = await client.$executeRaw`
         DELETE FROM "sealed_artifact" WHERE "deploymentId" IN (${unusedDeployments(settledBefore)})`;
     await client.$executeRaw`
@@ -55,5 +65,5 @@ export async function pruneRuntimeRecords(now = new Date()) {
         WHERE spec."keptAt" < ${settledBefore}
             AND NOT EXISTS (SELECT 1 FROM "AppDeployment" WHERE "runtimeSpecHash" = spec."specHash")
             AND NOT EXISTS (SELECT 1 FROM "replica" WHERE "runtimeSpecHash" = spec."specHash")`;
-    return { artifacts, specs };
+    return { snapshots, artifacts, specs };
 }

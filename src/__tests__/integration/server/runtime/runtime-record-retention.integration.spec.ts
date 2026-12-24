@@ -20,10 +20,10 @@ const SEALED = new Uint8Array([1, 2, 3]);
 type Seeded = { appId: string; environmentId: string; serverId: string };
 
 /**
- * The bundles and runtime specs the daily maintenance deletes. Every Deployment is one whose settings were cleared, on
+ * The settings, bundles and runtime specs the daily maintenance deletes. Every Deployment is one whose settings were cleared, on
  * an App that serves a later one, so each case shows what alone keeps it.
  */
-describe("the retention of sealed bundles and runtime specs", () => {
+describe("the retention of Deployments' settings, sealed bundles and runtime specs", () => {
     const ctx = createPrismaTestContext("runtime-record-retention");
     const db = () => ctx.getDataAccess().client;
 
@@ -110,13 +110,23 @@ describe("the retention of sealed bundles and runtime specs", () => {
         return artifacts === 1;
     };
 
+    const keepsSettings = async (id: string) =>
+        (await db().appDeployment.findUniqueOrThrow({ where: { id } })).encryptedApp !== null;
+
+    const fail = async (seeded: Seeded, count: number) => {
+        for (let failed = 0; failed < count; failed += 1)
+            await deploy(seeded, { status: "ERROR", encryptedApp: "encrypted" });
+    };
+
+    const settingsKept = () => db().appDeployment.count({ where: { encryptedApp: { not: null } } });
+
     it("deletes what a Deployment that can never run again left, and nothing of the one that serves", async () => {
         const seeded = await seed();
         const [failed, replaced] = [await deploy(seeded, { status: "ERROR" }), await deploy(seeded)];
         await rollout(seeded, replaced, { startedAt: WEEK_AGO, acceptedAt: WEEK_AGO, endedAt: WEEK_AGO });
         await task(seeded, WEEK_AGO);
 
-        await expect(pruneRuntimeRecords()).resolves.toEqual({ artifacts: 2, specs: 2 });
+        await expect(pruneRuntimeRecords()).resolves.toEqual({ snapshots: 0, artifacts: 2, specs: 2 });
 
         expect(await isKept(failed)).toBe(false);
         expect(await isKept(replaced)).toBe(false);
@@ -125,7 +135,7 @@ describe("the retention of sealed bundles and runtime specs", () => {
             status: "SUPERSEDED",
             runtimeSpecHash: null,
         });
-        await expect(pruneRuntimeRecords()).resolves.toEqual({ artifacts: 0, specs: 0 });
+        await expect(pruneRuntimeRecords()).resolves.toEqual({ snapshots: 0, artifacts: 0, specs: 0 });
     });
 
     it("deletes those of a Deployment that ran until a later one replaced it, past those Roll back lists", async () => {
@@ -135,13 +145,14 @@ describe("the retention of sealed bundles and runtime specs", () => {
         const later = [];
         for (let count = 0; count < 19; count += 1)
             later.push(await deploy(seeded, { status: "APPLIED", encryptedApp: "encrypted" }));
-        await expect(pruneRuntimeRecords()).resolves.toEqual({ artifacts: 0, specs: 0 });
+        await expect(pruneRuntimeRecords()).resolves.toEqual({ snapshots: 0, artifacts: 0, specs: 0 });
         expect(await isKept(replaced)).toBe(true);
 
         // The twentieth after it: Roll back lists it no more.
         await deploy(seeded, { status: "ERROR", encryptedApp: "encrypted" });
-        await expect(pruneRuntimeRecords()).resolves.toEqual({ artifacts: 1, specs: 1 });
+        await expect(pruneRuntimeRecords()).resolves.toEqual({ snapshots: 1, artifacts: 1, specs: 1 });
         expect(await isKept(replaced)).toBe(false);
+        expect(await settingsKept()).toBe(20);
         for (const deployment of later) expect(await isKept(deployment)).toBe(true);
     });
 
@@ -150,8 +161,47 @@ describe("the retention of sealed bundles and runtime specs", () => {
         const live = await deploy(seeded, { status: "APPLIED", encryptedApp: "encrypted" });
         for (let count = 0; count < 21; count += 1)
             await deploy(seeded, { status: "ERROR", encryptedApp: "encrypted" });
-        await pruneRuntimeRecords();
+        await expect(pruneRuntimeRecords()).resolves.toMatchObject({ snapshots: 1 });
         expect(await isKept(live)).toBe(true);
+        expect(await keepsSettings(live)).toBe(true);
+    });
+
+    it("keeps the settings of the Deployment that was live before, which Cancel goes back to", async () => {
+        const seeded = await seed();
+        const [older, before, live] = [
+            await deploy(seeded, { status: "APPLIED", encryptedApp: "encrypted" }),
+            await deploy(seeded, { status: "APPLIED", encryptedApp: "encrypted" }),
+            await deploy(seeded, { status: "APPLIED", encryptedApp: "encrypted" }),
+        ];
+        await fail(seeded, 20);
+        await expect(pruneRuntimeRecords()).resolves.toMatchObject({ snapshots: 1 });
+        expect(await keepsSettings(older)).toBe(false);
+        expect(await keepsSettings(before)).toBe(true);
+        expect(await keepsSettings(live)).toBe(true);
+    });
+
+    it("keeps the settings of a Deployment something still runs, however many failed after it", async () => {
+        const seeded = await seed();
+        const { appId, environmentId, serverId } = seeded;
+        const kept = (data: Partial<Prisma.AppDeploymentCreateInput> = {}) =>
+            deploy(seeded, { encryptedApp: "encrypted", ...data });
+        const open = [await kept({ status: "PENDING" }), await kept({ status: "DEPLOYING" })];
+        const [replicated, serving, unused] = [await kept(), await kept({ status: "ERROR" }), await kept()];
+        await db().replica.create({
+            data: {
+                id: "r0123456789ab",
+                appId,
+                environmentId,
+                serverId,
+                deploymentId: replicated,
+                desiredState: "RUN",
+            },
+        });
+        await rollout(seeded, serving, { startedAt: new Date(), acceptedAt: new Date(), endedAt: new Date() });
+        await fail(seeded, 20);
+        await expect(pruneRuntimeRecords()).resolves.toMatchObject({ snapshots: 1 });
+        expect(await keepsSettings(unused)).toBe(false);
+        for (const id of [...open, replicated, serving]) expect(await keepsSettings(id)).toBe(true);
     });
 
     it.each<[string, Partial<Prisma.AppDeploymentCreateInput>]>([
@@ -163,7 +213,7 @@ describe("the retention of sealed bundles and runtime specs", () => {
         ["changed within the last day", { updatedAt: new Date(Date.now() - 23 * HOUR_MS) }],
     ])("keeps those of a Deployment that %s", async (_case, data) => {
         const deployment = await deploy(await seed(), data);
-        await expect(pruneRuntimeRecords()).resolves.toEqual({ artifacts: 0, specs: 0 });
+        await expect(pruneRuntimeRecords()).resolves.toEqual({ snapshots: 0, artifacts: 0, specs: 0 });
         expect(await isKept(deployment)).toBe(true);
     });
 
@@ -174,7 +224,7 @@ describe("the retention of sealed bundles and runtime specs", () => {
         await db().replica.create({
             data: { id: "r0123456789ab", appId, environmentId, serverId, deploymentId: deployment, desiredState },
         });
-        await expect(pruneRuntimeRecords()).resolves.toEqual({ artifacts: 0, specs: 0 });
+        await expect(pruneRuntimeRecords()).resolves.toEqual({ snapshots: 0, artifacts: 0, specs: 0 });
         expect(await isKept(deployment)).toBe(true);
     });
 
@@ -190,7 +240,7 @@ describe("the retention of sealed bundles and runtime specs", () => {
         const seeded = await seed();
         const deployment = await deploy(seeded);
         await rollout(seeded, deployment, times);
-        await expect(pruneRuntimeRecords()).resolves.toEqual({ artifacts: 0, specs: 0 });
+        await expect(pruneRuntimeRecords()).resolves.toEqual({ snapshots: 0, artifacts: 0, specs: 0 });
         expect(await isKept(deployment)).toBe(true);
     });
 
@@ -198,11 +248,11 @@ describe("the retention of sealed bundles and runtime specs", () => {
         const seeded = await seed();
         const deployment = await deploy(seeded);
         const open = await task(seeded, null);
-        await expect(pruneRuntimeRecords()).resolves.toEqual({ artifacts: 0, specs: 0 });
+        await expect(pruneRuntimeRecords()).resolves.toEqual({ snapshots: 0, artifacts: 0, specs: 0 });
         expect(await isKept(deployment)).toBe(true);
 
         await db().task.update({ where: { id: open.id }, data: { finishedAt: new Date() } });
-        await expect(pruneRuntimeRecords()).resolves.toEqual({ artifacts: 1, specs: 1 });
+        await expect(pruneRuntimeRecords()).resolves.toEqual({ snapshots: 0, artifacts: 1, specs: 1 });
     });
 
     it("keeps a bundle of a Replica's or a task's own, and a spec a pooler's Replica names", async () => {
@@ -219,21 +269,21 @@ describe("the retention of sealed bundles and runtime specs", () => {
                 { hash: "of-task", serverId, taskId, sealed: SEALED },
             ],
         });
-        await expect(pruneRuntimeRecords()).resolves.toEqual({ artifacts: 0, specs: 0 });
+        await expect(pruneRuntimeRecords()).resolves.toEqual({ snapshots: 0, artifacts: 0, specs: 0 });
     });
 
     it("keeps a spec two Deployments share until neither names it, and one just kept again", async () => {
         const seeded = await seed();
         const first = await deploy(seeded);
         await deploy(seeded, { runtimeSpec: { connect: { specHash: `spec-${first}` } }, encryptedApp: "encrypted" });
-        await expect(pruneRuntimeRecords()).resolves.toEqual({ artifacts: 1, specs: 0 });
+        await expect(pruneRuntimeRecords()).resolves.toEqual({ snapshots: 0, artifacts: 1, specs: 0 });
 
         const spec = appRuntimeSpec(createTestApp(), `web@sha256:${"a".repeat(64)}`);
         const kept = await workloadDesiredService.keepSpec(spec);
         await db().runtimeSpec.update({ where: { specHash: kept }, data: { keptAt: WEEK_AGO } });
         await workloadDesiredService.keepSpec(spec);
-        await expect(pruneRuntimeRecords()).resolves.toEqual({ artifacts: 0, specs: 0 });
+        await expect(pruneRuntimeRecords()).resolves.toEqual({ snapshots: 0, artifacts: 0, specs: 0 });
         await db().runtimeSpec.update({ where: { specHash: kept }, data: { keptAt: WEEK_AGO } });
-        await expect(pruneRuntimeRecords()).resolves.toEqual({ artifacts: 0, specs: 1 });
+        await expect(pruneRuntimeRecords()).resolves.toEqual({ snapshots: 0, artifacts: 0, specs: 1 });
     });
 });

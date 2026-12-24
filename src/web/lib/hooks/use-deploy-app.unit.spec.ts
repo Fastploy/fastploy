@@ -79,3 +79,25 @@ it("shows a Git App's deploy as queued, never building, while the Compute has no
     expect(seen).toBe("PENDING");
     expect(activity).toBe("PENDING");
 });
+
+it("opens the new deploy's log, but stays where edits are unsaved, which the move would drop", async () => {
+    const api = createTestApi();
+    const routing = createTestRouter();
+    routing.navigate.mockResolvedValue(undefined);
+    api.answer(appContracts.deployApp, { deploymentId: "d-1" });
+    const { result } = renderHook(() => useDeployApp(), {
+        wrapper: ({ children }) => routing.wrapper({ children: api.wrapper({ children }) }),
+    });
+    const edited = document.createElement("div");
+    edited.setAttribute("data-unsaved-changes", "");
+    document.body.append(edited);
+
+    await expect(act(() => result.current(app))).resolves.toBe(true);
+    expect(routing.navigate).not.toHaveBeenCalled();
+
+    edited.remove();
+    await act(() => result.current(app));
+    expect(routing.navigate).toHaveBeenCalledExactlyOnceWith({
+        href: expect.stringMatching(/^\/p1\/env-1\/a1\/deployments\?logs=[\w-]+$/),
+    });
+});
