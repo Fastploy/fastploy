@@ -14,7 +14,7 @@ import { normalizeBuildVariableNames } from "@/shared/utils/build-variables.util
 import { registryConnectionCovers } from "@/shared/utils/registry-host.utils";
 import { DEFAULT_DATABASE_BACKUP } from "../../backups/backup-policy.utils";
 import { referenceVariables } from "../../deployments/deployment-variables.utils";
-import { snapshotCommands } from "../../deployments/snapshot-command.utils";
+import { serviceCommands } from "../service-commands.utils";
 
 /** Only those a service's keys mention are managed for it; the plan compares them all. */
 export const MANAGED_COLUMNS = [
@@ -273,7 +273,7 @@ function sourceSettings(name: string, service: FastployService, context: FileSou
  */
 function commandSettings(service: FastployService): ManagedSettings {
     if (service.command === undefined && service.args === undefined) return {};
-    return snapshotCommands({
+    return serviceCommands({
         containerCommand: typeof service.command === "string" ? service.command : null,
         containerEntrypointJson: Array.isArray(service.command) ? JSON.stringify(service.command) : null,
         containerArgs: service.args ? JSON.stringify(service.args) : null,

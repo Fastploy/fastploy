@@ -10,8 +10,8 @@ import { mysqlAppTemplate } from "@/shared/templates/databases/mysql.template";
 import { postgreAppTemplate } from "@/shared/templates/databases/postgres.template";
 import { redisAppTemplate } from "@/shared/templates/databases/redis.template";
 import { commandWords } from "@/shared/utils/command-words.utils";
-import { snapshotCommands } from "../deployments/snapshot-command.utils";
 import { desiredServices } from "../stacks/file/file-desired-state.utils";
+import { serviceCommands } from "../stacks/service-commands.utils";
 import { appRuntimeSpec } from "./runtime-spec.utils";
 
 /**
@@ -100,20 +100,17 @@ describe("the words an App runs, once its command fields are an entrypoint and a
                 } catch {
                     return;
                 }
-                expect(newArgv(snapshotCommands(old))).toEqual(before);
-                expect(newCommand(snapshotCommands(old))).toEqual(oldCommandOf(old));
+                expect(newArgv(serviceCommands(old))).toEqual(before);
+                expect(newCommand(serviceCommands(old))).toEqual(oldCommandOf(old));
             }),
             { numRuns: 2000 },
         );
     });
 
-    it.each(OLD_COMMANDS)(
-        "stay the same for %s, migrated or read from a snapshot, with the same spec",
-        (_case, old) => {
-            expect(newArgv(snapshotCommands(old))).toEqual(processArgs(oldCommandOf(old)));
-            expect(newCommand(snapshotCommands(old))).toEqual(oldCommandOf(old));
-        },
-    );
+    it.each(OLD_COMMANDS)("stay the same for %s, migrated or read from a service, with the same spec", (_case, old) => {
+        expect(newArgv(serviceCommands(old))).toEqual(processArgs(oldCommandOf(old)));
+        expect(newCommand(serviceCommands(old))).toEqual(oldCommandOf(old));
+    });
 
     it.each([
         ["an entrypoint list that is no JSON", { containerEntrypointJson: "[oops", containerCommand: "run" }],
@@ -121,7 +118,7 @@ describe("the words an App runs, once its command fields are an entrypoint and a
         ["an empty entrypoint without arguments", { containerEntrypointJson: "[]" }],
     ])("start from what the App names for %s, which no deploy could run", (_case, old) => {
         expect(() => processArgs(oldCommandOf(old))).toThrow();
-        expect(() => newArgv(snapshotCommands(old))).not.toThrow();
+        expect(() => newArgv(serviceCommands(old))).not.toThrow();
     });
 });
 
@@ -194,7 +191,7 @@ describe("a database Template", () => {
         const app = appModel as { appType: string; entrypoint?: string | null; startCommand?: string | null };
         const before = processArgs(oldCommandOf(old));
         expect(newArgv(app, app.appType)).toEqual(before);
-        expect(newArgv(snapshotCommands(old), app.appType)).toEqual(before);
+        expect(newArgv(serviceCommands(old), app.appType)).toEqual(before);
     });
 
     it("keeps Redis's server in place of its image's entrypoint", () => {
