@@ -9,7 +9,6 @@ import {
     resolveDatabaseUrl,
     validatePlatformConfig,
 } from "@/server/config/platform-config";
-import { renameFormerSnapshotNames } from "@/server/deployments/former-snapshot-names.utils";
 import { PlatformDomainConfigUtils } from "@/server/domains/platform-domain-config.utils";
 import controlPlaneRestoreService from "@/server/runtime/control-plane-restore.service";
 import { closeHttpServer } from "@/server/utils/http-headers.utils";
@@ -58,7 +57,6 @@ async function migrate() {
     }
     // A database restored from an earlier point holds every Compute until its Agents reported.
     await controlPlaneRestoreService.detect();
-    await renameFormerSnapshotNames();
     await userService.seedDevelopmentAccount();
 }
 

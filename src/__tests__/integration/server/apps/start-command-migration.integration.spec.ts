@@ -4,9 +4,9 @@ import {
     createTestOrganizationAndCompute,
     createTestProjectAndEnvironment,
 } from "@/__tests__/prisma-test.utils";
-import { snapshotCommands } from "@/server/deployments/snapshot-command.utils";
 import { desiredServices } from "@/server/stacks/file/file-desired-state.utils";
 import { type CurrentService, planService } from "@/server/stacks/file/file-plan.utils";
+import { serviceCommands } from "@/server/stacks/service-commands.utils";
 import type { FastployService } from "@/shared/model/fastploy-file.model";
 import { commandWords } from "@/shared/utils/command-words.utils";
 
@@ -139,13 +139,13 @@ describe("the start command migration", () => {
         return Object.fromEntries(apps.map(({ name, ...commands }) => [name, commands]));
     }
 
-    it("gives each App the entrypoint and start command that run the words it ran, as a snapshot reads them", async () => {
+    it("gives each App the entrypoint and start command that run the words it ran, as a service's are read", async () => {
         const migrated = await migrate();
         const words = (name: string, command: keyof Commands) => commandWords(migrated[name]?.[command] ?? "");
         for (const [name, containerCommand, containerEntrypointJson, containerArgs] of ROWS)
             expect({ name, ...migrated[name] }).toEqual({
                 name,
-                ...snapshotCommands({ containerCommand, containerEntrypointJson, containerArgs }),
+                ...serviceCommands({ containerCommand, containerEntrypointJson, containerArgs }),
             });
         expect(migrated).toMatchObject({
             typed: { entrypoint: "node server.js", startCommand: null },

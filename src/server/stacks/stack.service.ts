@@ -17,12 +17,12 @@ import githubAppService from "../connections/github-app.service";
 import appDeploymentService, { RESERVATION_TRANSACTION } from "../deployments/app-deployment.service";
 import deploymentService from "../deployments/deployment.service";
 import { stackOrigin } from "../deployments/deployment-origin.utils";
-import { snapshotCommands } from "../deployments/snapshot-command.utils";
 import appDomainService from "../domains/app-domain.service";
 import { stackDeploymentSignal } from "../signals/stack-deployment.signal";
 import { CryptoUtils } from "../utils/crypto.utils";
 import { liveChanges } from "../utils/live-changes.utils";
 import composeAdapterService from "./compose-adapter.service";
+import { serviceCommands } from "./service-commands.utils";
 
 type MaterializationStack = Pick<
     Stack,
@@ -47,7 +47,7 @@ const BUSY_LIFECYCLE_STATUSES = ["DEPLOYING", "STARTING", "STOPPING", "RESTARTIN
  * alone, so the command becomes the entrypoint; an entrypoint without a command runs without the image's command.
  */
 function memberCommands({ entrypoint, arguments: args }: StackServiceModel) {
-    return snapshotCommands({
+    return serviceCommands({
         containerEntrypointJson: entrypoint == null ? null : JSON.stringify(entrypoint),
         containerArgs: args == null ? null : JSON.stringify(args),
     });
