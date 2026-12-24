@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { appPath, environmentPath } from "@/shared/utils/dashboard-paths.utils";
 import { chooseFromMenu, expect, storageStateOf, test } from "./support/fixtures";
 import { createCompute } from "./support/seed/compute";
@@ -165,6 +166,56 @@ test("a log of long lines opens at its newest line, and Jump to latest returns t
     await latest.click();
     await expect(newest).toBeInViewport({ ratio: 0.9 });
     await expect(latest).toHaveCount(0);
+});
+
+test("a click on a deploying App opens that deploy's log, from its card, over another tab, and on a phone", async ({
+    page,
+    freshOwner,
+    db,
+    uniqueName,
+}) => {
+    const createdAt = new Date();
+    const compute = await createCompute(db, freshOwner.organizationId, createdAt);
+    const web = await createProjectWithApp(db, freshOwner.organizationId, compute.id, {
+        projectName: `Deploying ${uniqueName}`,
+        appName: "web",
+        createdAt,
+    });
+    const id = randomUUID();
+    await db.appDeployment.create({
+        data: { id, appId: web.appId, status: "DEPLOYING", trigger: "deploy", forceBuild: false },
+    });
+    const canvas = page.getByRole("application");
+    const deploying = canvas.getByRole("button", { name: /^Deploying/ });
+    const deployments = page.getByRole("tab", { name: "Deployments", exact: true });
+    const itsLog = appPath({ ...web, tab: "deployments", logs: id });
+    const showsItsLog = async () => {
+        await expect(deployments).toHaveAttribute("aria-selected", "true");
+        await expect(page).toHaveURL(itsLog);
+    };
+
+    await page.goto(environmentPath(web));
+    await deploying.click();
+    await showsItsLog();
+    await page.getByRole("tab", { name: "Settings", exact: true }).click();
+    await expect(deployments).toHaveAttribute("aria-selected", "false");
+    await canvas.getByRole("button", { name: "web", exact: true }).click();
+    await showsItsLog();
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(environmentPath(web));
+    await page.getByRole("button", { name: /^web.*Deploying/ }).click();
+    await showsItsLog();
+
+    // Once it failed, its card still leads to the log, and the App itself opens on its Overview.
+    await db.appDeployment.update({ where: { id }, data: { status: "ERROR", errorMessage: "It never answered." } });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(environmentPath(web));
+    await canvas.getByRole("button", { name: "Failed" }).click();
+    await showsItsLog();
+    await page.goto(environmentPath(web));
+    await canvas.getByRole("button", { name: "web", exact: true }).click();
+    await expect(page.getByRole("tab", { name: "Overview", exact: true })).toHaveAttribute("aria-selected", "true");
 });
 
 /** A reference to the worker App's host, spelled out so it isn't mistaken for a template placeholder. */

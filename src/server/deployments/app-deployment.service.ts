@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { type AppDeployment, Prisma } from "@prisma/client";
+import type { AppDeployment, Prisma } from "@prisma/client";
 import * as z from "zod";
 import { type AppExecutionModel, AppExecutionZodModel } from "@/shared/model/app-extended.model";
 import {
@@ -28,7 +28,6 @@ import { withDeadline } from "../utils/deadline.utils";
 import { withLease } from "../utils/lease.utils";
 import { liveChanges } from "../utils/live-changes.utils";
 import { serviceBlock } from "./file-source.utils";
-import { SNAPSHOT_COMMAND_KEYS, snapshotCommands } from "./snapshot-command.utils";
 
 /**
  * One change to an App at a time, in any process. The queue keeps this process to one waiting holder per App; a lease
@@ -488,23 +487,6 @@ export class AppDeploymentService {
         return (await dataAccess.client.appDeployment.findFirst({ where: { appId }, select: { id: true } })) !== null;
     }
 
-    /**
-     * So secret values an App no longer uses are not kept forever. Roll back offers only the Deployments that keep
-     * their snapshot; an open or running Deployment keeps its own, however old.
-     */
-    async forgetOldSnapshots() {
-        return dataAccess.client.$executeRaw`
-            UPDATE "AppDeployment" SET "encryptedApp" = NULL WHERE id IN (
-                SELECT id FROM (
-                    SELECT id, status, "encryptedApp",
-                        row_number() OVER (PARTITION BY "appId" ORDER BY sequence DESC) AS newest
-                    FROM "AppDeployment"
-                ) ranked
-                WHERE newest > ${KEPT_SNAPSHOTS} AND "encryptedApp" IS NOT NULL
-                    AND status NOT IN (${Prisma.join([...OPEN_DEPLOYMENTS, "APPLIED"])})
-            )`;
-    }
-
     /** With `deploymentId`, that Deployment too, however old, so asking for one that exists always finds it. */
     async getRecentRequests(appId: string, deploymentId?: string) {
         const select = {
@@ -792,7 +774,7 @@ function encodeApp(app: AppExecutionModel): string {
     );
 }
 
-/** One too old to keep them (`forgetOldSnapshots`) cannot run again. */
+/** One too old to keep them (`pruneRuntimeRecords`) cannot run again. */
 export function decodeAppDeploymentSnapshot(encrypted: string | null): AppExecutionModel {
     if (encrypted === null)
         throw new ServiceException("That Deployment is too old to run again: its settings are no longer kept.");
@@ -802,7 +784,7 @@ export function decodeAppDeploymentSnapshot(encrypted: string | null): AppExecut
         }
         return item;
     });
-    return AppExecutionZodModel.parse(withCurrentNames(value));
+    return AppExecutionZodModel.parse(value);
 }
 
 /**
@@ -821,39 +803,6 @@ export function decodeComparableSnapshot(encrypted: string | null): AppExecution
         );
         return undefined;
     }
-}
-
-/**
- * Snapshots are encrypted, so a database migration cannot rename their keys; older snapshots get the current names
- * here.
- */
-const RENAMED_SNAPSHOT_KEYS: [string, string][] = [
-    ["routes", "domains"],
-    ["appPortExposures", "publicPorts"],
-    ["publicHostname", "publicDomain"],
-];
-
-function withCurrentNames(value: unknown): unknown {
-    if (!value || typeof value !== "object") return value;
-    const snapshot: Record<string, unknown> = { ...value };
-    for (const [before, after] of RENAMED_SNAPSHOT_KEYS)
-        if (before in snapshot && !(after in snapshot)) {
-            snapshot[after] = snapshot[before];
-            delete snapshot[before];
-        }
-    if (Array.isArray(snapshot.publicPorts)) snapshot.publicPorts = snapshot.publicPorts.map(withPublicPort);
-    if (SNAPSHOT_COMMAND_KEYS.some((key) => key in snapshot)) {
-        Object.assign(snapshot, snapshotCommands(snapshot));
-        for (const key of SNAPSHOT_COMMAND_KEYS) delete snapshot[key];
-    }
-    return snapshot;
-}
-
-/** AppPortExposure.externalPort became publicPort, the same number. */
-function withPublicPort(port: unknown): unknown {
-    if (!port || typeof port !== "object" || !("externalPort" in port) || "publicPort" in port) return port;
-    const { externalPort, ...rest } = port;
-    return { ...rest, publicPort: externalPort };
 }
 
 const appDeploymentService = new AppDeploymentService();

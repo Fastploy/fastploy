@@ -17,6 +17,7 @@ import {
     offlineDetail,
     type ReplicaProblem,
     replicaAlertKinds,
+    STAYS_SHORT_OF_DISK,
     type StaysBecause,
     serverAlert,
     serverHealthDetail,
@@ -26,6 +27,11 @@ import {
 /** A Replica's problem opens an Alert once the Replica is this old: a slow start or pull may still clear. */
 const REPLICA_ALERT_AFTER_MS = 2 * 60_000;
 const NOT_RUNNING_AFTER_MS = 5 * 60_000;
+/**
+ * An Agent short of disk removes unused images, which it looks for every 5 minutes (`housekeeping.go`): only a Server
+ * still short after two of those passes needs someone.
+ */
+const DISK_SHORT_AFTER_MS = 10 * 60_000;
 const REPLICA_KINDS: AlertKind[] = ["REPLICA_CRASH_LOOP", "REPLICA_OUT_OF_MEMORY", "IMAGE_PULL_FAILED"];
 
 const replicaSelect = {
@@ -111,6 +117,7 @@ type Rollout = RunningApp["rollouts"][number];
 
 /** As this process saw it. */
 let notRunningSince = new Map<string, number>();
+let diskShortSince = new Map<string, number>();
 
 const suspect = ({ phase, lastExitAt }: RunningApp["replicaRows"][number], now: number) =>
     ["BACKOFF", "PULLING"].includes(phase) || (!!lastExitAt && now - lastExitAt.getTime() < 10 * 60_000);
@@ -175,16 +182,45 @@ class RuntimeAlertsService {
         const unprotected = await this.unprotected(
             online.flatMap(({ id, eventCursor }) => (eventCursor?.runtimeHealthy === false ? [id] : [])),
         );
+        const staysShort = await this.staysShortOfDisk(
+            online.flatMap(({ id, eventCursor }) => (eventCursor?.diskPressure ? [id] : [])),
+            now.getTime(),
+        );
         const problems = online.flatMap((server) => {
             const detail =
                 server.eventCursor &&
-                serverHealthDetail({ ...server.eventCursor, firewallWorks: !unprotected.has(server.id) });
+                serverHealthDetail({
+                    ...server.eventCursor,
+                    firewallWorks: !unprotected.has(server.id),
+                    diskPressure: staysShort.has(server.id),
+                });
             return detail ? [serverAlert(server, "SERVER_UNHEALTHY", detail)] : [];
         });
         // An offline Server's own Alert says enough; its unhealthy one closes without a "Resolved" message.
         const wentOffline = new Set(offline.map(({ id }) => id));
         const superseded = (alert: { subjectId: string }) => wentOffline.has(alert.subjectId);
         await alertService.reconcile("SERVER_UNHEALTHY", problems, () => true, superseded);
+    }
+
+    /**
+     * Those of the Servers short for longer than removing unused images takes. One whose open Alert says so already stays
+     * among them when this process restarts and has not seen it short for long.
+     */
+    private async staysShortOfDisk(short: string[], now: number): Promise<Set<string>> {
+        const open = await dataAccess.client.alert.findMany({
+            where: {
+                kind: "SERVER_UNHEALTHY",
+                resolvedAt: null,
+                subjectId: { in: short },
+                detail: { contains: STAYS_SHORT_OF_DISK },
+            },
+            select: { subjectId: true },
+        });
+        const alerted = new Set(open.map(({ subjectId }) => subjectId));
+        diskShortSince = new Map(short.map((id) => [id, diskShortSince.get(id) ?? now]));
+        return new Set(
+            short.filter((id) => alerted.has(id) || now - (diskShortSince.get(id) ?? now) >= DISK_SHORT_AFTER_MS),
+        );
     }
 
     /** Those of the Servers whose firewall does not work. */

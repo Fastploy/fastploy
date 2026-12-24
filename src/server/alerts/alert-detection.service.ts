@@ -108,6 +108,12 @@ function scheduleName(schedule: Pick<BackupSubject, "name" | "app">) {
     return schedule.app ? appSubjectName(schedule.name, schedule.app) : schedule.name;
 }
 
+function testEnded(errorCode: string | null) {
+    if (isUntested(errorCode)) return "The latest Backup could not be tested.";
+    if (errorCode === "SHRANK_SINCE_PREVIOUS") return "The latest Backup restores, but holds less than the one before.";
+    return "The latest Backup failed its Test restore.";
+}
+
 function backupAlert(schedule: BackupSubject, kind: "BACKUP_FAILED" | "BACKUP_OVERDUE", detail: string): AlertInput {
     return {
         organizationId: schedule.organizationId,
@@ -372,10 +378,7 @@ class AlertDetectionService {
             ...untested
                 .filter(({ schedule }) => !failed.some(({ policy }) => policy.id === schedule.id))
                 .map(({ schedule, errorCode, errorMessage }) => {
-                    const ended = isUntested(errorCode)
-                        ? "The latest Backup could not be tested."
-                        : "The latest Backup failed its Test restore.";
-                    return backupAlert(schedule, "BACKUP_FAILED", `${ended} ${errorMessage ?? ""}`);
+                    return backupAlert(schedule, "BACKUP_FAILED", `${testEnded(errorCode)} ${errorMessage ?? ""}`);
                 }),
         ]);
         // A failing schedule's Backup failed Alert says why; one still running is judged by the stuck check.

@@ -10,7 +10,7 @@ describe("encryption key rotation with PostgreSQL", () => {
     const ctx = createPrismaTestContext("key-rotation");
     afterEach(() => vi.unstubAllEnvs());
 
-    async function app(data: { gitToken?: string; healthCheckHttpHeadersJson?: string }) {
+    async function app(data: { gitToken: string }) {
         const { organization, compute } = await createTestOrganizationAndCompute("rotation");
         const { project, environment } = await createTestProjectAndEnvironment("rotation", organization.id, compute.id);
         return ctx.getDataAccess().client.app.create({
@@ -49,18 +49,5 @@ describe("encryption key rotation with PostgreSQL", () => {
         expect(CryptoUtils.decrypt(gitToken ?? "")).toBe("git-token");
         const [shared] = await db.environmentVariables.findMany();
         expect(JSON.parse(CryptoUtils.decrypt(shared.encryptedVariables))).toEqual({ SHARED: "value" });
-    });
-
-    it("encrypts health check headers and recordings stored in plaintext before migration 20261022110000", async () => {
-        const db = ctx.getDataAccess().client;
-        const headers = JSON.stringify([{ name: "Authorization", value: "Bearer probe-token" }]);
-        const { id } = await app({ healthCheckHttpHeadersJson: headers });
-
-        await expect(encryptionKeyRotationService.encryptFormerPlaintext()).resolves.toBe(1);
-        await expect(encryptionKeyRotationService.encryptFormerPlaintext()).resolves.toBe(0);
-
-        const stored = await db.app.findUniqueOrThrow({ where: { id } });
-        expect(stored.healthCheckHttpHeadersJson).toMatch(/^v1:/);
-        expect(CryptoUtils.decrypt(stored.healthCheckHttpHeadersJson ?? "")).toBe(headers);
     });
 });

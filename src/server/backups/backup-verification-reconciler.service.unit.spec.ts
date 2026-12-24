@@ -148,7 +148,9 @@ describe("BackupVerificationReconcilerService", () => {
             where: { id: "verification-1" },
             data: expect.objectContaining({
                 errorCode: "SHRANK_SINCE_PREVIOUS",
-                errorMessage: "This Backup has 17 tables; the one before it had 18.",
+                errorMessage: expect.stringContaining(
+                    "This Backup has 17 tables; the one before it had 18. If you removed data on purpose",
+                ),
                 status: "FAILED",
                 tableCount: 17,
             }),
@@ -166,7 +168,7 @@ describe("BackupVerificationReconcilerService", () => {
             data: expect.objectContaining({
                 errorCode: "SHRANK_SINCE_PREVIOUS",
                 errorMessage: expect.stringMatching(
-                    /^This Backup restores .+ of data; the one before it restored .+\.$/,
+                    /^This Backup restores .+ of data; the one before it restored .+\. If you removed data on purpose/,
                 ),
                 status: "FAILED",
             }),

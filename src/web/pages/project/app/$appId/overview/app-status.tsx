@@ -28,7 +28,6 @@ import { StatusBadge } from "@/web/components/ui/status-badge";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/web/components/ui/tooltip";
 import { useApiMutation } from "@/web/lib/api/use-api";
 import { useDeployApp } from "@/web/lib/hooks/use-deploy-app";
-import { useTabNavigation } from "@/web/lib/hooks/use-tab-navigation";
 import { useAppStatus } from "@/web/lib/states/zustand.states";
 import {
     confirmingNote,
@@ -185,12 +184,15 @@ function ScaleValue({ app }: { app: AppExtendedModel }) {
     );
 }
 
+/** The latest Deployment in the App's Deployments tab, its log open. */
+const latestDeploymentHref = ({ projectId, environmentId, appId, deploymentId }: AppLiveStatusModel) =>
+    appPath({ projectId, environmentId, appId, tab: "deployments", logs: deploymentId });
+
 /**
  * A failed deploy while the App still serves the one before it: what failed in one line, and the way to its log.
  * A failed App with nothing serving says so in the panel's header already.
  */
 function LastDeployFailed({ live }: { live?: AppLiveStatusModel }) {
-    const [, openTab] = useTabNavigation();
     if (!live || !liveAppState(live.deploymentStatus, isServing(live)).lastDeployFailed) return null;
     const reason = live.errorMessage?.split("\n")[0];
     return (
@@ -203,8 +205,10 @@ function LastDeployFailed({ live }: { live?: AppLiveStatusModel }) {
                         {reason ? `${reason} · ` : ""}Still serving the previous Deployment
                     </div>
                 </div>
-                <Button size="sm" variant="outline" className="end" onClick={() => openTab("deployments")}>
-                    View Deployment
+                <Button asChild size="sm" variant="outline" className="end">
+                    <Link href={latestDeploymentHref(live)} resetScroll={false}>
+                        View Deployment
+                    </Link>
                 </Button>
             </div>
         </div>
@@ -494,18 +498,17 @@ function DomainsValue({ domains }: { domains: AppDomain[] }) {
 }
 
 /**
- * The latest Deployment's word and age; it opens the Deployments tab. A stopped App says Stopped, not Replaced, since
+ * The latest Deployment's word and age; it opens that Deployment's log in the Deployments tab. A stopped App says Stopped, not Replaced, since
  * it was stopped.
  */
 function LastDeployment({ live, everDeployed }: { live?: AppLiveStatusModel; everDeployed: boolean }) {
-    const [, openTab] = useTabNavigation();
     if (!live) return everDeployed ? CHECKING : <span className="text-muted-foreground">None yet</span>;
     if (!live.hasDeployment) return <span className="text-muted-foreground">None yet</span>;
     const since = statusSince(live);
     return (
-        <button
-            type="button"
-            onClick={() => openTab("deployments")}
+        <Link
+            href={latestDeploymentHref(live)}
+            resetScroll={false}
             className="inline-flex items-center gap-2 rounded-sm outline-none hover:underline focus-visible:focus-ring"
         >
             <StatusBadge
@@ -514,7 +517,7 @@ function LastDeployment({ live, everDeployed }: { live?: AppLiveStatusModel; eve
                 size="sm"
             />
             {since && <RelativeTime at={since} className="text-muted-foreground" />}
-        </button>
+        </Link>
     );
 }
 

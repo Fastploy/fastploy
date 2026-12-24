@@ -2822,7 +2822,7 @@ model AppDeployment {
   app                    App             @relation(fields: [appId], references: [id], onDelete: Cascade)
   sequence               BigInt          @unique @default(autoincrement())
   /// The settings and variables it ran with (AppExecutionModel), encrypted. Cleared once it is older than the
-  /// Deployments a roll back can reach (AppDeploymentService.forgetOldSnapshots).
+  /// Deployments a roll back can reach and nothing runs it (pruneRuntimeRecords).
   encryptedApp           String?
   /// The image reference an image App's Deployment runs, for its history and roll backs.
   image                  String?

@@ -10,7 +10,6 @@ const mocks = vi.hoisted(() => ({
     inUse: vi.fn(),
     prune: vi.fn(),
     missingDefaults: vi.fn(),
-    forgetSnapshots: vi.fn(),
     pruneRuntime: vi.fn(),
     pruneActivity: vi.fn(),
     pruneBuckets: vi.fn(),
@@ -36,7 +35,6 @@ vi.mock("@/server/apps/connection-pooler.service", () => ({
 }));
 vi.mock("@/server/deployments/app-deployment.service", () => ({
     default: {
-        forgetOldSnapshots: mocks.forgetSnapshots,
         withAppLock: (_appId: string, operation: () => Promise<unknown>) => operation(),
     },
 }));
@@ -89,14 +87,13 @@ beforeEach(() => {
     mocks.inUse.mockResolvedValue([]);
     mocks.prune.mockResolvedValue([]);
     mocks.missingDefaults.mockResolvedValue(undefined);
-    mocks.forgetSnapshots.mockResolvedValue(0);
-    mocks.pruneRuntime.mockResolvedValue({ artifacts: 0, specs: 0 });
+    mocks.pruneRuntime.mockResolvedValue({ snapshots: 0, artifacts: 0, specs: 0 });
     mocks.pruneActivity.mockResolvedValue(0);
 });
 
 it("logs a failed daily maintenance run instead of rejecting the cron callback", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    mocks.forgetSnapshots.mockRejectedValue(new Error("database restarting"));
+    mocks.pruneRuntime.mockRejectedValue(new Error("database restarting"));
     maintenanceService.configureMaintenanceCronJobs();
     const { name, cron, run } = cronJob(0);
     expect([name, cron]).toEqual(["daily-maintenance", "0 6 * * *"]);
@@ -106,7 +103,7 @@ it("logs a failed daily maintenance run instead of rejecting the cron callback",
 
 it("runs each daily task even after an earlier one fails", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    mocks.forgetSnapshots.mockRejectedValue(new Error("database restarting"));
+    mocks.pruneRuntime.mockRejectedValue(new Error("database restarting"));
     maintenanceService.configureMaintenanceCronJobs();
 
     await cronJob(0).run();
@@ -141,13 +138,12 @@ it("removes stored platform releases except those still in use", async () => {
 it("clears the settings of old Deployments daily", async () => {
     const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
     onTestFinished(() => log.mockRestore());
-    mocks.forgetSnapshots.mockResolvedValue(3);
-    mocks.pruneRuntime.mockResolvedValue({ artifacts: 8, specs: 2 });
+    mocks.pruneRuntime.mockResolvedValue({ snapshots: 3, artifacts: 8, specs: 2 });
     maintenanceService.configureMaintenanceCronJobs();
 
     await cronJob(0).run();
 
-    expect(mocks.forgetSnapshots).toHaveBeenCalledOnce();
+    expect(mocks.pruneRuntime).toHaveBeenCalledOnce();
     expect(log.mock.calls).toEqual([
         ["[Maintenance] Cleared the settings of 3 old Deployments."],
         ["[Maintenance] Deleted 8 sealed bundles and 2 runtime specs nothing uses."],

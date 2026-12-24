@@ -1,6 +1,6 @@
 import { IconBrandGithubFilled, IconCircleXFilled, IconGitBranch, IconLockFilled } from "@tabler/icons-react";
 import { Handle, Position } from "@xyflow/react";
-import { memo, useEffect, useRef, useState } from "react";
+import { type MouseEvent, memo, useEffect, useRef, useState } from "react";
 import type { PendingAppChange } from "@/shared/contracts/app/projects";
 import { formatClock } from "@/shared/format/date";
 import { formatMegabytes } from "@/shared/format/number";
@@ -70,6 +70,7 @@ function useCardDeployment(appId: string) {
 }
 
 type CardDeployment = ReturnType<typeof useCardDeployment>;
+type OpenDeployment = (event: MouseEvent) => void;
 
 function DeployingState({
     appId,
@@ -78,7 +79,7 @@ function DeployingState({
 }: {
     appId: string;
     deployment: CardDeployment;
-    onOpen: () => void;
+    onOpen: OpenDeployment;
 }) {
     const progress = useAppStatus((state) => rolloutProgress(state.appStatus.get(appId)));
     // Its Replicas all ready while it still reads Deploying: the Overview's explanation, on hover and to screen readers.
@@ -103,7 +104,7 @@ function FootState({
     app: AppExtendedModel;
     isNew: boolean;
     deployment: CardDeployment;
-    onOpen: () => void;
+    onOpen: OpenDeployment;
 }) {
     if (app.deletionStatus === "FAILED")
         return (
@@ -222,7 +223,7 @@ function ChangedChip({ change }: { change: PendingAppChange }) {
 }
 
 /** A failed deploy in one quiet line: Last deploy failed while the previous version serves, else why it failed. */
-function DeployAlert({ deployment, onOpen }: { deployment: CardDeployment; onOpen: () => void }) {
+function DeployAlert({ deployment, onOpen }: { deployment: CardDeployment; onOpen: OpenDeployment }) {
     if (deployment.phase !== "failed" || (!deployment.previousRuns && !deployment.reason)) return null;
     const text = deployment.previousRuns ? "Last deploy failed" : (deployment.reason as string);
     const alert = (
@@ -267,7 +268,11 @@ function nodeClass(app: AppExtendedModel, deployment: CardDeployment, stopped: b
 export const AppNode = memo(function AppNode({ data }: { data: AppNodeData; selected?: boolean }) {
     const { app, change, onOpenDeployment } = data;
     const deployment = useCardDeployment(app.id);
-    const open = () => onOpenDeployment(app.id, deployment.deploymentId);
+    const open: OpenDeployment = (event) => {
+        // The card's own click would open the App's Overview over the deploy.
+        event.stopPropagation();
+        onOpenDeployment(app.id, deployment.deploymentId);
+    };
     const kind = nodeKind(app);
     // Stopped by someone, not just never deployed: a new App's card stays as bright as any other.
     const stopped = useAppStatus((state) => {

@@ -1,5 +1,6 @@
 import { useNavigate } from "@tanstack/react-router";
 import { appContracts } from "@/shared/contracts/app";
+import { hasUnsavedChanges } from "@/web/components/custom/settings-form-group.utils";
 import { useApiMutation } from "@/web/lib/api/use-api";
 import { useAppStatus, useDeploymentActivity } from "@/web/lib/states/zustand.states";
 import { deploymentLogsHref } from "@/web/lib/utils/deployment-links.utils";
@@ -16,7 +17,7 @@ export type DeployableApp = {
 /**
  * Starts a Deployment with optimistic status: the App shows Queued at once, and
  * rolls back to what it was if the Compute refuses the request. Then it opens the new Deployment's
- * log. Bulk actions pass `bulk`: no navigation and no toast per App. Resolves to whether it started.
+ * log, unless the page holds unsaved edits. Bulk actions pass `bulk`: no navigation and no toast per App. Resolves to whether it started.
  * Shared by the App header, ⌘K and the App list.
  */
 export function useDeployApp() {
@@ -57,7 +58,9 @@ export function useDeployApp() {
                 deployment.mutateAsync({ params: { appId: app.id }, body: { forceBuild, deploymentId } });
             const started = bulk ? await start() : await Toast.fromMutation(start, "Deployment started", "Working…");
             if (!started) throw new Error("The deploy did not start.");
-            if (!bulk) await navigate({ href: deploymentLogsHref({ ...identity, deploymentId }) });
+            // Unsaved edits would go with the tab they are in; the toast says the deploy started.
+            if (!bulk && !hasUnsavedChanges())
+                await navigate({ href: deploymentLogsHref({ ...identity, deploymentId }) });
             return true;
         } catch {
             updateAppStatus(previousStatus ?? { ...identity, deploymentStatus: "SHUTDOWN", hasDeployment: false });

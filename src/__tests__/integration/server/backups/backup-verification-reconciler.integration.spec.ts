@@ -135,7 +135,9 @@ describe("a Test restore compared with the one before it", () => {
         expect(verification).toMatchObject({
             status: "FAILED",
             errorCode: "SHRANK_SINCE_PREVIOUS",
-            errorMessage: "This Backup has 10 tables; the one before it had 12.",
+            errorMessage: expect.stringContaining(
+                "This Backup has 10 tables; the one before it had 12. If you removed data on purpose",
+            ),
             tableCount: 10,
             activeKey: null,
         });
