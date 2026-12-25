@@ -164,7 +164,7 @@ describe("BackupVerificationService", () => {
             );
 
             expect(mocks.fail).toHaveBeenCalledExactlyOnceWith(
-                "verification-1",
+                { id: "verification-1", volumeHandle: "throwaway-1" },
                 "NO_ROOM_TO_TEST",
                 expect.stringContaining("server-a has 3"),
             );
@@ -233,7 +233,7 @@ describe("BackupVerificationService", () => {
             mocks.findWaiting.mockResolvedValue(waiting({ errorMessage, updatedAt: since(25) }));
             await expect(backupVerificationService.place("verification-1")).resolves.toContain("for a day");
             expect(mocks.fail).toHaveBeenCalledExactlyOnceWith(
-                "verification-1",
+                { id: "verification-1", volumeHandle: "throwaway-1" },
                 "NO_ROOM_TO_TEST",
                 expect.stringContaining("this Backup wasn't tested"),
             );
@@ -273,22 +273,29 @@ describe("BackupVerificationService", () => {
                 mocks.findWaiting.mockResolvedValue(waiting({ errorMessage, updatedAt: since(25) }));
                 await expect(backupVerificationService.place("verification-1")).resolves.toContain("for a day");
                 expect(mocks.fail).toHaveBeenCalledExactlyOnceWith(
-                    "verification-1",
+                    { id: "verification-1", volumeHandle: "throwaway-1" },
                     "IMAGES_NOT_COPIED",
                     expect.stringContaining("this Backup wasn't tested"),
                 );
             });
 
-            it("waits for a registry that isn't connected, unless someone asked for the test", async () => {
-                mocks.copiedOrCopying.mockRejectedValue(new ServiceException("The image storage is not connected."));
-                mocks.findWaiting.mockResolvedValue(waiting({ trigger: "SCHEDULED" }));
-                await backupVerificationService.start("organization-1", artifactId);
+            it.each([
+                ["is not connected", new ServiceException("The image storage is not connected.")],
+                ["answers with an error", new TypeError("fetch failed")],
+            ])("waits without a limit for image storage that %s, unless someone asked", async (_why, error) => {
+                const wait =
+                    "Waiting for this Compute's image storage, which doesn't answer. Check the Compute's Servers.";
+                vi.spyOn(console, "warn").mockImplementation(() => undefined);
+                vi.spyOn(console, "error").mockImplementation(() => undefined);
+                mocks.copiedOrCopying.mockRejectedValue(error);
+                const scheduled = waiting({ trigger: "SCHEDULED", errorMessage: wait, updatedAt: new Date(0) });
+                mocks.findWaiting.mockResolvedValue(scheduled);
+                await backupVerificationService.place("verification-1");
                 expect(mocks.fail).not.toHaveBeenCalled();
 
                 mocks.findWaiting.mockResolvedValue(waiting());
-                await expect(backupVerificationService.start("organization-1", artifactId)).rejects.toThrow(
-                    "The image storage is not connected.",
-                );
+                await backupVerificationService.place("verification-1");
+                expect(mocks.fail).toHaveBeenCalledOnce();
             });
         });
 
@@ -314,7 +321,11 @@ describe("BackupVerificationService", () => {
             vi.spyOn(console, "error").mockImplementation(() => undefined);
 
             await expect(backupVerificationService.start("organization-1", artifactId)).rejects.toThrow(message);
-            expect(mocks.fail).toHaveBeenCalledExactlyOnceWith("verification-1", "SCHEDULE_FAILED", message);
+            expect(mocks.fail).toHaveBeenCalledExactlyOnceWith(
+                { id: "verification-1", volumeHandle: "throwaway-1" },
+                "SCHEDULE_FAILED",
+                message,
+            );
         });
 
         it("fails closed for a Backup outside the Organization, or while Backups are unavailable", async () => {
@@ -388,7 +399,7 @@ describe("BackupVerificationService", () => {
                 }),
             );
             expect(mocks.updateVerification).toHaveBeenCalledWith({
-                where: { id: "verification-1", status: "PENDING", taskId: null },
+                where: { id: "verification-1", volumeHandle: "throwaway-1", status: "PENDING", taskId: null },
                 data: { status: "RUNNING", startedAt: expect.any(Date), taskId: "task-1", errorMessage: null },
             });
             expect(mocks.cancelTask).not.toHaveBeenCalled();
@@ -419,7 +430,11 @@ describe("BackupVerificationService", () => {
             await backupVerificationService.recordImage("server-a", "throwaway-1", made);
 
             expect(mocks.startOwn).not.toHaveBeenCalled();
-            expect(mocks.fail).toHaveBeenCalledExactlyOnceWith("verification-1", "SCHEDULE_FAILED", message);
+            expect(mocks.fail).toHaveBeenCalledExactlyOnceWith(
+                { id: "verification-1", volumeHandle: "throwaway-1" },
+                "SCHEDULE_FAILED",
+                message,
+            );
         });
 
         it("fails the Test restore when the Server couldn't make the throwaway Volume", async () => {
@@ -429,7 +444,7 @@ describe("BackupVerificationService", () => {
             });
 
             expect(mocks.fail).toHaveBeenCalledExactlyOnceWith(
-                "verification-1",
+                { id: "verification-1", volumeHandle: "throwaway-1" },
                 "VOLUME_IMAGE_FAILED",
                 "The Server couldn't make a Volume to test the restore in: no room.",
             );

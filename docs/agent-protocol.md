@@ -1033,7 +1033,7 @@ address (`work.Runner.Progress`), so the control plane puts it in `net.config`, 
 Environment's names. Its process waits until this Server applied a `net.config` with that address
 (`netstack.Private.Admitted`): the other Servers get the same document, and drop the packets of a container they do not
 know. That takes under a second. After 15 seconds, as while the control plane is away, the process runs anyway; on a
-Compute of one Server it never waits. The wait does not count toward the task's timeout, a cancel or a fence ends it
+Compute of one Server it never waits. The wait does not count toward the task's timeout, unless an Agent started since adopted the task; a cancel or a fence ends it
 and the task, and an Agent that stops starts the process at once.
 
 **The end.** The task runs until it exits, its timeout passes, or a `task.cancel` (payload: the task's ID) stops it:

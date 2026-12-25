@@ -5,6 +5,7 @@ import {
     isManagedPostgresImage,
     parsePostgresImages,
     postgresBaseImage,
+    postgresCopySource,
     postgresExtensionImage,
     postgresImages,
     postgresImagesRevision,
@@ -74,6 +75,12 @@ describe("the release's PostgreSQL images", () => {
         expect(postgresImagesRevision()).toBe(revision);
         vi.stubEnv("FP_POSTGRES_IMAGES", `18=ghcr.io/fastploy/postgres@${digest("c")}`);
         expect(postgresImagesRevision()).not.toBe(revision);
+    });
+
+    it("finds where a copy came from, also in a registry on a port", () => {
+        vi.stubEnv("FP_POSTGRES_IMAGES", `18=localhost:5000/fastploy/postgres:18@${digest("c")}`);
+        const image = `localhost:5000/fastploy/postgres:18.6@${digest("a")}`;
+        expect(postgresCopySource(postgresRegistryCopy(image), 18)).toBe(image);
     });
 
     it("tells Fastploy's bases from other PostgreSQL images", () => {

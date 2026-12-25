@@ -4,6 +4,7 @@ import {
     createTestProjectAndEnvironment,
 } from "@/__tests__/prisma-test.utils";
 import alertDetectionService from "@/server/alerts/alert-detection.service";
+import backupVerificationLifecycleService from "@/server/backups/backup-verification-lifecycle.service";
 import backupVerificationReconcilerService from "@/server/backups/backup-verification-reconciler.service";
 
 describe("a Test restore compared with the one before it", () => {
@@ -252,6 +253,13 @@ describe("a Test restore compared with the one before it", () => {
         expect(first.verification.volumeHandle).not.toBe("throwaway-1");
         expect(first.deletion).not.toBeNull();
         expect(await alerts()).toEqual([]);
+
+        // The first try's failure, told again, ends no second one.
+        const told = { id: verification.id, volumeHandle: "throwaway-1" };
+        await expect(backupVerificationLifecycleService.fail(told, "SCHEDULE_FAILED", "Late.")).resolves.toBe(false);
+        expect((await setup.db.backupVerification.findUniqueOrThrow({ where: { id: told.id } })).status).toBe(
+            "PENDING",
+        );
 
         const second = await breakDown(setup, verification.id, 2);
         expect(second.verification).toMatchObject({ status: "FAILED", attempt: 2, errorCode: "RUNNER_FAILED" });

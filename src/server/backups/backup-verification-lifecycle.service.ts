@@ -13,6 +13,8 @@ type VerificationOptions = {
     scheduleSlot?: Date;
 };
 
+export type FailedTry = { id: string; volumeHandle: string | null };
+
 const OPEN = ["PENDING", "RUNNING"];
 
 /** No Server was asked for anything yet. Answers the Backups' runs. */
@@ -68,31 +70,35 @@ class BackupVerificationLifecycleService {
         }
     }
 
-    /** Answers false when it goes on with a second try. */
-    async fail(id: string, errorCode: string, errorMessage: string): Promise<boolean> {
-        if (isRetried(errorCode) && (await this.retry(id, errorCode, errorMessage))) return false;
-        await dataAccess.client.backupVerification.updateMany({
-            where: { id, status: { in: OPEN } },
+    /**
+     * Answers whether it ended: false when it goes on with a second try. Its throwaway Volume names the try that
+     * failed, so a failure told twice or late ends no second try.
+     */
+    async fail(failed: FailedTry, errorCode: string, errorMessage: string): Promise<boolean> {
+        if (isRetried(errorCode) && (await this.retry(failed, errorCode, errorMessage))) return false;
+        const { count } = await dataAccess.client.backupVerification.updateMany({
+            where: { ...failed, status: { in: OPEN } },
             data: { activeKey: null, errorCode, errorMessage, finishedAt: new Date(), status: "FAILED" },
         });
-        await this.release(id);
-        return true;
+        await this.release(failed.id);
+        return count > 0;
     }
 
     /**
      * So nobody is alerted to a Backup because its Server or its storage failed for a moment. It waits for a Server
      * again, with a throwaway Volume of its own. Someone who asked for a Test restore is told at once instead.
      */
-    private async retry(id: string, errorCode: string, errorMessage: string): Promise<boolean> {
+    private async retry(failed: FailedTry, errorCode: string, errorMessage: string): Promise<boolean> {
+        const { id, volumeHandle: handle } = failed;
         const first = await dataAccess.client.backupVerification.findFirst({
-            where: { id, status: { in: OPEN }, attempt: 1, trigger: { not: "MANUAL" } },
-            select: { volumeHandle: true, volumeBytes: true, serverId: true },
+            where: { ...failed, status: { in: OPEN }, attempt: 1, trigger: { not: "MANUAL" } },
+            select: { volumeBytes: true, serverId: true },
         });
         if (!first) return false;
-        const { volumeHandle: handle, volumeBytes, serverId } = first;
+        const { volumeBytes, serverId } = first;
         const retried = await dataAccess.client.$transaction(async (tx) => {
             const { count } = await tx.backupVerification.updateMany({
-                where: { id, status: { in: OPEN }, attempt: 1 },
+                where: { ...failed, status: { in: OPEN }, attempt: 1 },
                 data: {
                     attempt: 2,
                     status: "PENDING",

@@ -95,11 +95,15 @@ describe("a Test restore's end", () => {
 
         mocks.findFirst.mockResolvedValue(null);
         await expect(
-            backupVerificationLifecycleService.fail("verification-1", "VOLUME_IMAGE_FAILED", "No room."),
+            backupVerificationLifecycleService.fail(
+                { id: "verification-1", volumeHandle: "throwaway-1" },
+                "VOLUME_IMAGE_FAILED",
+                "No room.",
+            ),
         ).resolves.toBe(true);
 
         expect(mocks.updateMany).toHaveBeenCalledWith({
-            where: { id: "verification-1", status: { in: OPEN } },
+            where: { id: "verification-1", volumeHandle: "throwaway-1", status: { in: OPEN } },
             data: {
                 activeKey: null,
                 errorCode: "VOLUME_IMAGE_FAILED",
