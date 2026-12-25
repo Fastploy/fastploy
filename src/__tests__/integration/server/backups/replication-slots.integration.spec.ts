@@ -233,6 +233,17 @@ describe("The replication slots of Continuous Backups", () => {
         expect(await slots()).toEqual([""]);
     });
 
+    it("asks no database of a Compute that cannot be reached", async () => {
+        const { policy } = await seed();
+        await makeSlot(walSlotName(policy.id));
+        await db().compute.updateMany({ data: { status: "UNREACHABLE" } });
+        vi.mocked(postgresExecService.run).mockClear();
+
+        await postgresWalStreamService.dropLeftSlots();
+
+        expect(postgresExecService.run).not.toHaveBeenCalled();
+    });
+
     it("is dropped only while its schedule can't be turned on, whose stream would lose it", async () => {
         const { organizationId, policy, streams } = await seed();
         await db().backupPolicy.update({ where: { id: policy.id }, data: { enabled: false } });

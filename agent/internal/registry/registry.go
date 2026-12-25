@@ -47,7 +47,7 @@ type Containers interface {
 	Pull(ctx context.Context, image string, credential *v1.RegistryCredential) error
 	Get(ctx context.Context, id string) (fpruntime.Container, error)
 	Create(ctx context.Context, create fpruntime.Create) error
-	Start(ctx context.Context, id string) (fpruntime.Started, error)
+	Start(ctx context.Context, id string, attached func(address string) error) (fpruntime.Started, error)
 	Remove(ctx context.Context, id string) error
 	Exec(ctx context.Context, id string, process fpruntime.ExecProcess) (fpruntime.Process, error)
 }
@@ -276,7 +276,7 @@ func (r *Registry) ensureContainer(ctx context.Context, run *fpruntime.RegistryR
 	} else if container.Task == fpruntime.TaskRunning {
 		return nil
 	}
-	if _, err := r.Containers.Start(ctx, ContainerID); err != nil {
+	if _, err := r.Containers.Start(ctx, ContainerID, nil); err != nil {
 		return fmt.Errorf("the registry's container did not start: %w", err)
 	}
 	return nil

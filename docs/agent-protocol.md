@@ -1027,10 +1027,14 @@ of its Replicas), and kept from pruning while the task runs; the image is pulled
 container is made as a Replica's is, with the labels `fastploy.com/task`, `app`, `environment`, `role` (`TASK`, so the
 runtime admits its address with the task's role in the Traffic rules, "Isolation and Traffic rules"), `work` (the item)
 and `deadline`, and without `fastploy.com/replica`, so the reconciler never takes it for a Replica's; its bundle is
-opened into tmpfs and it starts through `fastploy-init`, as a Replica's container does. Once it started, the Agent
-sends a `RUNNING` result whose data (`result.task.run.json`) carries its address on the container network
-(`work.Runner.Progress`), so the control plane puts it in `net.config`, and the resolver answers it with its
-Environment's names.
+opened into tmpfs and it starts through `fastploy-init`, as a Replica's container does. Once it is on the container
+network, before its process runs, the Agent sends a `RUNNING` result whose data (`result.task.run.json`) carries its
+address (`work.Runner.Progress`), so the control plane puts it in `net.config`, and the resolver answers it with its
+Environment's names. Its process waits until this Server applied a `net.config` with that address
+(`netstack.Private.Admitted`): the other Servers get the same document, and drop the packets of a container they do not
+know. That takes under a second. After 15 seconds, as while the control plane is away, the process runs anyway; on a
+Compute of one Server it never waits. The wait does not count toward the task's timeout, a cancel or a fence ends it
+and the task, and an Agent that stops starts the process at once.
 
 **The end.** The task runs until it exits, its timeout passes, or a `task.cancel` (payload: the task's ID) stops it:
 the stop signal, then SIGKILL after its grace period. A task that exited before any of these stopped it keeps its own end. `task.cancel` answers `SUCCEEDED` at once, also for a task that
@@ -1105,11 +1109,11 @@ ended ones and keeps running ones marked recorded until they end. A run's output
 
 **Its address.** A run's container is admitted on its own Server before its process starts, but another Server drops
 its connections until `net.config` names its address ("Isolation and Traffic rules"). So the Agent sends a heartbeat
-as soon as a run's container started (or a restarted Agent adopted it) and again once it ended, and a heartbeat that
-was not taken goes again with the retry. The control plane keeps the address on the run (`AppJobRun.address`, only an
+as soon as a run's container has its address (or a restarted Agent adopted it) and again once it ended, and a heartbeat
+that was not taken goes again with the retry. The run's process waits for that document, as every task's does ("The
+item"). The control plane keeps the address on the run (`AppJobRun.address`, only an
 address of the Server's container subnet) while it runs, lists it in `net.config` as a task of its App, and publishes
-the document when a run's address arrives or its run ends, also a run it ends as lost. A command that connects at once
-to another Server's container waits for that document, about a second, through TCP's retransmissions. An Agent without
+the document when a run's address arrives or its run ends, also a run it ends as lost. An Agent without
 `address` in its runs reaches only its own Server's containers from them.
 
 **Cancels.** A run is a task whose ID is the run's, so `task.cancel` with that ID stops it like any other task, also one an
@@ -1337,7 +1341,8 @@ and those Apps and their poolers as destinations. TCP and UDP ports admit anyone
 
 **Before the first packet.** The runtime gives a container's address its Replica's App and Environment
 (`Private.Admit`) after attaching it and before its process starts, and loads the table at once, so a new Replica's
-rules hold on its own Server before the next document; other Servers know it from the document its report brings.
+rules hold on its own Server before the next document; other Servers know it from the document its report brings, which
+a task's process waits for ("Tasks").
 Without any document the Agent loads no table. Uninstall deletes the table.
 
 Proven by `policy_test.go` (T0: the matrix case for case, peers, ports, builds), `policy_integration_test.go` (T1: the

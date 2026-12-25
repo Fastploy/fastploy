@@ -10,10 +10,6 @@ const DATABASE_OVERHEAD_BYTES = 2 * GIB;
 const readable = (bytes: number) => formatBytes(Math.max(bytes, 0));
 const roundedUp = (bytes: number) => Math.ceil(bytes / MIB) * MIB;
 
-/** The codes of a Test restore that ended before it said anything about its Backup. */
-const UNTESTED_CODES = ["DISK_FULL", "NO_ROOM_TO_TEST", "SERVER_LOW_ON_SPACE"];
-export const isUntested = (errorCode: string | null) => UNTESTED_CODES.includes(errorCode ?? "");
-
 type DumpRestore = {
     dumpBytes: number;
     /** What the database's Volume takes on its Server, and how large it may grow; null without one. */

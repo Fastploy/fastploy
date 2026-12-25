@@ -14,6 +14,8 @@ export interface TestRestoreKind {
         needs: AgentCapability[];
         /** Tried first, such as the Server that made the Backup. */
         nearServerId?: string;
+        /** The PostgreSQL images it runs, which its Compute's registry must hold first. */
+        postgresImages?: string[];
     }>;
     containers(test: TestRestore, volumeHandle: string): Promise<Pick<OwnTask, "main" | "sidecars">>;
 }

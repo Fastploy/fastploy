@@ -277,7 +277,7 @@ class RegistryService {
     async pruneAll(): Promise<void> {
         const computes = await dataAccess.client.compute.findMany({
             where: {
-                status: { not: "DECOMMISSIONING" },
+                status: { notIn: ["DECOMMISSIONING", "UNREACHABLE"] },
                 credentials: { some: { consumer: "REGISTRY", encryptedCredential: { not: null } } },
             },
             select: { id: true },

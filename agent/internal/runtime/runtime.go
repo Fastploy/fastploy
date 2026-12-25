@@ -61,8 +61,9 @@ type Runtime interface {
 	// Create makes the container from its spec, with labels; the container must not exist.
 	Create(ctx context.Context, create Create) error
 	// Start starts the container's task, its output going to the logger, attached to the container network, and
-	// returns its process ID and address. A task that ended before is deleted first.
-	Start(ctx context.Context, id string) (Started, error)
+	// returns its process ID and address. A task that ended before is deleted first. attached, unless nil, runs between
+	// the two: the container has its address and its process does not run yet, nor ever when attached fails.
+	Start(ctx context.Context, id string, attached func(address string) error) (Started, error)
 	// Wait returns a channel that receives the running task's exit, once.
 	Wait(ctx context.Context, id string) (<-chan Exit, error)
 	// Signal sends the task's init process a signal; ImageStopSignal sends the container's own stop signal, its

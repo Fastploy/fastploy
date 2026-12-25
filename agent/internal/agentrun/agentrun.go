@@ -291,6 +291,7 @@ func Run(ctx context.Context, config Config) error {
 		// The private addresses and the containers' resolver, from the network document on disk at first.
 		private := netstack.SystemPrivate(stack)
 		system.Admit = private.Admit
+		tasks.Admitted = private.Admitted
 		system.Registry = private.Registry
 		computeRegistry = registry.SystemRegistry(system, credentials)
 		executors[v1.KindRegistryGC] = computeRegistry.Collect

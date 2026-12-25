@@ -3,6 +3,7 @@ import {
     createTestOrganizationAndCompute,
     createTestProjectAndEnvironment,
 } from "@/__tests__/prisma-test.utils";
+import alertDetectionService from "@/server/alerts/alert-detection.service";
 import backupVerificationReconcilerService from "@/server/backups/backup-verification-reconciler.service";
 
 describe("a Test restore compared with the one before it", () => {
@@ -190,6 +191,79 @@ describe("a Test restore compared with the one before it", () => {
         // The next one compares with the Backup after the restore again.
         const next = await setup.backup(setup.nightly.id, 4);
         expect((await finish(setup, next, 10)).verification.errorCode).toBe("SHRANK_SINCE_PREVIOUS");
+    });
+
+    /** Ends the open try of a Test restore on a Server that could not start its containers. */
+    async function breakDown(setup: Awaited<ReturnType<typeof schedule>>, id: string, attempt: number) {
+        const server = await setup.db.computeNode.create({
+            data: {
+                computeId: setup.compute.id,
+                name: `server-${attempt}`,
+                status: "ACTIVE",
+                identityPublicKey: `ed25519:${crypto.randomUUID()}`,
+                sealingPublicKey: `age1${crypto.randomUUID()}`,
+            },
+        });
+        const task = await setup.db.task.create({
+            data: {
+                id: `t00000000000${attempt}`,
+                environmentId: "environment",
+                source: `verify-${id}-${attempt}`,
+                serverId: server.id,
+                payload: {},
+                timeoutSeconds: 3_600,
+                state: "FAILED",
+                error: "The sidecar database's container was not made: the image was not found.",
+                finishedAt: new Date(),
+            },
+        });
+        const handle = `throwaway-${attempt}`;
+        await setup.db.backupVerification.update({
+            where: { id },
+            data: { status: "RUNNING", taskId: task.id, serverId: server.id, volumeHandle: handle, volumeBytes: 1 },
+        });
+        await backupVerificationReconcilerService.reconcile(id);
+        const deletion = await setup.db.volumeDeletion.findFirst({ where: { handle, serverId: server.id } });
+        const verification = await setup.db.backupVerification.findUniqueOrThrow({ where: { id } });
+        return { verification, deletion };
+    }
+
+    it("tries a scheduled one its Server broke once more before it alerts, and one someone asked for not", async () => {
+        vi.spyOn(console, "warn").mockImplementation(() => undefined);
+        const setup = await schedule();
+        const alerts = async () => {
+            await alertDetectionService.checkBackups();
+            return setup.db.alert.findMany({ where: { kind: "BACKUP_FAILED", subjectId: setup.nightly.id } });
+        };
+        const { verification } = await setup.backup(setup.nightly.id, 1);
+        await setup.db.backupVerification.update({
+            where: { id: verification.id },
+            data: { trigger: "AFTER_BACKUP" },
+        });
+
+        const first = await breakDown(setup, verification.id, 1);
+        expect(first.verification).toMatchObject({
+            status: "PENDING",
+            attempt: 2,
+            taskId: null,
+            serverId: null,
+            errorCode: null,
+        });
+        expect(first.verification.volumeHandle).not.toBe("throwaway-1");
+        expect(first.deletion).not.toBeNull();
+        expect(await alerts()).toEqual([]);
+
+        const second = await breakDown(setup, verification.id, 2);
+        expect(second.verification).toMatchObject({ status: "FAILED", attempt: 2, errorCode: "RUNNER_FAILED" });
+        expect(second.deletion).not.toBeNull();
+        const [alert] = await alerts();
+        expect(alert?.detail).toBe(
+            "The latest Backup could not be tested. The Server couldn't run the test restore: The sidecar database's container was not made: the image was not found.",
+        );
+
+        const asked = await setup.backup(setup.other.id, 2);
+        const once = await breakDown(setup, asked.verification.id, 3);
+        expect(once.verification).toMatchObject({ status: "FAILED", attempt: 1 });
     });
 
     it("keeps where a Continuous PostgreSQL Test restore's WAL replay stopped", async () => {

@@ -2645,8 +2645,10 @@ model BackupVerification {
   status            String         @default("PENDING") // PENDING | RUNNING | COMPLETED | FAILED | CANCELLED
   trigger           String         @default("MANUAL") // MANUAL | AFTER_BACKUP | SCHEDULED
   scheduleSlot      DateTime?
-  /// A Backup's test restore task (verify-<id>).
+  /// A Backup's test restore task (verify-<id>, or verify-<id>-2 for its second try).
   taskId            String?
+  /// 2 once a first try failed for a reason that says nothing about the Backup.
+  attempt           Int            @default(1)
   errorCode         String?
   errorMessage      String?
   durationMs        Int?

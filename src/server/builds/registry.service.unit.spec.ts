@@ -513,7 +513,7 @@ describe("pruneImages", () => {
 
         expect(mocks.findComputes).toHaveBeenCalledWith({
             where: {
-                status: { not: "DECOMMISSIONING" },
+                status: { notIn: ["DECOMMISSIONING", "UNREACHABLE"] },
                 credentials: { some: { consumer: "REGISTRY", encryptedCredential: { not: null } } },
             },
             select: { id: true },

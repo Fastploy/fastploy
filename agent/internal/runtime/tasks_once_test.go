@@ -305,11 +305,11 @@ func (c crashingRuntime) Create(ctx context.Context, create Create) error {
 	return c.fakeRuntime.Create(ctx, create)
 }
 
-func (c crashingRuntime) Start(ctx context.Context, id string) (Started, error) {
+func (c crashingRuntime) Start(ctx context.Context, id string, attached func(string) error) (Started, error) {
 	if err := c.crash.step("start"); err != nil {
 		return Started{}, err
 	}
-	return c.fakeRuntime.Start(ctx, id)
+	return c.fakeRuntime.Start(ctx, id, attached)
 }
 
 func (c crashingRuntime) Remove(ctx context.Context, id string) error {

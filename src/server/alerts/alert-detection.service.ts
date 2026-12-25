@@ -8,7 +8,7 @@ import dataAccess from "../adapters/db.client";
 import { SCHEDULE_HOLDS_DATA } from "../backups/backup-policy.utils";
 import backupRunReconcilerService from "../backups/backup-run-reconciler.service";
 import { RUNNER_TIMEOUT_SECONDS } from "../backups/backup-task.utils";
-import { isUntested } from "../backups/restore-room.utils";
+import { isUntested } from "../backups/test-restore-failure.utils";
 import serverSecurityService from "../compute/server-security.service";
 import acmeDelegationService from "../domains/acme-delegation.service";
 import { coveredByDomainCertificate } from "../domains/certificate-name.utils";

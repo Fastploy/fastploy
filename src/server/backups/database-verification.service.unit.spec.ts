@@ -22,7 +22,11 @@ vi.mock("../utils/crypto.utils", async (importOriginal) => {
     return { CryptoUtils: { ...CryptoUtils, decrypt: () => "recovery-key" } };
 });
 vi.mock("../apps/app.service", () => ({ default: { getExtendedForExecution: mocks.getApp } }));
-vi.mock("../apps/managed-postgres.utils", () => ({ managedPostgresSpec: mocks.managedSpec }));
+vi.mock("../apps/managed-postgres.utils", () => ({
+    managedPostgresSpec: mocks.managedSpec,
+    postgresExtensionImages: ({ major, extensions }: { major: number; extensions: string[] }) =>
+        extensions.map((name) => `${major}/${name}`),
+}));
 vi.mock("../deployments/deployment-variables.utils", () => ({
     deliveredVariables: (app: { variables: Record<string, string> }) => ({ variables: app.variables }),
 }));
@@ -31,6 +35,7 @@ vi.mock("../runtime/volume.service", () => ({ default: { dataVolumeOf: mocks.dat
 vi.mock("../runtime/workload-desired.service", () => ({ default: { specOf: mocks.specOf } }));
 vi.mock("./backup-storage.service", () => ({ default: { runCredentials: mocks.runCredentials } }));
 
+import { postgresRegistryCopy } from "../apps/postgres-images";
 import { ownTlsSpec } from "../apps/public-database.utils";
 import type { RuntimeSpec } from "../runtime/runtime-spec.utils";
 import databaseVerificationService from "./database-verification.service";
@@ -103,6 +108,7 @@ const containers = async (test = databaseTest()) => {
 describe("Test restores of database Backups", () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        vi.stubEnv("FP_POSTGRES_IMAGES", `18=ghcr.io/fastploy/postgres:18@sha256:${"c".repeat(64)}`);
         vi.stubEnv("FP_BACKUP_RUNNER_IMAGE", `ghcr.io/fastploy/backup-runner@sha256:${"a".repeat(64)}`);
         mocks.getApp.mockResolvedValue(
             app("POSTGRES", managedImage, {
@@ -113,7 +119,11 @@ describe("Test restores of database Backups", () => {
                 TZ: "UTC",
             }),
         );
-        mocks.findDeployment.mockResolvedValue({ id: "deployment-1", postgresMajor: 18 });
+        mocks.findDeployment.mockResolvedValue({
+            id: "deployment-1",
+            postgresMajor: 18,
+            app: { containerImageSource: managedImage },
+        });
         mocks.specOf.mockResolvedValue(deployed);
         mocks.managedSpec.mockImplementation((spec, postgres) => ({ ...spec, extensionsMounted: postgres.extensions }));
         mocks.sealedBundle.mockImplementation((_app, variables) => ({ variables, files: [], registry: null }));
@@ -139,7 +149,19 @@ describe("Test restores of database Backups", () => {
         await expect(databaseVerificationService.plan(databaseTest())).resolves.toEqual({
             neededBytes: 13 * GIB,
             needs: ["tasks.sidecars", "tasks.sidecarVolumes"],
+            postgresImages: [managedImage, "18/vector"],
         });
+    });
+
+    it("names the image its Deployment runs by where its copy came from, and none for a database on its own", async () => {
+        mocks.specOf.mockResolvedValue({ ...deployed, image: postgresRegistryCopy(managedImage) });
+        expect((await databaseVerificationService.plan(databaseTest())).postgresImages).toEqual([
+            managedImage,
+            "18/vector",
+        ]);
+
+        mocks.findDeployment.mockResolvedValue({ id: "deployment-1", postgresMajor: null, app: {} });
+        expect((await databaseVerificationService.plan(databaseTest())).postgresImages).toBeUndefined();
     });
 
     it("restores into a throwaway copy of the database beside the runner, with credentials of its own", async () => {
@@ -185,7 +207,7 @@ describe("Test restores of database Backups", () => {
     it("keeps a database without a Volume in the throwaway one too, and MySQL's rows in it once", async () => {
         mocks.dataVolume.mockResolvedValue(null);
         mocks.specOf.mockResolvedValue({ ...deployed, args: null });
-        mocks.findDeployment.mockResolvedValue({ id: "deployment-1", postgresMajor: null });
+        mocks.findDeployment.mockResolvedValue({ id: "deployment-1", postgresMajor: null, app: {} });
         mocks.getApp.mockResolvedValue(
             app("MYSQL", "mysql:8.4", {
                 MYSQL_DATABASE: "app",
@@ -207,7 +229,7 @@ describe("Test restores of database Backups", () => {
         ["MARIADB", "mariadb:11.8", null],
     ])("starts a public %s without the certificate only the deployed one gets", async (appType, image, args) => {
         mocks.dataVolume.mockResolvedValue(null);
-        mocks.findDeployment.mockResolvedValue({ id: "deployment-1", postgresMajor: null });
+        mocks.findDeployment.mockResolvedValue({ id: "deployment-1", postgresMajor: null, app: {} });
         mocks.getApp.mockResolvedValue(
             app(appType, image, { MYSQL_DATABASE: "app", MYSQL_USER: "app", MYSQL_PASSWORD: "real-secret" }),
         );
@@ -230,7 +252,7 @@ describe("Test restores of database Backups", () => {
                 CLICKHOUSE_PASSWORD: "real-secret",
             }),
         );
-        mocks.findDeployment.mockResolvedValue({ id: "deployment-1", postgresMajor: null });
+        mocks.findDeployment.mockResolvedValue({ id: "deployment-1", postgresMajor: null, app: {} });
 
         const { spec, database } = await containers(
             databaseTest({ databaseEngine: "CLICKHOUSE", databaseVersion: "26.8" }),
@@ -251,7 +273,7 @@ describe("Test restores of database Backups", () => {
                 MONGO_INITDB_ROOT_PASSWORD: "real-secret",
             }),
         );
-        mocks.findDeployment.mockResolvedValue({ id: "deployment-1", postgresMajor: null });
+        mocks.findDeployment.mockResolvedValue({ id: "deployment-1", postgresMajor: null, app: {} });
 
         const { spec } = await containers(
             databaseTest({ databaseEngine: "MONGODB", databaseVersion: "7" }, { sourceDatabaseName: "appdata" }),

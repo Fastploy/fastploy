@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { AgentCapability } from "@/shared/agent-protocol/v1/capabilities";
 import { ServiceException } from "@/shared/model/service.exception.model";
 import dataAccess from "../adapters/db.client";
+import postgresImageMirrorService from "../apps/postgres-image-mirror.service";
 import { signalNodeWork } from "../compute/node-work-signal.utils";
 import placementService from "../runtime/placement.service";
 import { taskServers } from "../runtime/placement.utils";
@@ -22,8 +23,8 @@ export type TestRestoreImageWork = {
     payload: { volume: string; sizeBytes: number };
 };
 
-/** The longest other Test restores take the room one waits for. */
-const ROOM_TIMEOUT_MS = 24 * 60 * 60_000;
+/** The longest one waits for the room other Test restores take, or for its images. */
+const WAIT_TIMEOUT_MS = 24 * 60 * 60_000;
 const ROOM_TAKEN =
     "Other test restores took the Servers' free Volume space for a day, so this Backup wasn't tested. Delete Volumes or restore points they no longer need, or add a Server, then test it again.";
 /** What a Test restore that waits for room waits to make. */
@@ -39,6 +40,11 @@ const WAITS_FOR_SERVER =
     "Waiting for a Server to test this Backup on: none with the Apps role is connected and open to new Replicas.";
 const WAITS_FOR_UPDATE =
     "Waiting for a Fastploy OS update: the Servers of this Compute can't test this Backup until they run a newer version.";
+
+const WAITS_FOR_IMAGES =
+    "Waiting for the PostgreSQL images this Backup is tested with, which Fastploy is copying to this Compute.";
+const IMAGES_NOT_COPIED =
+    "Fastploy couldn't copy the PostgreSQL images to this Compute for a day, so this Backup wasn't tested. Check the Compute's Servers, then test it again.";
 
 const KINDS: Record<string, TestRestoreKind> = {
     DATABASE_LOGICAL: databaseVerificationService,
@@ -87,15 +93,19 @@ class BackupVerificationService {
         let failure: { code: string; message: string } | undefined;
         try {
             const refusal = await this.chooseServer(verificationId);
-            if (refusal) failure = { code: "NO_ROOM_TO_TEST", message: refusal };
+            if (refusal)
+                failure = {
+                    code: refusal === IMAGES_NOT_COPIED ? "IMAGES_NOT_COPIED" : "NO_ROOM_TO_TEST",
+                    message: refusal,
+                };
         } catch (error) {
             const known = error instanceof ServiceException;
             if (!known) console.error("[BackupVerification] A test restore could not start.", verificationId, error);
             failure = { code: "SCHEDULE_FAILED", message: known ? error.message : NOT_STARTED };
         }
         if (!failure) return undefined;
-        await backupVerificationLifecycleService.fail(verificationId, failure.code, failure.message);
-        return failure.message;
+        const ended = await backupVerificationLifecycleService.fail(verificationId, failure.code, failure.message);
+        return ended ? failure.message : undefined;
     }
 
     private async chooseServer(verificationId: string): Promise<string | undefined> {
@@ -104,10 +114,15 @@ class BackupVerificationService {
             include: testRestoreInclude,
         });
         if (!test) return undefined;
-        const { neededBytes, needs, nearServerId } = await kindOf(test.artifact.kind).plan(test);
+        const { neededBytes, needs, nearServerId, postgresImages = [] } = await kindOf(test.artifact.kind).plan(test);
         const { computeId } = test.artifact.run.policy;
         // Someone who asks for a Test restore is told at once; any other waits, as its Backup is not at fault.
         const asked = test.trigger === "MANUAL";
+        if (!(await this.hasImages(computeId, postgresImages, asked))) {
+            if (test.errorMessage !== WAITS_FOR_IMAGES) await this.keepWait(test.id, WAITS_FOR_IMAGES);
+            else if (test.updatedAt.getTime() + WAIT_TIMEOUT_MS < Date.now()) return IMAGES_NOT_COPIED;
+            return undefined;
+        }
         const choice = await placementService.withPlacement(computeId, async (tx, state) => {
             const keyed = await tx.computeNode.findMany({
                 where: { computeId },
@@ -131,7 +146,7 @@ class BackupVerificationService {
                     data: { serverId: chosen.serverId, volumeBytes: BigInt(neededBytes), errorMessage: null },
                 });
             if ("refusal" in chosen && !asked && able.length < open.length) return { wait: WAITS_FOR_UPDATE };
-            return "wait" in chosen ? { ...chosen, until: test.updatedAt.getTime() + ROOM_TIMEOUT_MS } : chosen;
+            return "wait" in chosen ? { ...chosen, until: test.updatedAt.getTime() + WAIT_TIMEOUT_MS } : chosen;
         });
         if ("refusal" in choice) return choice.refusal;
         if ("wait" in choice) {
@@ -142,6 +157,17 @@ class BackupVerificationService {
         verificationChanged(test.id);
         signalNodeWork(choice.serverId);
         return undefined;
+    }
+
+    /** A release's PostgreSQL images reach a Compute's registry minutes after it, and a Server pulls them only there. */
+    private async hasImages(computeId: string, images: string[], asked: boolean): Promise<boolean> {
+        if (images.length === 0) return true;
+        try {
+            return await postgresImageMirrorService.copiedOrCopying(computeId, images);
+        } catch (error) {
+            if (asked || !(error instanceof ServiceException)) throw error;
+            return false;
+        }
     }
 
     /** The Agent counts an image queued for deletion until it is gone, so while its room is needed they wait for it. */
@@ -219,7 +245,7 @@ class BackupVerificationService {
         if (!volumeHandle || !serverId || !appId) throw new ServiceException("This Backup is no longer available.");
         const task = await taskService.startOwn({
             appId,
-            source: verificationTaskSource(test.id),
+            source: verificationTaskSource(test.id, test.attempt),
             timeoutSeconds: RUNNER_TIMEOUT_SECONDS,
             placement: { serverId },
             needs: [],

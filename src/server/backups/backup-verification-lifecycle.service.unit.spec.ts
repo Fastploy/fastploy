@@ -2,6 +2,7 @@ import { nodeWorkSignal } from "../signals/node-work.signal";
 
 const mocks = vi.hoisted(() => ({
     findUnique: vi.fn(),
+    findFirst: vi.fn(),
     findMany: vi.fn(),
     updateMany: vi.fn(),
     claim: vi.fn(),
@@ -18,6 +19,7 @@ vi.mock("../adapters/db.client", () => ({
                 }),
             backupVerification: {
                 findUnique: mocks.findUnique,
+                findFirst: mocks.findFirst,
                 findMany: mocks.findMany,
                 updateMany: mocks.updateMany,
             },
@@ -91,7 +93,10 @@ describe("a Test restore's end", () => {
     it("fails only a Test restore still open, then lets its throwaway Volume go", async () => {
         mocks.findUnique.mockResolvedValue(testRestore({ status: "FAILED" }));
 
-        await backupVerificationLifecycleService.fail("verification-1", "VOLUME_IMAGE_FAILED", "No room.");
+        mocks.findFirst.mockResolvedValue(null);
+        await expect(
+            backupVerificationLifecycleService.fail("verification-1", "VOLUME_IMAGE_FAILED", "No room."),
+        ).resolves.toBe(true);
 
         expect(mocks.updateMany).toHaveBeenCalledWith({
             where: { id: "verification-1", status: { in: OPEN } },

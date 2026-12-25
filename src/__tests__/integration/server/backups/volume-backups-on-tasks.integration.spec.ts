@@ -686,26 +686,42 @@ describe("Volume Backups on tasks of the backup runner", () => {
             trigger: "SCHEDULED",
             scheduleSlot: new Date("2026-12-13T04:30:00.000Z"),
         });
-        const created = await next(server, "volume.create", seen);
-        await succeed(server, created);
-        const tested = await runTask(
-            server,
-            await next(server, "task.run", seen),
-            `rm -rf ${VOLUME_PATH} && mkdir -p ${VOLUME_PATH}`,
-        );
+        const deletedVolumes: unknown[] = [];
+        const tryOnce = async () => {
+            const created = await next(server, "volume.create", seen);
+            await succeed(server, created);
+            const tested = await runTask(
+                server,
+                await next(server, "task.run", seen),
+                `rm -rf ${VOLUME_PATH} && mkdir -p ${VOLUME_PATH}`,
+            );
+            expect(tested.exitCode, tested.output).not.toBe(0);
+            const deleted = await next(server, "volume.delete", seen);
+            deletedVolumes.push(deleted.payload);
+            expect(deleted.payload).toEqual({ volume: (created.payload as { volume: string }).volume });
+            await succeed(server, deleted);
+            return {
+                output: tested.output,
+                verification: await db().backupVerification.findUniqueOrThrow({ where: { id: started.id } }),
+            };
+        };
 
-        expect(tested.exitCode, tested.output).not.toBe(0);
-        const verification = await db().backupVerification.findUniqueOrThrow({ where: { id: started.id } });
-        expect(verification, tested.output).toMatchObject({
+        // Its storage may have failed for a moment, so it is tried once more before anyone is alerted.
+        const first = await tryOnce();
+        expect(first.verification, first.output).toMatchObject({ status: "PENDING", attempt: 2, errorCode: null });
+        await alertDetectionService.checkBackups();
+        expect(await db().alert.count({ where: { kind: "BACKUP_FAILED", resolvedAt: null } })).toBe(0);
+        await backupTasksService.reconcileOpen();
+
+        const second = await tryOnce();
+        expect(second.verification, second.output).toMatchObject({
             status: "FAILED",
             restoreVerified: false,
             errorCode: "STORAGE_FAILED",
             errorMessage:
                 "Fastploy couldn't read this Backup: its files in storage are missing or damaged, or its Storage Connection can't reach them.",
         });
-        expect((await next(server, "volume.delete", seen)).payload).toEqual({
-            volume: (created.payload as { volume: string }).volume,
-        });
+        expect(new Set(deletedVolumes).size).toBe(2);
         // As a database's failed Test restore does, it raises Backup failed for the schedule.
         await alertDetectionService.checkBackups();
         const [alert] = await db().alert.findMany({ where: { kind: "BACKUP_FAILED", resolvedAt: null } });

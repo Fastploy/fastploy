@@ -5,7 +5,8 @@ import dataAccess from "../adapters/db.client";
 import { signalNodeWork } from "../compute/node-work-signal.utils";
 import { eachApart } from "../utils/pass.utils";
 import { lockArtifactForUse } from "./backup-artifact-fence.utils";
-import { backupRunChanged } from "./backup-live.utils";
+import { backupRunChanged, verificationChanged } from "./backup-live.utils";
+import { isRetried } from "./test-restore-failure.utils";
 
 type VerificationOptions = {
     trigger?: "MANUAL" | "AFTER_BACKUP" | "SCHEDULED";
@@ -27,6 +28,11 @@ async function dropWaiting(tx: Prisma.TransactionClient, artifactId: string): Pr
     await tx.backupVerification.deleteMany({ where });
     return waiting.map(({ artifact }) => artifact.runId);
 }
+
+const deleteVolume = (
+    tx: Prisma.TransactionClient,
+    { handle, serverId, volumeBytes }: { handle: string; serverId: string; volumeBytes: bigint | null },
+) => tx.volumeDeletion.create({ data: { handle, serverId, sizeBytes: volumeBytes ?? BigInt(0) } });
 
 class BackupVerificationLifecycleService {
     /**
@@ -62,12 +68,50 @@ class BackupVerificationLifecycleService {
         }
     }
 
-    async fail(id: string, errorCode: string, errorMessage: string): Promise<void> {
+    /** Answers false when it goes on with a second try. */
+    async fail(id: string, errorCode: string, errorMessage: string): Promise<boolean> {
+        if (isRetried(errorCode) && (await this.retry(id, errorCode, errorMessage))) return false;
         await dataAccess.client.backupVerification.updateMany({
             where: { id, status: { in: OPEN } },
             data: { activeKey: null, errorCode, errorMessage, finishedAt: new Date(), status: "FAILED" },
         });
         await this.release(id);
+        return true;
+    }
+
+    /**
+     * So nobody is alerted to a Backup because its Server or its storage failed for a moment. It waits for a Server
+     * again, with a throwaway Volume of its own. Someone who asked for a Test restore is told at once instead.
+     */
+    private async retry(id: string, errorCode: string, errorMessage: string): Promise<boolean> {
+        const first = await dataAccess.client.backupVerification.findFirst({
+            where: { id, status: { in: OPEN }, attempt: 1, trigger: { not: "MANUAL" } },
+            select: { volumeHandle: true, volumeBytes: true, serverId: true },
+        });
+        if (!first) return false;
+        const { volumeHandle: handle, volumeBytes, serverId } = first;
+        const retried = await dataAccess.client.$transaction(async (tx) => {
+            const { count } = await tx.backupVerification.updateMany({
+                where: { id, status: { in: OPEN }, attempt: 1 },
+                data: {
+                    attempt: 2,
+                    status: "PENDING",
+                    taskId: null,
+                    startedAt: null,
+                    serverId: null,
+                    volumeBytes: null,
+                    volumeHandle: randomUUID(),
+                    errorMessage: null,
+                },
+            });
+            if (count === 1 && handle && serverId) await deleteVolume(tx, { handle, serverId, volumeBytes });
+            return count === 1;
+        });
+        if (!retried) return false;
+        console.warn("[BackupVerification] A Test restore is tried once more.", { id, errorCode, errorMessage });
+        verificationChanged(id);
+        if (serverId) signalNodeWork(serverId);
+        return true;
     }
 
     /** One its task ended without recording why, such as on its App's deletion, closes here too. */
@@ -100,7 +144,7 @@ class BackupVerificationLifecycleService {
                 data: { volumeHandle: null },
             });
             if (claimed.count !== 1 || !serverId) return false;
-            await tx.volumeDeletion.create({ data: { handle, serverId, sizeBytes: volumeBytes ?? BigInt(0) } });
+            await deleteVolume(tx, { handle, serverId, volumeBytes });
             return true;
         });
         if (released && serverId) signalNodeWork(serverId);

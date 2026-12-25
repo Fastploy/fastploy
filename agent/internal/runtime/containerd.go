@@ -519,7 +519,7 @@ func processArgs(config ocispec.ImageConfig, command, args *[]string) []string {
 	return append(append([]string{}, config.Entrypoint...), config.Cmd...)
 }
 
-func (c *Containerd) Start(ctx context.Context, id string) (Started, error) {
+func (c *Containerd) Start(ctx context.Context, id string, attached func(address string) error) (Started, error) {
 	client, err := c.connected()
 	if err != nil {
 		return Started{}, err
@@ -538,7 +538,10 @@ func (c *Containerd) Start(ctx context.Context, id string) (Started, error) {
 		return Started{}, err
 	}
 	started := Started{PID: int(task.Pid())}
-	if started.Address, err = c.attach(ctx, container, started.PID); err == nil {
+	if started.Address, err = c.attach(ctx, container, started.PID); err == nil && attached != nil {
+		err = attached(started.Address)
+	}
+	if err == nil {
 		err = task.Start(ctx)
 	}
 	if err != nil {

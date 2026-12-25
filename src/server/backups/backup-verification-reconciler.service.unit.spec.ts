@@ -290,7 +290,7 @@ describe("BackupVerificationReconcilerService", () => {
 
         await backupVerificationReconcilerService.reconcile("verification-1");
 
-        failedWith("RESTORE_FAILED", "The test restore failed.");
+        failedWith("RESTORE_FAILED", "The test restore failed. Its Server gave no reason.");
     });
 
     it("says the Backup couldn't be read when the runner could not open it from its storage", async () => {

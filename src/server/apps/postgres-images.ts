@@ -64,6 +64,12 @@ export function postgresRegistryCopy(image: string): string {
     return `${COMPUTE_REGISTRY}/${POSTGRES_REGISTRY_REPOSITORY}${tag}@${digest}`;
 }
 
+/** Where a copy a runtime spec names came from. */
+export function postgresCopySource(copy: string, major: PostgresMajor): string {
+    const [repository = ""] = postgresBaseImage(major).split(":");
+    return copy.replace(`${COMPUTE_REGISTRY}/${POSTGRES_REGISTRY_REPOSITORY}`, repository);
+}
+
 export function isManagedPostgresImage(image: string | null | undefined): boolean {
     return Boolean(image && /^ghcr\.io\/fastploy\/postgres:[\d.]+@sha256:[a-f0-9]{64}$/.test(image));
 }
