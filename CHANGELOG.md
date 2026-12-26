@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.93.7](https://github.com/Fastploy/fastploy/compare/v0.93.6...v0.93.7) (2026-12-26)
+
+### Bug Fixes
+
+* **runtime:** start a Replica once the other Servers let it in ([#207](https://github.com/Fastploy/fastploy/issues/207)) ([3786737](https://github.com/Fastploy/fastploy/commit/378673785aee6112800b63d7d2802fb408a58f10))
+
 ## [0.93.6](https://github.com/Fastploy/fastploy/compare/v0.93.5...v0.93.6) (2026-12-26)
 
 ### Bug Fixes
