@@ -71,3 +71,18 @@ func TestAHelloIsOutOfDateOnceADocumentIsLost(t *testing.T) {
 		}
 	}
 }
+
+// The control plane shows the containerd version of the last hello, so an upgrade under an open session asks for one.
+func TestAHelloIsOutOfDateOnceTheRuntimeIsUpgraded(t *testing.T) {
+	can, lost := []v1.Capability{v1.CapabilityMesh}, []v1.Kind{}
+	var last said
+	last.say(can, lost)
+	last.runtimeUpgraded()
+	if !last.stale(can, lost) {
+		t.Error("the hello still names the runtime before")
+	}
+	last.say(can, lost)
+	if last.stale(can, lost) {
+		t.Error("the next hello is out of date as well")
+	}
+}

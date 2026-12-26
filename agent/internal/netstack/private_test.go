@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	v1 "github.com/fastploy/fastploy/agent/internal/proto/v1"
 	"github.com/fastploy/fastploy/agent/internal/statefile"
@@ -183,9 +184,7 @@ func TestTheTableLoadsAgainOnlyWhenItChanges(t *testing.T) {
 	}
 	// The mesh gives the Server its subnet: this Server's endpoints get the hairpin's mark.
 	subnet = netip.MustParsePrefix("10.42.0.0/23")
-	private.mu.Lock()
-	_ = private.sync(context.Background())
-	private.mu.Unlock()
+	_ = private.keep(context.Background())
 	if len(table.loads) != 2 || !strings.Contains(table.loads[1], "ip saddr 10.42.0.4") {
 		t.Fatalf("the subnet did not load the table again: %d loads", len(table.loads))
 	}
@@ -194,6 +193,57 @@ func TestTheTableLoadsAgainOnlyWhenItChanges(t *testing.T) {
 	private.Execute(context.Background(), item("r3"), &document)
 	if len(table.forgot) != 1 || len(table.forgot[0]) != 1 || table.forgot[0][0] != netip.MustParseAddr("10.42.2.3") {
 		t.Fatalf("forgot %v", table.forgot)
+	}
+}
+
+// Every DNS query of a container for another App reads the names, so a slow nft must not hold them back.
+func TestNamesAreAnsweredWhileNftIsBusy(t *testing.T) {
+	table, subnet := &fakeTable{}, netip.Prefix{}
+	private := newPrivate(t, table, &subnet)
+	document := compute()
+	private.Execute(context.Background(), item("r1"), &document)
+	busy, release := make(chan struct{}), make(chan struct{})
+	list := private.List
+	private.List = func(ctx context.Context) (string, error) {
+		close(busy)
+		<-release
+		return list(ctx)
+	}
+	kept := make(chan error, 1)
+	go func() { kept <- private.keep(context.Background()) }()
+	<-busy
+	answered := make(chan bool, 1)
+	go func() {
+		_, ok := private.Lookup(prod, "web")
+		answered <- ok && private.Revision() == "r1"
+	}()
+	select {
+	case ok := <-answered:
+		if !ok {
+			t.Error("web did not resolve")
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("a name waited for nft")
+	}
+	close(release)
+	if err := <-kept; err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A name resolves only once the table translates its address.
+func TestANameResolvesOnceItsTableIsLoaded(t *testing.T) {
+	table, subnet := &fakeTable{}, netip.Prefix{}
+	private := newPrivate(t, table, &subnet)
+	load, early := private.Load, false
+	private.Load = func(ctx context.Context, ruleset string) error {
+		_, early = private.Lookup(prod, "web")
+		return load(ctx, ruleset)
+	}
+	document := compute()
+	private.Execute(context.Background(), item("r1"), &document)
+	if _, ok := private.Lookup(prod, "web"); !ok || early {
+		t.Fatalf("web resolved before its table loaded: %v, after: %v", early, ok)
 	}
 }
 

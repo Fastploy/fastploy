@@ -47,6 +47,9 @@ type Private struct {
 	List   func(ctx context.Context) (string, error)
 	Forget func(gone []netip.Addr) error
 
+	// loading makes changes to the tables one at a time; it guards loaded and listed. nft can take seconds, so nothing
+	// a container's DNS query or the lease reads waits for it: mu guards that, and is never held while nft runs.
+	loading sync.Mutex
 	mu      sync.Mutex
 	applied *AppliedNet
 	names   map[string]map[string]netip.Addr
@@ -282,7 +285,8 @@ func (p *Private) Execute(ctx context.Context, item v1.Work, payload any) work.O
 		len(document.Addresses), endpoints, len(document.Ports))}
 }
 
-// apply makes the document's names the resolver's, loads its tables and forgets the UDP flows to endpoints it dropped.
+// apply loads the document's tables, then makes its names the resolver's, so a name never resolves to an address
+// nothing translates yet, and forgets the UDP flows to endpoints it dropped.
 func (p *Private) apply(ctx context.Context, applied AppliedNet) error {
 	names := map[string]map[string]netip.Addr{}
 	for _, entry := range applied.Document.Addresses {
@@ -293,18 +297,15 @@ func (p *Private) apply(ctx context.Context, applied AppliedNet) error {
 			names[entry.Environment][name] = netip.MustParseAddr(entry.Address)
 		}
 	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
+	p.loading.Lock()
+	defer p.loading.Unlock()
 	before := v1.NetConfig{}
-	if p.applied != nil {
-		before = p.applied.Document
+	if kept := p.document(); kept != nil {
+		before = kept.Document
 	}
-	p.applied, p.names = &applied, names
-	if p.changed != nil {
-		close(p.changed)
-		p.changed = nil
-	}
-	if err := p.sync(ctx); err != nil {
+	err := p.sync(ctx, &applied)
+	p.publish(applied, names)
+	if err != nil {
 		return err
 	}
 	if gone := Gone(before, applied.Document); len(gone) > 0 && p.Forget != nil {
@@ -315,6 +316,24 @@ func (p *Private) apply(ctx context.Context, applied AppliedNet) error {
 	return nil
 }
 
+// publish makes the document the applied one, also when its tables did not load: keep tries those again.
+func (p *Private) publish(applied AppliedNet, names map[string]map[string]netip.Addr) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.applied, p.names = &applied, names
+	if p.changed != nil {
+		close(p.changed)
+		p.changed = nil
+	}
+}
+
+// document is the applied document, nil before the first.
+func (p *Private) document() *AppliedNet {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.applied
+}
+
 // Admit gives a container its identity before its process runs (a Replica's, a task's or a build's), so its Traffic
 // rules hold from its first packet rather than from the next network document: the table is loaded at once. An
 // address another container held before takes the new identity.
@@ -323,13 +342,15 @@ func (p *Private) Admit(ctx context.Context, address netip.Addr, member v1.Membe
 	if err := validateMember(member); err != nil {
 		return err
 	}
+	p.loading.Lock()
+	defer p.loading.Unlock()
 	p.mu.Lock()
-	defer p.mu.Unlock()
 	if p.local == nil {
 		p.local = map[netip.Addr]v1.Member{}
 	}
 	p.local[address] = member
-	return p.sync(ctx)
+	p.mu.Unlock()
+	return p.sync(ctx, p.document())
 }
 
 // Admitted waits until the applied document holds the admitted container at address, or ctx ends. The Compute's other
@@ -360,18 +381,19 @@ func (p *Private) Admitted(ctx context.Context, address string) {
 	}
 }
 
-// sync loads the tables for the applied document, the containers admitted and the Server's subnet when they differ from
-// the ones loaded. Before any document nothing is loaded: no container has an identity to hold. Callers hold p.mu.
-func (p *Private) sync(ctx context.Context) error {
-	if p.applied == nil {
+// sync loads the tables for the document, the containers admitted and the Server's subnet when they differ from the
+// ones loaded. Before any document nothing is loaded: no container has an identity to hold. Callers hold p.loading.
+func (p *Private) sync(ctx context.Context, applied *AppliedNet) error {
+	if applied == nil {
 		return nil
 	}
 	subnet, err := p.Subnet()
 	if err != nil {
 		return err
 	}
-	ruleset := RenderVIPs(p.applied.Document, subnet) + RenderPolicy(p.applied.Document, p.localMembers()) +
-		RenderPorts(p.applied.Document, subnet)
+	document := applied.Document
+	ruleset := RenderVIPs(document, subnet) + RenderPolicy(document, p.localMembers(document)) +
+		RenderPorts(document, subnet)
 	if ruleset == p.loaded {
 		return nil
 	}
@@ -390,8 +412,8 @@ func (p *Private) sync(ctx context.Context) error {
 // them, as `nft flush ruleset` does: without them an App's private address answers nothing and its Traffic rules hold
 // nothing.
 func (p *Private) keep(ctx context.Context) error {
-	p.mu.Lock()
-	defer p.mu.Unlock()
+	p.loading.Lock()
+	defer p.loading.Unlock()
 	if p.loaded != "" {
 		if live, err := p.List(ctx); err != nil || live != p.listed {
 			slog.Warn("the private addresses', Traffic rules' and public ports' tables are loaded again: they were "+
@@ -399,15 +421,16 @@ func (p *Private) keep(ctx context.Context) error {
 			p.loaded = ""
 		}
 	}
-	return p.sync(ctx)
+	return p.sync(ctx, p.document())
 }
 
 // localMembers are the admitted containers the document does not hold with the same identity. One the document holds
 // as it was admitted is forgotten, so the map stays as small as the containers the document has not caught up with.
-// Callers hold p.mu.
-func (p *Private) localMembers() []v1.Member {
+func (p *Private) localMembers(document v1.NetConfig) []v1.Member {
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	known := map[string]v1.Member{}
-	for _, member := range p.applied.Document.Isolation.Members {
+	for _, member := range document.Isolation.Members {
 		known[member.Address] = member
 	}
 	out := []v1.Member{}

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -189,6 +190,23 @@ func TestRecorderCoalescesAContainersChangesWithinTheWindow(t *testing.T) {
 	events := journal.Next(10).Events
 	if len(events) != 1 || events[0].Container.Phase != v1.PhaseRunning {
 		t.Fatalf("three changes within the window made %+v", events)
+	}
+}
+
+func TestRecorderObservesOnceForEveryReplicaThatChangedInAWindow(t *testing.T) {
+	journal := openJournal(t, t.TempDir(), nil)
+	var observations atomic.Int32
+	recorder := &Recorder{Journal: journal, Window: 50 * time.Millisecond, Observe: func() v1.RuntimeContainers {
+		observations.Add(1)
+		return v1.RuntimeContainers{Healthy: true, Containers: []v1.ContainerStatus{
+			*status("r-a", v1.PhaseRunning, 0), *status("r-b", v1.PhaseRunning, 0), *status("r-c", v1.PhaseRunning, 0)}}
+	}}
+	for _, replica := range []string{"r-c", "r-a", "r-b", "r-a"} {
+		recorder.Changed(replica)
+	}
+	eventually(t, "the changes are recorded", func() bool { return len(journal.Snapshot().Containers) == 3 })
+	if got := observations.Load(); got != 1 {
+		t.Fatalf("%d observations for one window", got)
 	}
 }
 

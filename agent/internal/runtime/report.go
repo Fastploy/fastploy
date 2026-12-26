@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"maps"
 	"net/http"
+	"slices"
 	"sync"
 	"time"
 
@@ -37,31 +38,41 @@ type Recorder struct {
 	// Window is the coalescing window; 250 ms when zero.
 	Window time.Duration
 
-	mu      sync.Mutex
+	// recording makes one observation at a time reach the journal, so an older one never replaces a newer one.
+	recording sync.Mutex
+	mu        sync.Mutex
+	// pending are the Replicas that changed in the window that is open; empty while none is.
 	pending map[string]bool
 }
 
-// Changed says a Replica's container changed: its state is recorded once the window ends.
+// Changed says a Replica's container changed. The first change opens a window, and one observation at its end records
+// every Replica that changed in it.
 func (r *Recorder) Changed(replica string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.pending == nil {
-		r.pending = map[string]bool{}
-	}
-	if r.pending[replica] {
+	if len(r.pending) > 0 {
+		r.pending[replica] = true
 		return
 	}
-	r.pending[replica] = true
+	r.pending = map[string]bool{replica: true}
 	window := r.Window
 	if window == 0 {
 		window = coalesceWindow
 	}
-	time.AfterFunc(window, func() {
-		r.mu.Lock()
-		delete(r.pending, replica)
-		r.mu.Unlock()
-		r.record(replica, r.Observe())
-	})
+	time.AfterFunc(window, r.flush)
+}
+
+func (r *Recorder) flush() {
+	r.recording.Lock()
+	defer r.recording.Unlock()
+	r.mu.Lock()
+	changed := r.pending
+	r.pending = nil
+	r.mu.Unlock()
+	observed := r.Observe()
+	for _, replica := range slices.Sorted(maps.Keys(changed)) {
+		r.record(replica, observed)
+	}
 }
 
 func (r *Recorder) record(replica string, observed v1.RuntimeContainers) {
@@ -84,6 +95,8 @@ func (r *Recorder) synced() bool { return r.Synced == nil || r.Synced() }
 // Sync records every container that differs from the journal's state, and the removal of each the runtime no longer
 // holds, but for those whose coalescing window is open. It answers what it observed.
 func (r *Recorder) Sync() v1.RuntimeContainers {
+	r.recording.Lock()
+	defer r.recording.Unlock()
 	observed := r.Observe()
 	r.mu.Lock()
 	// A Replica whose window is open is recorded when it ends, so its changes stay one event.

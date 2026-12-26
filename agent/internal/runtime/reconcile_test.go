@@ -3,6 +3,7 @@ package runtime
 import (
 	"context"
 	"errors"
+	"net/netip"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -553,4 +554,60 @@ func TestExecuteRefusesADocumentOlderThanTheAppliedOne(t *testing.T) {
 		restarted.Generation() != 121 {
 		t.Fatalf("the caught-up control plane's document: %+v", outcome)
 	}
+}
+
+// Reading the ports a container listens on is slow, and every DNS query of a container asks for its Environment.
+func TestAnEnvironmentIsAnsweredWhilePortsAreRead(t *testing.T) {
+	r := newTestReconciler(t, newFakeRuntime())
+	var slow atomic.Bool
+	busy, release := make(chan struct{}), make(chan struct{})
+	r.Ports = func(int) []int {
+		if slow.CompareAndSwap(true, false) {
+			close(busy)
+			<-release
+		}
+		return nil
+	}
+	runReconciler(t, r)
+	apply(t, r, "r1", testReplica("r-web"))
+	eventually(t, "r-web runs with an address", func() bool { return statusOf(r, "r-web").Address != nil })
+	address := netip.MustParseAddr(*statusOf(r, "r-web").Address)
+	slow.Store(true)
+	done := make(chan struct{})
+	go func() { defer close(done); r.Status() }()
+	<-busy
+	answered := make(chan string, 1)
+	go func() { environment, _ := r.EnvironmentOf(address); answered <- environment }()
+	select {
+	case environment := <-answered:
+		if environment != "prod" {
+			t.Errorf("the Environment of %s: %q", address, environment)
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("the Environment waited for the ports")
+	}
+	close(release)
+	<-done
+}
+
+func TestASyncThatChangesNothingTellsNoChange(t *testing.T) {
+	fake := newFakeRuntime()
+	r := newTestReconciler(t, fake)
+	r.Every = time.Hour
+	var changes atomic.Int32
+	r.OnChange = func(string) { changes.Add(1) }
+	runReconciler(t, r)
+	replica := testReplica("r-web")
+	apply(t, r, "r1", replica)
+	eventually(t, "r-web runs", func() bool { return phaseOf(r, "r-web") == v1.PhaseRunning })
+	before := changes.Load()
+	for range 3 {
+		r.sync(context.Background())
+	}
+	if got := changes.Load(); got != before {
+		t.Fatalf("three quiet syncs told %d changes", got-before)
+	}
+	replica.Environment = "preview"
+	apply(t, r, "r2", replica)
+	eventually(t, "the move to another Environment is told", func() bool { return changes.Load() > before })
 }

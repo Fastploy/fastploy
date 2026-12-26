@@ -526,19 +526,31 @@ func waitExit(ctx context.Context, exits <-chan Exit, d time.Duration) bool {
 // Status is the applied revision, whether containerd answers, and each Replica's container, in the document's order.
 func (r *Reconciler) Status() v1.RuntimeContainers {
 	r.init()
+	status, supervisors := r.observed()
+	for _, s := range supervisors {
+		status.Containers = append(status.Containers, s.snapshot())
+	}
+	return status
+}
+
+// observed is Status without its containers, and their supervisors: the snapshots are slow, and every DNS query of a
+// container waits for the lock (EnvironmentOf).
+func (r *Reconciler) observed() (v1.RuntimeContainers, []*supervisor) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	status := v1.RuntimeContainers{Healthy: r.healthy, Containers: []v1.ContainerStatus{}}
 	if r.applied == nil {
-		return status
+		return status, nil
 	}
-	status.Revision = &r.applied.Revision
+	revision := r.applied.Revision
+	status.Revision = &revision
+	var supervisors []*supervisor
 	for _, replica := range r.applied.Document.Replicas {
 		if s := r.supervisors[replica.ID]; s != nil {
-			status.Containers = append(status.Containers, s.snapshot())
+			supervisors = append(supervisors, s)
 		}
 	}
-	return status
+	return status, supervisors
 }
 
 // Desired is the applied document's Replicas, and false before the Agent knows one.
