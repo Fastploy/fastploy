@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.93.8](https://github.com/Fastploy/fastploy/compare/v0.93.7...v0.93.8) (2026-12-26)
+
+### Bug Fixes
+
+* **deps:** offer ClickHouse 26.8.77.10 ([#208](https://github.com/Fastploy/fastploy/issues/208)) ([c41ceb5](https://github.com/Fastploy/fastploy/commit/c41ceb5a2e60d63919126009727b3e5a8a83f9aa))
+
 ## [0.93.7](https://github.com/Fastploy/fastploy/compare/v0.93.6...v0.93.7) (2026-12-26)
 
 ### Bug Fixes
