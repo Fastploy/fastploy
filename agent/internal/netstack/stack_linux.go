@@ -11,8 +11,8 @@ import (
 )
 
 // Attach connects the container whose network namespace is at namespace: it takes preferred when that address is free,
-// the next free address otherwise (Allocate), and answers the address it took. A host end left by the container's previous run
-// is deleted first.
+// the next free address otherwise (Allocate), and answers the address it took. A host end left by the container's
+// previous run is deleted first.
 func (s *Stack) Attach(_ context.Context, id, namespace string, preferred netip.Addr) (netip.Addr, error) {
 	subnet, err := s.Subnet()
 	if err != nil {
@@ -39,7 +39,11 @@ func (s *Stack) Attach(_ context.Context, id, namespace string, preferred netip.
 	if err != nil {
 		return netip.Addr{}, err
 	}
-	address, err := Allocate(subnet, used, preferred, s.previous)
+	var named map[netip.Addr]bool
+	if s.Named != nil {
+		named = s.Named()
+	}
+	address, err := Allocate(subnet, used, named, preferred, s.previous)
 	if err != nil {
 		return netip.Addr{}, err
 	}

@@ -21,10 +21,11 @@ var ErrFull = errors.New("the Server's container subnet has no address left")
 
 // Allocate is the address a container takes: preferred when it is a container address of subnet no other container
 // holds, so a Replica keeps its address across its restarts; otherwise the next free one after previous, the address
-// given last, starting over at the subnet's end. The address a container just gave up so comes back as late as
-// possible: the network documents still name that container for a moment, and the one that drops it would cut off a new
-// container at the same address. The network address, fp0's two and the subnet's last address are never given.
-func Allocate(subnet netip.Prefix, used map[netip.Addr]bool, preferred, previous netip.Addr) (netip.Addr, error) {
+// given last, starting over at the subnet's end. An address named by the network document (named) is given only when
+// nothing else is left: when its container just ended, the document that drops it would cut off a new container there.
+// The network address, fp0's two and the subnet's last address are never given.
+func Allocate(subnet netip.Prefix, used, named map[netip.Addr]bool, preferred, previous netip.Addr) (
+	netip.Addr, error) {
 	if !subnet.IsValid() || !subnet.Addr().Is4() {
 		return netip.Addr{}, fmt.Errorf("%s is not an IPv4 subnet", subnet)
 	}
@@ -35,21 +36,28 @@ func Allocate(subnet netip.Prefix, used map[netip.Addr]bool, preferred, previous
 	if given(preferred) && !used[preferred] {
 		return preferred, nil
 	}
-	start := first
-	if given(previous) && given(previous.Next()) {
-		start = previous.Next()
+	address, fallback := first, netip.Addr{}
+	if given(previous) {
+		address = previous.Next()
 	}
-	for address := start; ; {
-		if !used[address] {
-			return address, nil
-		}
-		if address = address.Next(); !given(address) {
+	for range 1 << (32 - subnet.Bits()) {
+		if !given(address) {
 			address = first
 		}
-		if address == start {
-			return netip.Addr{}, ErrFull
+		if given(address) && !used[address] {
+			if !named[address] {
+				return address, nil
+			}
+			if !fallback.IsValid() {
+				fallback = address
+			}
 		}
+		address = address.Next()
 	}
+	if fallback.IsValid() {
+		return fallback, nil
+	}
+	return netip.Addr{}, ErrFull
 }
 
 // lastAddress is the subnet's broadcast address.

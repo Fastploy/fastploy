@@ -52,6 +52,15 @@ describe("ScheduleService", () => {
         expect(callback).toHaveBeenCalledExactlyOnceWith(new Date("2027-01-01T00:00:00Z"));
     });
 
+    it("logs a schedule it cannot read and drops its job, also the one it replaces", () => {
+        const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+        scheduleService.scheduleJob("test-invalid", "0 0 1 1 *", vi.fn());
+        scheduleService.scheduleJob("test-invalid", "not a schedule", vi.fn());
+
+        expect(scheduleService.getAllJobs()).not.toContain("test-invalid");
+        expect(logged).toHaveBeenCalledOnce();
+    });
+
     it("skips a turn while the last run goes on, and runs again once it ends", async () => {
         const run = Promise.withResolvers<void>();
         const callback = vi.fn().mockReturnValueOnce(run.promise).mockResolvedValue(undefined);

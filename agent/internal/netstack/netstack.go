@@ -56,6 +56,8 @@ type Stack struct {
 	// Host is the network namespace fp0, the host ends and their routes live in: the Agent's own when empty, a
 	// Server's namespace in the tests.
 	Host string
+	// Named are the containers' addresses the applied network document names (Private.Named); nil names none.
+	Named func() map[netip.Addr]bool
 	// ResolvPath is the containers' resolv.conf, SystemResolvConf when empty.
 	ResolvPath string
 

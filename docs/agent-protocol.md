@@ -1232,8 +1232,8 @@ address, which would leave the container's pinned entry stale. The kernel's rout
 routed to `fpc*` links are taken, a container's veth goes with its namespace, and a restarted Agent finds every address
 its containers hold. Each run of a Replica asks for its previous address (the container label `fastploy.com/address`),
 which it keeps while it is free; a host end its previous run left is deleted first. Every other container gets the next
-free address after the one given last, not the lowest: the documents still name a container that just ended, and the one
-that drops it would cut off a new container at its address. A Server whose mesh document has no
+free address after the one given last, and never one the applied network document still names while another is free: when
+its container just ended, the document that drops it would cut off a new container there. A Server whose mesh document has no
 subnet yet starts no container: the start fails with that reason and is retried with the backoff. The address is
 reported as `address` in the containers stream and `report.runtime`, and the control plane keeps it as
 `Replica.address`, which the proxy's targets read.

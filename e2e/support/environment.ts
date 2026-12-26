@@ -107,14 +107,12 @@ async function serverEnvironment(
     };
 }
 
-const preload = (file: string) => `--import=${path.join(ROOT, "e2e/support", file)}`;
-
 /** Starts `dist/main.mjs` in one role, logging to `<role>.log`. */
 async function startRole(role: "migrate" | "api" | "worker", env: NodeJS.ProcessEnv) {
     const logFile = path.join(OUTPUT_DIR, `${role}.log`);
     const log = await open(logFile, "w");
     // The worker must run without Socket.IO, as production's worker container does.
-    const guard = role === "worker" ? ` ${preload("worker-without-socket-io.mjs")}` : "";
+    const guard = role === "worker" ? ` --import=${path.join(ROOT, "e2e/support/worker-without-socket-io.mjs")}` : "";
     const child = spawn(process.execPath, ["dist/main.mjs"], {
         cwd: ROOT,
         env: { ...env, FP_ROLE: role, NODE_OPTIONS: `${env.NODE_OPTIONS}${guard}` },
