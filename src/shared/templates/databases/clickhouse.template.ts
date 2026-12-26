@@ -54,8 +54,8 @@ const clickhouseProfileConfiguration = `<clickhouse>
 /** The configuration above names system tables of this series; an older one would need its own. */
 const clickhouseVersions = [
     {
-        release: "26.8.76.5",
-        image: "clickhouse/clickhouse-server:26.8.76.5@sha256:3aaf0caa693307e5ca94343823afd24d0f3f518eddf1b3ecf887c6283e396ea2",
+        release: "26.8.77.10",
+        image: "clickhouse/clickhouse-server:26.8.77.10@sha256:e00b541a7be72cdde2c25f683531b199cc595406ddb3439752659d488c0084be",
     },
 ];
 
