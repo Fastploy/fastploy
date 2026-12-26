@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.93.5](https://github.com/Fastploy/fastploy/compare/v0.93.4...v0.93.5) (2026-12-26)
+
+### Bug Fixes
+
+* **agent:** answer containers' DNS while ports and firewall tables are read ([#204](https://github.com/Fastploy/fastploy/issues/204)) ([f65a06e](https://github.com/Fastploy/fastploy/commit/f65a06ef4d801328d9a958c5bada1c32ca5c92f7))
+
 ## [0.93.4](https://github.com/Fastploy/fastploy/compare/v0.93.3...v0.93.4) (2026-12-26)
 
 ### Bug Fixes
