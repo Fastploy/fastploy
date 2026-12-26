@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { AgentCapability } from "@/shared/agent-protocol/v1/capabilities";
 import { ServiceException } from "@/shared/model/service.exception.model";
 import dataAccess from "../adapters/db.client";
+import postgresImageMirrorService from "../apps/postgres-image-mirror.service";
 import { signalNodeWork } from "../compute/node-work-signal.utils";
 import placementService from "../runtime/placement.service";
 import { taskServers } from "../runtime/placement.utils";
@@ -13,7 +14,7 @@ import backupVerificationLifecycleService from "./backup-verification-lifecycle.
 import databaseVerificationService from "./database-verification.service";
 import postgresPhysicalVerificationService from "./postgres-physical-verification.service";
 import { chooseTestServer } from "./restore-room.utils";
-import { type TestRestoreKind, testRestoreInclude } from "./test-restore.utils";
+import { type TestRestore, type TestRestoreKind, testRestoreInclude } from "./test-restore.utils";
 import volumeVerificationService from "./volume-verification.service";
 
 export type TestRestoreImageWork = {
@@ -22,8 +23,8 @@ export type TestRestoreImageWork = {
     payload: { volume: string; sizeBytes: number };
 };
 
-/** The longest other Test restores take the room one waits for. */
-const ROOM_TIMEOUT_MS = 24 * 60 * 60_000;
+/** The longest one waits for the room other Test restores take, or for its images. */
+const WAIT_TIMEOUT_MS = 24 * 60 * 60_000;
 const ROOM_TAKEN =
     "Other test restores took the Servers' free Volume space for a day, so this Backup wasn't tested. Delete Volumes or restore points they no longer need, or add a Server, then test it again.";
 /** What a Test restore that waits for room waits to make. */
@@ -40,12 +41,21 @@ const WAITS_FOR_SERVER =
 const WAITS_FOR_UPDATE =
     "Waiting for a Fastploy OS update: the Servers of this Compute can't test this Backup until they run a newer version.";
 
+const WAITS_FOR_IMAGES =
+    "Waiting for the PostgreSQL images this Backup is tested with, which Fastploy is copying to this Compute.";
+const WAITS_FOR_STORAGE =
+    "Waiting for this Compute's image storage, which doesn't answer. Check the Compute's Servers.";
+const IMAGES_NOT_COPIED =
+    "Fastploy couldn't copy the PostgreSQL images to this Compute for a day, so this Backup wasn't tested. Check the Compute's Servers, then test it again.";
+
 const KINDS: Record<string, TestRestoreKind> = {
     DATABASE_LOGICAL: databaseVerificationService,
     POSTGRES_PHYSICAL_FULL: postgresPhysicalVerificationService,
     POSTGRES_PHYSICAL_INCREMENTAL: postgresPhysicalVerificationService,
     VOLUME: volumeVerificationService,
 };
+
+const triedOf = ({ id, volumeHandle }: TestRestore) => ({ id, volumeHandle });
 
 const kindOf = (kind: string) => {
     const testRestore = KINDS[kind];
@@ -84,30 +94,41 @@ class BackupVerificationService {
 
     /** Chooses its Server, or leaves it waiting for the worker's next tick. Answers why it failed, when it did. */
     async place(verificationId: string): Promise<string | undefined> {
+        const test = await dataAccess.client.backupVerification.findFirst({
+            where: { id: verificationId, status: "PENDING", serverId: null, taskId: null },
+            include: testRestoreInclude,
+        });
+        if (!test) return undefined;
         let failure: { code: string; message: string } | undefined;
         try {
-            const refusal = await this.chooseServer(verificationId);
-            if (refusal) failure = { code: "NO_ROOM_TO_TEST", message: refusal };
+            const refusal = await this.chooseServer(test);
+            if (refusal)
+                failure = {
+                    code: refusal === IMAGES_NOT_COPIED ? "IMAGES_NOT_COPIED" : "NO_ROOM_TO_TEST",
+                    message: refusal,
+                };
         } catch (error) {
             const known = error instanceof ServiceException;
             if (!known) console.error("[BackupVerification] A test restore could not start.", verificationId, error);
             failure = { code: "SCHEDULE_FAILED", message: known ? error.message : NOT_STARTED };
         }
         if (!failure) return undefined;
-        await backupVerificationLifecycleService.fail(verificationId, failure.code, failure.message);
-        return failure.message;
+        const ended = await backupVerificationLifecycleService.fail(triedOf(test), failure.code, failure.message);
+        return ended ? failure.message : undefined;
     }
 
-    private async chooseServer(verificationId: string): Promise<string | undefined> {
-        const test = await dataAccess.client.backupVerification.findFirst({
-            where: { id: verificationId, status: "PENDING", serverId: null, taskId: null },
-            include: testRestoreInclude,
-        });
-        if (!test) return undefined;
-        const { neededBytes, needs, nearServerId } = await kindOf(test.artifact.kind).plan(test);
+    private async chooseServer(test: TestRestore): Promise<string | undefined> {
+        const { neededBytes, needs, nearServerId, postgresImages = [] } = await kindOf(test.artifact.kind).plan(test);
         const { computeId } = test.artifact.run.policy;
         // Someone who asks for a Test restore is told at once; any other waits, as its Backup is not at fault.
         const asked = test.trigger === "MANUAL";
+        const imageWait = await this.imageWait(computeId, postgresImages, asked);
+        if (imageWait) {
+            if (test.errorMessage !== imageWait) await this.keepWait(test.id, imageWait);
+            else if (imageWait === WAITS_FOR_IMAGES && test.updatedAt.getTime() + WAIT_TIMEOUT_MS < Date.now())
+                return IMAGES_NOT_COPIED;
+            return undefined;
+        }
         const choice = await placementService.withPlacement(computeId, async (tx, state) => {
             const keyed = await tx.computeNode.findMany({
                 where: { computeId },
@@ -131,7 +152,7 @@ class BackupVerificationService {
                     data: { serverId: chosen.serverId, volumeBytes: BigInt(neededBytes), errorMessage: null },
                 });
             if ("refusal" in chosen && !asked && able.length < open.length) return { wait: WAITS_FOR_UPDATE };
-            return "wait" in chosen ? { ...chosen, until: test.updatedAt.getTime() + ROOM_TIMEOUT_MS } : chosen;
+            return "wait" in chosen ? { ...chosen, until: test.updatedAt.getTime() + WAIT_TIMEOUT_MS } : chosen;
         });
         if ("refusal" in choice) return choice.refusal;
         if ("wait" in choice) {
@@ -142,6 +163,19 @@ class BackupVerificationService {
         verificationChanged(test.id);
         signalNodeWork(choice.serverId);
         return undefined;
+    }
+
+    /** A release's PostgreSQL images reach a Compute's registry minutes after it, and a Server pulls them only there. */
+    private async imageWait(computeId: string, images: string[], asked: boolean): Promise<string | undefined> {
+        if (images.length === 0) return undefined;
+        try {
+            return (await postgresImageMirrorService.copiedOrCopying(computeId, images)) ? undefined : WAITS_FOR_IMAGES;
+        } catch (error) {
+            if (asked) throw error;
+            if (!(error instanceof ServiceException))
+                console.warn(`[BackupVerification] Compute ${computeId}'s image storage did not answer.`, error);
+            return WAITS_FOR_STORAGE;
+        }
     }
 
     /** The Agent counts an image queued for deletion until it is gone, so while its room is needed they wait for it. */
@@ -194,42 +228,42 @@ class BackupVerificationService {
             const keep = (wait: string) => this.keepWait(verification.id, wait);
             if (await volumeService.waitForDeletions(serverId, outcome.error, IMAGE, keep)) return;
             await backupVerificationLifecycleService.fail(
-                verification.id,
+                { id: verification.id, volumeHandle: handle },
                 "VOLUME_IMAGE_FAILED",
                 `The Server couldn't make a Volume to test the restore in: ${outcome.error ?? "no reason given"}.`,
             );
             return;
         }
-        await this.startTask(verification.id).catch((error: unknown) =>
+        await this.startTask(verification.id, handle).catch((error: unknown) =>
             backupVerificationLifecycleService.fail(
-                verification.id,
+                { id: verification.id, volumeHandle: handle },
                 "SCHEDULE_FAILED",
                 error instanceof ServiceException ? error.message : NOT_STARTED,
             ),
         );
     }
 
-    private async startTask(verificationId: string): Promise<void> {
+    private async startTask(verificationId: string, volumeHandle: string): Promise<void> {
         const test = await dataAccess.client.backupVerification.findUniqueOrThrow({
-            where: { id: verificationId },
+            where: { id: verificationId, volumeHandle },
             include: testRestoreInclude,
         });
-        const { artifact, volumeHandle, serverId } = test;
+        const { artifact, serverId } = test;
         const { appId } = artifact.run.policy;
-        if (!volumeHandle || !serverId || !appId) throw new ServiceException("This Backup is no longer available.");
+        if (!serverId || !appId) throw new ServiceException("This Backup is no longer available.");
         const task = await taskService.startOwn({
             appId,
-            source: verificationTaskSource(test.id),
+            source: verificationTaskSource(test.id, test.attempt),
             timeoutSeconds: RUNNER_TIMEOUT_SECONDS,
             placement: { serverId },
             needs: [],
             ...(await kindOf(artifact.kind).containers(test, volumeHandle)),
         });
         const started = await dataAccess.client.backupVerification.updateMany({
-            where: { id: test.id, status: "PENDING", taskId: null },
+            where: { id: test.id, volumeHandle, status: "PENDING", taskId: null },
             data: { status: "RUNNING", startedAt: new Date(), taskId: task.id, errorMessage: null },
         });
-        // Stopped while its image was being made.
+        // Stopped, or failed and tried again, while its image was being made.
         if (started.count !== 1) await taskService.cancel(task.id);
     }
 }

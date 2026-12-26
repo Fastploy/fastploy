@@ -593,7 +593,7 @@ func (b *Builds) step(current *runningBuild, create Create, deadline time.Time) 
 	if err := runtime.Create(ctx, create); err != nil {
 		return stepEnd{}, fmt.Errorf("the container was not made: %w", err)
 	}
-	if _, err := runtime.Start(ctx, create.ID); err != nil {
+	if _, err := runtime.Start(ctx, create.ID, nil); err != nil {
 		return stepEnd{}, fmt.Errorf("the container did not start: %w", err)
 	}
 	exits, err := runtime.Wait(ctx, create.ID)

@@ -52,6 +52,8 @@ type Private struct {
 	names   map[string]map[string]netip.Addr
 	// local are the containers this Server started, by address, whose identities the document may not hold yet.
 	local map[netip.Addr]v1.Member
+	// changed is closed once the next document is applied (Admitted); nil while nobody waits.
+	changed chan struct{}
 	// loaded is the ruleset last loaded, so the tables are loaded again only when it changes, and listed is what nft
 	// listed right after, which shows when the live tables are gone or changed (keep).
 	loaded, listed string
@@ -298,6 +300,10 @@ func (p *Private) apply(ctx context.Context, applied AppliedNet) error {
 		before = p.applied.Document
 	}
 	p.applied, p.names = &applied, names
+	if p.changed != nil {
+		close(p.changed)
+		p.changed = nil
+	}
 	if err := p.sync(ctx); err != nil {
 		return err
 	}
@@ -324,6 +330,34 @@ func (p *Private) Admit(ctx context.Context, address netip.Addr, member v1.Membe
 	}
 	p.local[address] = member
 	return p.sync(ctx)
+}
+
+// Admitted waits until the applied document holds the admitted container at address, or ctx ends. The Compute's other
+// Servers get the document as this one does, so they let the container in by then, or a moment later, which TCP
+// outlasts. On a Compute of one Server, and before any document, nobody else has to.
+func (p *Private) Admitted(ctx context.Context, address string) {
+	container, err := netip.ParseAddr(address)
+	if err != nil {
+		return
+	}
+	for {
+		p.mu.Lock()
+		_, unknown := p.local[container]
+		if !unknown || p.applied == nil || len(p.applied.Document.Servers) < 2 {
+			p.mu.Unlock()
+			return
+		}
+		if p.changed == nil {
+			p.changed = make(chan struct{})
+		}
+		changed := p.changed
+		p.mu.Unlock()
+		select {
+		case <-ctx.Done():
+			return
+		case <-changed:
+		}
+	}
 }
 
 // sync loads the tables for the applied document, the containers admitted and the Server's subnet when they differ from

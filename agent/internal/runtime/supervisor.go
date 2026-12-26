@@ -320,7 +320,7 @@ func (s *supervisor) start(ctx context.Context) (int, error) {
 	if err := s.r.Logs.Own(id, replica.Environment); err != nil {
 		return 0, fmt.Errorf("the container's log: %w", err)
 	}
-	started, err := s.r.Runtime.Start(ctx, id)
+	started, err := s.r.Runtime.Start(ctx, id, nil)
 	if err != nil {
 		return 0, fmt.Errorf("the container did not start: %w", err)
 	}

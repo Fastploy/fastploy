@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	v1 "github.com/fastploy/fastploy/agent/internal/proto/v1"
@@ -699,4 +700,73 @@ func TestPruningKeepsTheBundlesOfARunningTasksSidecars(t *testing.T) {
 	if kept := tasks.Sealed(); !slices.Equal(slices.Sorted(slices.Values(kept)), []string{own, sidecars}) {
 		t.Fatalf("kept %v", kept)
 	}
+}
+
+// heldTasks are tasks whose wait for the other Servers ends with admitted, or with its context.
+func heldTasks(t *testing.T, fake *fakeRuntime) (tasks *Tasks, recorder *taskRecorder, admitted chan struct{}) {
+	tasks, recorder, _ = newTestTasks(t, fake)
+	admitted = make(chan struct{})
+	tasks.Admitted = func(ctx context.Context, _ string) {
+		select {
+		case <-admitted:
+		case <-ctx.Done():
+		}
+	}
+	return tasks, recorder, admitted
+}
+
+func waitHeld(t *testing.T, fake *fakeRuntime, recorder *taskRecorder) {
+	t.Helper()
+	eventually(t, "the task tells its address", func() bool { return recorder.address(taskWork) != "" })
+	if fake.count("start t1") != 0 {
+		t.Fatal("the task's process ran before the other Servers let it in")
+	}
+}
+
+func TestATaskRunsOnceTheOtherServersLetItIn(t *testing.T) {
+	fake := newFakeRuntime()
+	tasks, recorder, admitted := heldTasks(t, fake)
+	startTask(t, t.Context(), tasks, taskWork, testTask("t1", 60))
+	waitHeld(t, fake, recorder)
+	close(admitted)
+	waitRunning(t, fake, recorder, "t1", taskWork)
+}
+
+func TestATaskCancelledWhileItWaitsForTheOtherServersNeverRuns(t *testing.T) {
+	fake := newFakeRuntime()
+	tasks, recorder, _ := heldTasks(t, fake)
+	startTask(t, t.Context(), tasks, taskWork, testTask("t1", 60))
+	waitHeld(t, fake, recorder)
+	tasks.Cancel(t.Context(), v1.Work{}, &v1.TaskCancel{ID: "t1"})
+	outcome := waitOutcome(t, recorder, taskWork)
+	if data := outcome.Data.(v1.TaskResult); !data.Cancelled || fake.count("start t1") != 0 {
+		t.Fatalf("%+v %v", outcome, fake.called())
+	}
+}
+
+func TestTheAgentStoppingStartsATaskThatWaitsForTheOtherServers(t *testing.T) {
+	fake := newFakeRuntime()
+	tasks, recorder, _ := heldTasks(t, fake)
+	ctx, stop := context.WithCancel(t.Context())
+	startTask(t, ctx, tasks, taskWork, testTask("t1", 60))
+	waitHeld(t, fake, recorder)
+	stop()
+	tasks.Wait()
+	if c, ok := fake.container("t1"); !ok || c.task != TaskRunning {
+		t.Fatalf("the next Agent finds no running task: %v", fake.called())
+	}
+}
+
+func TestATaskTheOtherServersNeverLetInRunsAnywayWithItsWholeTimeout(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		fake := newFakeRuntime()
+		tasks, recorder, _ := heldTasks(t, fake)
+		from := time.Now()
+		startTask(t, t.Context(), tasks, taskWork, testTask("t1", 60))
+		tasks.Wait()
+		outcome := waitOutcome(t, recorder, taskWork)
+		if data := outcome.Data.(v1.TaskResult); !data.TimedOut || time.Since(from) < admittedWithin+time.Minute {
+			t.Fatalf("%+v after %s", outcome, time.Since(from))
+		}
+	})
 }

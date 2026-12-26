@@ -6,20 +6,17 @@ import volumeService from "../runtime/volume.service";
 import { KeyedQueue } from "../utils/keyed-queue.utils";
 import backupRetentionService from "./backup-retention.service";
 import {
-    BACKUP_UNREADABLE,
     RUNNER_DEADLINE_GRACE_MS,
     RUNNER_TIMEOUT_SECONDS,
-    type RunnerOutcome,
     type RunnerResult,
     runnerOutcome,
-    unstartableRunnerReason,
 } from "./backup-task.utils";
 import backupVerificationService from "./backup-verification.service";
-import backupVerificationLifecycleService from "./backup-verification-lifecycle.service";
+import backupVerificationLifecycleService, { type FailedTry } from "./backup-verification-lifecycle.service";
+import { testRestoreFailure } from "./test-restore-failure.utils";
 
 type VerifiedResult = { tableCount?: number; restoredSizeBytes?: number };
-type CompletingVerification = {
-    id: string;
+type CompletingVerification = FailedTry & {
     artifactId: string;
     artifact: {
         kind: string | null;
@@ -42,20 +39,6 @@ const MISSING_RUNNER_GRACE_MS = 10 * 60_000;
 const IMAGE_TIMEOUT_MS = 60 * 60_000;
 /** Where the Agent deletes restore points to keep its Volumes writable, so a Test restore goes first. */
 const STOPPED_BELOW_FREE = 0.1;
-const FAILURE_MESSAGES: Record<string, string> = {
-    VOLUME_MANIFEST_MISMATCH: "The Backup's files don't match its manifest, so it would not restore.",
-    STORAGE_FAILED: BACKUP_UNREADABLE,
-    RUNNER_INTERRUPTED:
-        "The Server restarted or lost the test restore while it ran, so this Backup wasn't tested. Fastploy found nothing wrong with the Backup. Test it again.",
-    DISK_FULL:
-        "The Server ran out of disk space during the test restore, so this Backup wasn't tested. Fastploy found nothing wrong with the Backup. Free up disk space on the Server, then test it again.",
-    WAL_ARCHIVE_HOLE:
-        "WAL is missing from this database's archive, so this Backup restores only up to the missing part. Take a new Backup: it restores to the latest data again.",
-};
-
-function failureMessage(outcome: Extract<RunnerOutcome, { completed: false }>): string {
-    return unstartableRunnerReason(outcome) ?? FAILURE_MESSAGES[outcome.errorCode] ?? "The test restore failed.";
-}
 
 const CONCURRENCY = 4;
 
@@ -117,52 +100,49 @@ class BackupVerificationReconcilerService {
             return ended;
         }
         const unavailable = unavailableExtensions(outcome.detail);
-        if (unavailable.length > 0) await this.failMissing(verification.id, unavailable);
-        else await this.fail(verification.id, outcome.errorCode, failureMessage(outcome));
+        if (unavailable.length > 0) await this.failMissing(verification, unavailable);
+        else await this.fail(verification, outcome.errorCode, testRestoreFailure(outcome));
         return ended;
     }
 
     /** A running Test restore ends when its Server runs out of room for it or it passed its time limit. */
     private async stopUnfit(
-        verification: { id: string; startedAt: Date | null; createdAt: Date },
+        verification: FailedTry & { startedAt: Date | null; createdAt: Date },
         task: { id: string; serverId: string },
     ): Promise<boolean> {
         const started = (verification.startedAt ?? verification.createdAt).getTime();
         if (await volumeService.isBelowFree(task.serverId, STOPPED_BELOW_FREE)) {
             await this.fail(
-                verification.id,
+                verification,
                 "SERVER_LOW_ON_SPACE",
                 "Fastploy stopped the test restore because its Server has less than a tenth of its Volume space free. The Backup wasn't tested. Delete Volumes or restore points the Server no longer needs, then test it again.",
             );
         } else if (started < Date.now() - RUNNER_TIMEOUT_SECONDS * 1_000 - RUNNER_DEADLINE_GRACE_MS) {
-            await this.fail(
-                verification.id,
-                "RUNNER_DEADLINE_EXCEEDED",
-                "The test restore ran past its 24-hour limit.",
-            );
+            await this.fail(verification, "RUNNER_DEADLINE_EXCEEDED", "The test restore ran past its 24-hour limit.");
         } else return false;
         await taskService.cancel(task.id);
         return true;
     }
 
     /** True once it failed. */
-    private async reconcileWithoutTask(verification: {
-        id: string;
-        createdAt: Date;
-        updatedAt: Date;
-        taskId: string | null;
-        serverId: string | null;
-    }): Promise<boolean> {
+    private async reconcileWithoutTask(
+        verification: FailedTry & {
+            createdAt: Date;
+            updatedAt: Date;
+            taskId: string | null;
+            serverId: string | null;
+        },
+    ): Promise<boolean> {
         const waited = Date.now() - verification.updatedAt.getTime();
         if (verification.taskId) {
             if (waited <= MISSING_RUNNER_GRACE_MS) return false;
-            await this.fail(verification.id, "RUNNER_MISSING", "The test restore stopped before it finished.");
+            await this.fail(verification, "RUNNER_MISSING", "The test restore stopped before it finished.");
             return true;
         }
         if (verification.serverId) {
             if (waited <= IMAGE_TIMEOUT_MS) return false;
             await this.fail(
-                verification.id,
+                verification,
                 "VOLUME_SERVER_UNANSWERED",
                 "The Server didn't make a Volume to test the restore in within an hour. Check the Server, then try again.",
             );
@@ -171,9 +151,9 @@ class BackupVerificationReconcilerService {
         return (await backupVerificationService.place(verification.id)) !== undefined;
     }
 
-    private failMissing(verificationId: string, missing: string[]) {
+    private failMissing(verification: FailedTry, missing: string[]) {
         return this.fail(
-            verificationId,
+            verification,
             "EXTENSIONS_MISSING",
             `The restored database lacks ${missing.length === 1 ? "an extension" : "extensions"} the backed-up one had: ${missing.join(", ")}.`,
         );
@@ -187,7 +167,7 @@ class BackupVerificationReconcilerService {
             result.restoreVerified === true;
         if (!valid) {
             await this.fail(
-                verification.id,
+                verification,
                 "RUNNER_RESULT_MISMATCH",
                 "Fastploy couldn't confirm the test restore finished.",
             );
@@ -196,7 +176,7 @@ class BackupVerificationReconcilerService {
         const missing = verification.artifact.databaseExtensions.filter(
             (name) => !(result.extensions ?? []).includes(name),
         );
-        if (missing.length > 0) return this.failMissing(verification.id, missing);
+        if (missing.length > 0) return this.failMissing(verification, missing);
         const volume = verification.artifact.kind === "VOLUME";
         const fileCount = volume ? (result.fileCount ?? 0) : undefined;
         const measured = {
@@ -323,8 +303,8 @@ class BackupVerificationReconcilerService {
         return undefined;
     }
 
-    private async fail(id: string, errorCode: string, errorMessage: string): Promise<void> {
-        await backupVerificationLifecycleService.fail(id, errorCode, errorMessage);
+    private async fail({ id, volumeHandle }: FailedTry, errorCode: string, errorMessage: string): Promise<void> {
+        await backupVerificationLifecycleService.fail({ id, volumeHandle }, errorCode, errorMessage);
     }
 }
 

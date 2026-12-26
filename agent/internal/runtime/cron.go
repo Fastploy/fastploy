@@ -396,9 +396,9 @@ func (c *Cron) steps(id string) steps {
 	}
 }
 
-// startedAt gives the Run id in progress its container's address and asks for a heartbeat to carry it: until the
-// control plane puts the address in net.config, the other Servers drop the Run's connections to their containers
-// ("Isolation and Traffic rules" in docs/agent-protocol.md).
+// startedAt gives the Run id in progress its container's address and asks for a heartbeat to carry it: the Run's process
+// waits until the control plane put the address in net.config, without which the other Servers drop its connections to
+// their containers ("Isolation and Traffic rules" in docs/agent-protocol.md).
 func (c *Cron) startedAt(id, address string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()

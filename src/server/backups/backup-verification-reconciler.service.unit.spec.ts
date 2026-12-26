@@ -73,6 +73,7 @@ describe("BackupVerificationReconcilerService", () => {
         artifactId,
         status: "RUNNING",
         taskId: "task-1",
+        volumeHandle: "throwaway-1",
         createdAt: new Date(),
         startedAt: new Date(),
         updatedAt: new Date(),
@@ -97,7 +98,7 @@ describe("BackupVerificationReconcilerService", () => {
     });
     const failedWith = (errorCode: string, errorMessage: unknown = expect.any(String)) =>
         expect(mocks.verificationUpdateMany).toHaveBeenCalledWith({
-            where: { id: "verification-1", status: { in: ["PENDING", "RUNNING"] } },
+            where: { id: "verification-1", volumeHandle: "throwaway-1", status: { in: ["PENDING", "RUNNING"] } },
             data: expect.objectContaining({ status: "FAILED", activeKey: null, errorCode, errorMessage }),
         });
 
@@ -290,7 +291,7 @@ describe("BackupVerificationReconcilerService", () => {
 
         await backupVerificationReconcilerService.reconcile("verification-1");
 
-        failedWith("RESTORE_FAILED", "The test restore failed.");
+        failedWith("RESTORE_FAILED", "The test restore failed. Its Server gave no reason.");
     });
 
     it("says the Backup couldn't be read when the runner could not open it from its storage", async () => {

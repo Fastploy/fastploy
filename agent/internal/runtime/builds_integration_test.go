@@ -145,7 +145,7 @@ func hostContainer(t *testing.T, id, image string, command, env []string, mounts
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = integrationRuntime.Remove(context.Background(), id) })
-	if _, err := integrationRuntime.Start(ctx, id); err != nil {
+	if _, err := integrationRuntime.Start(ctx, id, nil); err != nil {
 		t.Fatal(err)
 	}
 }

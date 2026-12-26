@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 
 	v1 "github.com/fastploy/fastploy/agent/internal/proto/v1"
 	"github.com/fastploy/fastploy/agent/internal/statefile"
@@ -352,4 +353,82 @@ func TestTheTablesAreKeptOnceADamagedDocumentIsReplaced(t *testing.T) {
 			}
 		})
 	}
+}
+
+// withServers is the document of a Compute of two Servers that lets members in.
+func withServers(members ...v1.Member) v1.NetConfig {
+	document := compute()
+	document.Servers = []v1.LeaseMember{{Server: "s1", Address: "10.201.0.1"}, {Server: "s2", Address: "10.201.0.2"}}
+	document.Isolation.Members = append(document.Isolation.Members, members...)
+	return document
+}
+
+func TestAContainerIsAdmittedOnceTheDocumentHoldsItAsItWasMade(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		subnet := netip.MustParsePrefix("10.42.0.0/23")
+		private := newPrivate(t, &fakeTable{}, &subnet)
+		first := withServers()
+		private.Execute(t.Context(), item("r1"), &first)
+		member := v1.Member{App: "web", Environment: prod, Role: v1.RoleTask}
+		if err := private.Admit(t.Context(), netip.MustParseAddr("10.42.0.7"), member); err != nil {
+			t.Fatal(err)
+		}
+		admitted := make(chan struct{})
+		go func() {
+			private.Admitted(t.Context(), "10.42.0.7")
+			close(admitted)
+		}()
+		waits := func(why string) {
+			t.Helper()
+			synctest.Wait()
+			select {
+			case <-admitted:
+				t.Fatal(why)
+			default:
+			}
+		}
+		waits("no document holds the container")
+		member.Address = "10.42.0.7"
+		another := member
+		another.App = "db"
+		second := withServers(another)
+		private.Execute(t.Context(), item("r2"), &second)
+		waits("the document holds the address for another App")
+		third := withServers(member)
+		private.Execute(t.Context(), item("r3"), &third)
+		<-admitted
+	})
+}
+
+func TestAContainerWaitsForNobodyWhereNoOtherServerIsKnown(t *testing.T) {
+	subnet := netip.MustParsePrefix("10.42.0.0/23")
+	private := newPrivate(t, &fakeTable{}, &subnet)
+	member := v1.Member{App: "web", Environment: prod, Role: v1.RoleTask}
+	admit := func() {
+		t.Helper()
+		if err := private.Admit(t.Context(), netip.MustParseAddr("10.42.0.7"), member); err != nil {
+			t.Fatal(err)
+		}
+	}
+	admit()
+	private.Admitted(t.Context(), "10.42.0.7")
+	alone := withServers()
+	alone.Servers = alone.Servers[:1]
+	private.Execute(t.Context(), item("r1"), &alone)
+	admit()
+	private.Admitted(t.Context(), "10.42.0.7")
+}
+
+func TestTheWaitForTheOtherServersEndsWithItsContext(t *testing.T) {
+	subnet := netip.MustParsePrefix("10.42.0.0/23")
+	private := newPrivate(t, &fakeTable{}, &subnet)
+	document := withServers()
+	private.Execute(t.Context(), item("r1"), &document)
+	if err := private.Admit(t.Context(), netip.MustParseAddr("10.42.0.7"),
+		v1.Member{App: "web", Environment: prod, Role: v1.RoleTask}); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	private.Admitted(ctx, "10.42.0.7")
 }

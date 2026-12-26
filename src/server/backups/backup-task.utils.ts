@@ -23,7 +23,8 @@ export type RunnerResult = z.output<typeof backupRunResultModel>;
 type RunnerSpec = z.output<typeof backupRunSpecModel>;
 
 export const backupTaskSource = (runId: string, attempt: number) => `backup-${runId}-${attempt}`;
-export const verificationTaskSource = (verificationId: string) => `verify-${verificationId}`;
+export const verificationTaskSource = (verificationId: string, attempt: number) =>
+    attempt === 1 ? `verify-${verificationId}` : `verify-${verificationId}-${attempt}`;
 export const restoreTaskSource = (restoreId: string, attempt = 1) =>
     attempt === 1 ? `restore-${restoreId}` : `restore-${restoreId}-${attempt}`;
 export const isBackupTask = (source: string) => /^(backup|verify|restore)-/.test(source);

@@ -385,6 +385,7 @@ class PostgresWalStreamService {
                 appType: "POSTGRES",
                 deletionStatus: null,
                 replicaRows: { some: { role: "APP", desiredState: "RUN", ready: true } },
+                environment: { compute: { status: { not: "UNREACHABLE" } } },
             },
             select: { id: true },
         });

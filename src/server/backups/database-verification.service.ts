@@ -6,8 +6,8 @@ import { isPostgresMajor, withRequiredExtensions } from "@/shared/postgres/postg
 import dataAccess from "../adapters/db.client";
 import appService from "../apps/app.service";
 import { AppTemplateUtils, throwawayDatabaseVariables } from "../apps/app-template.utils";
-import { managedPostgresSpec } from "../apps/managed-postgres.utils";
-import { isManagedPostgresImage } from "../apps/postgres-images";
+import { managedPostgresSpec, postgresExtensionImages } from "../apps/managed-postgres.utils";
+import { isManagedPostgresImage, postgresCopySource } from "../apps/postgres-images";
 import { withoutOwnTls } from "../apps/public-database.utils";
 import { deliveredVariables } from "../deployments/deployment-variables.utils";
 import type { RuntimeSpec } from "../runtime/runtime-spec.utils";
@@ -38,7 +38,7 @@ const DATA_PATHS: Record<string, string> = {
  */
 class DatabaseVerificationService implements TestRestoreKind {
     async plan({ artifact }: TestRestore) {
-        const { appId } = await this.deployed(artifact);
+        const { appId, spec, postgres } = await this.deployed(artifact);
         const [volume, measured] = await Promise.all([
             volumeService.dataVolumeOf(appId),
             dataAccess.client.backupVerification.findFirst({
@@ -54,12 +54,16 @@ class DatabaseVerificationService implements TestRestoreKind {
                 measuredBytes: measured?.restoredSizeBytes ? Number(measured.restoredSizeBytes) : null,
             }),
             needs: NEEDS,
+            postgresImages: postgres && [
+                postgresCopySource(spec.image, postgres.major),
+                ...postgresExtensionImages(postgres),
+            ],
         };
     }
 
     async containers({ id, artifact }: TestRestore, volumeHandle: string) {
         const { policy, organizationId } = artifact.run;
-        const { appId, deployment, spec: deployed } = await this.deployed(artifact);
+        const { appId, spec: deployed, postgres } = await this.deployed(artifact);
         const dataVolume = await volumeService.dataVolumeOf(appId);
         const app = await appService.getExtendedForExecution(appId);
         const credentials = {
@@ -69,13 +73,9 @@ class DatabaseVerificationService implements TestRestoreKind {
         };
         const variables = throwawayDatabaseVariables(app.appType, deliveredVariables(app).variables, credentials);
         const database = AppTemplateUtils.getDatabaseModelFromApp({ ...app, variables }, "127.0.0.1");
-        const major = deployment.postgresMajor;
-        const managed = isManagedPostgresImage(app.containerImageSource) && isPostgresMajor(major);
-        const spec = managed
-            ? managedPostgresSpec(deployed, { major, extensions: withRequiredExtensions(artifact.postgresExtensions) })
-            : deployed;
-        const version = managed
-            ? String(major)
+        const spec = postgres ? managedPostgresSpec(deployed, postgres) : deployed;
+        const version = postgres
+            ? String(postgres.major)
             : backupPolicyUtils.databaseSource(app.appType, app.containerImageSource).version;
         const runSpec = backupRunSpecModel.parse({
             version: 1,
@@ -129,18 +129,23 @@ class DatabaseVerificationService implements TestRestoreKind {
         };
     }
 
-    private async deployed({ kind, objectKey, run: { policy } }: TestRestore["artifact"]) {
+    private async deployed({ kind, objectKey, postgresExtensions, run: { policy } }: TestRestore["artifact"]) {
         const { appId } = policy;
         if (kind !== "DATABASE_LOGICAL" || !objectKey || !appId || !policy.environmentId || !policy.databaseVersion)
             throw new ServiceException("This Backup is no longer available.");
         const deployment = await dataAccess.client.appDeployment.findFirst({
             where: { appId, status: "APPLIED" },
             orderBy: { createdAt: "desc" },
-            select: { id: true, postgresMajor: true },
+            select: { id: true, postgresMajor: true, app: { select: { containerImageSource: true } } },
         });
         const spec = deployment && (await workloadDesiredService.specOf(deployment.id));
         if (!deployment || !spec) throw new ServiceException("Deploy the database first, then test the Backup.");
-        return { appId, deployment, spec };
+        const { postgresMajor: major, app } = deployment;
+        const postgres =
+            isManagedPostgresImage(app.containerImageSource) && isPostgresMajor(major)
+                ? { major, extensions: withRequiredExtensions(postgresExtensions) }
+                : undefined;
+        return { appId, spec, postgres };
     }
 }
 

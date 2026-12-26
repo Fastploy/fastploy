@@ -1,3 +1,4 @@
+import { CatchUtils } from "@/shared/utils/catch.utils";
 import { mapConcurrent } from "@/shared/utils/concurrency.utils";
 import dataAccess from "../adapters/db.client";
 import registryService from "../builds/registry.service";
@@ -8,6 +9,8 @@ const COMPUTE_CONCURRENCY = 4;
 
 /** Copied from ghcr.io by digest, the only place the control plane reads them from. */
 class PostgresImageMirrorService {
+    private readonly copyingInto = new Set<string>();
+
     async ensure(computeId: string, images: string[]): Promise<void> {
         await registryService.mirror(computeId, images, POSTGRES_REGISTRY_REPOSITORY);
     }
@@ -22,6 +25,19 @@ class PostgresImageMirrorService {
         );
     }
 
+    /** Copies them in the background when the registry lacks one, once at a time for each Compute in this process. */
+    async copiedOrCopying(computeId: string, images: string[]): Promise<boolean> {
+        if (await this.copied(computeId, images)) return true;
+        if (!this.copyingInto.has(computeId)) {
+            this.copyingInto.add(computeId);
+            CatchUtils.detach(
+                this.ensure(computeId, images).finally(() => this.copyingInto.delete(computeId)),
+                `[Registry] Copying PostgreSQL images into ${computeId}'s registry`,
+            );
+        }
+        return false;
+    }
+
     /**
      * So a Deployment rarely waits for a copy. Image by image, each in its own turn of the Compute's registry: a
      * Deployment waiting for its own images takes the next turn, and the next run copies the rest.
@@ -30,7 +46,7 @@ class PostgresImageMirrorService {
         const revision = postgresImagesRevision();
         const computes = await dataAccess.client.compute.findMany({
             where: {
-                status: { not: "DECOMMISSIONING" },
+                status: { notIn: ["DECOMMISSIONING", "UNREACHABLE"] },
                 credentials: { some: { consumer: "REGISTRY", encryptedCredential: { not: null } } },
                 OR: [{ postgresImagesMirrored: null }, { postgresImagesMirrored: { not: revision } }],
             },

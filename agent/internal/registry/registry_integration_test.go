@@ -159,7 +159,7 @@ func startMinIO(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = integration.runtime.Remove(context.Background(), "fp-t1-minio") })
-	if _, err := integration.runtime.Start(ctx, "fp-t1-minio"); err != nil {
+	if _, err := integration.runtime.Start(ctx, "fp-t1-minio", nil); err != nil {
 		t.Fatal(err)
 	}
 	// MinIO answers as live before its storage takes requests.

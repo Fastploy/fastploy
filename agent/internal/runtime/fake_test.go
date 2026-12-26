@@ -120,7 +120,16 @@ func (f *fakeRuntime) Create(_ context.Context, create Create) error {
 }
 
 // Start gives the task an address as the container network does: the one its label names, or the next of 10.42.0.0/23.
-func (f *fakeRuntime) Start(_ context.Context, id string) (Started, error) {
+func (f *fakeRuntime) Start(_ context.Context, id string, attached func(string) error) (Started, error) {
+	address, err := f.attach(id)
+	if err != nil {
+		return Started{}, err
+	}
+	if attached != nil {
+		if err := attached(address); err != nil {
+			return Started{}, err
+		}
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.record("start %s", id)
@@ -130,11 +139,21 @@ func (f *fakeRuntime) Start(_ context.Context, id string) (Started, error) {
 	}
 	f.nextPID++
 	c.task, c.pid, c.exit = TaskRunning, f.nextPID, nil
+	return Started{PID: c.pid, Address: address}, nil
+}
+
+func (f *fakeRuntime) attach(id string) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	c, ok := f.containers[id]
+	if !ok {
+		return "", ErrNotFound
+	}
 	if network := c.labels[LabelNetwork]; c.labels[LabelAddress] == "" && network != NetworkHost && network != NetworkJoined {
 		f.addresses++
 		c.labels[LabelAddress] = fmt.Sprintf("10.42.0.%d", 2+f.addresses)
 	}
-	return Started{PID: c.pid, Address: c.labels[LabelAddress]}, nil
+	return c.labels[LabelAddress], nil
 }
 
 func (f *fakeRuntime) Wait(_ context.Context, id string) (<-chan Exit, error) {

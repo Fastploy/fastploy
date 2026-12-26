@@ -36,11 +36,13 @@ function imageOf(key: string): string {
     return image;
 }
 
+const baseRepository = (major: PostgresMajor) => (imageOf(String(major)).split("@")[0] ?? "").replace(/:[^/:]+$/, "");
+
 /** The digest decides what runs, and backups read the version from the tag. */
 export function postgresBaseImage(major: number): string {
     if (!isPostgresMajor(major)) throw new ServiceException(`Fastploy does not run PostgreSQL ${major}.`);
-    const [repository, digest] = imageOf(String(major)).split("@");
-    return `${repository.replace(/:[^/:]+$/, "")}:${postgresVersion(major)}@${digest}`;
+    const digest = imageOf(String(major)).split("@")[1];
+    return `${baseRepository(major)}:${postgresVersion(major)}@${digest}`;
 }
 
 export function postgresExtensionImage(major: PostgresMajor, extension: string): string {
@@ -62,6 +64,11 @@ export function postgresRegistryCopy(image: string): string {
     const tagged = name.lastIndexOf(":") > name.lastIndexOf("/");
     const tag = tagged ? `:${resolveImageReference(name).tag}` : "";
     return `${COMPUTE_REGISTRY}/${POSTGRES_REGISTRY_REPOSITORY}${tag}@${digest}`;
+}
+
+/** Where a copy a runtime spec names came from. */
+export function postgresCopySource(copy: string, major: PostgresMajor): string {
+    return copy.replace(`${COMPUTE_REGISTRY}/${POSTGRES_REGISTRY_REPOSITORY}`, baseRepository(major));
 }
 
 export function isManagedPostgresImage(image: string | null | undefined): boolean {

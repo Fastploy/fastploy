@@ -76,7 +76,7 @@ func (f *fakeContainers) Create(_ context.Context, create fpruntime.Create) erro
 	return nil
 }
 
-func (f *fakeContainers) Start(_ context.Context, id string) (fpruntime.Started, error) {
+func (f *fakeContainers) Start(_ context.Context, id string, _ func(string) error) (fpruntime.Started, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	container, ok := f.containers[id]
