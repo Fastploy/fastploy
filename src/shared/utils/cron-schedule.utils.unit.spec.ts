@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { cronScheduleError } from "./cron-schedule.utils";
 
 describe("cronScheduleError", () => {
@@ -59,8 +59,8 @@ describe("properties", () => {
         ...RANGES.map(([min, max]) => fc.array(part(min, max), { minLength: 1, maxLength: 3 })),
     ) as fc.Arbitrary<string[][]>;
 
-    it("accepts exactly the schedules whose every part is in range", () => {
-        fc.assert(
+    it("accepts exactly the schedules whose every part is in range", async () => {
+        await fc.assert(
             fc.property(schedule, (fields) => {
                 const valid = fields.every((parts, index) =>
                     parts.every((text) => validPart(text, RANGES[index][0], RANGES[index][1])),
@@ -71,8 +71,8 @@ describe("properties", () => {
         );
     });
 
-    it("names a problem and never throws on any text", () => {
-        fc.assert(
+    it("names a problem and never throws on any text", async () => {
+        await fc.assert(
             fc.property(fc.string(), (text) => {
                 const error = cronScheduleError(text);
                 expect(error === undefined || error.length > 0).toBe(true);

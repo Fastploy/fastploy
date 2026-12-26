@@ -1,6 +1,6 @@
 import { request } from "node:https";
 import { createServer, isIP, type Server } from "node:net";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 const dnsLookup = vi.hoisted(() => vi.fn());
 vi.mock("node:dns/promises", () => ({ lookup: dnsLookup }));
@@ -222,8 +222,8 @@ describe("publicAddressLookup", () => {
 describe("assertPublicHostname properties", () => {
     const host = fc.oneof(fc.domain(), fc.ipV4(), fc.ipV6(), fc.ipV4Extended(), fc.string(), fc.constant("localhost"));
 
-    it("refuses an IP literal exactly when it is not public, and anything else only with its message", () => {
-        fc.assert(
+    it("refuses an IP literal exactly when it is not public, and anything else only with its message", async () => {
+        await fc.assert(
             fc.property(host, fc.boolean(), (name, bracketed) => {
                 const written = bracketed && isIP(name) === 6 ? `[${name}]` : name;
                 let refused: unknown;

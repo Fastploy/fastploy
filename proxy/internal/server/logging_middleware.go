@@ -23,6 +23,8 @@ type loggingRequestContext struct {
 	// ProxyAnswered: the proxy answered instead of the App, with its traffic protection's refusal or the redirect to
 	// HTTPS, so the App's figures leave the request out.
 	ProxyAnswered bool
+	// ResponseSendError says where sending a buffered response broke off once it had begun.
+	ResponseSendError string
 }
 
 type LoggingMiddleware struct {
@@ -103,6 +105,9 @@ func (h *LoggingMiddleware) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			slog.String("proto", r.Proto),
 			slog.String("scheme", scheme),
 		}
+		if loggingRequestContext.ResponseSendError != "" {
+			attrs = append(attrs, slog.String("resp_send_error", loggingRequestContext.ResponseSendError))
+		}
 
 		// Debug, so a Server's journal and syslog do not take a line per request (the counts are in metrics), and
 		// never the query string, which can carry an App's reset links and tokens.
@@ -121,20 +126,25 @@ type loggerResponseWriter struct {
 	http.ResponseWriter
 	statusCode   int
 	bytesWritten int64
+	wroteHeader  bool
 }
 
 func newLoggerResponseWriter(w http.ResponseWriter) *loggerResponseWriter {
-	return &loggerResponseWriter{w, http.StatusOK, 0}
+	return &loggerResponseWriter{ResponseWriter: w, statusCode: http.StatusOK}
 }
 
-// WriteHeader records the status code.
+// WriteHeader records the first final status: an informational one comes before it, and a later one changes nothing.
 func (r *loggerResponseWriter) WriteHeader(statusCode int) {
-	r.statusCode = statusCode
+	if !r.wroteHeader && isFinalStatus(statusCode) {
+		r.statusCode = statusCode
+		r.wroteHeader = true
+	}
 	r.ResponseWriter.WriteHeader(statusCode)
 }
 
 // Write counts the bytes written.
 func (r *loggerResponseWriter) Write(b []byte) (int, error) {
+	r.wroteHeader = true
 	bytesWritten, err := r.ResponseWriter.Write(b)
 	r.bytesWritten += int64(bytesWritten)
 	return bytesWritten, err
@@ -147,8 +157,9 @@ func (r *loggerResponseWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 	}
 
 	con, rw, err := hijacker.Hijack()
-	if err == nil {
+	if err == nil && !r.wroteHeader {
 		r.statusCode = http.StatusSwitchingProtocols
+		r.wroteHeader = true
 	}
 	return con, rw, err
 }
@@ -160,6 +171,11 @@ func (r *loggerResponseWriter) Unwrap() http.ResponseWriter {
 func (r *loggerResponseWriter) Flush() {
 	flusher, ok := r.ResponseWriter.(http.Flusher)
 	if ok {
+		r.wroteHeader = true
 		flusher.Flush()
 	}
+}
+
+func isFinalStatus(statusCode int) bool {
+	return statusCode >= 200 || statusCode == http.StatusSwitchingProtocols
 }

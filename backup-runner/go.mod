@@ -1,13 +1,13 @@
 module github.com/fastploy/fastploy/backup-runner
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/google/uuid v1.6.0
-	github.com/klauspost/compress v1.20.5
+	github.com/klauspost/compress v1.21.0
 	github.com/minio/minio-go/v7 v7.4.1
 	github.com/xdg-go/stringprep v1.0.5
-	golang.org/x/crypto v0.61.0
+	golang.org/x/crypto v0.62.0
 	golang.org/x/sys v0.51.0
 )
 

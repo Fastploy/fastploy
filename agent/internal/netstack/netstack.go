@@ -61,6 +61,8 @@ type Stack struct {
 
 	// mu makes allocations one at a time.
 	mu sync.Mutex
+	// previous is the address given last to a container that kept none, invalid before the Agent's first.
+	previous netip.Addr
 }
 
 // ErrNoSubnet is a Server the control plane has not allocated a container subnet yet.

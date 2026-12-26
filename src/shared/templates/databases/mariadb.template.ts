@@ -4,8 +4,8 @@ import type { AppTemplateContentModel, AppTemplateModel } from "../../model/app-
 /** 12.3 and 11.8, both long-term support series. */
 const mariadbVersions = [
     {
-        release: "12.3.3",
-        image: "mariadb:12.3.3@sha256:2bdff1534a7e569fecaf4b10b66ad0d410806e382d9db29ba305448addda97c4",
+        release: "12.3.4",
+        image: "mariadb:12.3.4@sha256:b34e1f2b9d369e43e98f3345357ad009bbbe05ccba97c83f1ee616b6f614d021",
     },
     {
         release: "11.8.10",

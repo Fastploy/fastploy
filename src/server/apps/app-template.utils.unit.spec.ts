@@ -440,7 +440,7 @@ describe("a PostgreSQL database from its template", () => {
             template.templates[0].inputSettings.find((input) => input.key === key)?.value;
 
         const mysql = withVersion(structuredClone(mysqlAppTemplate), "8.4");
-        expect(setting(mysql, "containerImageSource")).toMatch(/^mysql:8\.4\.\d+@sha256:/);
+        expect(setting(mysql, "containerImageSource")).toMatch(/^mysql:8\.4\.\d+(\.\d+)?@sha256:/);
         expect(setting(mysqlAppTemplate, "containerImageSource")).toMatch(/^mysql:9\.7\./);
         expect(setting(withVersion(structuredClone(postgreAppTemplate), "19"), "postgresMajor")).toBe(19);
         expect(withVersion(mysqlAppTemplate, undefined)).toBe(mysqlAppTemplate);
@@ -453,9 +453,9 @@ describe("a PostgreSQL database from its template", () => {
         expect(() => withVersion(structuredClone(mysqlAppTemplate), "5.7")).toThrow(
             "Fastploy runs MySQL 9.7 or MySQL 8.4.",
         );
-        expect(() => withVersion(structuredClone(redisAppTemplate), "mysql:8.4")).toThrow("Fastploy runs Redis 8.10.");
+        expect(() => withVersion(structuredClone(redisAppTemplate), "mysql:8.4")).toThrow("Fastploy runs Redis 8.12.");
         const versionless = { ...structuredClone(redisAppTemplate), versions: undefined };
-        expect(() => withVersion(versionless, "8.10")).toThrow("Redis has no version to choose.");
+        expect(() => withVersion(versionless, "8.12")).toThrow("Redis has no version to choose.");
     });
 
     it("refuses a Volume smaller than the database's engine needs", async () => {

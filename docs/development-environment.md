@@ -8,9 +8,9 @@ Fastploy development uses two layers on the developer machine plus a remote test
 
 ## Requirements
 
-- Node.js 26 is required: `.nvmrc` pins 26.13.1 and `package.json` `engines` requires `>=26.13.1 <27`. Tests fail on Node 24. CI uses 26.13.1. Version managers that read `.nvmrc`, such as `fnm use` or `nvm use`, pick it up.
-- Yarn 4 through Corepack: `packageManager` in `package.json` pins `yarn@4.18.0`. Node 26 no longer ships Corepack, so install it separately (for example `brew install corepack`; CI uses Corepack 0.36.0), then run `corepack enable`.
-- Go 1.27 (`agent/go.mod` pins 1.27.4); `dev:stack` builds the Agent on the host.
+- Node.js 26 is required: `.nvmrc` pins 26.15.1 and `package.json` `engines` requires `>=26.15.1 <27`. Tests fail on Node 24. CI uses 26.15.1. Version managers that read `.nvmrc`, such as `fnm use` or `nvm use`, pick it up.
+- Yarn 4 through Corepack: `packageManager` in `package.json` pins `yarn@4.19.0`. Node 26 no longer ships Corepack, so install it separately (for example `brew install corepack`; CI uses Corepack 0.37.0), then run `corepack enable`.
+- Go 1.27 (`agent/go.mod` pins 1.27.5); `dev:stack` builds the Agent on the host.
 - Docker with the Compose plugin (`docker compose`). Integration tests also use Docker.
 - For the full stack, the development secrets: either a `.env` file copied from `.env.example` ([First run](#first-run)), or the Zeeli Vault CLI (`curl -fsSL https://vault.zeeli.dev/install.sh | sh`) with access to the project's vault. [Without Compute](#without-compute) needs neither.
 

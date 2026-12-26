@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { ResourceNameUtils } from "@/shared/utils/resource-name.utils";
 
 /** A DNS label in lowercase: what a private name must be. */
@@ -64,8 +64,8 @@ describe("ResourceNameUtils", () => {
     });
 
     describe("properties", () => {
-        it("makes App and Environment IDs DNS labels from any name", () => {
-            fc.assert(
+        it("makes App and Environment IDs DNS labels from any name", async () => {
+            await fc.assert(
                 fc.property(fc.string({ maxLength: 120 }), (name) => {
                     for (const id of [ResourceNameUtils.toAppId(name), ResourceNameUtils.toEnvironmentId(name)]) {
                         expect(id).toMatch(DNS_LABEL);
@@ -74,12 +74,12 @@ describe("ResourceNameUtils", () => {
             );
         });
 
-        it("keeps every name derived from an App ID within 63 characters", () => {
+        it("keeps every name derived from an App ID within 63 characters", async () => {
             // camelCase grows when it becomes snake_case: each lower-to-upper boundary adds an underscore.
             const camelCase = fc
                 .array(fc.constantFrom("a", "B", "aB", " "), { maxLength: 40, size: "max" })
                 .map((parts) => parts.join(""));
-            fc.assert(
+            await fc.assert(
                 fc.property(fc.oneof(camelCase, fc.string({ maxLength: 120 })), (name) => {
                     const appId = ResourceNameUtils.toAppId(name);
                     expect(appId.length + LONGEST_DERIVED_NAME_OVERHEAD).toBeLessThanOrEqual(63);
@@ -88,8 +88,8 @@ describe("ResourceNameUtils", () => {
             );
         });
 
-        it("leaves snake_case unchanged when applied twice", () => {
-            fc.assert(
+        it("leaves snake_case unchanged when applied twice", async () => {
+            await fc.assert(
                 fc.property(fc.string(), (text) => {
                     const once = ResourceNameUtils.toSnakeCase(text);
                     expect(ResourceNameUtils.toSnakeCase(once)).toBe(once);

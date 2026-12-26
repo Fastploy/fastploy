@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { createTestApp } from "@/__tests__/app-test.utils";
 import { DeploymentFailedException } from "@/shared/model/service.exception.model";
 import { referenceName, referenceVariable } from "@/shared/utils/reference-variable.utils";
@@ -163,8 +163,8 @@ describe("reference properties", () => {
     /** App names as people type them in the dashboard, so some start with a digit, such as "1Password". */
     const appName = fc.oneof(fc.string({ maxLength: 30 }), fc.stringMatching(/^[0-9A-Za-z][0-9A-Za-z ._-]{0,29}$/));
 
-    it("leaves a value without references unchanged", () => {
-        fc.assert(
+    it("leaves a value without references unchanged", async () => {
+        await fc.assert(
             fc.property(
                 fc.string().filter((value) => !value.includes("{{")),
                 (value) => {
@@ -179,8 +179,8 @@ describe("reference properties", () => {
         );
     });
 
-    it("resolves the reference the dashboard shows for any App to the value that App offers", () => {
-        fc.assert(
+    it("resolves the reference the dashboard shows for any App to the value that App offers", async () => {
+        await fc.assert(
             fc.property(
                 appName
                     .map((name) => ({ id: ResourceNameUtils.toAppId(name), name }))

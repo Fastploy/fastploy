@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { decodeCursor } from "@/shared/api/paging";
 import { cursorWhere, pageRead, takePage } from "./cursor-page.utils";
 
@@ -35,13 +35,13 @@ function pageThrough(rows: Row[], limit: number) {
 }
 
 describe("cursor pages", () => {
-    it("never skips or repeats a row across pages, also when many share a createdAt", () => {
+    it("never skips or repeats a row across pages, also when many share a createdAt", async () => {
         // Few distinct times, so ties are common; IDs are unique, as primary keys are.
         const rows = fc.uniqueArray(
             fc.record({ id: fc.string({ minLength: 1, maxLength: 6 }), second: fc.integer({ min: 0, max: 4 }) }),
             { selector: ({ id }) => id, maxLength: 60 },
         );
-        fc.assert(
+        await fc.assert(
             fc.property(rows, fc.integer({ min: 1, max: 12 }), (generated, limit) => {
                 const table = generated.map(({ id, second }) => ({
                     id,

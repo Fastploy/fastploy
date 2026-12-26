@@ -22,12 +22,12 @@ import {
  */
 const BUILDKITD_START_TRIES = 104;
 
-const railpackVersion = "0.43.0";
+const railpackVersion = "0.46.2";
 // The mise release this Railpack version names its builder and runtime images after (core/mise/version.txt).
-const railpackMiseVersion = "2026.10.14";
-export const RAILPACK_FRONTEND_IMAGE = `ghcr.io/railwayapp/railpack-frontend:v${railpackVersion}@sha256:355ef61fae6f2551103cd8b10c710cb07167dd353d561f15c69b8d7ac1c676cc`;
-const RAILPACK_BUILDER_IMAGE = `ghcr.io/railwayapp/railpack-builder:mise-${railpackMiseVersion}@sha256:03df9e9aa1e786c2e0dd12c5409acad3bbd5a0fa8a75c1117c7ddab5c0c3fde4`;
-const RAILPACK_RUNTIME_IMAGE = `ghcr.io/railwayapp/railpack-runtime:mise-${railpackMiseVersion}@sha256:02820533713338569ae4d4f0df986c3e7cc6e93457fd06fbb0d2cfa86fba9cdb`;
+const railpackMiseVersion = "2026.12.12";
+export const RAILPACK_FRONTEND_IMAGE = `ghcr.io/railwayapp/railpack-frontend:v${railpackVersion}@sha256:89ecf01c32063c9b554e775e6dd47e35bc27f8645edb00350d6ed1caf0585a0a`;
+const RAILPACK_BUILDER_IMAGE = `ghcr.io/railwayapp/railpack-builder:mise-${railpackMiseVersion}@sha256:630ec001fcbeef021702450f45eae82988b2f303a46a0d2bc8907ad1824f7497`;
+const RAILPACK_RUNTIME_IMAGE = `ghcr.io/railwayapp/railpack-runtime:mise-${railpackMiseVersion}@sha256:a7595ce8fa7a552b6326e26655b27107d6594556e788f23111b6fd967e9d3740`;
 const RAILPACK_RELEASE_BASE_URL = `https://github.com/railwayapp/railpack/releases/download/v${railpackVersion}`;
 const railpackBinary = `${BUILD_WORKSPACE_MOUNT_PATH}/bin/railpack`;
 const railpackPlanFile = `${RAILPACK_PLAN_PATH}/railpack-plan.json`;
@@ -259,8 +259,8 @@ function railpackSteps(ctx: BuildScriptContext) {
 const RAILPACK_DOWNLOAD = [
     "set -o pipefail",
     'case "$(uname -m)" in',
-    `  x86_64) RAILPACK_ARCHIVE="railpack-v${railpackVersion}-x86_64-unknown-linux-musl.tar.gz"; RAILPACK_SHA256="248a8f60f36854aabed6124113631078a802de3461660855fc4de9c26065c1fb" ;;`,
-    `  aarch64|arm64) RAILPACK_ARCHIVE="railpack-v${railpackVersion}-arm64-unknown-linux-musl.tar.gz"; RAILPACK_SHA256="732ece14eb4f4676a43ebba19431f954edf7b130acb76159ef0f2ff86ac42ac9" ;;`,
+    `  x86_64) RAILPACK_ARCHIVE="railpack-v${railpackVersion}-x86_64-unknown-linux-musl.tar.gz"; RAILPACK_SHA256="95342c705a29a0bed31108d03726dbdfb9d4e128464926e13430ce2cf3ebca6c" ;;`,
+    `  aarch64|arm64) RAILPACK_ARCHIVE="railpack-v${railpackVersion}-arm64-unknown-linux-musl.tar.gz"; RAILPACK_SHA256="0b78b33ae8c3331a8442a0956959dea3b5febda0de1525d8c088c7544c779984" ;;`,
     '  *) echo "Unsupported build architecture: $(uname -m)" >&2; exit 1 ;;',
     "esac",
     `wget -q -O /tmp/railpack.tar.gz "${RAILPACK_RELEASE_BASE_URL}/$RAILPACK_ARCHIVE"`,

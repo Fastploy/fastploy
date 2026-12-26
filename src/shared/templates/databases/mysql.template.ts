@@ -4,12 +4,12 @@ import type { AppTemplateContentModel, AppTemplateModel } from "../../model/app-
 /** 9.7 and 8.4, both long-term support series whose clients the backup runner carries. */
 const mysqlVersions = [
     {
-        release: "9.7.4",
-        image: "mysql:9.7.4@sha256:8fb11c38b3551e22d50adbb688f027f8ff4ea2d2445aa277c1cc97b4af85ec54",
+        release: "9.7.4.1",
+        image: "mysql:9.7.4.1@sha256:5f4a2cb7e07ec00c119d129fea05b4f6013017ff1967eec9754c33dbb076be96",
     },
     {
-        release: "8.4.13",
-        image: "mysql:8.4.13@sha256:32e5836cf9530d670b55a27114f647c7d6bca27efacb87b47f83b41e7362c378",
+        release: "8.4.13.1",
+        image: "mysql:8.4.13.1@sha256:40cbe63f35f4ebcf8261d4bf3eceabce8a7d0043fef38b36315206a0c91a60ea",
     },
 ];
 

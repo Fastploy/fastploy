@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { megabytes } from "../model/fastploy-file.model";
 import { MAX_FASTPLOY_FILE_BYTES, parseFastployFile, servicesForEnvironment } from "./fastploy-file.utils";
 
@@ -605,8 +605,8 @@ describe("parseFastployFile properties", () => {
         )
         .map((parts) => parts.join(""));
 
-    it("returns the file or its issues, never both and never an exception, for any text", () => {
-        fc.assert(
+    it("returns the file or its issues, never both and never an exception, for any text", async () => {
+        await fc.assert(
             fc.property(fc.oneof(yamlish, fc.string()), (text) => {
                 const { file, issues } = parseFastployFile(text);
                 expect(file === undefined).toBe(issues.length > 0);

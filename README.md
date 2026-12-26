@@ -60,7 +60,7 @@ live VPS connected through the same one-command flow customers use.
 
 Prerequisites:
 
-- Node.js 26 (`.nvmrc` pins 26.13.1; `package.json` `engines` requires `>=26.13.1 <27`). Tests fail on Node 24.
+- Node.js 26 (`.nvmrc` pins 26.15.1; `package.json` `engines` requires `>=26.15.1 <27`). Tests fail on Node 24.
 - Yarn 4 through Corepack (`packageManager` pins the version). Node 26 no longer ships Corepack: install it separately, for example `brew install corepack`, then run `corepack enable`.
 - Go 1.27 (`agent/go.mod`) for the Agent builds.
 - Docker with the Compose plugin (`docker compose`).

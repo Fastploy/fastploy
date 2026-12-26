@@ -158,7 +158,7 @@ describe("the template catalog", () => {
             name: "ClickHouse",
             description: "Column-oriented database for analytics",
             iconName: "clickhouse.svg",
-            versions: [{ value: "26.8", label: "ClickHouse 26.8", release: "26.8.34.13", recommended: true }],
+            versions: [{ value: "26.8", label: "ClickHouse 26.8", release: "26.8.76.5", recommended: true }],
             size: { cpuReservation: 500, memoryReservation: 1_024, volumeSize: 2_048 },
             minimumVolumeSize: 1_024,
         });
@@ -179,7 +179,7 @@ describe("the template catalog", () => {
             MariaDB: ["MariaDB 12.3", "MariaDB 11.8"],
             MySQL: ["MySQL 9.7", "MySQL 8.4"],
             ClickHouse: ["ClickHouse 26.8"],
-            Redis: ["Redis 8.10"],
+            Redis: ["Redis 8.12"],
         });
         for (const option of templateOptions)
             expect(option.versions.map(({ recommended }) => recommended)).toEqual(

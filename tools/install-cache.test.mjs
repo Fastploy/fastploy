@@ -24,7 +24,7 @@ function checkout(parent, name, { lockfile = "lock 1\n", version = "1.0.0", scri
     write("package.json", JSON.stringify({ name: "fastploy", version, scripts, dependencies: { left: "1.0.0" } }));
     write("yarn.lock", lockfile);
     write(".yarnrc.yml", "enableScripts: false\n");
-    write(".nvmrc", "26.13.1\n");
+    write(".nvmrc", "26.15.1\n");
     write("prisma/schema.prisma", "model User { id String @id }\n");
     write(".yarn/patches/left.patch", "--- a\n+++ b\n");
     return root;

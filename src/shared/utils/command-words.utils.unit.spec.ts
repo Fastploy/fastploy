@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { commandLine, commandWords, isCommandLine } from "./command-words.utils";
 
 it.each([
@@ -21,8 +21,8 @@ describe("properties", () => {
     /** Words with the characters that need quoting: spaces, both quotes and backslashes. */
     const word = fc.oneof(fc.string(), fc.stringMatching(/^[a-z "'\\\t\n$]{0,12}$/));
 
-    it("splits any words' command line back into exactly those words", () => {
-        fc.assert(
+    it("splits any words' command line back into exactly those words", async () => {
+        await fc.assert(
             fc.property(fc.array(word, { maxLength: 8 }), (words) => {
                 const line = commandLine(words);
                 expect(isCommandLine(line)).toBe(true);
@@ -31,8 +31,8 @@ describe("properties", () => {
         );
     });
 
-    it("splits any text into words or refuses it with an error isCommandLine reports", () => {
-        fc.assert(
+    it("splits any text into words or refuses it with an error isCommandLine reports", async () => {
+        await fc.assert(
             fc.property(fc.oneof(fc.string(), fc.stringMatching(/^[a-z "'\\ ]{0,20}$/)), (text) => {
                 let words: string[] | undefined;
                 try {

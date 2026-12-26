@@ -3,8 +3,8 @@ import type { AppTemplateContentModel, AppTemplateModel } from "../../model/app-
 
 const redisVersions = [
     {
-        release: "8.10.2",
-        image: "redis:8.10.2-alpine@sha256:3811787313eba226a2ef38658c6ccb91cd5e110edc89c37767de373120a0e5a0",
+        release: "8.12.2",
+        image: "redis:8.12.2-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2",
     },
 ];
 

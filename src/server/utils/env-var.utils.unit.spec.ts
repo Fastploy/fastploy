@@ -1,5 +1,5 @@
 import { parseEnv } from "node:util";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { ServiceException } from "@/shared/model/service.exception.model";
 import { parseDotenv, serializeDotenv, UNKEPT_VALUE } from "@/shared/utils/dotenv.utils";
 import { EnvVarUtils } from "./env-var.utils";
@@ -241,8 +241,8 @@ describe("EnvVarUtils properties", () => {
     const value = fc.oneof(fc.string(), fc.stringMatching(/^[a-z'"`#\\$= \t\n]{0,12}$/), fc.string({ unit: "binary" }));
     const variables = fc.dictionary(name, value, { maxKeys: 6 });
 
-    it("reads back exactly the variables it writes, and never writes text that reads back as other variables", () => {
-        fc.assert(
+    it("reads back exactly the variables it writes, and never writes text that reads back as other variables", async () => {
+        await fc.assert(
             fc.property(variables, (input) => {
                 const writable = Object.entries(input).every(
                     ([key, text]) => EnvVarUtils.problem(key, text) === undefined,
@@ -262,14 +262,14 @@ describe("EnvVarUtils properties", () => {
         );
     });
 
-    it("reads any text into storable variables or refuses it with a message", () => {
+    it("reads any text into storable variables or refuses it with a message", async () => {
         const text = fc.oneof(
             fc.string(),
             fc
                 .array(fc.oneof(name, value, fc.constantFrom("=", "\n", "#", " ", '"', "'", "\r\n")), { maxLength: 12 })
                 .map((parts) => parts.join("")),
         );
-        fc.assert(
+        await fc.assert(
             fc.property(text, (input) => {
                 let parsed: Record<string, string> | undefined;
                 try {
@@ -302,8 +302,8 @@ describe("the dashboard's dotenv reader", () => {
         expect(asRecord(text)).toEqual({ ...parseEnv(text) });
     });
 
-    it("reads back what the server writes", () => {
-        fc.assert(
+    it("reads back what the server writes", async () => {
+        await fc.assert(
             fc.property(fc.dictionary(fc.stringMatching(/^[A-Z_][A-Z0-9_]{0,8}$/), fc.string()), (variables) => {
                 let text: string;
                 try {

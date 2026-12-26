@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { isPublicAddress } from "./outbound-hostname.utils";
 import { isPublicIpv4 } from "./public-ipv4.utils";
 
@@ -45,8 +45,8 @@ describe("agreement with the address ranges", () => {
             }),
     );
 
-    it("calls an IPv4 address public exactly when no non-public range holds it", () => {
-        fc.assert(
+    it("calls an IPv4 address public exactly when no non-public range holds it", async () => {
+        await fc.assert(
             fc.property(address, (value) => {
                 const expected = !NON_PUBLIC.some((range) => inRange(value, range));
                 expect(isPublicIpv4(toAddress(value))).toBe(expected);
@@ -56,8 +56,8 @@ describe("agreement with the address ranges", () => {
         );
     });
 
-    it("refuses anything that is not a dotted IPv4 address without throwing", () => {
-        fc.assert(
+    it("refuses anything that is not a dotted IPv4 address without throwing", async () => {
+        await fc.assert(
             fc.property(
                 fc.string().filter((text) => !/^\d{1,3}(\.\d{1,3}){3}$/.test(text)),
                 (text) => {

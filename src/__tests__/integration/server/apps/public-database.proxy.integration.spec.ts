@@ -21,7 +21,7 @@ import type { ProxyConfig } from "@/shared/agent-protocol/v1/proxy";
 const execFileAsync = promisify(execFile);
 
 const POSTGRES_IMAGE = "postgres:18.7-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328";
-const MARIADB_IMAGE = "mariadb:12.3.3@sha256:2bdff1534a7e569fecaf4b10b66ad0d410806e382d9db29ba305448addda97c4";
+const MARIADB_IMAGE = "mariadb:12.3.4@sha256:b34e1f2b9d369e43e98f3345357ad009bbbe05ccba97c83f1ee616b6f614d021";
 const PASSWORD = "public-access-password";
 const CERTIFICATE_ID = "0a1b2c3d-0045-4000-8000-000000000045";
 const ORDERS = "orders.c1.fastploy.test";

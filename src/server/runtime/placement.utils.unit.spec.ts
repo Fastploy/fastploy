@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import {
     capacityPool,
     claimOf,
@@ -378,9 +378,9 @@ describe("rebalanceMove", () => {
         expect(rebalanceMove(servers, standard)).toBeUndefined();
     });
 
-    it("ends at a spread that asks for no further move, whatever the Apps and Servers", () => {
+    it("ends at a spread that asks for no further move, whatever the Apps and Servers", async () => {
         const apps = fc.array(fc.constantFrom("web", "api", "worker"), { minLength: 2, maxLength: 12 });
-        fc.assert(
+        await fc.assert(
             fc.property(apps, (appIds) => {
                 const servers = [server("a"), server("b"), server("c", { memoryBytes: 2 * GB })];
                 let replicas = appIds.map((appId, index) =>
@@ -451,8 +451,8 @@ describe("placement properties", () => {
         return replicas;
     }
 
-    it("never overbooks a Server, never uses a Build Server or a closed one, under any order of placements", () => {
-        fc.assert(
+    it("never overbooks a Server, never uses a Build Server or a closed one, under any order of placements", async () => {
+        await fc.assert(
             fc.property(servers, requests, (shapes, asked) => {
                 const compute = shapes.map((shape) => server(shape.id, shape));
                 const replicas = placeInTurn(compute, asked);
@@ -472,8 +472,8 @@ describe("placement properties", () => {
         );
     });
 
-    it("keeps a REQUIRE_SPREADING App within one Replica between the open Servers it uses", () => {
-        fc.assert(
+    it("keeps a REQUIRE_SPREADING App within one Replica between the open Servers it uses", async () => {
+        await fc.assert(
             fc.property(fc.integer({ min: 1, max: 12 }), fc.integer({ min: 1, max: 5 }), (count, size) => {
                 const compute = Array.from({ length: size }, (_, index) =>
                     server(`s${index}`, { cpuMillis: 64_000, memoryBytes: 64 * GB }),
@@ -489,8 +489,8 @@ describe("placement properties", () => {
         );
     });
 
-    it("gives the same answer for the same Servers in any order", () => {
-        fc.assert(
+    it("gives the same answer for the same Servers in any order", async () => {
+        await fc.assert(
             fc.property(servers, requests, (shapes, asked) => {
                 const compute = shapes.map((shape) => server(shape.id, shape));
                 const forward = placeInTurn(compute, asked);

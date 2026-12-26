@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { shellQuote } from "./shell-quote.utils";
 
 /**
@@ -20,7 +20,7 @@ describe("shellQuote", () => {
         expect(shellQuote(value)).toBe(quoted);
     });
 
-    it("hands a POSIX shell any text without NUL back as one unchanged argument", () => {
+    it("hands a POSIX shell any text without NUL back as one unchanged argument", async () => {
         const special = fc.constantFrom(
             "'",
             '"',
@@ -44,7 +44,9 @@ describe("shellQuote", () => {
             fc.array(special, { maxLength: 12 }).map((parts) => parts.join("")),
         );
         // A fixed seed keeps the samples the same on every run; an empty word is always among them.
-        const samples = ["", ...fc.sample(text, { numRuns: 300, seed: 278 })].filter((value) => !value.includes("\0"));
+        const samples = ["", ...(await fc.sample(text, { numRuns: 300, seed: 278 }))].filter(
+            (value) => !value.includes("\0"),
+        );
         expect(throughShell(samples.map(shellQuote))).toEqual(samples);
     });
 });

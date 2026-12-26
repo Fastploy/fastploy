@@ -33,8 +33,8 @@ describe("versionLabel", () => {
         ]);
         const mysql = option("MySQL").versions;
         expect(mysql.map((version) => versionLabel(version, mysql))).toEqual([
-            "MySQL 9.7 · 9.7.4 · newest, recommended",
-            "MySQL 8.4 · 8.4.13",
+            "MySQL 9.7 · 9.7.4.1 · newest, recommended",
+            "MySQL 8.4 · 8.4.13.1",
         ]);
     });
 

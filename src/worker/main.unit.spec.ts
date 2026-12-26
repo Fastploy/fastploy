@@ -161,7 +161,7 @@ describe("the worker", () => {
         assert(name === "queued-pushes" && callback !== undefined);
         realSchedule.scheduleJob(name, "0 0 1 1 *", callback);
         onTestFinished(() => realSchedule.cancelAllJobs());
-        const turn = () => realSchedule.schedule.scheduledJobs[name]?.invoke() as unknown as Promise<void>;
+        const turn = () => realSchedule.jobs.get(name)?.run(new Date());
 
         const failure = new Error("database down");
         const pass = Promise.withResolvers<void>();

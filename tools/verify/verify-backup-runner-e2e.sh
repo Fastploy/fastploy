@@ -4,13 +4,13 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 RUNNER_IMAGE="${FASTPLOY_BACKUP_E2E_IMAGE:-fastploy-backup-runner:verification}"
 # Each engine defaults to its template's image; set an image and its version to prove another series.
-MYSQL_IMAGE="${FASTPLOY_BACKUP_E2E_MYSQL_IMAGE:-mysql:9.7.4@sha256:8fb11c38b3551e22d50adbb688f027f8ff4ea2d2445aa277c1cc97b4af85ec54}"
+MYSQL_IMAGE="${FASTPLOY_BACKUP_E2E_MYSQL_IMAGE:-mysql:9.7.4.1@sha256:5f4a2cb7e07ec00c119d129fea05b4f6013017ff1967eec9754c33dbb076be96}"
 MYSQL_VERSION="${FASTPLOY_BACKUP_E2E_MYSQL_VERSION:-9.7}"
-MARIADB_IMAGE="${FASTPLOY_BACKUP_E2E_MARIADB_IMAGE:-mariadb:12.3.3@sha256:2bdff1534a7e569fecaf4b10b66ad0d410806e382d9db29ba305448addda97c4}"
+MARIADB_IMAGE="${FASTPLOY_BACKUP_E2E_MARIADB_IMAGE:-mariadb:12.3.4@sha256:b34e1f2b9d369e43e98f3345357ad009bbbe05ccba97c83f1ee616b6f614d021}"
 MARIADB_VERSION="${FASTPLOY_BACKUP_E2E_MARIADB_VERSION:-12.3}"
-MONGO_IMAGE="${FASTPLOY_BACKUP_E2E_MONGO_IMAGE:-mongo:9.0.4@sha256:dc28ed5a9d0fc616903c3f463bb1e53b92b49f441721b91926e87d90bf957ce8}"
+MONGO_IMAGE="${FASTPLOY_BACKUP_E2E_MONGO_IMAGE:-mongo:9.0.9@sha256:798193aa1672bb8afd04afd2d1cca5db88e9f2f4a269215e984fbb9ecebcdee5}"
 MONGO_VERSION="${FASTPLOY_BACKUP_E2E_MONGO_VERSION:-9.0}"
-CLICKHOUSE_IMAGE="clickhouse/clickhouse-server:26.8.34.13@sha256:8b28eb09479c36c4533eec7a6268917d04ba3a6fd90e3f4205f70e761b6d7779"
+CLICKHOUSE_IMAGE="clickhouse/clickhouse-server:26.8.76.5@sha256:3aaf0caa693307e5ca94343823afd24d0f3f518eddf1b3ecf887c6283e396ea2"
 SUFFIX="${$}"
 NETWORK="fastploy-backup-e2e-${SUFFIX}"
 OBJECT_STORAGE="fastploy-backup-storage-${SUFFIX}"
@@ -28,8 +28,9 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# Over the network: the image's temporary server for its first setup listens only on localhost, and then restarts.
 clickhouse() {
-    docker exec "$CLICKHOUSE" clickhouse-client --user backup --password database-secret --query "$1"
+    docker exec "$CLICKHOUSE" clickhouse-client --host "$CLICKHOUSE" --user backup --password database-secret --query "$1"
 }
 
 wait_for() {

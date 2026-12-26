@@ -9,8 +9,8 @@ import type { AppTemplateContentModel, AppTemplateModel } from "../../model/app-
  */
 const mongodbVersions = [
     {
-        release: "9.0.4",
-        image: "mongo:9.0.4@sha256:dc28ed5a9d0fc616903c3f463bb1e53b92b49f441721b91926e87d90bf957ce8",
+        release: "9.0.9",
+        image: "mongo:9.0.9@sha256:798193aa1672bb8afd04afd2d1cca5db88e9f2f4a269215e984fbb9ecebcdee5",
     },
 ];
 

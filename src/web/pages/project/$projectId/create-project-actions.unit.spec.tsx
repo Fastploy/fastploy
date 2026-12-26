@@ -192,7 +192,7 @@ describe("CreateProjectActions", () => {
         await act(async () => fireEvent.click(row(/^MySQL/)));
         expect(mocks.template).not.toHaveBeenCalled();
         const version = screen.getByRole("combobox", { name: "Version" });
-        expect(version.textContent).toBe("MySQL 9.7 · 9.7.4 · newest, recommended");
+        expect(version.textContent).toBe("MySQL 9.7 · 9.7.4.1 · newest, recommended");
         expect(screen.getByText("It deploys with the rest when you press Deploy.")).toBeTruthy();
 
         await act(async () => fireEvent.click(screen.getByRole("button", { name: "Add MySQL" })));

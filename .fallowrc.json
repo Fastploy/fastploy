@@ -1,6 +1,7 @@
 {
     "entry": [
         "tools/verify/*.mjs",
+        "e2e/support/worker-without-socket-io.mjs",
         "tools/drills/guest.mjs",
         "tools/drills/net.mjs",
         "tools/build-cli.mjs",

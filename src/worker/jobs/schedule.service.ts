@@ -1,6 +1,13 @@
 import { setTimeout as delay } from "node:timers/promises";
-import * as schedule from "node-schedule";
+import { nextCronRun } from "@/server/utils/cron.utils";
 import { withLogContext } from "@/server/utils/log-context.utils";
+
+type JobCallback = (slot: Date) => unknown;
+
+type ScheduledJob = { run: (slot: Date) => Promise<void>; timer?: NodeJS.Timeout };
+
+/** The longest wait one timer takes; a slot further off takes several. */
+const MAX_TIMER_MS = 2 ** 31 - 1;
 
 type JobRun = { startedAt: number; maxRunMs?: number };
 
@@ -8,28 +15,40 @@ type JobRun = { startedAt: number; maxRunMs?: number };
 const jobRuns = new Map<string, JobRun>();
 
 class ScheduleService {
-    schedule = schedule;
+    /** By job name. */
+    readonly jobs = new Map<string, ScheduledJob>();
 
     /**
-     * One run at a time: a turn that comes while the last run is still going is skipped. A job with `maxRunMs` logs
+     * The schedule is UTC and may start with seconds. One run at a time: a turn that comes while the last run is still going is skipped. A job with `maxRunMs` logs
      * every skipped turn past that and counts as overdue for health. A failed run is logged; the job keeps its
      * schedule.
      */
-    scheduleJob(jobName: string, cronExpression: string, callback: schedule.JobCallback, maxRunMs?: number) {
+    scheduleJob(jobName: string, cronExpression: string, callback: JobCallback, maxRunMs?: number) {
         // Each run logs with the job's name, and with the Compute it worked on when it worked on one.
-        const job = new this.schedule.Job(jobName, (fireDate: Date) =>
-            withLogContext({ job: jobName }, () => this.runGuarded(jobName, maxRunMs, fireDate, callback)),
-        );
-        job.schedule({ rule: cronExpression, tz: "Etc/UTC" });
+        const job: ScheduledJob = {
+            run: (slot) => withLogContext({ job: jobName }, () => this.runGuarded(jobName, maxRunMs, slot, callback)),
+        };
+        this.cancelJob(jobName);
+        this.jobs.set(jobName, job);
+        this.waitForNext(job, cronExpression, new Date());
         console.log(`[${ScheduleService.name}] Job scheduled with cron ${cronExpression}`);
     }
 
-    private async runGuarded(
-        jobName: string,
-        maxRunMs: number | undefined,
-        fireDate: Date,
-        callback: schedule.JobCallback,
-    ) {
+    /** A timer can fire a moment early, so the next slot counts from the last one, never the same slot again. */
+    private waitForNext(job: ScheduledJob, cronExpression: string, after: Date) {
+        const slot = nextCronRun(cronExpression, after);
+        const wait = () => {
+            const left = slot.getTime() - Date.now();
+            job.timer = setTimeout(left > MAX_TIMER_MS ? wait : fire, Math.min(left, MAX_TIMER_MS));
+        };
+        const fire = () => {
+            this.waitForNext(job, cronExpression, new Date(Math.max(slot.getTime(), Date.now())));
+            void job.run(slot);
+        };
+        wait();
+    }
+
+    private async runGuarded(jobName: string, maxRunMs: number | undefined, slot: Date, callback: JobCallback) {
         const current = jobRuns.get(jobName);
         if (current) {
             const runningMs = Date.now() - current.startedAt;
@@ -42,7 +61,7 @@ class ScheduleService {
         const run = { startedAt: Date.now(), maxRunMs };
         jobRuns.set(jobName, run);
         try {
-            await callback(fireDate);
+            await callback(slot);
         } catch (error) {
             console.error(`[${ScheduleService.name}] Job ${jobName} failed.`, error);
         } finally {
@@ -63,9 +82,10 @@ class ScheduleService {
     }
 
     cancelJob(jobName: string) {
-        const job = this.schedule.scheduledJobs[jobName];
+        const job = this.jobs.get(jobName);
         if (job) {
-            job.cancel();
+            clearTimeout(job.timer);
+            this.jobs.delete(jobName);
             console.log(`[${ScheduleService.name}] Job ${jobName} cancelled`);
         }
     }
@@ -75,7 +95,7 @@ class ScheduleService {
     }
 
     getAllJobs() {
-        return Object.keys(this.schedule.scheduledJobs ?? {});
+        return [...this.jobs.keys()];
     }
 }
 

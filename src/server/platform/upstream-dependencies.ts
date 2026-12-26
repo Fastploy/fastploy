@@ -9,11 +9,12 @@ import { REGISTRY_IMAGE } from "../compute/compute-registry.service";
 import { imageVersion, PLAIN_VERSION } from "./upstream-release.utils";
 
 /**
+ * `tags` reads a repository that tags its versions without publishing GitHub releases, so without dates or notes.
  * Images without GitHub releases come from Docker Hub tags, with notes on the project's own site. `lts` follows the
  * line upstream's `lts` tag points at, instead of the short-lived releases ahead of it.
  */
 export type UpstreamSource =
-    | { kind: "github"; repository: string }
+    | { kind: "github"; repository: string; tags?: true }
     | { kind: "docker"; repository: string; notesUrl: (version: string) => string; lts?: true };
 
 export type UpstreamDependency = {
@@ -117,7 +118,7 @@ export const upstreamDependencies: UpstreamDependency[] = [
         name: "kamal-proxy",
         group: "Server runtime",
         purpose: "The upstream of fastploy-proxy, which routes web traffic on every Web traffic Server",
-        source: github("basecamp/kamal-proxy"),
+        source: { kind: "github", repository: "basecamp/kamal-proxy", tags: true },
         pattern: PLAIN_VERSION,
         pinnedIn: "proxy/NOTICE: merge the upstream release into proxy/ and name it there",
         current: proxyUpstream,

@@ -107,3 +107,54 @@ func TestMiddleware_LoggingMiddlewareQuietByDefault(t *testing.T) {
 	assert.Empty(t, out.String())
 	assert.Equal(t, uint64(1), tracker.Stats()["app-1"].Requests)
 }
+
+func TestMiddleware_LoggingMiddlewareRecordsFirstFinalStatus(t *testing.T) {
+	testCases := []struct {
+		name     string
+		respond  func(w http.ResponseWriter)
+		expected int
+	}{
+		{"default without writes", func(w http.ResponseWriter) {}, http.StatusOK},
+		{"explicit status", func(w http.ResponseWriter) { w.WriteHeader(http.StatusNotFound) }, http.StatusNotFound},
+		{"later status ignored", func(w http.ResponseWriter) {
+			w.WriteHeader(http.StatusPartialContent)
+			w.WriteHeader(http.StatusInternalServerError)
+		}, http.StatusPartialContent},
+		{"implicit status on write", func(w http.ResponseWriter) {
+			w.Write([]byte("x"))
+			w.WriteHeader(http.StatusInternalServerError)
+		}, http.StatusOK},
+		{"implicit status on flush", func(w http.ResponseWriter) {
+			w.(http.Flusher).Flush()
+			w.WriteHeader(http.StatusInternalServerError)
+		}, http.StatusOK},
+		{"informational status is not final", func(w http.ResponseWriter) {
+			w.WriteHeader(http.StatusEarlyHints)
+			w.WriteHeader(http.StatusNoContent)
+		}, http.StatusNoContent},
+		{"switching protocols is final", func(w http.ResponseWriter) {
+			w.WriteHeader(http.StatusSwitchingProtocols)
+			w.WriteHeader(http.StatusInternalServerError)
+		}, http.StatusSwitchingProtocols},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			writer := newLoggerResponseWriter(httptest.NewRecorder())
+			tc.respond(writer)
+			assert.Equal(t, tc.expected, writer.statusCode)
+		})
+	}
+}
+
+func TestMiddleware_LoggingMiddlewareLogsResponseSendError(t *testing.T) {
+	out := &strings.Builder{}
+	logger := slog.New(slog.NewJSONHandler(out, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	middleware := WithLoggingMiddleware(logger, nil, 80, 443, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		LoggingRequestContext(r).ResponseSendError = "downstream_write"
+	}))
+
+	middleware.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "http://app.example.com/", nil))
+
+	assert.Contains(t, out.String(), `"resp_send_error":"downstream_write"`)
+}

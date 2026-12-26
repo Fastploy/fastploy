@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import {
     findRegistryConnectionForImage,
     namesComputeRegistry,
@@ -38,7 +38,7 @@ it.each([
     expect(normalizeRegistryHost(host)).toBe(normalized);
 });
 
-it("normalizes a host once: normalizing again changes nothing", () => {
+it("normalizes a host once: normalizing again changes nothing", async () => {
     const piece = fc.constantFrom(
         "https://",
         "http://",
@@ -56,7 +56,7 @@ it("normalizes a host once: normalizing again changes nothing", () => {
         fc.string(),
         fc.array(piece, { maxLength: 8 }).map((pieces) => pieces.join("")),
     );
-    fc.assert(
+    await fc.assert(
         fc.property(host, (value) => {
             const normalized = normalizeRegistryHost(value);
             expect(normalizeRegistryHost(normalized)).toBe(normalized);

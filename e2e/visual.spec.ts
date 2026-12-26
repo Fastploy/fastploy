@@ -4,7 +4,7 @@ import { expectNoViolations } from "./support/axe";
 import { expect, storageStateOf, untilVisible } from "./support/fixtures";
 import { SEEDED_AT, type SeedData } from "./support/seed";
 import type { Role } from "./support/seed/accounts";
-import { expectPinnedBaselines, test } from "./support/visual-browser";
+import { expectPinnedBaselines, visualTest as test } from "./support/visual-browser";
 
 /**
  * Each screen at the two widths the dashboard is designed for, compared with the committed baselines in

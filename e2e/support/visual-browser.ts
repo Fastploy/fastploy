@@ -39,4 +39,4 @@ export async function expectPinnedBaselines(browser: Browser, testInfo: TestInfo
  * The suite's fixtures, with every page opened in the pinned image's browser (e2e/support/browser-server.ts), the one
  * the baselines are made in.
  */
-export const test = base.extend({ connectOptions: pinnedBrowser });
+export const visualTest = base.extend({ connectOptions: pinnedBrowser });

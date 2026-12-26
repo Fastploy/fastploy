@@ -22,7 +22,7 @@ export const ENV_DATABASE_URL = "FP_E2E_DATABASE_URL";
 export const ENV_MAILPIT_URL = "FP_E2E_MAILPIT_URL";
 export const ENV_SEED = "FP_E2E_SEED";
 
-export type RunningEnvironment = {
+type RunningEnvironment = {
     baseURL: string;
     databaseUrl: string;
     mailpitUrl: string;
