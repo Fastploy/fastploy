@@ -206,7 +206,7 @@ func TestRecorderObservesOnceForEveryReplicaThatChangedInAWindow(t *testing.T) {
 		for _, replica := range []string{"r-c", "r-a", "r-b", "r-a"} {
 			recorder.Changed(replica)
 		}
-		time.Sleep(2 * coalesceWindow)
+		<-journal.Wakeups()
 		synctest.Wait()
 		if got := observations.Load(); got != 1 {
 			t.Fatalf("%d observations for one window", got)
