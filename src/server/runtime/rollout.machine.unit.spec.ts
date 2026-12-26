@@ -203,6 +203,21 @@ describe("step: supersede, failures and waits", () => {
         expect(next).toMatchObject({ stop: ["x1"], drain: [], place: 0, accept: false });
     });
 
+    it("waits for a Server a version before still stops on only while that Server reports", () => {
+        const stopping = replica("x1", "older", { serverId: "s2", desiredState: "STOP" });
+        const placed = (heartbeatAt: Date, left = stopping) => {
+            const servers = [
+                { id: "s1", name: "server-1", heartbeatAt: ago(5), runtimeHealthy: true },
+                { id: "s2", name: "server-2", heartbeatAt, runtimeHealthy: true },
+            ];
+            return step(facts([...oldPair(), left], {}, { servers, pendingServerIds: ["s2"] })).place;
+        };
+        expect(placed(ago(5))).toBe(0);
+        expect(placed(ago(120))).toBe(1);
+        expect(placed(ago(120), { ...stopping, desiredState: "RUN" })).toBe(0);
+        expect(placed(ago(120), { ...stopping, rolloutId: "new" })).toBe(0);
+    });
+
     it("only ends a rollout whose Deployment was cancelled or replaced", () => {
         expect(step(facts(oldPair(), {}, { open: false }))).toMatchObject({ end: true, stop: [], place: 0 });
     });

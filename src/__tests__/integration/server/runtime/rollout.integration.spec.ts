@@ -539,6 +539,12 @@ describe("rollouts on the runtime", { timeout: 60_000 }, () => {
         const [status] = await deploymentLiveStatusService.statusOf([appId]);
         expect(status).toMatchObject({ replicas: 2, readyReplicas: await serving(appId) });
         expect(status?.placement?.filter(({ ready }) => ready)).toHaveLength(await serving(appId));
+
+        // The failed Replica stays, with its logs, until another rollout finishes.
+        await agentsApply(fake?.servers ?? [], behave);
+        await rolloutService.tidy();
+        const failed = await db().replica.findMany({ where: { appId, deploymentId: second } });
+        expect(failed).toMatchObject([{ desiredState: "STOP", phase: "STOPPED" }]);
     });
 
     it("says why a Replica is not ready once its start passed, once per problem, and fails one that listens elsewhere for a minute", async () => {
