@@ -103,14 +103,39 @@ function upgradeWords({ engine, noun }: Words, app: AppExtendedModel, from: stri
 
 function VersionRow({ app, words, status, readonly }: RowProps) {
     const { formatDateTime } = useDateFormat();
+    const { latest, undo } = status;
+    const running = latest?.status === "RUNNING" ? latest : undefined;
+    return (
+        <>
+            <ReadonlyInfo
+                icon={IconDatabaseFilled}
+                value={`${words.engine} ${status.version}`}
+                detail={detail(status, words, running)}
+                action={!readonly && !running && <VersionActions app={app} words={words} status={status} />}
+            />
+            {undo && !running && (
+                <p className="text-copy-13 text-muted-foreground">
+                    Undo {words.noun} is possible until {formatDateTime(undo.until)}.
+                </p>
+            )}
+            {latest?.status === "FAILED" && latest.error && (
+                <p role="alert" className="text-copy-13 text-destructive">
+                    {latest.error}
+                </p>
+            )}
+        </>
+    );
+}
+
+/** Undo and the move to the next version, each asked first. */
+function VersionActions({ app, words, status }: Omit<RowProps, "readonly">) {
+    const { formatDateTime } = useDateFormat();
     const openDialog = useConfirmDialog((state) => state.openConfirmDialog);
     const upgrade = useApiMutation(appContracts.upgradeDatabase, { problems: "caller" });
     const undo = useApiMutation(appContracts.undoDatabaseUpgrade, { problems: "caller" });
     const params = { appId: app.id };
     const { engine, verb, noun } = words;
-    const running = status.latest?.status === "RUNNING" ? status.latest : undefined;
-    const busy = Boolean(running) || upgrade.isPending || undo.isPending;
-    const failed = status.latest?.status === "FAILED" ? status.latest : undefined;
+    const busy = upgrade.isPending || undo.isPending;
     // PostgreSQL is named by its major, 18, though it runs a release of it, 18.7.
     const from = app.appType === "POSTGRES" ? String(app.postgresMajor) : status.version;
 
@@ -137,7 +162,7 @@ function VersionRow({ app, words, status, readonly }: RowProps) {
         if (confirmed) await Toast.fromMutation(() => undo.mutateAsync({ params }), "Undo started", "Starting…");
     };
 
-    const actions = !readonly && !running && (
+    return (
         <>
             {status.undo && (
                 <Button
@@ -159,26 +184,6 @@ function VersionRow({ app, words, status, readonly }: RowProps) {
                 >
                     {verb} to {engine} {status.next.version}
                 </Button>
-            )}
-        </>
-    );
-    return (
-        <>
-            <ReadonlyInfo
-                icon={IconDatabaseFilled}
-                value={`${engine} ${status.version}`}
-                detail={detail(status, words, running)}
-                action={actions}
-            />
-            {status.undo && !running && (
-                <p className="text-copy-13 text-muted-foreground">
-                    Undo {noun} is possible until {formatDateTime(status.undo.until)}.
-                </p>
-            )}
-            {failed?.error && (
-                <p role="alert" className="text-copy-13 text-destructive">
-                    {failed.error}
-                </p>
             )}
         </>
     );
