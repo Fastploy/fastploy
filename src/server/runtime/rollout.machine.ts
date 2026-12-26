@@ -80,9 +80,17 @@ function verdictOf(facts: MachineFacts, current: MachineReplica[]) {
     });
 }
 
+/** A Server that went quiet while a version before stopped there holds up no deploy: nothing starts or serves on it. */
 function waitsOnServers(facts: MachineFacts) {
     const pending = new Set(facts.pendingServerIds);
-    return facts.replicas.some(({ serverId }) => pending.has(serverId));
+    const servers = new Map(facts.servers.map((server) => [server.id, server]));
+    return facts.replicas.some(
+        ({ serverId, rolloutId, desiredState }) =>
+            pending.has(serverId) &&
+            (rolloutId === facts.rollout.id ||
+                desiredState !== "STOP" ||
+                reportIsFresh(servers.get(serverId), facts.now)),
+    );
 }
 
 function drained(facts: MachineFacts, others: MachineReplica[]) {
