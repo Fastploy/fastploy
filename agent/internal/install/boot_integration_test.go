@@ -66,7 +66,7 @@ func (standInRuntime) Create(context.Context, fpruntime.Create) error           
 func (standInRuntime) Remove(context.Context, string) error                        { return nil }
 func (standInRuntime) Wait(context.Context, string) (<-chan fpruntime.Exit, error) { return nil, nil }
 func (standInRuntime) Signal(context.Context, string, syscall.Signal) error        { return nil }
-func (standInRuntime) Start(context.Context, string) (fpruntime.Started, error) {
+func (standInRuntime) Start(context.Context, string, func(string) error) (fpruntime.Started, error) {
 	return fpruntime.Started{PID: os.Getpid()}, nil
 }
 
