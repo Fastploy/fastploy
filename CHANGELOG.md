@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.93.3](https://github.com/Fastploy/fastploy/compare/v0.93.2...v0.93.3) (2026-12-26)
+
+### Bug Fixes
+
+* **alerts:** stop the false alerts a slow start or a missing image raised ([#202](https://github.com/Fastploy/fastploy/issues/202)) ([e48e2b3](https://github.com/Fastploy/fastploy/commit/e48e2b330eaf3fef74d3cde592609521637507d3))
+
 ## [0.93.2](https://github.com/Fastploy/fastploy/compare/v0.93.1...v0.93.2) (2026-12-24)
 
 ## [0.93.1](https://github.com/Fastploy/fastploy/compare/v0.93.0...v0.93.1) (2026-12-24)
