@@ -171,6 +171,15 @@ func (f *fakeRuntime) Wait(_ context.Context, id string) (<-chan Exit, error) {
 	return exits, nil
 }
 
+// reboot leaves every container without its task, as containerd finds them once the Server started again.
+func (f *fakeRuntime) reboot() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, c := range f.containers {
+		c.task, c.pid, c.exit = TaskNone, 0, nil
+	}
+}
+
 // exitTask ends a running task as if its process exited with code.
 func (f *fakeRuntime) exitTask(id string, code int, oom bool) {
 	f.mu.Lock()

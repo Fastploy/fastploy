@@ -50,9 +50,6 @@ const (
 	// taskMeta is the file beside a task's log that says whose it is and when it ended; it holds no secret.
 	taskMeta   = "task.json"
 	pruneEvery = 10 * time.Minute
-	// admittedWithin bounds a task's wait for the other Servers to let it in (Admitted). They usually do within a
-	// second; a slow control plane took 9, and one that is away must not keep a Cron job from running.
-	admittedWithin = 15 * time.Second
 	// lostError is why a task whose process went unseen failed: whether it finished its work is unknown.
 	lostError = "The Server restarted or lost it before Fastploy saw how it ended. " +
 		"It may have done part of its work, so Fastploy does not run it again by itself."
@@ -84,9 +81,6 @@ type Tasks struct {
 	Items TaskItems
 	// Admit refuses a Run now of a Cron job the Server may not run (Cron.Admit); nil admits every one.
 	Admit func(job string) error
-	// Admitted waits until the Compute's other Servers let the container at address in, or ctx ends
-	// (netstack.Private.Admitted); nil waits for nothing.
-	Admitted func(ctx context.Context, address string)
 	// FenceGrace bounds a fenced task's stop signal before SIGKILL; the lease's G (FenceGrace) when zero.
 	FenceGrace time.Duration
 
@@ -504,20 +498,12 @@ func (t *Tasks) create(current *task) (time.Time, error) {
 	return deadline.Add(waited), t.startSidecars(current, started.PID, nil)
 }
 
-// attached tells the address of the task's container and holds its process until the other Servers let it in: a command
-// that connects at once to a container of another Server would otherwise find its packets dropped, and may give up. A
-// cancel or a fence ends the wait and the task with it; the Agent stopping only ends the wait, since the next Agent
-// adopts a running task.
+// attached tells the address of the task's container and holds its process until the other Servers let it in. A cancel
+// or a fence ends the wait and the task with it; the Agent stopping only ends the wait, since the next Agent adopts a
+// running task.
 func (t *Tasks) attached(current *task, address string) error {
 	t.started(current, address)
-	if t.Admitted != nil && address != "" {
-		ctx, stop := context.WithTimeout(current.ctx, admittedWithin)
-		defer stop()
-		t.Admitted(ctx, address)
-		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			slog.Warn("a task starts before the other Servers let it in", "task", current.run.ID, "waited", admittedWithin)
-		}
-	}
+	t.Reconciler.awaitAdmitted(current.ctx, current.run.ID, address)
 	if t.haltOf(current) != haltNone {
 		return errors.New("it was stopped before it ran")
 	}

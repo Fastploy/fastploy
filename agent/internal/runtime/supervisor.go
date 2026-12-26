@@ -333,12 +333,16 @@ func (s *supervisor) start(ctx context.Context) (int, error) {
 	if err := s.r.Logs.Own(id, replica.Environment); err != nil {
 		return 0, fmt.Errorf("the container's log: %w", err)
 	}
-	started, err := s.r.Runtime.Start(ctx, id, nil)
+	started, err := s.r.Runtime.Start(ctx, id, func(address string) error {
+		s.set(func(status *v1.ContainerStatus) { status.Address = addressOf(address) })
+		s.r.awaitAdmitted(ctx, id, address)
+		return ctx.Err()
+	})
 	if err != nil {
 		return 0, fmt.Errorf("the container did not start: %w", err)
 	}
 	now := s.r.Now()
-	s.set(func(status *v1.ContainerStatus) { status.StartedAt, status.Address = &now, addressOf(started.Address) })
+	s.set(func(status *v1.ContainerStatus) { status.StartedAt = &now })
 	return started.PID, nil
 }
 

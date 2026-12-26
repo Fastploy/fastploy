@@ -706,7 +706,7 @@ func TestPruningKeepsTheBundlesOfARunningTasksSidecars(t *testing.T) {
 func heldTasks(t *testing.T, fake *fakeRuntime) (tasks *Tasks, recorder *taskRecorder, admitted chan struct{}) {
 	tasks, recorder, _ = newTestTasks(t, fake)
 	admitted = make(chan struct{})
-	tasks.Admitted = func(ctx context.Context, _ string) {
+	tasks.Reconciler.Admitted = func(ctx context.Context, _ string) {
 		select {
 		case <-admitted:
 		case <-ctx.Done():

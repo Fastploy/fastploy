@@ -680,6 +680,88 @@ func TestAStoppingContainerKeepsItsAddressUntilItIsGone(t *testing.T) {
 	}
 }
 
+// An App that connects to its database as it starts, on another Server, would find its packets dropped.
+func TestAReplicaRunsOnceTheOtherServersLetItIn(t *testing.T) {
+	stopped := testReplica("r-web")
+	stopped.State = v1.ReplicaStop
+	for name, step := range map[string]struct {
+		next    []v1.Replica
+		letIn   bool
+		waits   time.Duration
+		phase   string
+		started int
+	}{
+		"let in":              {letIn: true, phase: v1.PhaseRunning, started: 1},
+		"never let in":        {waits: admittedWithin, phase: v1.PhaseRunning, started: 1},
+		"stopped meanwhile":   {next: []v1.Replica{stopped}, phase: v1.PhaseStopped},
+		"out of the document": {next: []v1.Replica{}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				fake := newFakeRuntime()
+				r := newTestReconciler(t, fake)
+				waiting, admitted := make(chan string, 1), make(chan struct{})
+				r.Admitted = func(ctx context.Context, address string) {
+					waiting <- address
+					select {
+					case <-admitted:
+					case <-ctx.Done():
+					}
+				}
+				runReconciler(t, r)
+				apply(t, r, "r1", testReplica("r-web"))
+				address, from := <-waiting, time.Now()
+				if told := statusOf(r, "r-web").Address; told == nil || *told != address || fake.count("start r-web") != 0 {
+					t.Fatalf("while it waits it tells the address %v, and ran %d times", told, fake.count("start r-web"))
+				}
+				if step.next != nil {
+					apply(t, r, "r2", step.next...)
+				}
+				if step.letIn {
+					close(admitted)
+				}
+				reached := func() bool { return phaseOf(r, "r-web") == step.phase }
+				poll(t, time.Minute, 5*time.Millisecond, "the Replica is "+step.phase, reached)
+				if waited := time.Since(from); waited < step.waits || waited > step.waits+time.Second {
+					t.Errorf("it waited %s", waited)
+				}
+				if got := fake.count("start r-web"); got != step.started {
+					t.Errorf("its process ran %d times", got)
+				}
+			})
+		})
+	}
+}
+
+// The other Servers' document still names it there, also while the control plane is away.
+func TestAReplicaKeepsItsAddressWhenItsServerRestarts(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		fake := newFakeRuntime()
+		r := newTestReconciler(t, fake)
+		end := runReconciler(t, r)
+		apply(t, r, "r1", testReplica("r-other"), testReplica("r-web"))
+		runs := func() bool { return phaseOf(r, "r-web") == v1.PhaseRunning && phaseOf(r, "r-other") == v1.PhaseRunning }
+		eventually(t, "both run", runs)
+		address := *statusOf(r, "r-web").Address
+		end()
+		synctest.Wait()
+		fake.reboot()
+		store := r.Store
+		r = newTestReconciler(t, fake)
+		r.Store = store
+		fake.onPull = func() {
+			if got := statusOf(r, "r-web").Address; got == nil || *got != address {
+				t.Errorf("before it starts again, its address is not %s", address)
+			}
+		}
+		runReconciler(t, r)
+		eventually(t, "both run again", runs)
+		if got := *statusOf(r, "r-web").Address; got != address {
+			t.Errorf("it runs at %s, not %s", got, address)
+		}
+	})
+}
+
 func TestASyncThatChangesNothingTellsNoChange(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := newTestReconciler(t, newFakeRuntime())

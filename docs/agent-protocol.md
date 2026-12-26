@@ -824,7 +824,7 @@ Agent was stopped, is deleted 24 hours after its last write.
 
 | Stream | Answers |
 | --- | --- |
-| `GET /v1/runtime/containers` | `runtime.containers.json`: the applied revision, whether containerd answers, and each Replica's phase (`PULLING`, `STARTING` until its startup check passes, `RUNNING`, `BACKOFF`, `STOPPED`, `FAILED`), readiness, restarts, crashes in a row, last exit, message, listening ports and address on the container network (null before its first start) |
+| `GET /v1/runtime/containers` | `runtime.containers.json`: the applied revision, whether containerd answers, and each Replica's phase (`PULLING` until its process runs, `STARTING` until its startup check passes, `RUNNING`, `BACKOFF`, `STOPPED`, `FAILED`), readiness, restarts, crashes in a row, last exit, message, listening ports and address on the container network (null until its container first has one) |
 | `GET /v1/runtime/stats` | `runtime.stats.json`, the usage sampler's reading (ADR 0027): the Server's boot time, CPU time (`/proc/stat`: user, nice, system, irq and softirq), memory in use (`/proc/meminfo`: `MemTotal` less `MemAvailable`), the bytes received and sent on its physical interfaces (those under `/sys/class/net` with a `device`, so not loopback, WireGuard or veth) and the used and total bytes of `/var/lib`, where a volume's loop file counts as what its volumes use; and each starting or running container's start, from its cgroup v2 directory the CPU time (`cpu.stat` `usage_usec`), memory less the reclaimable page cache (`memory.current` less `inactive_file`), memory limit (`memory.max`, null when unlimited), processes and bytes read and written (`io.stat`), the bytes its veth received and sent (null when it has none, as a host-network container), and each volume's used and total bytes (`statfs` of its staged mount). Every figure is a counter since `bootedAt` or the container's `startedAt` or a value now; the caller takes rates from two readings |
 | `GET /v1/runtime/containers/{id}/logs?environment=&tail=&since=&previous=&follow=` | JSON lines of `log.entry.json`: the last `tail` entries, those since an RFC 3339 time, the previous run, and with `follow` the new ones as they come, across rotations and restarts |
 | `GET /v1/runtime/containers/{id}/exec` (WebSocket) | the first frame is `exec.request.json` as text (the Environment, the command, `tty`, `stdin`, the terminal's size and a timeout); then binary frames whose first byte is the channel: 0 stdin, 1 stdout, 2 stderr (both from the process), 4 resize (`exec.resize.json`) and 5 close stdin (from the caller), at most 64 KiB each from the caller, and 3 the exit (`exec.exit.json`: the code, the signal, `oomKilled` when the kernel killed it for the container's memory, or the error that kept it from running or finishing), the last frame |
@@ -1033,8 +1033,8 @@ network, before its process runs, the Agent sends a `RUNNING` result whose data 
 address (`work.Runner.Progress`), so the control plane puts it in `net.config`, and the resolver answers it with its
 Environment's names. Its process waits until this Server applied a `net.config` with that address
 (`netstack.Private.Admitted`): the other Servers get the same document, and drop the packets of a container they do not
-know. That takes under a second. After 15 seconds, as while the control plane is away, the process runs anyway; on a
-Compute of one Server it never waits. The wait does not count toward the task's timeout, unless an Agent started since adopted the task; a cancel or a fence ends it
+know. That usually takes a second or two. After 15 seconds, as while the control plane is away, the process runs
+anyway; on a Compute of one Server it never waits. The wait does not count toward the task's timeout, unless an Agent started since adopted the task; a cancel or a fence ends it
 and the task, and an Agent that stops starts the process at once.
 
 **The end.** The task runs until it exits, its timeout passes, or a `task.cancel` (payload: the task's ID) stops it:
@@ -1346,8 +1346,10 @@ and those Apps and their poolers as destinations. TCP and UDP ports admit anyone
 
 **Before the first packet.** The runtime gives a container's address its Replica's App and Environment
 (`Private.Admit`) after attaching it and before its process starts, and loads the table at once, so a new Replica's
-rules hold on its own Server before the next document; other Servers know it from the document its report brings, which
-a task's process waits for ("Tasks").
+rules hold on its own Server before the next document; other Servers know it from the document its report brings. The
+process waits for that document, a Replica's as a task's ("Tasks"), so an App that connects to its database as it starts
+reaches it on any Server. A Replica that starts again at the address it had, after a crash or its Server's restart, does
+not wait. One that is stopped while it waits never runs, and one whose Agent stops is made again by the next Agent.
 Without any document the Agent loads no table. Uninstall deletes the table.
 
 Proven by `policy_test.go` (T0: the matrix case for case, peers, ports, builds), `policy_integration_test.go` (T1: the
