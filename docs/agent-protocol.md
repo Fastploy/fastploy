@@ -1237,8 +1237,9 @@ free address after the one given last, and never one the applied network documen
 its container just ended, the document that drops it would cut off a new container there. A Server whose mesh document has no
 subnet yet starts no container: the start fails with that reason and is retried with the backoff. The address is
 reported as `address` in the containers stream and `report.runtime`, and the control plane keeps it as
-`Replica.address`, which the proxy's targets read. A container told to stop keeps it until it is gone, so its private
-names and its Traffic rules hold while it finishes its work.
+`Replica.address`, which the proxy's targets read. A Replica told to stop keeps it until its container is gone, so its
+private names and its Traffic rules hold while it finishes its work. A container whose Replica left the document as it
+stops, such as a pooler that has drained, keeps its private names only.
 
 Containers reach containers on other Servers over `wg0` with their own addresses, through the hub when the mesh plans
 a pair that way; the firewall drops a container's packet from any address but its own and masquerades only what

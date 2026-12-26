@@ -211,6 +211,10 @@ func (s *supervisor) stopped(ctx context.Context) {
 	spec := s.spec()
 	signal, _ := stopSignal(spec.StopSignal)
 	s.r.stop(ctx, s.id, spec.PreStop, signal, s.r.stopGrace(spec, s.fence != ""))
+	if ctx.Err() != nil {
+		// Another supervisor took over while the container still stops, or the Agent ends.
+		return
+	}
 	s.set(func(status *v1.ContainerStatus) {
 		status.Phase, status.Ready, status.StartedAt, status.ReadySince = v1.PhaseStopped, false, nil, nil
 		status.Address = nil
