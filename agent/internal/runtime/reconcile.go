@@ -68,6 +68,9 @@ type Reconciler struct {
 	// of a Cron job the document no longer gives this Server ended (Cron.Released): a job moves to another Server only
 	// after this one acknowledged a document without it. Nil when the Agent fires no Cron jobs.
 	Released func(ctx context.Context, document v1.WorkloadsDesired)
+	// Admitted waits until the Compute's other Servers let the container at address in, or ctx ends
+	// (netstack.Private.Admitted); nil waits for nothing.
+	Admitted func(ctx context.Context, address string)
 	// Fences is the Server's lease (Lease): a Continuous PostgreSQL it fenced stops within FenceGrace and does not
 	// start, nor does a Replica binding a volume restored on another Server, nor, until the Server heard in this boot,
 	// one binding any volume (fenceView.of). Nil fences nothing.
@@ -393,16 +396,38 @@ func (r *Reconciler) supervise(ctx context.Context, replica v1.Replica, fence st
 	go next.run(ctx)
 }
 
-// leavingAddress is the address of the container a new supervisor waits for or stops, nil without one. It stays the
-// Replica's until that container is gone: while it finishes its work, its DNS queries (EnvironmentOf) and its Traffic
-// rules still go by it. An adopted container that runs on names its own (adopted), and one of another spec goes at once.
+// admittedWithin bounds a container's wait for the other Servers to let it in (Admitted). They usually do within a
+// second or two; a slow control plane took 9, and one that is away must not keep an App or a Cron job from running.
+const admittedWithin = 15 * time.Second
+
+// awaitAdmitted holds a container that has its address, before its process runs, until the other Servers let it in or
+// ctx ends: an App or a command that connects at once to a container of another Server, such as its database, would
+// otherwise find its packets dropped, and may give up. A container that starts again at the address it had waits for
+// nothing.
+func (r *Reconciler) awaitAdmitted(ctx context.Context, id, address string) {
+	if r.Admitted == nil || address == "" {
+		return
+	}
+	ctx, stop := context.WithTimeout(ctx, admittedWithin)
+	defer stop()
+	r.Admitted(ctx, address)
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		slog.Warn("a container starts before the other Servers let it in", "container", id, "waited", admittedWithin)
+	}
+}
+
+// leavingAddress is the address of the container a new supervisor waits for, stops or starts again, nil without one. It
+// stays the Replica's until that container is gone: while it finishes its work, its DNS queries (EnvironmentOf) and its
+// Traffic rules still go by it. A container that ended while no Agent ran, as when its Server restarted, starts again at
+// the address the other Servers know. An adopted container that runs on names its own (adopted), and one of another
+// spec goes at once.
 func leavingAddress(current *supervisor, adopt *Container, runs bool) *string {
 	if current != nil {
 		current.mu.Lock()
 		defer current.mu.Unlock()
 		return current.status.Address
 	}
-	if !runs && adopt != nil && adopt.Task == TaskRunning {
+	if adopt != nil && runs != (adopt.Task == TaskRunning) {
 		return addressOf(adopt.Labels[LabelAddress])
 	}
 	return nil

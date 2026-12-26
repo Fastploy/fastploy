@@ -292,7 +292,7 @@ func Run(ctx context.Context, config Config) error {
 		private := netstack.SystemPrivate(stack)
 		stack.Named = private.Named
 		system.Admit = private.Admit
-		tasks.Admitted = private.Admitted
+		reconciler.Admitted = private.Admitted
 		system.Registry = private.Registry
 		computeRegistry = registry.SystemRegistry(system, credentials)
 		executors[v1.KindRegistryGC] = computeRegistry.Collect
