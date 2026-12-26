@@ -21,6 +21,7 @@ vi.mock("@/server/deployments/deployment-logs.service", () => ({
 }));
 
 import type { Server } from "node:http";
+import { databaseOnAgent, GIB, storageReport, type Work } from "@/__tests__/database-on-agent.utils";
 import { type FakeServer, startFakeAgent } from "@/__tests__/fake-agent.utils";
 import { type FakeImage, fakeImageDigest, setFakeRegistry, startFakeRegistry } from "@/__tests__/fake-registry.utils";
 import { memoryRegistry } from "@/__tests__/memory-registry.utils";
@@ -28,7 +29,7 @@ import { createPrismaTestContext, createTestProjectAndEnvironment } from "@/__te
 import appService from "@/server/apps/app.service";
 import appTemplateService from "@/server/apps/app-template.service";
 import { withVersion } from "@/server/apps/app-template.utils";
-import postgresUpgradeService from "@/server/apps/postgres-upgrade.service";
+import databaseUpgradeService from "@/server/apps/database-upgrade.service";
 import agentWorkService from "@/server/compute/agent-work.service";
 import serverStorageService from "@/server/compute/server-storage.service";
 import rolloutService from "@/server/runtime/rollout.service";
@@ -68,30 +69,6 @@ const images = () =>
         ...EXTENSIONS.map((name) => `${major}/${name}=${extensionImage(major, name)}`),
     ]).join(",");
 
-type Work = { id: string; kind: string; payload: unknown };
-
-const GIB = 1024 ** 3;
-
-/** A storage report of a 100 GiB volume filesystem holding these 1 GiB images. */
-function storageReport(images: string[], freeBytes = 100 * GIB): StorageReport {
-    return {
-        collectedAt: new Date().toISOString(),
-        filesystem: {
-            kind: "loop",
-            device: "/dev/loop0",
-            sizeBytes: 100 * GIB,
-            usedBytes: 100 * GIB - freeBytes,
-            freeBytes,
-            reflink: true,
-            directIo: true,
-        },
-        error: null,
-        volumes: images.map((id) => ({ id, sizeBytes: GIB, allocatedBytes: GIB, snapshots: 0, mounted: false })),
-        orphans: [],
-        returned: [],
-    } as StorageReport;
-}
-
 /**
  * PostgreSQL major upgrades in place against PostgreSQL and the FakeAgent: an 18 database with pgvector
  * and PostGIS is stopped, saved, cloned and upgraded by an Agent task, and only then runs 19 on the upgraded image; a
@@ -100,6 +77,7 @@ function storageReport(images: string[], freeBytes = 100 * GIB): StorageReport {
 describe("PostgreSQL major upgrades", () => {
     const ctx = createPrismaTestContext("postgres-upgrade");
     const db = () => ctx.getDataAccess().client;
+    const { agentApplies, settle, next, succeed } = databaseOnAgent(db);
     let registryServer: Server;
     let fake: Awaited<ReturnType<typeof startFakeAgent>> | undefined;
 
@@ -187,83 +165,15 @@ describe("PostgreSQL major upgrades", () => {
         return { appId, server, volume };
     }
 
-    /** The Agent applies its documents and reports each container as they ask: running and ready, or stopped. */
-    async function agentApplies(server: FakeServer) {
-        await agentWorkService.deliver(server.id);
-        const document = server.latest("workloads.desired");
-        if (!document) return [];
-        const { replicas } = workloadsDesiredZodModel.parse(document.payload);
-        server.journal.revision = document.revision;
-        const ago = new Date(Date.now() - 60_000).toISOString();
-        const changes = replicas.map((replica) => ({
-            replica: replica.id,
-            container: {
-                id: replica.id,
-                app: replica.app,
-                environment: replica.environment,
-                phase: replica.state === "RUN" ? "RUNNING" : "STOPPED",
-                ready: replica.state === "RUN",
-                restarts: 0,
-                crashes: 0,
-                startedAt: ago,
-                readySince: ago,
-                lastExit: null,
-                message: null,
-                ports: [5432],
-                address: "10.42.0.9",
-            } satisfies AgentContainerStatus,
-        }));
-        const sent = await server.report(server.journal.events(changes));
-        if (sent.status === 409) await server.report(server.journal.snapshot());
-        await server.report(server.journal.heartbeat());
-        return replicas;
-    }
-
-    /** Follows the App's rollouts until none is open, the Agent applying each step. */
-    async function settle(appId: string, server: FakeServer) {
-        for (let round = 0; round < 20; round++) {
-            await rolloutService.follow(appId);
-            await db().appVolume.updateMany({ where: { appId, state: "CREATING" }, data: { state: "READY" } });
-            await agentApplies(server);
-            if ((await db().rollout.count({ where: { appId, endedAt: null } })) === 0) return;
-        }
-        throw new Error("The rollout did not settle.");
-    }
-
-    /** Delivers the Server's work until it received an item of the kind it had not. */
-    async function next(server: FakeServer, kind: AgentWorkItem["kind"], seen: Set<string>): Promise<Work> {
-        for (let round = 0; round < 50; round++) {
-            await agentWorkService.deliver(server.id);
-            const item = server.operations(kind).find(({ id }) => !seen.has(id));
-            if (item) {
-                seen.add(item.id);
-                return item as Work;
-            }
-            await new Promise((resolve) => setImmediate(resolve));
-        }
-        throw new Error(`The Server received no ${kind} item.`);
-    }
-
-    async function succeed(server: FakeServer, item: Work, data: unknown = null) {
-        await server.sendResult({
-            workId: item.id,
-            attempt: 1,
-            state: "SUCCEEDED",
-            output: null,
-            error: null,
-            data: data as never,
-        });
-    }
-
     /** The upgrade started and the database stopped: the Server saves the Volume and clones the copy. */
     async function upgradeToTask(appId: string, server: FakeServer, seen: Set<string>) {
-        const upgrade = await postgresUpgradeService.start(appId, 19, null);
-        expect(upgrade).toMatchObject({ kind: "UPGRADE", fromMajor: 18, toMajor: 19, phase: "STOPPING" });
+        const upgrade = await databaseUpgradeService.start(appId, "19", null);
+        expect(upgrade).toMatchObject({ kind: "UPGRADE", fromVersion: "18", toVersion: "19", phase: "STOPPING" });
         // The database's container stops; the worker's tick then saves the Volume.
         const stopped = await agentApplies(server);
         expect(stopped.filter(({ app }) => app === appId).every(({ state }) => state === "STOP")).toBe(true);
-        await postgresUpgradeService.reconcile(upgrade.id);
-        const saving = await db().postgresUpgrade.findUniqueOrThrow({ where: { id: upgrade.id } });
+        await databaseUpgradeService.reconcile(upgrade.id);
+        const saving = await db().databaseUpgrade.findUniqueOrThrow({ where: { id: upgrade.id } });
         expect(saving.phase).toBe("SAVING");
         const snapshot = await db().volumeSnapshot.findUniqueOrThrow({ where: { id: saving.snapshotId ?? "" } });
         expect(snapshot.kind).toBe("PRE_UPGRADE");
@@ -301,7 +211,7 @@ describe("PostgreSQL major upgrades", () => {
             error: exitCode === 0 ? null : `The command exited with code ${exitCode}.`,
             data,
         });
-        await postgresUpgradeService.reconcile(upgradeId);
+        await databaseUpgradeService.reconcile(upgradeId);
     }
 
     /** The database's daily and continuous Backup schedules, on 18. */
@@ -362,17 +272,21 @@ describe("PostgreSQL major upgrades", () => {
             environment.id,
             withVersion(structuredClone(postgreAppTemplate), "18"),
         );
-        expect(await postgresUpgradeService.status(appId)).toMatchObject({ major: 18, next: null, undo: null });
-        await expect(postgresUpgradeService.start(appId, 19, null)).rejects.toThrow("Deploy the database first.");
+        expect(await databaseUpgradeService.status(appId)).toMatchObject({
+            version: postgresVersion(18),
+            next: null,
+            undo: null,
+        });
+        await expect(databaseUpgradeService.start(appId, "19", null)).rejects.toThrow("Deploy the database first.");
     });
 
     it("upgrades an 18 database with pgvector and PostGIS to 19 on a clone, then Undo brings 18 back", async () => {
         const { appId, server, volume } = await seed();
         const policies = await schedules(appId);
         const seen = new Set<string>();
-        expect(await postgresUpgradeService.status(appId)).toMatchObject({
-            major: 18,
-            next: { major: 19, version: postgresVersion(19) },
+        expect(await databaseUpgradeService.status(appId)).toMatchObject({
+            version: postgresVersion(18),
+            next: { version: "19", release: postgresVersion(19) },
             undo: null,
         });
 
@@ -408,7 +322,7 @@ describe("PostgreSQL major upgrades", () => {
         expect((await db().appVolume.findUniqueOrThrow({ where: { id: volume.id } })).handle).toBe(volume.handle);
 
         await taskEnds(server, task, upgrade.id, 0, "PostgreSQL 19.0 upgraded");
-        expect(await db().postgresUpgrade.findUniqueOrThrow({ where: { id: upgrade.id } })).toMatchObject({
+        expect(await db().databaseUpgrade.findUniqueOrThrow({ where: { id: upgrade.id } })).toMatchObject({
             status: "COMPLETED",
             phase: "SWAPPED",
             activeAppId: null,
@@ -420,7 +334,7 @@ describe("PostgreSQL major upgrades", () => {
         expect(await db().volumeDeletion.findUnique({ where: { handle: volume.handle } })).not.toBeNull();
         // Its Backups are taken on 19 now; Continuous PostgreSQL starts a new WAL generation, from a full Backup, at
         // the upgrade.
-        const finished = await db().postgresUpgrade.findUniqueOrThrow({ where: { id: upgrade.id } });
+        const finished = await db().databaseUpgrade.findUniqueOrThrow({ where: { id: upgrade.id } });
         expect(await policies()).toEqual({
             DATABASE_LOGICAL: expect.objectContaining({ databaseVersion: postgresVersion(19), walGenerationAt: null }),
             POSTGRES_PHYSICAL: {
@@ -442,8 +356,13 @@ describe("PostgreSQL major upgrades", () => {
         expect(running?.spec.volumes[0]?.volume).toBe(upgrade.replacementHandle);
 
         // Undo: the copy saved before the upgrade, cloned into a new image, on 18 again.
-        const status = await postgresUpgradeService.status(appId);
-        expect(status).toMatchObject({ major: 19, next: null, undo: { upgradeId: upgrade.id } });
+        const status = await databaseUpgradeService.status(appId);
+        expect(status).toMatchObject({
+            version: postgresVersion(19),
+            next: null,
+            newest: true,
+            undo: { version: "18" },
+        });
         expect(status?.undo?.until.getTime()).toBe(snapshot.createdAt.getTime() + 7 * 24 * 3_600_000);
         const { organizationId, id: computeId } = await db().compute.findFirstOrThrow({
             where: { id: fake?.computeId },
@@ -458,11 +377,11 @@ describe("PostgreSQL major upgrades", () => {
                 finishedAt: new Date(),
             },
         });
-        const undo = await postgresUpgradeService.undo(appId, null);
+        const undo = await databaseUpgradeService.undo(appId, null);
         const cloned = await next(server, "volume.clone", seen);
         expect(cloned.payload).toMatchObject({ volume: undo.replacementHandle, snapshot: snapshot.name });
         await succeed(server, cloned);
-        expect(await db().postgresUpgrade.findUniqueOrThrow({ where: { id: undo.id } })).toMatchObject({
+        expect(await db().databaseUpgrade.findUniqueOrThrow({ where: { id: undo.id } })).toMatchObject({
             kind: "UNDO",
             status: "COMPLETED",
             undoOfId: upgrade.id,
@@ -484,12 +403,12 @@ describe("PostgreSQL major upgrades", () => {
         const back = (await agentApplies(server)).find(({ app, state }) => app === appId && state === "RUN");
         expect(back?.spec.image).toBe(copyOf(baseImage(18)));
         // Undone once: nothing to undo now, and 19 is offered again.
-        expect(await postgresUpgradeService.status(appId)).toMatchObject({
-            major: 18,
-            next: { major: 19 },
+        expect(await databaseUpgradeService.status(appId)).toMatchObject({
+            version: postgresVersion(18),
+            next: { version: "19" },
             undo: null,
         });
-        await expect(postgresUpgradeService.undo(appId, null)).rejects.toThrow("can't be undone");
+        await expect(databaseUpgradeService.undo(appId, null)).rejects.toThrow("can't be undone");
     }, 90_000);
 
     it("waits while the Compute's image storage frees space, then upgrades, never failing for it", async () => {
@@ -499,19 +418,19 @@ describe("PostgreSQL major upgrades", () => {
             where: { apps: { some: { id: appId } } },
             select: { computeId: true },
         });
-        const upgrade = await postgresUpgradeService.start(appId, 19, null);
+        const upgrade = await databaseUpgradeService.start(appId, "19", null);
         await agentApplies(server);
-        await postgresUpgradeService.reconcile(upgrade.id);
-        const saving = await db().postgresUpgrade.findUniqueOrThrow({ where: { id: upgrade.id } });
+        await databaseUpgradeService.reconcile(upgrade.id);
+        const saving = await db().databaseUpgrade.findUniqueOrThrow({ where: { id: upgrade.id } });
         const save = await next(server, "volume.snapshot", seen);
         await succeed(server, save, { sizeBytes: 1024 ** 3, blockedMicroseconds: 1200 });
         await db().compute.update({ where: { id: computeId }, data: { registryCollectRequestedAt: new Date() } });
         await succeed(server, await next(server, "volume.clone", seen));
         const { handle } = await db().appVolume.findUniqueOrThrow({ where: { id: upgrade.volumeId } });
         await serverStorageService.recordReport(server.id, storageReport([handle, upgrade.replacementHandle]));
-        await postgresUpgradeService.reconcile(upgrade.id);
+        await databaseUpgradeService.reconcile(upgrade.id);
         expect(saving.snapshotId).not.toBeNull();
-        expect(await db().postgresUpgrade.findUniqueOrThrow({ where: { id: upgrade.id } })).toMatchObject({
+        expect(await db().databaseUpgrade.findUniqueOrThrow({ where: { id: upgrade.id } })).toMatchObject({
             status: "RUNNING",
             phase: "UPGRADING",
             taskId: null,
@@ -519,7 +438,7 @@ describe("PostgreSQL major upgrades", () => {
         });
 
         await db().compute.update({ where: { id: computeId }, data: { registryCollectRequestedAt: null } });
-        await postgresUpgradeService.reconcile(upgrade.id);
+        await databaseUpgradeService.reconcile(upgrade.id);
         expect((await next(server, "task.run", seen)).kind).toBe("task.run");
     }, 90_000);
 
@@ -543,7 +462,7 @@ describe("PostgreSQL major upgrades", () => {
                 "fastploy-upgrade-postgres: pg_upgrade failed",
             ].join("\n"),
         );
-        const failed = await db().postgresUpgrade.findUniqueOrThrow({ where: { id: upgrade.id } });
+        const failed = await db().databaseUpgrade.findUniqueOrThrow({ where: { id: upgrade.id } });
         expect(failed).toMatchObject({ status: "FAILED", activeAppId: null });
         expect(failed.error).toBe(
             "The upgrade failed: Your installation references loadable libraries that are missing from the new installation. pg_upgrade failed. The database runs PostgreSQL 18 again, as it was.",
@@ -558,9 +477,9 @@ describe("PostgreSQL major upgrades", () => {
         const running = (await agentApplies(server)).find(({ app, state }) => app === appId && state === "RUN");
         expect(running?.spec.image).toBe(copyOf(baseImage(18)));
         expect(running?.spec.volumes[0]?.volume).toBe(volume.handle);
-        expect(await postgresUpgradeService.status(appId)).toMatchObject({
-            major: 18,
-            next: { major: 19 },
+        expect(await databaseUpgradeService.status(appId)).toMatchObject({
+            version: postgresVersion(18),
+            next: { version: "19" },
             latest: { status: "FAILED" },
             undo: null,
         });
@@ -568,15 +487,15 @@ describe("PostgreSQL major upgrades", () => {
 
     it("starts 18 again when its Server can't save the Volume after the stop", async () => {
         const { appId, server, volume } = await seed();
-        const upgrade = await postgresUpgradeService.start(appId, 19, null);
+        const upgrade = await databaseUpgradeService.start(appId, "19", null);
         await agentApplies(server);
-        await postgresUpgradeService.reconcile(upgrade.id);
+        await databaseUpgradeService.reconcile(upgrade.id);
         const save = await next(server, "volume.snapshot", new Set());
         const error = "a snapshot needs 20% of the filesystem free";
         await server.sendResult({ workId: save.id, attempt: 1, state: "FAILED", output: null, error, data: null });
-        await postgresUpgradeService.reconcile(upgrade.id);
+        await databaseUpgradeService.reconcile(upgrade.id);
 
-        expect(await db().postgresUpgrade.findUniqueOrThrow({ where: { id: upgrade.id } })).toMatchObject({
+        expect(await db().databaseUpgrade.findUniqueOrThrow({ where: { id: upgrade.id } })).toMatchObject({
             status: "FAILED",
             activeAppId: null,
             error: expect.stringMatching(/^Saving the Volume failed: .*The database runs PostgreSQL 18 again/),
@@ -591,8 +510,8 @@ describe("PostgreSQL major upgrades", () => {
         const { appId, server, volume } = await seed();
         const refuses = async (report: StorageReport, words: string) => {
             await db().computeNode.update({ where: { id: server.id }, data: { storageReport: report } });
-            await expect(postgresUpgradeService.start(appId, 19, null)).rejects.toThrow(words);
-            expect(await db().postgresUpgrade.count({ where: { appId } })).toBe(0);
+            await expect(databaseUpgradeService.start(appId, "19", null)).rejects.toThrow(words);
+            expect(await db().databaseUpgrade.count({ where: { appId } })).toBe(0);
             const replicas = (await agentApplies(server)).filter(({ app }) => app === appId);
             expect(replicas.map(({ state }) => state)).toEqual(["RUN"]);
         };
@@ -605,16 +524,18 @@ describe("PostgreSQL major upgrades", () => {
             where: { id: server.id },
             data: { storageReport: storageReport([volume.handle]) },
         });
-        await expect(postgresUpgradeService.start(appId, 19, null)).resolves.toMatchObject({ phase: "STOPPING" });
+        await expect(databaseUpgradeService.start(appId, "19", null)).resolves.toMatchObject({ phase: "STOPPING" });
     }, 60_000);
 
     it("refuses an upgrade to anything but the next major, and a second one while one runs, as every other change", async () => {
         const { appId, server } = await seed();
-        await expect(postgresUpgradeService.start(appId, 18, null)).rejects.toThrow(
+        await expect(databaseUpgradeService.start(appId, "18", null)).rejects.toThrow(
             "This database upgrades to PostgreSQL 19 next.",
         );
-        await postgresUpgradeService.start(appId, 19, null);
-        await expect(postgresUpgradeService.start(appId, 19, null)).rejects.toThrow("This database is being upgraded.");
+        await databaseUpgradeService.start(appId, "19", null);
+        await expect(databaseUpgradeService.start(appId, "19", null)).rejects.toThrow(
+            "This database is being upgraded.",
+        );
         await agentApplies(server);
     }, 60_000);
 });

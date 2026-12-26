@@ -636,7 +636,7 @@ class VolumeService {
             dataAccess.client.backupVerification.count({
                 where: { serverId, status: "PENDING", taskId: null, errorMessage: refusal },
             }),
-            dataAccess.client.postgresUpgrade.count({
+            dataAccess.client.databaseUpgrade.count({
                 where: { status: "RUNNING", phase: "CLONING", error: refusal, volume: { serverId } },
             }),
             dataAccess.client.appVolume.count({
@@ -709,10 +709,11 @@ class VolumeService {
                 where: { move: { phase: { in: ["STOPPING", "COPYING"] }, targetServerId: { in: serverIds } } },
                 select: { targetHandle: true, sizeBytes: true, move: { select: { targetServerId: true } } },
             }),
-            client.postgresUpgrade.findMany({
+            client.databaseUpgrade.findMany({
                 where: { status: "RUNNING", volume: { serverId: { in: serverIds } } },
                 select: {
                     replacementHandle: true,
+                    previousHandle: true,
                     volume: { select: { serverId: true, size: true, imageSize: true } },
                 },
             }),
@@ -729,9 +730,10 @@ class VolumeService {
                 handle: targetHandle,
                 bytes: Number(sizeBytes),
             })),
-            ...upgrades.map(({ replacementHandle, volume }) => ({
+            // Once the Volume took the copy, its own image is the one no Volume names.
+            ...upgrades.map(({ replacementHandle, previousHandle, volume }) => ({
                 serverId: volume.serverId,
-                handle: replacementHandle,
+                handle: previousHandle ?? replacementHandle,
                 bytes: heldBytes(volume),
             })),
             ...testRestores,

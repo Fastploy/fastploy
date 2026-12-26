@@ -52,7 +52,7 @@ vi.mock("./backup-verification.service", () => ({
         recordImage: mocks.recordTestRestoreImage,
     },
 }));
-vi.mock("../apps/postgres-upgrade.service", () => ({
+vi.mock("../apps/database-upgrade.service", () => ({
     default: {
         workFor: mocks.upgradeWorkFor,
         isClone: mocks.isUpgradeClone,

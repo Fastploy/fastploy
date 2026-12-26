@@ -6,6 +6,7 @@ const mysqlVersions = [
     {
         release: "9.7.4.1",
         image: "mysql:9.7.4.1@sha256:5f4a2cb7e07ec00c119d129fea05b4f6013017ff1967eec9754c33dbb076be96",
+        updatesFrom: ["8.4"],
     },
     {
         release: "8.4.13.1",

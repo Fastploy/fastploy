@@ -3,8 +3,8 @@ import appService from "@/server/apps/app.service";
 import { AppTemplateUtils } from "@/server/apps/app-template.utils";
 import connectionPoolerService from "@/server/apps/connection-pooler.service";
 import { pooledConnectionUrls } from "@/server/apps/connection-pooler.utils";
+import databaseUpgradeService from "@/server/apps/database-upgrade.service";
 import postgresExtensionService from "@/server/apps/postgres-extension.service";
-import postgresUpgradeService from "@/server/apps/postgres-upgrade.service";
 import publicDatabaseService from "@/server/apps/public-database.service";
 import { signalCompute } from "@/server/compute/security-policy.service";
 import { originOf } from "@/server/deployments/deployment-origin.utils";
@@ -48,15 +48,15 @@ export const appDatabaseRoutes = [
         await postgresExtensionService.install(params.appId, body.name);
         return undefined;
     }),
-    bind(appDatabaseContracts.getPostgresUpgrade, ({ params }) => postgresUpgradeService.status(params.appId)),
-    bind(appDatabaseContracts.upgradePostgres, async ({ identity, params, body }) => {
+    bind(appDatabaseContracts.getDatabaseUpgrade, ({ params }) => databaseUpgradeService.status(params.appId)),
+    bind(appDatabaseContracts.upgradeDatabase, async ({ identity, params, body }) => {
         const { triggeredBy } = await originOf(identity, "settings");
-        await postgresUpgradeService.start(params.appId, body.major, triggeredBy);
+        await databaseUpgradeService.start(params.appId, body.version, triggeredBy);
         return undefined;
     }),
-    bind(appDatabaseContracts.undoPostgresUpgrade, async ({ identity, params }) => {
+    bind(appDatabaseContracts.undoDatabaseUpgrade, async ({ identity, params }) => {
         const { triggeredBy } = await originOf(identity, "settings");
-        await postgresUpgradeService.undo(params.appId, triggeredBy);
+        await databaseUpgradeService.undo(params.appId, triggeredBy);
         return undefined;
     }),
     bind(appDatabaseContracts.removePostgresExtension, async ({ params, query }) => {

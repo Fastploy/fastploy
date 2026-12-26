@@ -2,7 +2,7 @@ import dataAccess from "@/server/adapters/db.client";
 import appService from "@/server/apps/app.service";
 import appEventService from "@/server/apps/app-event.service";
 import connectionPoolerService from "@/server/apps/connection-pooler.service";
-import postgresUpgradeService from "@/server/apps/postgres-upgrade.service";
+import databaseUpgradeService from "@/server/apps/database-upgrade.service";
 import postgresWalStreamService from "@/server/backups/postgres-wal-stream.service";
 import volumeRestoreService from "@/server/backups/volume-restore.service";
 import computeStatusService from "@/server/compute/compute-status.service";
@@ -42,8 +42,8 @@ class RuntimeReconcilerService {
         );
         scheduleService.scheduleJob("replica-spread", "*/30 * * * * *", () => replicaSpreadService.rebalanceAll());
         scheduleService.scheduleJob("app-events-prune", "23 * * * *", () => appEventService.prune());
-        scheduleService.scheduleJob("postgres-upgrades", "*/10 * * * * *", () =>
-            postgresUpgradeService.reconcileOpen(),
+        scheduleService.scheduleJob("database-upgrades", "*/10 * * * * *", () =>
+            databaseUpgradeService.reconcileOpen(),
         );
         scheduleService.scheduleJob("server-loss-recoveries", "*/10 * * * * *", () => this.recoverLostServers());
     }
@@ -90,7 +90,7 @@ class RuntimeReconcilerService {
         await Promise.all([
             volumeRestoreService.appsStopped(appIds),
             volumeMoveService.appsStopped(appIds),
-            postgresUpgradeService.appsStopped(appIds),
+            databaseUpgradeService.appsStopped(appIds),
         ]);
     }
 

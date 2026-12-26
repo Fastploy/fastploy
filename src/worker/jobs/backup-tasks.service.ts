@@ -1,5 +1,5 @@
 import dataAccess from "@/server/adapters/db.client";
-import postgresUpgradeService from "@/server/apps/postgres-upgrade.service";
+import databaseUpgradeService from "@/server/apps/database-upgrade.service";
 import backupRunReconcilerService from "@/server/backups/backup-run-reconciler.service";
 import backupVerificationReconcilerService from "@/server/backups/backup-verification-reconciler.service";
 import restoreRunReconcilerService from "@/server/backups/restore-run-reconciler.service";
@@ -13,13 +13,13 @@ class BackupTasksService {
             dataAccess.client.backupRun.findFirst({ where: { taskId }, select: { id: true } }),
             dataAccess.client.backupVerification.findFirst({ where: { taskId }, select: { id: true } }),
             dataAccess.client.restoreRun.findFirst({ where: { taskId }, select: { id: true, volumePhase: true } }),
-            dataAccess.client.postgresUpgrade.findFirst({ where: { taskId }, select: { id: true } }),
+            dataAccess.client.databaseUpgrade.findFirst({ where: { taskId }, select: { id: true } }),
         ]);
         if (run) await backupRunReconcilerService.reconcile(run.id);
         if (verification) await backupVerificationReconcilerService.reconcile(verification.id);
         if (restore?.volumePhase) await volumeRestoreService.reconcile(restore.id);
         else if (restore) await restoreRunReconcilerService.reconcile(restore.id);
-        if (upgrade) await postgresUpgradeService.reconcile(upgrade.id);
+        if (upgrade) await databaseUpgradeService.reconcile(upgrade.id);
     }
 
     async reconcileOpen(): Promise<void> {

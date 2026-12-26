@@ -94,9 +94,12 @@ export const appTemplateZodModel = z.object({
     iconName: z.string().nullish(),
     /**
      * The releases a new database chooses from, the recommended one first, each a pinned image its content's
-     * `containerImageSource` may take. PostgreSQL's come from its catalog instead (postgres-catalog.ts).
+     * `containerImageSource` may take. PostgreSQL's come from its catalog instead (postgres-catalog.ts). `updatesFrom`
+     * names the other series, such as "8.4", whose data the release takes over, so a database on one may move to it.
      */
-    versions: z.array(z.object({ release: z.string(), image: z.string() })).optional(),
+    versions: z
+        .array(z.object({ release: z.string(), image: z.string(), updatesFrom: z.array(z.string()).optional() }))
+        .optional(),
     /** CPU in millicores and memory in MB that the New menu reserves for a new database unless the person changes them. */
     reservation: z.object({ cpu: z.number().int().positive(), memory: z.number().int().positive() }).optional(),
     /** The smallest data Volume in MB the database works in, when it needs more than any Volume's floor. */

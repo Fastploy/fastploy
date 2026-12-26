@@ -1,5 +1,5 @@
 import dataAccess from "../adapters/db.client";
-import postgresUpgradeService, { type UpgradeImageWork } from "../apps/postgres-upgrade.service";
+import databaseUpgradeService, { type UpgradeImageWork } from "../apps/database-upgrade.service";
 import { signalNodeWork } from "../compute/node-work-signal.utils";
 import volumeService, { type VolumeWork } from "../runtime/volume.service";
 import volumeMoveService, { type CopyWork } from "../runtime/volume-move.service";
@@ -31,7 +31,7 @@ class VolumeWorkService {
             volumeService.workFor(serverId),
             volumeRestoreService.workFor(serverId),
             backupVerificationService.workFor(serverId),
-            postgresUpgradeService.workFor(serverId),
+            databaseUpgradeService.workFor(serverId),
             volumeSnapshotService.workFor(serverId),
             volumeMoveService.workFor(serverId),
             volumeRelocationService.workFor(serverId),
@@ -67,8 +67,8 @@ class VolumeWorkService {
         const { volume: handle } = work.payload as { volume: string };
         if (work.kind === "volume.create" && (await backupVerificationService.isImage(handle)))
             return backupVerificationService.recordImage(serverId, handle, outcome);
-        if (work.kind === "volume.clone" && (await postgresUpgradeService.isClone(handle)))
-            return postgresUpgradeService.recordClone(serverId, handle, outcome);
+        if (work.kind === "volume.clone" && (await databaseUpgradeService.isClone(handle)))
+            return databaseUpgradeService.recordClone(serverId, handle, outcome);
         if (work.kind === "volume.clone" || (work.kind === "volume.create" && (await this.isReplacement(handle))))
             return volumeRestoreService.recordImage(serverId, handle, work.kind, outcome);
         if (await this.recordGrowth(serverId, work, outcome)) return;
@@ -118,7 +118,7 @@ class VolumeWorkService {
         if (!waiting) return;
         if (waiting.backupRunId) await volumeBackupService.snapshotTaken(waiting.backupRunId);
         for (const restoreId of waiting.restoreIds) await volumeRestoreService.reconcile(restoreId);
-        for (const upgradeId of waiting.upgradeIds) await postgresUpgradeService.reconcile(upgradeId);
+        for (const upgradeId of waiting.upgradeIds) await databaseUpgradeService.reconcile(upgradeId);
     }
 
     private async isReplacement(handle: string) {

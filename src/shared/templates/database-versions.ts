@@ -3,7 +3,7 @@ import type { DatabaseSize } from "../model/database-size.model";
 import { DATABASE_SIZE_LIMITS } from "../model/database-size.model";
 import { defaultPostgresMajor, POSTGRES_VERSIONS } from "../postgres/postgres-catalog";
 import { Constants } from "../utils/constants";
-import { parseImageReference } from "../utils/image-reference.utils";
+import { canonicalImage, parseImageReference } from "../utils/image-reference.utils";
 
 /** A version with the pinned image it runs; PostgreSQL's image follows its major when the App is created. */
 type DatabaseVersion = DatabaseVersionOption & { image?: string };
@@ -89,6 +89,45 @@ export function versionRefusal(template: AppTemplateModel): string {
 function databaseVersionOfImage(template: AppTemplateModel, image: string | null | undefined) {
     const tag = parseImageReference(image ?? "")?.tag?.match(/^\d+(?:\.\d+)*/)?.[0];
     return tag ? findDatabaseVersion(template, tag) : undefined;
+}
+
+/** A release in full, such as 9.7.4 or 8.10.2-alpine: a shorter tag moves, so it does not say what runs. */
+const FULL_RELEASE = /^(\d+(?:\.\d+){2,3})(-[a-z][\w.-]*)?$/;
+
+const releaseOf = (image: string | null | undefined) => {
+    const reference = parseImageReference(canonicalImage(image ?? ""));
+    const [, release, variant = ""] = reference?.tag?.match(FULL_RELEASE) ?? [];
+    return reference && release ? { repository: reference.repository, release, variant } : undefined;
+};
+
+const byNumber = new Intl.Collator("en", { numeric: true });
+
+/** The release an image runs, by its tag, or undefined when the tag does not say. */
+export const databaseReleaseOf = (image: string | null | undefined) => releaseOf(image)?.release;
+
+type DatabaseRelease = { release: string; image: string };
+
+/**
+ * The release a database on this image moves to next in place: the one offered of its own series when that is newer,
+ * else one that takes over its series. Undefined for an image of another repository or variant than the template's,
+ * whose files or user may differ, and for a tag that does not say its release.
+ */
+export function nextDatabaseRelease(
+    template: AppTemplateModel,
+    image: string | null | undefined,
+): DatabaseRelease | undefined {
+    const running = releaseOf(image);
+    if (!running) return undefined;
+    const series = seriesOf(running.release);
+    const offered = (template.versions ?? []).filter((version) => {
+        const same = releaseOf(version.image);
+        return same?.repository === running.repository && same.variant === running.variant;
+    });
+    const newer = offered.find(
+        ({ release }) => seriesOf(release) === series && byNumber.compare(release, running.release) > 0,
+    );
+    const next = newer ?? offered.find(({ updatesFrom }) => updatesFrom?.includes(series));
+    return next && { release: next.release, image: next.image };
 }
 
 /** The version a stored database runs: PostgreSQL by its major, any other by its image's tag. */

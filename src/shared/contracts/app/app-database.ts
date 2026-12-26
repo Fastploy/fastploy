@@ -1,12 +1,8 @@
 import * as z from "zod";
 import { defineContract } from "@/shared/api/contract";
 import { databaseTemplateInfoZodModel } from "@/shared/model/database-template-info.model";
-import {
-    connectionPoolingZodModel,
-    postgresExtensionNameZodModel,
-    postgresUpgradeStatusZodModel,
-} from "@/shared/model/postgres-database.model";
-import { postgresMajorZodModel } from "@/shared/postgres/postgres-catalog";
+import { databaseUpgradeStatusZodModel } from "@/shared/model/database-upgrade.model";
+import { connectionPoolingZodModel, postgresExtensionNameZodModel } from "@/shared/model/postgres-database.model";
 import { appParams, writeApp } from "../app-resource";
 import { projectsKey } from "./projects";
 
@@ -101,50 +97,50 @@ export const appDatabaseContracts = {
         access: writeApp,
         invalidates: extensionsChanged,
     }),
-    getPostgresUpgrade: defineContract({
+    getDatabaseUpgrade: defineContract({
         surface: "app",
         method: "GET",
         path: "/apps/:appId/database/upgrade",
         summary:
-            "A PostgreSQL database's version, the version it can upgrade to in place, its latest upgrade and whether Undo is possible",
+            "A database's version, the version it can move to in place, its latest upgrade and whether Undo is possible",
         params: appParams,
-        response: postgresUpgradeStatusZodModel,
+        response: databaseUpgradeStatusZodModel,
         access: { kind: "resource", resource: "app", param: "appId", level: "read" },
     }),
-    upgradePostgres: defineContract({
+    upgradeDatabase: defineContract({
         surface: "app",
         method: "POST",
         path: "/apps/:appId/database/upgrade",
         summary:
-            "Upgrade a PostgreSQL database to the next major version in place: it stops, is saved for Undo, upgraded and deployed again",
+            "Move a database to the next version in place: it stops, is saved for Undo and starts on that version, or on its own when that fails",
         params: appParams,
-        body: z.object({ major: postgresMajorZodModel }),
+        body: z.object({ version: z.string().max(32) }),
         response: z.undefined(),
         access: writeApp,
         // The database stops for the upgrade.
         destructive: true,
         activity: {
-            action: "app.postgres.upgrade",
+            action: "app.database.upgrade",
             target: (input) => ({ type: "app", id: input.params?.appId ?? "" }),
             summary: (input) =>
-                `Upgraded to PostgreSQL ${String((input.body as { major?: number } | undefined)?.major ?? "")}`,
+                `Started the database's upgrade to ${String((input.body as { version?: string } | undefined)?.version ?? "")}`,
         },
         invalidates: appChanged,
     }),
-    undoPostgresUpgrade: defineContract({
+    undoDatabaseUpgrade: defineContract({
         surface: "app",
         method: "POST",
         path: "/apps/:appId/database/upgrade/undo",
         summary:
-            "Undo a PostgreSQL database's last upgrade: its data as saved before it, on the version it had; later writes are lost",
+            "Undo a database's last upgrade: its data as saved before it, on the version it had; later writes are lost",
         params: appParams,
         response: z.undefined(),
         access: writeApp,
         destructive: true,
         activity: {
-            action: "app.postgres.upgradeUndo",
+            action: "app.database.upgradeUndo",
             target: (input) => ({ type: "app", id: input.params?.appId ?? "" }),
-            summary: () => "Undid the PostgreSQL upgrade",
+            summary: () => "Undid the database's upgrade",
         },
         invalidates: appChanged,
     }),

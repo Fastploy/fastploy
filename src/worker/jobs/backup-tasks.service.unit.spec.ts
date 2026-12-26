@@ -16,11 +16,11 @@ vi.mock("@/server/adapters/db.client", () => ({
             backupRun: { findFirst: mocks.findRun },
             backupVerification: { findFirst: mocks.findVerification },
             restoreRun: { findFirst: mocks.findRestore },
-            postgresUpgrade: { findFirst: mocks.findUpgrade },
+            databaseUpgrade: { findFirst: mocks.findUpgrade },
         },
     },
 }));
-vi.mock("@/server/apps/postgres-upgrade.service", () => ({ default: mocks.upgrade }));
+vi.mock("@/server/apps/database-upgrade.service", () => ({ default: mocks.upgrade }));
 vi.mock("@/server/backups/backup-run-reconciler.service", () => ({ default: mocks.run }));
 vi.mock("@/server/backups/backup-verification-reconciler.service", () => ({ default: mocks.verification }));
 vi.mock("@/server/backups/restore-run-reconciler.service", () => ({ default: mocks.restore }));

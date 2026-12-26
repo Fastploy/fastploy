@@ -127,6 +127,8 @@ class DeploymentCancelService {
                     select: { trigger: true },
                 });
                 if (runsEarlierDeployment(failed?.trigger) || !(await this.rolledOutLast(appId, deploymentId))) return;
+                // The upgrade it belongs to puts the database's own data back with its version.
+                if (await dataAccess.client.databaseUpgrade.count({ where: { deploymentId } })) return;
                 const origin = { trigger: "rollback", triggeredBy: null } as const;
                 const guard = (tx: Prisma.TransactionClient) => this.stillNewest(tx, appId, deploymentId);
                 if (await this.runPrevious(appId, deploymentId, origin, guard)) await this.announce(appId);

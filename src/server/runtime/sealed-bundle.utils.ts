@@ -8,7 +8,12 @@ const FILE_MOUNT_MODE = 0o644;
 
 type SealedBundleSource = Pick<
     AppExecutionModel,
-    "appFileMounts" | "sourceType" | "containerImageSource" | "containerRegistryUsername" | "containerRegistryPassword"
+    | "appType"
+    | "appFileMounts"
+    | "sourceType"
+    | "containerImageSource"
+    | "containerRegistryUsername"
+    | "containerRegistryPassword"
 >;
 
 function registryCredential(app: SealedBundleSource): SealedBundle["registry"] {
@@ -22,6 +27,12 @@ function registryCredential(app: SealedBundleSource): SealedBundle["registry"] {
     };
 }
 
+/**
+ * MariaDB's image moves the system tables of an earlier release to its own as it starts only when it is asked to, and
+ * starts on them as they are otherwise.
+ */
+const ENGINE_VARIABLES: Record<string, EnvVariables> = { MARIADB: { MARIADB_AUTO_UPGRADE: "1" } };
+
 /** `computeRegistry` is the Compute registry's pull credential, for a Deployment that runs a build. */
 export function deploymentSealedBundle(
     app: SealedBundleSource,
@@ -29,7 +40,10 @@ export function deploymentSealedBundle(
     computeRegistry?: SealedBundle["registry"],
 ): SealedBundle {
     return {
-        variables: Object.entries(variables).map(([name, value]) => ({ name, value })),
+        variables: Object.entries({ ...ENGINE_VARIABLES[app.appType], ...variables }).map(([name, value]) => ({
+            name,
+            value,
+        })),
         files: app.appFileMounts.map(({ containerMountPath, content }) => ({
             path: containerMountPath,
             mode: FILE_MOUNT_MODE,

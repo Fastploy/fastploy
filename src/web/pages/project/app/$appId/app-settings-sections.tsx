@@ -17,7 +17,7 @@ import HealthCheckSettings from "./advanced/health-check-settings";
 import { AppDangerZone } from "./app-action-buttons";
 import type { AppTabProps } from "./app-settings.types";
 import ConnectionPooling from "./database/connection-pooling";
-import PostgresVersion from "./database/postgres-version";
+import DatabaseVersion from "./database/database-version";
 import GeneralAppBranch from "./general/app-branch";
 import GeneralAppBuildConfig from "./general/app-build-config";
 import GeneralAppContainerConfig from "./general/app-container-config";
@@ -94,7 +94,7 @@ function databaseSections(props: AppTabProps): Section[] {
             icon: <IconTagFilled />,
             content: (
                 <>
-                    {props.app.appType === "POSTGRES" && <PostgresVersion app={props.app} readonly={props.readonly} />}
+                    <DatabaseVersion app={props.app} readonly={props.readonly} />
                     <Source {...props} />
                 </>
             ),

@@ -144,7 +144,7 @@ class VolumeSnapshotService {
                 backupRun: { select: { status: true } },
                 restoresFrom: { where: { status: { in: OPEN_RESTORES } }, select: { id: true } },
                 savedBefore: { where: { status: { in: OPEN_RESTORES } }, select: { id: true } },
-                postgresUpgrades: { where: { status: "RUNNING" }, select: { id: true } },
+                databaseUpgrades: { where: { status: "RUNNING" }, select: { id: true } },
             },
         });
         return snapshots.flatMap((snapshot): SnapshotWork[] => {
@@ -177,11 +177,11 @@ class VolumeSnapshotService {
             backupRun: { status: string } | null;
             restoresFrom: { id: string }[];
             savedBefore: { id: string }[];
-            postgresUpgrades: { id: string }[];
+            databaseUpgrades: { id: string }[];
         },
         now: Date,
     ) {
-        const readers = [...snapshot.restoresFrom, ...snapshot.savedBefore, ...snapshot.postgresUpgrades];
+        const readers = [...snapshot.restoresFrom, ...snapshot.savedBefore, ...snapshot.databaseUpgrades];
         if (readers.length > 0) return false;
         if (snapshot.state === "DELETING" || snapshot.volumeId === null) return true;
         // An Agent that stopped while it took one may have made it all the same.
@@ -225,13 +225,13 @@ class VolumeSnapshotService {
             select: {
                 backupRunId: true,
                 savedBefore: { select: { id: true } },
-                postgresUpgrades: { where: { status: "RUNNING" }, select: { id: true } },
+                databaseUpgrades: { where: { status: "RUNNING" }, select: { id: true } },
             },
         });
         return {
             backupRunId: snapshot?.backupRunId ?? null,
             restoreIds: snapshot?.savedBefore.map(({ id }) => id) ?? [],
-            upgradeIds: snapshot?.postgresUpgrades.map(({ id }) => id) ?? [],
+            upgradeIds: snapshot?.databaseUpgrades.map(({ id }) => id) ?? [],
         };
     }
 

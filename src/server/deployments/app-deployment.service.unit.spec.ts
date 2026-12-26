@@ -9,7 +9,7 @@ vi.mock("../adapters/db.client", () => ({
     default: {
         client: {
             app: { findFirst: restore },
-            postgresUpgrade: { findUnique: upgrading },
+            databaseUpgrade: { findUnique: upgrading },
             appVolume: { findFirst: moving },
             appDeployment: { findMany: pending, ...requests },
             stackDeploymentApp: stackApps,
@@ -78,7 +78,7 @@ describe("App lifecycle lock", () => {
         expect(operation).not.toHaveBeenCalled();
     });
 
-    it("refuses a change while a PostgreSQL upgrade holds the database", async () => {
+    it("refuses a change while an upgrade holds the database", async () => {
         restore.mockResolvedValue({ id: "app-a" });
         upgrading.mockResolvedValueOnce({ id: "upgrade-1" });
         const operation = vi.fn();
@@ -409,6 +409,7 @@ describe("Zeeli Vault versions", () => {
             $executeRaw: vi.fn(),
             app: { findFirst: restore },
             appVolume: { findFirst: moving },
+            databaseUpgrade: { findFirst: upgrading },
             appDeployment: {
                 findFirst: vi.fn().mockResolvedValue(previous),
                 findUnique: vi.fn().mockResolvedValue(null),
@@ -470,6 +471,7 @@ describe("Zeeli Vault versions", () => {
             $executeRaw: vi.fn(),
             app: { findFirst: restore },
             appVolume: { findFirst: moving },
+            databaseUpgrade: { findFirst: upgrading },
             appDeployment: {
                 findFirst: vi.fn().mockResolvedValue(previous),
                 findUnique: vi.fn().mockResolvedValue(null),
