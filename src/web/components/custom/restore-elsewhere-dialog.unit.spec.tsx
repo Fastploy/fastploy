@@ -160,8 +160,8 @@ it("shows a failed read, never the earlier answer the App's page still holds", a
     api.answer(appContracts.getServerLoss, () => new ApiProblem(500, { title: "Unavailable" }));
     open();
     expect(screen.queryByText(/from its latest Volume Backup/)).toBeNull();
-    fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    const retry = await screen.findByRole("button", { name: "Try again" });
     api.answer(appContracts.getServerLoss, () => loss());
-    fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    fireEvent.click(retry);
     expect(await screen.findByText(/from its latest Volume Backup/)).toBeTruthy();
 });

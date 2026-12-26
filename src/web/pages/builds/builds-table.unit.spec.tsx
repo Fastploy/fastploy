@@ -245,9 +245,9 @@ it("says when the Builds could not load, and reads them again on Try again", asy
             </routing.wrapper>
         ),
     });
-    fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    const retry = await screen.findByRole("button", { name: "Try again" });
     listed = { builds: [build("back")], available: true };
-    fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    fireEvent.click(retry);
     expect(await screen.findByText("App back")).toBeTruthy();
 });
 
