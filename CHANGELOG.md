@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.93.4](https://github.com/Fastploy/fastploy/compare/v0.93.3...v0.93.4) (2026-12-26)
+
+### Bug Fixes
+
+* **deps:** run every component at its latest version, and let a new container reach DNS at once ([#203](https://github.com/Fastploy/fastploy/issues/203)) ([47ae9e5](https://github.com/Fastploy/fastploy/commit/47ae9e562708e4b653609808d9a723a644511204))
+
 ## [0.93.3](https://github.com/Fastploy/fastploy/compare/v0.93.2...v0.93.3) (2026-12-26)
 
 ### Bug Fixes
