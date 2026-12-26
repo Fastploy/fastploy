@@ -292,7 +292,7 @@ describe("adding services to an Environment", () => {
         expect(created).toMatchObject([
             {
                 appType: "MYSQL",
-                containerImageSource: expect.stringMatching(/^mysql:8\.4\.\d+@sha256:/),
+                containerImageSource: expect.stringMatching(/^mysql:8\.4\.[\d.]+@sha256:/),
                 cpuReservation: 1_000,
                 memoryReservation: 2_048,
                 appVolumes: [{ size: 8_192 }],

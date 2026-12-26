@@ -105,6 +105,9 @@ export function agentPrompt(input: {
         "Read every release note below for breaking changes, required upgrade paths and security fixes, and say which release you recommend and why before changing anything.",
         "Rehearse the update on throwaway infrastructure when it changes what runs on Compute, then open a pull request.",
         "",
-        ...input.newer.map((release) => `- ${release.tag} (${release.publishedAt.slice(0, 10)}): ${release.url}`),
+        ...input.newer.map(({ tag, publishedAt, url }) => {
+            const published = publishedAt && ` (${publishedAt.slice(0, 10)})`;
+            return `- ${tag}${published}: ${url}`;
+        }),
     ].join("\n");
 }

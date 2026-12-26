@@ -1,23 +1,8 @@
-// The one look every Fastploy email shares. Email clients ignore stylesheets and most modern CSS, so React Email's
-// table-based parts carry inline styles, and colours are hex values of the dashboard's tokens (DESIGN.md).
-import {
-    Body,
-    Button,
-    Column,
-    Container,
-    Head,
-    Heading,
-    Hr,
-    Html,
-    Img,
-    Link,
-    Preview,
-    Row,
-    Section,
-    Text,
-} from "@react-email/components";
+// The one look every Fastploy email shares. Email clients ignore most modern CSS, so colours are hex values of the
+// dashboard's tokens (DESIGN.md).
 import { Fragment, type ReactNode } from "react";
 import { configuredPublicOrigin } from "@/server/utils/public-origin.utils";
+import { ButtonLink, EmailDocument, EmailRow, EmailSection } from "./email-parts";
 
 const FONT = "Geist, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif";
 const MONO = "'Geist Mono', ui-monospace, Menlo, Consolas, monospace";
@@ -42,108 +27,114 @@ export function EmailLayout({
 }) {
     const origin = configuredPublicOrigin();
     return (
-        <Html lang="en">
-            <Head />
-            <Preview>{preview}</Preview>
-            <Body style={{ backgroundColor: PAGE, fontFamily: FONT, margin: 0, padding: "32px 12px" }}>
-                <Container
+        <EmailDocument
+            preview={preview}
+            background={PAGE}
+            style={{ backgroundColor: PAGE, fontFamily: FONT, margin: 0, padding: "32px 12px" }}
+        >
+            <EmailSection
+                style={{
+                    maxWidth: "560px",
+                    backgroundColor: "#ffffff",
+                    border: `1px solid ${LINE}`,
+                    borderRadius: "12px",
+                    padding: "32px",
+                }}
+            >
+                <EmailSection style={{ marginBottom: "24px" }}>
+                    <EmailRow>
+                        {origin && (
+                            <td style={{ width: "36px" }}>
+                                <img
+                                    src={`${origin}/brand/fastploy-mark-email.png`}
+                                    width="28"
+                                    height="28"
+                                    alt=""
+                                    style={{
+                                        display: "block",
+                                        outline: "none",
+                                        border: "none",
+                                        textDecoration: "none",
+                                    }}
+                                />
+                            </td>
+                        )}
+                        <td>
+                            <p style={{ fontSize: "16px", lineHeight: "24px", fontWeight: 600, color: INK, margin: 0 }}>
+                                Fastploy
+                            </p>
+                        </td>
+                    </EmailRow>
+                </EmailSection>
+                <h1
                     style={{
-                        maxWidth: "560px",
-                        backgroundColor: "#ffffff",
-                        border: `1px solid ${LINE}`,
-                        borderRadius: "12px",
-                        padding: "32px",
+                        fontSize: "20px",
+                        lineHeight: "28px",
+                        fontWeight: 600,
+                        color: INK,
+                        margin: "0 0 16px",
                     }}
                 >
-                    <Section style={{ marginBottom: "24px" }}>
-                        <Row>
-                            {origin && (
-                                <Column style={{ width: "36px" }}>
-                                    <Img
-                                        src={`${origin}/brand/fastploy-mark-email.png`}
-                                        width="28"
-                                        height="28"
-                                        alt=""
-                                    />
-                                </Column>
-                            )}
-                            <Column>
-                                <Text style={{ fontSize: "16px", fontWeight: 600, color: INK, margin: 0 }}>
-                                    Fastploy
-                                </Text>
-                            </Column>
-                        </Row>
-                    </Section>
-                    <Heading
-                        as="h1"
-                        style={{
-                            fontSize: "20px",
-                            lineHeight: "28px",
-                            fontWeight: 600,
-                            color: INK,
-                            margin: "0 0 16px",
-                        }}
-                    >
-                        {heading}
-                    </Heading>
-                    {children}
-                    {footer && (
-                        <>
-                            <Hr style={{ borderColor: LINE, margin: "24px 0 16px" }} />
-                            <Text style={{ fontSize: "12px", lineHeight: "18px", color: MUTED, margin: 0 }}>
-                                {footer}
-                            </Text>
-                        </>
-                    )}
-                </Container>
-            </Body>
-        </Html>
+                    {heading}
+                </h1>
+                {children}
+                {footer && (
+                    <>
+                        <hr
+                            style={{
+                                width: "100%",
+                                border: "none",
+                                borderTop: "1px solid #eaeaea",
+                                borderColor: LINE,
+                                margin: "24px 0 16px",
+                            }}
+                        />
+                        <p style={{ fontSize: "12px", lineHeight: "18px", color: MUTED, margin: 0 }}>{footer}</p>
+                    </>
+                )}
+            </EmailSection>
+        </EmailDocument>
     );
 }
 
 export function EmailText({ children }: { children: ReactNode }) {
-    return <Text style={paragraph}>{children}</Text>;
+    return <p style={paragraph}>{children}</p>;
 }
 
 export function EmailButton({ href, children }: { href: string; children: ReactNode }) {
     return (
-        <Section style={{ margin: "8px 0 24px" }}>
-            <Button
+        <EmailSection style={{ margin: "8px 0 24px" }}>
+            <ButtonLink
                 href={href}
-                style={{
-                    backgroundColor: INK,
-                    color: "#ffffff",
-                    fontSize: "14px",
-                    fontWeight: 600,
-                    borderRadius: "8px",
-                    padding: "10px 18px",
-                }}
+                background={INK}
+                padding="10px 18px"
+                style={{ color: "#ffffff", fontSize: "14px", fontWeight: 600 }}
             >
                 {children}
-            </Button>
-        </Section>
+            </ButtonLink>
+        </EmailSection>
     );
 }
 
 export function EmailLink({ href, children }: { href: string; children: ReactNode }) {
     return (
-        <Link href={href} style={{ color: INK, textDecoration: "underline" }}>
+        <a href={href} target="_blank" style={{ color: INK, textDecoration: "underline" }} rel="noopener">
             {children}
-        </Link>
+        </a>
     );
 }
 
 /** Label and value lines, such as where an Alert happened, in one paragraph so the plain-text part keeps them together. */
 export function EmailFacts({ facts }: { facts: [string, string][] }) {
     return (
-        <Text style={{ ...paragraph, color: INK }}>
+        <p style={{ ...paragraph, color: INK }}>
             {facts.map(([label, value], index) => (
                 <Fragment key={label}>
                     {index > 0 && <br />}
                     <span style={{ color: MUTED }}>{label}:</span> {value}
                 </Fragment>
             ))}
-        </Text>
+        </p>
     );
 }
 

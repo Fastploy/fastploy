@@ -31,6 +31,8 @@ const githubReleasesSchema = z.array(
     }),
 );
 
+const githubTagsSchema = z.array(z.object({ name: z.string() }));
+
 const dockerTagSchema = z.object({
     name: z.string(),
     tag_last_pushed: z.string().nullable().optional(),
@@ -46,13 +48,22 @@ async function read(url: string, headers: Record<string, string> = {}) {
     return response.json();
 }
 
+const readGithub = (repository: string, list: "releases" | "tags") =>
+    read(`https://api.github.com/repos/${repository}/${list}?per_page=50`, {
+        Accept: "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+    });
+
+async function githubTags(repository: string): Promise<UpstreamRelease[]> {
+    return githubTagsSchema.parse(await readGithub(repository, "tags")).map(({ name }) => ({
+        tag: name,
+        publishedAt: "",
+        url: `https://github.com/${repository}/releases/tag/${name}`,
+    }));
+}
+
 async function githubReleases(repository: string): Promise<UpstreamRelease[]> {
-    const releases = githubReleasesSchema.parse(
-        await read(`https://api.github.com/repos/${repository}/releases?per_page=50`, {
-            Accept: "application/vnd.github+json",
-            "X-GitHub-Api-Version": "2022-11-28",
-        }),
-    );
+    const releases = githubReleasesSchema.parse(await readGithub(repository, "releases"));
     return releases
         .filter(({ draft, prerelease }) => !draft && !prerelease)
         .map((release) => ({
@@ -82,7 +93,7 @@ async function dockerTags(source: Extract<UpstreamSource, { kind: "docker" }>, p
 }
 
 function releasesPage(source: UpstreamSource) {
-    if (source.kind === "github") return `https://github.com/${source.repository}/releases`;
+    if (source.kind === "github") return `https://github.com/${source.repository}/${source.tags ? "tags" : "releases"}`;
     const [namespace, name] = source.repository.split("/");
     return namespace === "library"
         ? `https://hub.docker.com/_/${name}/tags`
@@ -91,11 +102,15 @@ function releasesPage(source: UpstreamSource) {
 
 type UpstreamCheck = Awaited<ReturnType<typeof askUpstream>>;
 
+function upstreamReleases({ source, pattern }: UpstreamDependency) {
+    if (source.kind === "docker") return dockerTags(source, pattern);
+    return source.tags ? githubTags(source.repository) : githubReleases(source.repository);
+}
+
 async function askUpstream(dependency: UpstreamDependency, current: string) {
-    const releases =
-        dependency.source.kind === "github"
-            ? await githubReleases(dependency.source.repository)
-            : await dockerTags(dependency.source, dependency.pattern);
+    const releases = await upstreamReleases(dependency);
+    // An empty list is a project that publishes elsewhere, never proof that the pin is the newest.
+    if (!releases.length) throw new Error("Upstream lists no releases.");
     const { newer, newestInLine, update } = compareWithUpstream(current, releases, dependency.pattern);
     return {
         checkedAt: new Date().toISOString(),

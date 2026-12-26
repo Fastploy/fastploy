@@ -130,13 +130,12 @@ Deploying a platform release with a newer bundle starts its rollout on its own:
 - the database templates and PgBouncer;
 - Node.js.
 
-Each pinned version is read from its pin, such as `setup/server-bundle/bundle.base.json` or a template's image, so the page never disagrees with what ships. Upstream is GitHub Releases, with their notes, or Docker Hub tags for images without GitHub releases, or whose GitHub releases run ahead of their images. Release notes that mention a CVE or security are flagged.
+Each pinned version is read from its pin, such as `setup/server-bundle/bundle.base.json` or a template's image, so the page never disagrees with what ships. Upstream is GitHub Releases, with their notes; the Git tags of kamal-proxy, which publishes no releases; or Docker Hub tags for images without GitHub releases, or whose GitHub releases run ahead of their images. An upstream that lists nothing reads as not checked, never as current. Release notes that mention a CVE or security are flagged.
 
 Databases follow the line meant for production, so short-lived releases ahead of it do not count as updates:
 - MySQL and MariaDB follow the release upstream's `lts` tag points at; MySQL 26 and MariaDB 13 are short-lived lines today.
 - ClickHouse follows its `-lts` releases, not the `-stable` ones between them.
 - MongoDB follows its x.0 major releases, not the rapid releases between them.
-- nginx follows its stable line, the even minor versions.
 
 Backups support each database series the backup runner has a client for: change `backup-runner/internal/engine/plan.go` and `SUPPORTED_VERSIONS` in `src/server/backups/backup-policy.utils.ts` together, and prove a new series with `tools/verify/verify-backup-runner-e2e.sh`, whose `FASTPLOY_BACKUP_E2E_*_IMAGE` and `*_VERSION` variables pick the series to test.
 

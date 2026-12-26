@@ -1,10 +1,10 @@
 import scheduleService from "./schedule.service";
 
-/** Fires a cron job's turn the way node-schedule does on its cron. */
+/** Gives a cron job its turn now. */
 function fire(jobName: string) {
-    const job = scheduleService.schedule.scheduledJobs[jobName];
+    const job = scheduleService.jobs.get(jobName);
     if (!job) throw new Error(`No job named ${jobName} is scheduled.`);
-    return job.invoke() as unknown as Promise<void>;
+    return job.run(new Date());
 }
 
 describe("ScheduleService", () => {
@@ -13,6 +13,52 @@ describe("ScheduleService", () => {
         scheduleService.cancelAllJobs();
         vi.useRealTimers();
         vi.restoreAllMocks();
+    });
+
+    it("runs a job at each slot of its schedule, in UTC and once a slot, until it is cancelled", async () => {
+        vi.useFakeTimers({ now: new Date("2026-10-13T00:00:05Z") });
+        const slots: string[] = [];
+        const record = (slot: Date) => void slots.push(slot.toISOString());
+        scheduleService.scheduleJob("test-seconds", "*/10 * * * * *", record);
+
+        await vi.advanceTimersByTimeAsync(25_000);
+        expect(slots).toEqual(["2026-10-13T00:00:10.000Z", "2026-10-13T00:00:20.000Z", "2026-10-13T00:00:30.000Z"]);
+
+        scheduleService.cancelJob("test-seconds");
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(slots).toHaveLength(3);
+    });
+
+    it("never gives a slot twice when its timer fires early", async () => {
+        vi.useFakeTimers({ now: new Date("2026-10-13T00:00:05Z") });
+        const callback = vi.fn();
+        scheduleService.scheduleJob("test-early", "*/10 * * * * *", callback);
+
+        await vi.advanceTimersByTimeAsync(4_990);
+        vi.setSystemTime(new Date("2026-10-13T00:00:09.980Z"));
+        await vi.advanceTimersByTimeAsync(5_000);
+
+        expect(callback).toHaveBeenCalledOnce();
+    });
+
+    it("waits for a slot further off than one timer takes", async () => {
+        vi.useFakeTimers({ now: new Date("2026-10-13T00:00:00Z") });
+        const callback = vi.fn();
+        scheduleService.scheduleJob("test-yearly", "0 0 1 1 *", callback);
+
+        await vi.advanceTimersByTimeAsync(Date.parse("2026-12-31T23:59:59Z") - Date.now());
+        expect(callback).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(1_000);
+        expect(callback).toHaveBeenCalledExactlyOnceWith(new Date("2027-01-01T00:00:00Z"));
+    });
+
+    it("logs a schedule it cannot read and drops its job, also the one it replaces", () => {
+        const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+        scheduleService.scheduleJob("test-invalid", "0 0 1 1 *", vi.fn());
+        scheduleService.scheduleJob("test-invalid", "not a schedule", vi.fn());
+
+        expect(scheduleService.getAllJobs()).not.toContain("test-invalid");
+        expect(logged).toHaveBeenCalledOnce();
     });
 
     it("skips a turn while the last run goes on, and runs again once it ends", async () => {

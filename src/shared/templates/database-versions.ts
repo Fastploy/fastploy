@@ -8,7 +8,7 @@ import { parseImageReference } from "../utils/image-reference.utils";
 /** A version with the pinned image it runs; PostgreSQL's image follows its major when the App is created. */
 type DatabaseVersion = DatabaseVersionOption & { image?: string };
 
-/** The series a release belongs to: 8.4 of 8.4.13, 26.8 of 26.8.34.13. */
+/** The series a release belongs to: 8.4 of 8.4.13, 26.8 of 26.8.76.5. */
 const seriesOf = (release: string) => release.split(".").slice(0, 2).join(".");
 
 const appTypeOf = (template: AppTemplateModel) => template.templates[0]?.appModel.appType;

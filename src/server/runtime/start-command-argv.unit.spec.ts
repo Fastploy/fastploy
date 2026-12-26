@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as z from "zod";
 import { createTestApp } from "@/__tests__/app-test.utils";
 import type { AppTemplateModel } from "@/shared/model/app-template.model";
@@ -91,8 +91,8 @@ const oldFields = fc.record(
 );
 
 describe("the words an App runs, once its command fields are an entrypoint and a start command", () => {
-    it("stay the same for any words, whatever whitespace they hold", () => {
-        fc.assert(
+    it("stay the same for any words, whatever whitespace they hold", async () => {
+        await fc.assert(
             fc.property(oldFields, (old) => {
                 let before: string[];
                 try {

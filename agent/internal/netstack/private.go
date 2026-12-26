@@ -488,6 +488,21 @@ func (p *Private) Lookup(environment, name string) (netip.Addr, bool) {
 	return address, ok
 }
 
+// Named are the containers' addresses the applied document names, on every Server.
+func (p *Private) Named() map[netip.Addr]bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	named := map[netip.Addr]bool{}
+	if p.applied != nil {
+		for _, member := range p.applied.Document.Isolation.Members {
+			if address, err := netip.ParseAddr(member.Address); err == nil {
+				named[address] = true
+			}
+		}
+	}
+	return named
+}
+
 // Registry is where the Compute's registry answers now, `address:port` on wg0, from the applied document; empty before
 // the first, or while the Compute runs no registry. Images on runtime.ComputeRegistry are pulled from there.
 func (p *Private) Registry() string {

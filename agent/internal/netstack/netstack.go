@@ -56,11 +56,15 @@ type Stack struct {
 	// Host is the network namespace fp0, the host ends and their routes live in: the Agent's own when empty, a
 	// Server's namespace in the tests.
 	Host string
+	// Named are the containers' addresses the applied network document names (Private.Named); nil names none.
+	Named func() map[netip.Addr]bool
 	// ResolvPath is the containers' resolv.conf, SystemResolvConf when empty.
 	ResolvPath string
 
 	// mu makes allocations one at a time.
 	mu sync.Mutex
+	// previous is the address given last to a container that kept none, invalid before the Agent's first.
+	previous netip.Addr
 }
 
 // ErrNoSubnet is a Server the control plane has not allocated a container subnet yet.

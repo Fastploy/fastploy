@@ -8,9 +8,9 @@ Fastploy development uses two layers on the developer machine plus a remote test
 
 ## Requirements
 
-- Node.js 26 is required: `.nvmrc` pins 26.13.1 and `package.json` `engines` requires `>=26.13.1 <27`. Tests fail on Node 24. CI uses 26.13.1. Version managers that read `.nvmrc`, such as `fnm use` or `nvm use`, pick it up.
-- Yarn 4 through Corepack: `packageManager` in `package.json` pins `yarn@4.18.0`. Node 26 no longer ships Corepack, so install it separately (for example `brew install corepack`; CI uses Corepack 0.36.0), then run `corepack enable`.
-- Go 1.27 (`agent/go.mod` pins 1.27.4); `dev:stack` builds the Agent on the host.
+- Node.js 26 is required: `.nvmrc` pins 26.15.1 and `package.json` `engines` requires `>=26.15.1 <27`. Tests fail on Node 24. CI uses 26.15.1. Version managers that read `.nvmrc`, such as `fnm use` or `nvm use`, pick it up.
+- Yarn 4 through Corepack: `packageManager` in `package.json` pins `yarn@4.19.0`. Node 26 no longer ships Corepack, so install it separately (for example `brew install corepack`; CI uses Corepack 0.37.0), then run `corepack enable`.
+- Go 1.27 (`agent/go.mod` pins 1.27.5); `dev:stack` builds the Agent on the host.
 - Docker with the Compose plugin (`docker compose`). Integration tests also use Docker.
 - For the full stack, the development secrets: either a `.env` file copied from `.env.example` ([First run](#first-run)), or the Zeeli Vault CLI (`curl -fsSL https://vault.zeeli.dev/install.sh | sh`) with access to the project's vault. [Without Compute](#without-compute) needs neither.
 
@@ -244,7 +244,7 @@ yarn playwright test --project=visual --update-snapshots=all     # rewrite again
 
 How it stays the same from run to run:
 
-- The pages open in Chromium of the pinned Playwright image (`mcr.microsoft.com/playwright:v1.66.0-noble`, AMD64, `e2e/support/browser-server.ts`), never in the browser on your machine. Each worker starts the image with Testcontainers and runs `playwright run-server` in it; the tests run on your machine and the browser reaches the test server through them. Fonts and Chromium's rasterizer differ between macOS, Linux distributions and CPU types, so this is the only way a baseline made on a laptop matches CI. On Apple silicon the image runs emulated, which is slow (about two minutes for the run) but renders the same pixels. With a Docker socket other than `/var/run/docker.sock`, set `DOCKER_HOST`, and `TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock` if Testcontainers cannot mount it.
+- The pages open in Chromium of the pinned Playwright image (`mcr.microsoft.com/playwright:v1.66.1-noble`, AMD64, `e2e/support/browser-server.ts`), never in the browser on your machine. Each worker starts the image with Testcontainers and runs `playwright run-server` in it; the tests run on your machine and the browser reaches the test server through them. Fonts and Chromium's rasterizer differ between macOS, Linux distributions and CPU types, so this is the only way a baseline made on a laptop matches CI. On Apple silicon the image runs emulated, which is slow (about two minutes for the run) but renders the same pixels. With a Docker socket other than `/var/run/docker.sock`, set `DOCKER_HOST`, and `TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock` if Testcontainers cannot mount it.
 - `e2e/visual.spec.ts-snapshots/baseline.json` records the image and Chromium the baselines were made in. An update writes it; every other run fails when it differs from the pinned image or the browser in use, so a baseline made elsewhere, or one left from before a Playwright upgrade, is refused. Upgrading `@playwright/test` means pinning the matching image (with its digest) in `browser-server.ts` and updating the baselines.
 - The browser's clock is installed at the seed's "now" (`page.clock.install`), the time zone is UTC, motion is reduced, and the screenshot disables animations and hides the caret. Each screen waits for its data before the picture is taken, and Playwright takes pictures until two in a row match.
 - The comparison is strict: a pixel whose colour moved by more than a few levels counts, and no differing pixel is allowed, so a token changed by one pixel fails it.

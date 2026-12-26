@@ -31,8 +31,8 @@ esac
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 state=/var/lib/fastploy-drill
 prefix=/opt/fastploy-drill
-node_version=26.13.1
-node_sha256=5c063e46bab0fbc1c17cc445d7ff129cbdcd0471be6ed83b6ab864f8143bc864
+node_version=26.15.1
+node_sha256=382e7f8a496c242fcfa2063d23d7904cb5b0629a6cb059e26548f047511e41ae
 # Incus from Ubuntu 26.04's archive (6.0 LTS): signed by the key apt already trusts, updated with the OS, nothing to
 # add or remove but packages. incus-base runs containers only; there is no /dev/kvm for VMs.
 packages=(incus-base dnsmasq-base)

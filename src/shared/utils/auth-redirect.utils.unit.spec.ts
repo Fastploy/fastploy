@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { safeAuthCallback, verifiedSignInPath } from "./auth-redirect.utils";
 
 describe("verifiedSignInPath", () => {
@@ -44,8 +44,8 @@ describe("properties", () => {
         .map((parts) => parts.join(""));
     const callback = fc.oneof(tricky, fc.string(), fc.webUrl(), fc.webPath(), fc.anything());
 
-    it("always returns a path on Fastploy's own origin, whatever it is given", () => {
-        fc.assert(
+    it("always returns a path on Fastploy's own origin, whatever it is given", async () => {
+        await fc.assert(
             fc.property(callback, fc.webUrl(), (value, base) => {
                 const result = safeAuthCallback(value);
                 expect(result.startsWith("/")).toBe(true);
@@ -57,8 +57,8 @@ describe("properties", () => {
         );
     });
 
-    it("returns a safe callback unchanged when checked again", () => {
-        fc.assert(
+    it("returns a safe callback unchanged when checked again", async () => {
+        await fc.assert(
             fc.property(callback, (value) => {
                 const result = safeAuthCallback(value);
                 expect(safeAuthCallback(result)).toBe(result);

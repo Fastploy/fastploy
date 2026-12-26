@@ -290,6 +290,7 @@ func Run(ctx context.Context, config Config) error {
 		retired.start(func(ctx context.Context) { netstack.Docker{Run: hostpolicy.SystemHost().Run}.Keep(ctx, dockerEvery) })
 		// The private addresses and the containers' resolver, from the network document on disk at first.
 		private := netstack.SystemPrivate(stack)
+		stack.Named = private.Named
 		system.Admit = private.Admit
 		tasks.Admitted = private.Admitted
 		system.Registry = private.Registry

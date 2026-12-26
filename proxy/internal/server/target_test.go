@@ -3,10 +3,13 @@ package server
 import (
 	"bufio"
 	"context"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httptrace"
 	"net/netip"
+	"net/textproto"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -626,4 +629,47 @@ func TestTarget_Probe(t *testing.T) {
 
 	_, err := NewTarget("localhost", TargetOptions{})
 	assert.ErrorIs(t, err, ErrorInvalidHostPattern)
+}
+
+func TestTarget_InformationalResponseHeadersDoNotLeakIntoFinalResponse(t *testing.T) {
+	for _, buffered := range []bool{false, true} {
+		t.Run(fmt.Sprintf("buffered=%v", buffered), func(t *testing.T) {
+			targetOptions := defaultTargetOptions
+			targetOptions.BufferResponses = buffered
+			targetOptions.MaxMemoryBufferSize = DefaultMaxMemoryBufferSize
+			target := testTargetWithOptions(t, targetOptions, func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Link", "</style.css>; rel=preload")
+				w.WriteHeader(http.StatusEarlyHints)
+				w.Header().Del("Link")
+
+				w.Header().Set("X-Final", "yes")
+				w.WriteHeader(http.StatusUnprocessableEntity)
+			})
+
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("X-Outside", "kept")
+				testServeRequestWithTarget(t, target, w, r)
+			}))
+			t.Cleanup(server.Close)
+
+			var informationalLink string
+			trace := &httptrace.ClientTrace{
+				Got1xxResponse: func(code int, header textproto.MIMEHeader) error {
+					informationalLink = header.Get("Link")
+					return nil
+				},
+			}
+			req, err := http.NewRequestWithContext(httptrace.WithClientTrace(t.Context(), trace), http.MethodGet, server.URL, nil)
+			require.NoError(t, err)
+			resp, err := http.DefaultClient.Do(req)
+			require.NoError(t, err)
+			resp.Body.Close()
+
+			assert.Equal(t, "</style.css>; rel=preload", informationalLink)
+			assert.Equal(t, http.StatusUnprocessableEntity, resp.StatusCode)
+			assert.Empty(t, resp.Header.Get("Link"))
+			assert.Equal(t, "yes", resp.Header.Get("X-Final"))
+			assert.Equal(t, "kept", resp.Header.Get("X-Outside"), "a header set outside the target was lost")
+		})
+	}
 }

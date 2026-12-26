@@ -20,25 +20,34 @@ func TestTheSubnetsFirstTwoAddressesAreFp0s(t *testing.T) {
 	}
 }
 
-func TestAllocateKeepsAFreePreferredAddressAndOtherwiseTakesTheLowestFree(t *testing.T) {
+func TestAllocateKeepsAFreePreferredAddressAndOtherwiseTakesTheNextFree(t *testing.T) {
 	subnet := netip.MustParsePrefix("10.42.6.0/23")
 	address := netip.MustParseAddr
 	used := map[netip.Addr]bool{address("10.42.6.3"): true, address("10.42.6.5"): true}
+	named := map[netip.Addr]bool{address("10.42.6.5"): true, address("10.42.6.20"): true, address("10.42.6.21"): true}
 	for _, test := range []struct {
 		name      string
 		preferred netip.Addr
+		previous  netip.Addr
 		want      string
 	}{
-		{"no preference", netip.Addr{}, "10.42.6.4"},
-		{"a free preference", address("10.42.7.9"), "10.42.7.9"},
-		{"a preference another container holds", address("10.42.6.5"), "10.42.6.4"},
-		{"a preference in another Server's subnet", address("10.42.8.9"), "10.42.6.4"},
-		{"fp0's gateway", address("10.42.6.1"), "10.42.6.4"},
-		{"fp0's proxy source", address("10.42.6.2"), "10.42.6.4"},
-		{"the subnet's last address", address("10.42.7.255"), "10.42.6.4"},
-		{"the middle of the /23", address("10.42.6.255"), "10.42.6.255"},
+		{"no preference", netip.Addr{}, netip.Addr{}, "10.42.6.4"},
+		{"a free preference", address("10.42.7.9"), netip.Addr{}, "10.42.7.9"},
+		{"a preference another container holds", address("10.42.6.5"), netip.Addr{}, "10.42.6.4"},
+		{"a preference in another Server's subnet", address("10.42.8.9"), netip.Addr{}, "10.42.6.4"},
+		{"fp0's gateway", address("10.42.6.1"), netip.Addr{}, "10.42.6.4"},
+		{"fp0's proxy source", address("10.42.6.2"), netip.Addr{}, "10.42.6.4"},
+		{"the subnet's last address", address("10.42.7.255"), netip.Addr{}, "10.42.6.4"},
+		{"the middle of the /23", address("10.42.6.255"), netip.Addr{}, "10.42.6.255"},
+		{"a free preference after another address", address("10.42.6.4"), address("10.42.6.9"), "10.42.6.4"},
+		{"the next after a given address, though a lower one is free", netip.Addr{}, address("10.42.6.9"), "10.42.6.10"},
+		{"the next after a given address is held", netip.Addr{}, address("10.42.6.4"), "10.42.6.6"},
+		{"the next ones are still named by the document", netip.Addr{}, address("10.42.6.19"), "10.42.6.22"},
+		{"a free preference the document names", address("10.42.6.20"), netip.Addr{}, "10.42.6.20"},
+		{"the subnet's end", netip.Addr{}, address("10.42.7.254"), "10.42.6.4"},
+		{"a given address of another subnet", netip.Addr{}, address("10.42.8.9"), "10.42.6.4"},
 	} {
-		got, err := Allocate(subnet, used, test.preferred)
+		got, err := Allocate(subnet, used, named, test.preferred, test.previous)
 		if err != nil || got != address(test.want) {
 			t.Errorf("%s: %s, %v; want %s", test.name, got, err, test.want)
 		}
@@ -51,10 +60,18 @@ func TestAFullSubnetGivesNoAddress(t *testing.T) {
 	for address := netip.MustParseAddr("10.42.6.3"); address.Compare(netip.MustParseAddr("10.42.6.7")) < 0; address = address.Next() {
 		used[address] = true
 	}
-	if _, err := Allocate(subnet, used, netip.Addr{}); !errors.Is(err, ErrFull) {
+	if _, err := Allocate(subnet, used, nil, netip.Addr{}, netip.MustParseAddr("10.42.6.4")); !errors.Is(err, ErrFull) {
 		t.Fatalf("a full subnet answered %v", err)
 	}
-	if _, err := Allocate(netip.Prefix{}, nil, netip.Addr{}); err == nil {
+	if _, err := Allocate(netip.MustParsePrefix("10.42.6.0/30"), nil, nil, netip.Addr{}, netip.Addr{}); !errors.Is(err, ErrFull) {
+		t.Fatalf("a subnet without a container address answered %v", err)
+	}
+	left := netip.MustParseAddr("10.42.6.5")
+	delete(used, left)
+	if got, err := Allocate(subnet, used, map[netip.Addr]bool{left: true}, netip.Addr{}, netip.Addr{}); err != nil || got != left {
+		t.Fatalf("the only address left, which the document names, was not given: %s, %v", got, err)
+	}
+	if _, err := Allocate(netip.Prefix{}, nil, nil, netip.Addr{}, netip.Addr{}); err == nil {
 		t.Fatal("no subnet gave an address")
 	}
 }

@@ -25,7 +25,7 @@ import (
 )
 
 const (
-	registryImage = "docker.io/library/registry:3.1.2@sha256:ddf754342cfc8acc51a56d5d0ab6af06826461864460636d8bd5c546dab2a7b8"
+	registryImage = "docker.io/library/registry:3.1.5@sha256:b16f50434f3fc0f545c4b340b166b0d80f229c027859729bff1407396d006586"
 	storageSecret = "storage-secret-0001"
 )
 

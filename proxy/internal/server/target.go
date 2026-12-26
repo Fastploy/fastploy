@@ -490,10 +490,28 @@ func (w *targetResponseWriter) Header() http.Header {
 }
 
 func (w *targetResponseWriter) WriteHeader(statusCode int) {
+	if !isFinalStatus(statusCode) {
+		w.writeInformationalHeader(statusCode)
+		return
+	}
+
 	maps.Copy(w.ResponseWriter.Header(), w.header)
 
 	w.ResponseWriter.WriteHeader(statusCode)
 	w.headerWritten = true
+}
+
+// writeInformationalHeader sends a 1xx response with its own headers, then takes them back out: net/http keeps the
+// header map after a 1xx, and they would go out again with the final response.
+func (w *targetResponseWriter) writeInformationalHeader(statusCode int) {
+	header := w.ResponseWriter.Header()
+	saved := header.Clone()
+	maps.Copy(header, w.header)
+
+	w.ResponseWriter.WriteHeader(statusCode)
+
+	clear(header)
+	maps.Copy(header, saved)
 }
 
 func (w *targetResponseWriter) Write(b []byte) (int, error) {

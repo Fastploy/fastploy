@@ -20,21 +20,42 @@ func ProxySource(subnet netip.Prefix) netip.Addr { return Gateway(subnet).Next()
 var ErrFull = errors.New("the Server's container subnet has no address left")
 
 // Allocate is the address a container takes: preferred when it is a container address of subnet no other container
-// holds, so a Replica keeps its address across its restarts; otherwise the lowest free one. The network address, fp0's
-// two and the subnet's last address are never given.
-func Allocate(subnet netip.Prefix, used map[netip.Addr]bool, preferred netip.Addr) (netip.Addr, error) {
+// holds, so a Replica keeps its address across its restarts; otherwise the next free one after previous, the address
+// given last, starting over at the subnet's end. An address named by the network document (named) is given only when
+// nothing else is left: when its container just ended, the document that drops it would cut off a new container there.
+// The network address, fp0's two and the subnet's last address are never given.
+func Allocate(subnet netip.Prefix, used, named map[netip.Addr]bool, preferred, previous netip.Addr) (
+	netip.Addr, error) {
 	if !subnet.IsValid() || !subnet.Addr().Is4() {
 		return netip.Addr{}, fmt.Errorf("%s is not an IPv4 subnet", subnet)
 	}
 	first, last := ProxySource(subnet).Next(), lastAddress(subnet)
-	if preferred.IsValid() && subnet.Contains(preferred) && preferred.Compare(first) >= 0 && preferred.Compare(last) < 0 &&
-		!used[preferred] {
+	given := func(address netip.Addr) bool {
+		return address.IsValid() && address.Compare(first) >= 0 && address.Compare(last) < 0
+	}
+	if given(preferred) && !used[preferred] {
 		return preferred, nil
 	}
-	for address := first; address.Compare(last) < 0; address = address.Next() {
-		if !used[address] {
-			return address, nil
+	address, fallback := first, netip.Addr{}
+	if given(previous) {
+		address = previous.Next()
+	}
+	for range 1 << (32 - subnet.Bits()) {
+		if !given(address) {
+			address = first
 		}
+		if given(address) && !used[address] {
+			if !named[address] {
+				return address, nil
+			}
+			if !fallback.IsValid() {
+				fallback = address
+			}
+		}
+		address = address.Next()
+	}
+	if fallback.IsValid() {
+		return fallback, nil
 	}
 	return netip.Addr{}, ErrFull
 }

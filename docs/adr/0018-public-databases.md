@@ -93,6 +93,9 @@ MariaDB's runtime spec names the certificate it serves (`certificate` in `worklo
 Compute's chain and its key, sealed to the Server, into the container's mount before it starts, and when a renewed
 certificate arrives writes it again and runs the reload SQL in the running server, without a restart.
 
+*Update, 2026-12-26:* new MongoDB databases use 9.0.9. It started on an x86_64 Fastploy Server (kernel 7.0.0-48)
+and opened a 9.0.4 database's data.
+
 ## Consequences
 
 - A Vercel or Netlify app connects to a Fastploy database with one pasted string, pooled for

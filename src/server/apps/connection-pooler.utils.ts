@@ -12,7 +12,7 @@ export const POOLER_PORTS = { transaction: 6543, session: 5432 } as const;
 type PoolMode = keyof typeof POOLER_PORTS;
 
 export const PGBOUNCER_IMAGE =
-    "ghcr.io/cloudnative-pg/pgbouncer:1.26.1@sha256:4bc1a2f2310e9ca5b3211e72edab97b1e1c2370c36961c253a279a341d5d2ee6";
+    "ghcr.io/cloudnative-pg/pgbouncer:1.26.2@sha256:8de393efefa500815547af9008474a8af5ae7b1d50ef2197a027443c345d7b28";
 const MiB = 1024 * 1024;
 /** The pgbouncer user and group baked into the image. */
 const PGBOUNCER_UID = 998;

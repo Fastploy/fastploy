@@ -39,7 +39,7 @@ function clientAddress({ workerIndex, count }: TestId, browser: number) {
 }
 
 type Database = ReturnType<typeof prismaClient>;
-export type Account = { email: string; organizationId: string; organizationName: string };
+type Account = { email: string; organizationId: string; organizationName: string };
 
 type Fixtures = {
     testId: TestId;

@@ -1,4 +1,4 @@
-import { render } from "@react-email/components";
+import { render } from "@react-email/render";
 import type { ReactElement } from "react";
 
 export type RenderedEmail = { subject: string; html: string; text: string };

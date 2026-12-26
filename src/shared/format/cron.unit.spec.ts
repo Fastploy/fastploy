@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { formatCron } from "./cron";
 import { wallClock } from "./date";
 
@@ -65,8 +65,8 @@ describe("formatCron for any schedule", () => {
     const ZONES = ["UTC", "Europe/Berlin", "America/Los_Angeles", "Asia/Kolkata", "Australia/Lord_Howe"];
     const moment = fc.integer({ min: Date.parse("2020-01-01T00:00:00Z"), max: Date.parse("2035-12-31T00:00:00Z") });
 
-    it("says the UTC time first, and beside it the zone's clock at a run that is still to come", () => {
-        fc.assert(
+    it("says the UTC time first, and beside it the zone's clock at a run that is still to come", async () => {
+        await fc.assert(
             fc.property(
                 fc.integer({ min: 0, max: 23 }),
                 fc.integer({ min: 0, max: 59 }),
@@ -95,8 +95,8 @@ describe("formatCron for any schedule", () => {
         );
     });
 
-    it("never throws, and never says nothing", () => {
-        fc.assert(
+    it("never throws, and never says nothing", async () => {
+        await fc.assert(
             fc.property(fc.string(), fc.constantFrom(...ZONES), moment, (expression, zone, now) => {
                 expect(formatCron(expression, zone, now).length).toBeGreaterThan(0);
             }),

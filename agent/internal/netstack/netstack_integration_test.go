@@ -515,8 +515,21 @@ func TestIntegrationARestartedContainerKeepsItsAddressAndRemoveCleansUp(t *testi
 	}
 	// Taken by another container, the preference gives way.
 	n.namespace("a-r-c")
-	if third, err := s.stack.Attach(context.Background(), "r-c", n.path("a-r-c"), second); err != nil || third == second {
+	third, err := s.stack.Attach(context.Background(), "r-c", n.path("a-r-c"), second)
+	if err != nil || third == second {
 		t.Fatalf("a third container took %s, %v", third, err)
+	}
+	// Its address is free once it is gone, but the next container gets another one.
+	n.in("a", "ip", "link", "delete", HostName("r-c"))
+	_, next := n.container(s, "r-d", netip.Addr{})
+	if next == third {
+		t.Fatalf("a new container took %s, which another one just gave up", next)
+	}
+	// Nor does it get one the network document still names, as after an Agent's restart.
+	named := next.Next()
+	s.stack.Named = func() map[netip.Addr]bool { return map[netip.Addr]bool{named: true} }
+	if _, after := n.container(s, "r-e", netip.Addr{}); after == named {
+		t.Fatalf("a new container took %s, which the document still names", after)
 	}
 	subnet := netip.MustParsePrefix(s.subnet)
 	if up, err := s.stack.Installed(subnet); !up || err != nil {

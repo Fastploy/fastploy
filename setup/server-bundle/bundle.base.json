@@ -3,20 +3,20 @@
     "schema": 1,
     "runtime": {
         "containerd": {
-            "version": "v2.4.3",
-            "download": "https://github.com/containerd/containerd/releases/download/v2.4.3/containerd-2.4.3-linux-{architecture}.tar.gz",
+            "version": "v2.4.4",
+            "download": "https://github.com/containerd/containerd/releases/download/v2.4.4/containerd-2.4.4-linux-{architecture}.tar.gz",
             "sha256": {
-                "amd64": "6dd3ba14eaf09019fc38e75a37943f1465d042044587919e3423214775c46f3c",
-                "arm64": "31c76b73c798aab4917ffd8664df0b97e9f378ad217b1edde81cc3bff1bcf19b"
+                "amd64": "303459653ef8ca12ed05e636a7c0e320e5b801d71db10f66cb65e01add55c39b",
+                "arm64": "e103a31bb430f621cab5491fae107446de4692ca4e4324e12f316a6169c63ed1"
             }
         },
-        "containerd-shim-runc-v2": { "version": "v2.4.3" },
+        "containerd-shim-runc-v2": { "version": "v2.4.4" },
         "runc": {
-            "version": "v1.6.0",
-            "download": "https://github.com/opencontainers/runc/releases/download/v1.6.0/runc.{architecture}",
+            "version": "v1.6.1",
+            "download": "https://github.com/opencontainers/runc/releases/download/v1.6.1/runc.{architecture}",
             "sha256": {
-                "amd64": "84da88622bbfa6dcccf52262ef52e81847ff5831190be71fdc7db1358bd199a4",
-                "arm64": "604f08e0fabd63a58853210cee48f1edd16aa79bbef15a1a7d8f07f9f4fe2f72"
+                "amd64": "6365b6142b042ad76e8bee7e9d2e55713f6ff67e7a764590257fc70b1a63fac8",
+                "arm64": "ee5749fa3e7478e8579c4c74db8d83f1a3636ce89f9527a83b573b468ab6eca5"
             }
         },
         "fastploy-proxy": {},

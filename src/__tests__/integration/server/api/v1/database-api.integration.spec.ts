@@ -48,7 +48,7 @@ describe("REST API v1 databases", () => {
         expect(app.appVolumes[0]?.size).toBe(20_480);
 
         const redis = await (await create({ engine: "redis", size: { memoryReservation: null } })).json();
-        expect(redis.version).toEqual({ value: "8.10", label: "Redis 8.10" });
+        expect(redis.version).toEqual({ value: "8.12", label: "Redis 8.12" });
         const stored = await dbCtx.getDataAccess().client.app.findUniqueOrThrow({ where: { id: redis.appId } });
         expect(stored).toMatchObject({ cpuReservation: 250, memoryReservation: null });
     });

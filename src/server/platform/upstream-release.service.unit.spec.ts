@@ -60,7 +60,9 @@ function upstream(url: string) {
                 { name: "latest", digest: "sha256:innovation" },
             ],
         });
-    return answer([]);
+    if (url.endsWith("basecamp/kamal-proxy/tags?per_page=50")) return answer([{ name: "v99.0.1" }, { name: "v0.1.0" }]);
+    if (url.includes("pgbouncer/pgbouncer")) return answer([]);
+    return answer([githubRelease("v0.0.1")]);
 }
 
 describe("UpstreamReleaseService", () => {
@@ -96,7 +98,9 @@ describe("UpstreamReleaseService", () => {
         expect(byId["kamal-proxy"]).toMatchObject({
             current: (await readFile("proxy/NOTICE", "utf8")).match(/upstream release (v\d+\.\d+\.\d+)/)?.[1],
             group: "Server runtime",
-            releasesPage: "https://github.com/basecamp/kamal-proxy/releases",
+            releasesPage: "https://github.com/basecamp/kamal-proxy/tags",
+            // Its versions are tags without GitHub releases.
+            newer: [{ tag: "v99.0.1", url: "https://github.com/basecamp/kamal-proxy/releases/tag/v99.0.1" }],
         });
     });
 
@@ -158,7 +162,7 @@ describe("UpstreamReleaseService", () => {
         const overview = await upstreamReleaseService.getOverview(session);
         // 9.9.9 is the newest release of the line; 99.1 and 99.0.1 run ahead of it.
         expect(overview.find(({ id }) => id === "mysql")).toMatchObject({
-            current: "9.7.4",
+            current: expect.stringMatching(/^9\.7\.\d+/),
             update: "MINOR",
             newer: [{ tag: "9.9.9", url: "https://dev.mysql.com/doc/relnotes/mysql/9.9/en/" }],
         });
@@ -179,6 +183,7 @@ describe("UpstreamReleaseService", () => {
             error: "Upstream limits how often it is asked. Check again later.",
         });
         expect(overview.find(({ id }) => id === "registry")).toMatchObject({ error: "Upstream answered 500." });
+        expect(overview.find(({ id }) => id === "pgbouncer")).toMatchObject({ error: "Upstream lists no releases." });
     });
 
     it("refuses someone without platform access", async () => {

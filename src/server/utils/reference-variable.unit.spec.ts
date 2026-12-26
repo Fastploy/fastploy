@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { referenceName, referenceVariable } from "@/shared/utils/reference-variable.utils";
 import { ResourceNameUtils } from "@/shared/utils/resource-name.utils";
 
@@ -24,8 +24,8 @@ describe("referenceName", () => {
         expect(referenceName({ id: "app--5e6f7a8b", name: "日本" })).toBe("app-5e6f7a8b");
     });
 
-    it("gives every App a service name references accept, that names itself", () => {
-        fc.assert(
+    it("gives every App a service name references accept, that names itself", async () => {
+        await fc.assert(
             fc.property(fc.string(), (name) => {
                 const reference = referenceName(app(name));
                 expect(reference).toMatch(SERVICE_NAME);
@@ -34,9 +34,9 @@ describe("referenceName", () => {
         );
     });
 
-    it("tells Apps without a usable name apart", () => {
+    it("tells Apps without a usable name apart", async () => {
         const unusable = fc.string().filter((name) => !/[a-z0-9]/i.test(name));
-        fc.assert(
+        await fc.assert(
             fc.property(unusable, unusable, (first, second) => {
                 expect(referenceName(app(first))).not.toBe(referenceName(app(second)));
             }),

@@ -22,7 +22,7 @@ import (
 const (
 	buildWork     = "0a1b2c3d-0052-4000-8000-000000000052"
 	buildKitImage = "docker.io/moby/buildkit:rootless@sha256:f68752a5a94acfcdad2d07867b7075601a421638e17fc5f28efc1c814d0c4f89"
-	gitImage      = "docker.io/alpine/git@sha256:ce84fd6a057b4dc5cf5009da2dd832f1c6d096c1984bf50496cf3c256402264d"
+	gitImage      = "docker.io/alpine/git@sha256:9715cfe170c5ace9f686bf65e325bca30296b8ad7ba20a910e4db2df17a224d5"
 	testDigest    = "sha256:9c1e0a9b7d3f2e4a6b8c0d1e2f3a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c"
 )
 

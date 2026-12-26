@@ -78,7 +78,7 @@ environments:
 | `cronJobs` | Cron jobs by name: a five-field UTC cron schedule, a command, a timeout in minutes, enabled. fastploy cron SERVICE and fastploy cron runs SERVICE show their runs of the last 7 days. |
 | `depends_on` | Services that deploy before this one. References already imply this order. |
 
-Database engines and the versions Fastploy runs, the recommended first: `postgres` (18 or 19, a volume of at least 4GB), `mysql` (9.7 or 8.4), `mariadb` (12.3 or 11.8), `mongodb` (9.0), `clickhouse` (26.8), `redis` (8.10).
+Database engines and the versions Fastploy runs, the recommended first: `postgres` (18 or 19, a volume of at least 4GB), `mysql` (9.7 or 8.4), `mariadb` (12.3 or 11.8), `mongodb` (9.0), `clickhouse` (26.8), `redis` (8.12).
 
 ## References
 
