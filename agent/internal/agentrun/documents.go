@@ -78,19 +78,28 @@ type said struct {
 	mu           sync.Mutex
 	capabilities []v1.Capability
 	lost         []v1.Kind
+	upgraded     bool
 }
 
+// say records what a hello names, before the hello reads the Server's facts: a runtime upgraded in between is news again.
 func (s *said) say(capabilities []v1.Capability, lost []v1.Kind) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.capabilities, s.lost = capabilities, lost
+	s.capabilities, s.lost, s.upgraded = capabilities, lost, false
 }
 
-// stale says whether the next hello would name other capabilities, or a lost document the last one did not name. One
-// that arrived since is no news: the control plane sent it.
+// runtimeUpgraded records that containerd is another version than the last hello named.
+func (s *said) runtimeUpgraded() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.upgraded = true
+}
+
+// stale says whether the next hello would name another runtime, other capabilities, or a lost document the last one did
+// not name. One that arrived since is no news: the control plane sent it.
 func (s *said) stale(capabilities []v1.Capability, lost []v1.Kind) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return !slices.Equal(capabilities, s.capabilities) ||
+	return s.upgraded || !slices.Equal(capabilities, s.capabilities) ||
 		slices.ContainsFunc(lost, func(kind v1.Kind) bool { return !slices.Contains(s.lost, kind) })
 }

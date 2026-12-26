@@ -302,6 +302,16 @@ func (r *Reconciler) waitSupervisors() {
 // sync starts, replaces and retires supervisors so there is one per Replica of the document, and removes the
 // containers no Replica owns. Before the first document, nothing is touched.
 func (r *Reconciler) sync(ctx context.Context) {
+	// Removing a spool can take long, and every DNS query of a container waits for the lock (EnvironmentOf). A stream
+	// starts only from the next sync, so none writes to a spool that is being removed.
+	if streams, synced := r.superviseAll(ctx); synced {
+		r.WAL.Collect(streams)
+	}
+}
+
+// superviseAll is sync without the WAL spools: it answers the policies whose WAL stream the document names, and false
+// when it changed nothing.
+func (r *Reconciler) superviseAll(ctx context.Context) (map[string]bool, bool) {
 	containers, err := r.Runtime.List(ctx)
 	fences := r.fenceView()
 	r.mu.Lock()
@@ -311,10 +321,10 @@ func (r *Reconciler) sync(ctx context.Context) {
 		if ctx.Err() == nil {
 			slog.Warn("Fastploy's containerd does not answer", "error", err)
 		}
-		return
+		return nil, false
 	}
 	if r.applied == nil {
-		return
+		return nil, false
 	}
 	found := map[string]Container{}
 	for _, container := range containers {
@@ -329,7 +339,6 @@ func (r *Reconciler) sync(ctx context.Context) {
 		}
 		r.supervise(ctx, replica, fences.of(replica), found)
 	}
-	r.WAL.Collect(streams)
 	for id, s := range r.supervisors {
 		if !wanted[id] {
 			delete(r.supervisors, id)
@@ -345,6 +354,7 @@ func (r *Reconciler) sync(ctx context.Context) {
 			r.removeOrphan(id)
 		}
 	}
+	return streams, true
 }
 
 // supervise keeps the Replica's supervisor, updating it when only its App, Environment or drain changed, or replaces it.
@@ -526,19 +536,31 @@ func waitExit(ctx context.Context, exits <-chan Exit, d time.Duration) bool {
 // Status is the applied revision, whether containerd answers, and each Replica's container, in the document's order.
 func (r *Reconciler) Status() v1.RuntimeContainers {
 	r.init()
+	status, supervisors := r.observed()
+	for _, s := range supervisors {
+		status.Containers = append(status.Containers, s.snapshot())
+	}
+	return status
+}
+
+// observed is Status without its containers, and their supervisors: the snapshots are slow, and every DNS query of a
+// container waits for the lock (EnvironmentOf).
+func (r *Reconciler) observed() (v1.RuntimeContainers, []*supervisor) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	status := v1.RuntimeContainers{Healthy: r.healthy, Containers: []v1.ContainerStatus{}}
 	if r.applied == nil {
-		return status
+		return status, nil
 	}
-	status.Revision = &r.applied.Revision
+	revision := r.applied.Revision
+	status.Revision = &revision
+	var supervisors []*supervisor
 	for _, replica := range r.applied.Document.Replicas {
 		if s := r.supervisors[replica.ID]; s != nil {
-			status.Containers = append(status.Containers, s.snapshot())
+			supervisors = append(supervisors, s)
 		}
 	}
-	return status
+	return status, supervisors
 }
 
 // Desired is the applied document's Replicas, and false before the Agent knows one.

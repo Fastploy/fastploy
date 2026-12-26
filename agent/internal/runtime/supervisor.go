@@ -57,10 +57,14 @@ func newSupervisor(r *Reconciler, replica v1.Replica, hash string, after <-chan 
 func (s *supervisor) update(replica v1.Replica) {
 	s.mu.Lock()
 	s.replica = replica
+	moved := s.status.App != replica.App || s.status.Environment != replica.Environment
 	s.status.App, s.status.Environment = replica.App, replica.Environment
 	running := s.pid > 0
 	s.mu.Unlock()
-	s.r.changed(s.id)
+	// Every sync comes through here: saying each time that the container changed would have them all looked at again.
+	if moved {
+		s.r.changed(s.id)
+	}
 	if running && replica.Spec.ImageMounts != nil && s.ensuring.CompareAndSwap(false, true) {
 		go s.mountImages(replica.Spec.ImageMounts)
 	}
@@ -81,12 +85,14 @@ func (s *supervisor) mountImages(mounts *v1.ImageMounts) {
 	}
 }
 
+// snapshot is the container's status with the ports it listens on. Reading those walks the kernel's connections, which
+// takes milliseconds a container, so it holds no lock.
 func (s *supervisor) snapshot() v1.ContainerStatus {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	status := s.status
-	if s.pid > 0 && status.Phase != v1.PhaseBackoff {
-		status.Ports = s.r.Ports(s.pid)
+	status, pid := s.status, s.pid
+	s.mu.Unlock()
+	if pid > 0 && status.Phase != v1.PhaseBackoff {
+		status.Ports = s.r.Ports(pid)
 	}
 	if status.Ports == nil {
 		status.Ports = []int{}

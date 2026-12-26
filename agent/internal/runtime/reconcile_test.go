@@ -3,11 +3,15 @@ package runtime
 import (
 	"context"
 	"errors"
+	"net/netip"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync/atomic"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	v1 "github.com/fastploy/fastploy/agent/internal/proto/v1"
@@ -553,4 +557,86 @@ func TestExecuteRefusesADocumentOlderThanTheAppliedOne(t *testing.T) {
 		restarted.Generation() != 121 {
 		t.Fatalf("the caught-up control plane's document: %+v", outcome)
 	}
+}
+
+// Every DNS query of a container asks for its Environment, so slow work must not hold it up.
+func TestAnEnvironmentIsAnsweredDuringSlowWork(t *testing.T) {
+	for name, slow := range map[string]struct {
+		prepare func(t *testing.T, r *Reconciler, block func())
+		run     func(r *Reconciler)
+	}{
+		"reading ports": {func(_ *testing.T, r *Reconciler, block func()) {
+			r.Ports = func(int) []int { block(); return nil }
+		}, func(r *Reconciler) { r.Status() }},
+		"removing WAL spools": {func(t *testing.T, r *Reconciler, block func()) {
+			r.WAL = &WALStreams{Spool: t.TempDir(), Now: func() time.Time { block(); return time.Now() }}
+			segment := filepath.Join(r.WAL.Spool, "unused", "000000010000000000000003")
+			if err := os.MkdirAll(filepath.Dir(segment), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(segment, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}, func(r *Reconciler) { r.sync(context.Background()) }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newTestReconciler(t, newFakeRuntime())
+			r.Every = time.Hour
+			var armed atomic.Bool
+			busy, release := make(chan struct{}), make(chan struct{})
+			slow.prepare(t, r, func() {
+				if armed.CompareAndSwap(true, false) {
+					close(busy)
+					<-release
+				}
+			})
+			runReconciler(t, r)
+			apply(t, r, "r1", testReplica("r-web"))
+			eventually(t, "r-web runs with an address", func() bool { return statusOf(r, "r-web").Address != nil })
+			address := netip.MustParseAddr(*statusOf(r, "r-web").Address)
+			armed.Store(true)
+			done := make(chan struct{})
+			go func() { defer close(done); slow.run(r) }()
+			<-busy
+			answered := make(chan string, 1)
+			go func() { environment, _ := r.EnvironmentOf(address); answered <- environment }()
+			select {
+			case environment := <-answered:
+				if environment != "prod" {
+					t.Errorf("the Environment of %s: %q", address, environment)
+				}
+			case <-time.After(5 * time.Second):
+				t.Error("the Environment waited")
+			}
+			close(release)
+			<-done
+		})
+	}
+}
+
+func TestASyncThatChangesNothingTellsNoChange(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newTestReconciler(t, newFakeRuntime())
+		var changes atomic.Int32
+		r.OnChange = func(string) { changes.Add(1) }
+		runReconciler(t, r)
+		replica := testReplica("r-web")
+		apply(t, r, "r1", replica)
+		eventually(t, "r-web runs", func() bool { return phaseOf(r, "r-web") == v1.PhaseRunning })
+		synctest.Wait()
+		before := changes.Load()
+		for range 3 {
+			r.sync(t.Context())
+			synctest.Wait()
+		}
+		if got := changes.Load(); got != before {
+			t.Fatalf("three quiet syncs told %d changes", got-before)
+		}
+		replica.Environment = "preview"
+		apply(t, r, "r2", replica)
+		synctest.Wait()
+		if changes.Load() == before {
+			t.Fatal("the move to another Environment was not told")
+		}
+	})
 }

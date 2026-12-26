@@ -7,7 +7,9 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/fastploy/fastploy/agent/internal/identity"
@@ -190,6 +192,29 @@ func TestRecorderCoalescesAContainersChangesWithinTheWindow(t *testing.T) {
 	if len(events) != 1 || events[0].Container.Phase != v1.PhaseRunning {
 		t.Fatalf("three changes within the window made %+v", events)
 	}
+}
+
+func TestRecorderObservesOnceForEveryReplicaThatChangedInAWindow(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		journal := openJournal(t, t.TempDir(), nil)
+		var observations atomic.Int32
+		recorder := &Recorder{Journal: journal, Observe: func() v1.RuntimeContainers {
+			observations.Add(1)
+			return v1.RuntimeContainers{Healthy: true, Containers: []v1.ContainerStatus{*status("r-a", v1.PhaseRunning, 0),
+				*status("r-b", v1.PhaseRunning, 0), *status("r-c", v1.PhaseRunning, 0)}}
+		}}
+		for _, replica := range []string{"r-c", "r-a", "r-b", "r-a"} {
+			recorder.Changed(replica)
+		}
+		<-journal.Wakeups()
+		synctest.Wait()
+		if got := observations.Load(); got != 1 {
+			t.Fatalf("%d observations for one window", got)
+		}
+		if got := len(journal.Snapshot().Containers); got != 3 {
+			t.Fatalf("%d of 3 changes recorded", got)
+		}
+	})
 }
 
 func TestRecorderSyncRecordsRemovalsOnlyOnceTheReconcilerSynced(t *testing.T) {

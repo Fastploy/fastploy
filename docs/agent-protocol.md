@@ -655,7 +655,8 @@ as the release does (`node tools/server-bundle.mjs runtime DIR`).
 
 **The hello's `runtime`** is null while containerd's socket is absent (before step 8, after uninstall), then
 `{containerdVersion, healthy}`: the version containerd answered with, and `healthy: false` when it does not answer
-within 5 seconds, keeping the version it last answered with (empty before the first answer).
+within 5 seconds, keeping the version it last answered with (empty before the first answer). A bundle that changed the
+running Server's programs ends the session once they pass the runtime check, so the next hello names their version.
 
 **The document.** `workloads.desired` is a desired-state document: each Replica has a stable short ID (which names its
 container, its logs and its terminal), its App and Environment, a role (`APP`, the App's own container, or
@@ -839,16 +840,16 @@ know, is `404`; a stream that names another Environment than the Replica's is re
 or for exec an exit with the error). At most 64 log streams, 32 exec streams, 32 forwards and 8 archives run at once,
 each kind on its own, so log follows never take a terminal's or a database tunnel's room (`429`, `Retry-After: 1`).
 
-**The event journal and `report.runtime`.** What the Agent observes reaches PostgreSQL through one report, without
-loss or duplication (ADR 0034, "Desired state and the protocol"). Each time a Replica's container changes (its
-supervisor's state, its supervisor coming or going), the Agent waits 250 ms for more changes of that container, then
-journals its latest state (`runtime.containers.json`'s container) as one event, or `null` once the Replica left the
-document. The journal (`agent/internal/runtime/events.go`, `/var/lib/fastploy/agent/events/`) numbers events within an
-epoch, chosen when the journal starts: `events.jsonl` holds the events the control plane has not acknowledged, one per
-line, each synced before it is sent; `journal.json` holds the epoch, the last acknowledged sequence and the containers'
-state at it. An Agent restart keeps both, so it resends what was in flight and goes on at the next sequence. Past
-50,000 unacknowledged events or 24 hours the oldest go, and the next report is a snapshot; a journal that cannot be
-read starts a new epoch.
+**The event journal and `report.runtime`.** What the Agent observes reaches PostgreSQL through one report, without loss
+or duplication (ADR 0034, "Desired state and the protocol"). Each time a Replica's container changes (its supervisor's
+state, its supervisor coming or going), the Agent waits 250 ms for more changes, of any container, then reads the
+containers once and journals the latest state of each that changed (`runtime.containers.json`'s container) as one event,
+or `null` once the Replica left the document. The journal (`agent/internal/runtime/events.go`,
+`/var/lib/fastploy/agent/events/`) numbers events within an epoch, chosen when the journal starts: `events.jsonl` holds
+the events the control plane has not acknowledged, one per line, each synced before it is sent; `journal.json` holds the
+epoch, the last acknowledged sequence and the containers' state at it. An Agent restart keeps both, so it resends what
+was in flight and goes on at the next sequence. Past 50,000 unacknowledged events or 24 hours the oldest go, and the
+next report is a snapshot; a journal that cannot be read starts a new epoch.
 
 The Agent sends `POST /v1/reports/runtime`, signed, once its session's first welcome arrived:
 
