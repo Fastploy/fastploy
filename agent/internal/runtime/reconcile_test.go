@@ -614,6 +614,56 @@ func TestAnEnvironmentIsAnsweredDuringSlowWork(t *testing.T) {
 	}
 }
 
+// A container finishes its work after its stop signal, and still reaches its database by name.
+func TestAStoppingContainerKeepsItsAddressUntilItIsGone(t *testing.T) {
+	stopped, changed := testReplica("r-web"), testReplica("r-web")
+	stopped.State = v1.ReplicaStop
+	changed.Spec.Image = "registry.example.com/app@sha256:" + strings.Repeat("b", 64)
+	for name, step := range map[string]struct {
+		next      v1.Replica
+		restarted bool
+		phase     string
+	}{
+		"stopped":                           {stopped, false, v1.PhaseStopped},
+		"stopped as the Agent starts again": {stopped, true, v1.PhaseStopped},
+		"replaced by another spec":          {changed, false, v1.PhaseRunning},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				fake := newFakeRuntime()
+				fake.ignore = map[syscall.Signal]bool{syscall.SIGTERM: true}
+				r := newTestReconciler(t, fake)
+				end := runReconciler(t, r)
+				apply(t, r, "r1", testReplica("r-web"))
+				eventually(t, "r-web runs", func() bool { return phaseOf(r, "r-web") == v1.PhaseRunning })
+				address := *statusOf(r, "r-web").Address
+				if step.restarted {
+					end()
+					synctest.Wait()
+					store := r.Store
+					r = newTestReconciler(t, fake)
+					r.Store = store
+					apply(t, r, "r2", step.next)
+					runReconciler(t, r)
+				} else {
+					apply(t, r, "r2", step.next)
+				}
+				synctest.Wait()
+				if got := statusOf(r, "r-web").Address; got == nil || *got != address {
+					t.Fatalf("while it stops, its address is %v, not %s", got, address)
+				}
+				if environment, ok := r.EnvironmentOf(netip.MustParseAddr(address)); !ok || environment != "prod" {
+					t.Fatalf("while it stops, its Environment is %q", environment)
+				}
+				eventually(t, "the container is gone", func() bool { return phaseOf(r, "r-web") == step.phase })
+				if got := statusOf(r, "r-web").Address; step.phase == v1.PhaseStopped && got != nil {
+					t.Fatalf("a stopped container still has the address %s", *got)
+				}
+			})
+		})
+	}
+}
+
 func TestASyncThatChangesNothingTellsNoChange(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := newTestReconciler(t, newFakeRuntime())

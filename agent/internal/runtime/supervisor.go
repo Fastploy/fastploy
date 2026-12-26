@@ -134,6 +134,8 @@ func (s *supervisor) run(parent context.Context) {
 	if s.after != nil {
 		select {
 		case <-s.after:
+			// Another container may be given the address now.
+			s.set(func(status *v1.ContainerStatus) { status.Address = nil })
 		case <-ctx.Done():
 			return
 		}
@@ -211,6 +213,7 @@ func (s *supervisor) stopped(ctx context.Context) {
 	s.r.stop(ctx, s.id, spec.PreStop, signal, s.r.stopGrace(spec, s.fence != ""))
 	s.set(func(status *v1.ContainerStatus) {
 		status.Phase, status.Ready, status.StartedAt, status.ReadySince = v1.PhaseStopped, false, nil, nil
+		status.Address = nil
 		if s.fence != "" {
 			status.Message = text(s.fence)
 		}

@@ -383,10 +383,26 @@ func (r *Reconciler) supervise(ctx context.Context, replica v1.Replica, fence st
 	if !next.runs {
 		next.status.Phase = stoppingPhase(current, after, adopt)
 	}
+	next.status.Address = leavingAddress(current, adopt)
 	next.fence = fence
 	r.supervisors[replica.ID] = next
 	r.changed(replica.ID)
 	go next.run(ctx)
+}
+
+// leavingAddress is the address of the container a new supervisor waits for or stops, nil without one. It stays the
+// Replica's until that container is gone: while it finishes its work, its DNS queries (EnvironmentOf) and its Traffic
+// rules still go by it.
+func leavingAddress(current *supervisor, adopt *Container) *string {
+	if current != nil {
+		current.mu.Lock()
+		defer current.mu.Unlock()
+		return current.status.Address
+	}
+	if adopt != nil && adopt.Task == TaskRunning {
+		return addressOf(adopt.Labels[LabelAddress])
+	}
+	return nil
 }
 
 // stoppingPhase is what a Replica told to stop says until its container is gone: what that container was doing, and
