@@ -33,6 +33,7 @@ import { dlog } from "@/server/deployments/deployment-logs.service";
 import appDomainService from "@/server/domains/app-domain.service";
 import cloudflareCacheService from "@/server/domains/cloudflare-cache.service";
 import endpointsPort from "@/server/runtime/endpoints.port";
+import netConfigService from "@/server/runtime/net-config.service";
 import placementService from "@/server/runtime/placement.service";
 import rolloutService from "@/server/runtime/rollout.service";
 import { closeListenConnection } from "@/server/signals/notify";
@@ -272,7 +273,8 @@ describe("rollouts on the runtime", { timeout: 60_000 }, () => {
         expect(await deployment(second)).toMatchObject({ status: "APPLIED" });
         const now = await liveReplicas(appId);
         expect(now.map(({ deploymentId }) => deploymentId)).toEqual([second, second]);
-        // The old version's Replicas are gone with their logs once the new one finished.
+        // The old version's Replicas are gone with their logs once the new one finished and their containers stopped.
+        await rolloutService.tidy();
         expect(await db().replica.count({ where: { appId, deploymentId: first } })).toBe(0);
         const history = await deploymentService.getDeploymentHistory(appId);
         expect(history.map(({ deploymentId, status }) => [deploymentId, status])).toEqual([
@@ -280,6 +282,37 @@ describe("rollouts on the runtime", { timeout: 60_000 }, () => {
             [first, "SHUTDOWN"],
         ]);
         expect(await purgedAfter(2)).toEqual([first, second]);
+    });
+
+    it("keeps the last old Replica in the network document while its container finishes its work", async () => {
+        const { appId } = await seed(1);
+        const first = await appService.buildAndDeploy(appId);
+        await settle(appId, () => healthy);
+        setFakeRegistry(registry(v2));
+        await appService.buildAndDeploy(appId);
+        const old = () => db().replica.findFirst({ where: { appId, deploymentId: first } });
+        const members = async () => {
+            const { document } = await netConfigService.desiredFor(fake?.computeId ?? "");
+            return document.isolation.members.map(({ address }) => address);
+        };
+        const stopping: { address: string | null; member: boolean }[] = [];
+        await settle(
+            appId,
+            () => healthy,
+            async () => {
+                const replica = await old();
+                if (replica?.desiredState !== "STOP" || replica.phase !== "RUNNING") return;
+                // Its container still runs, so tidying leaves it.
+                await rolloutService.tidy();
+                const { address } = replica;
+                stopping.push({ address, member: !!address && !!(await old()) && (await members()).includes(address) });
+            },
+        );
+        expect(stopping).toEqual([{ address: expect.any(String), member: true }]);
+        // Its Server reported it stopped.
+        await rolloutService.tidy();
+        expect(await old()).toBeNull();
+        expect(await members()).not.toContain(stopping[0]?.address);
     });
 
     it("puts a new App's domains live as its first Deployment becomes available, not at the next reconcile", async () => {
@@ -395,9 +428,12 @@ describe("rollouts on the runtime", { timeout: 60_000 }, () => {
             await agentsApply(servers, () => healthy);
             await rolloutService.follow(appId);
             expect((await replicaOf(old)).desiredState).toBe("DRAIN");
-            // Once it passed, the Replica stops and the rollout finishes, which removes it.
+            // Once it passed, the Replica stops and the rollout finishes; it is removed once its container is gone.
             await db().replica.update({ where: { id: old }, data: { drainingAt: new Date(0) } });
             await rolloutService.follow(appId);
+            expect((await replicaOf(old)).desiredState).toBe("STOP");
+            await agentsApply(servers, () => healthy);
+            await rolloutService.tidy();
             expect(await db().replica.findUnique({ where: { id: old } })).toBeNull();
             expect(await deployment(second)).toMatchObject({ status: "APPLIED" });
         } finally {
@@ -1797,6 +1833,8 @@ describe("rollouts on the runtime", { timeout: 60_000 }, () => {
         expect(await autoscale(appId, 19, clock)).toBe(4);
         expect(await liveReplicas(appId)).toHaveLength(4);
         expect(await autoscale(appId, 1, clock)).toBe(2);
+        await agentsApply(servers, () => healthy);
+        await rolloutService.tidy();
         const remaining = await db().replica.findMany({ where: { appId }, select: { desiredState: true } });
         expect(remaining).toEqual([{ desiredState: "RUN" }, { desiredState: "RUN" }]);
         expect(await db().app.findUniqueOrThrow({ where: { id: appId } })).toMatchObject({ liveReplicas: 2 });

@@ -314,6 +314,8 @@ that, keeps serving the requests already on their way for 5 seconds; only then d
 The grace period between the signal and the kill is the App's own: Compose's `stop_grace_period`, else 30 seconds, or
 60 for a database so it finishes writing its buffers. The signal is the App's own (Compose's `stop_signal`) when it
 names one, else the image's (`STOPSIGNAL`) ([Compose deployment](compose-deployment.md#networking-and-compatibility)).
+Until its container is gone, the Replica keeps its row (`STOP`) and its place in the network document, so it still
+resolves private names and opens connections while it finishes its work, also after the rollout ended.
 Scaling in and moving Replicas off a Server for a system update restart or a Server removal drain the same way. The
 pre-deploy step runs as a task in the new image before any new Replica starts, and is not drained.
 

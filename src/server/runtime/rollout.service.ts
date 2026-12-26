@@ -49,6 +49,10 @@ const UNSTARTED = ["PENDING", "BUILDING"];
 /** One with a rollout keeps its rollout's drain time. */
 const MOVE_DRAIN_SECONDS = 5;
 const CONTAINER_RUNS = ["PULLING", "STARTING", "RUNNING", "BACKOFF"];
+/** A Replica told to stop finishes its work first, and needs its place in the network document until it has. */
+const NO_CONTAINER = {
+    OR: [{ phase: { notIn: CONTAINER_RUNS } }, { server: { lostAt: { not: null } } }],
+} satisfies Prisma.ReplicaWhereInput;
 
 const REPLICA_FACTS = {
     id: true,
@@ -190,6 +194,7 @@ class RolloutService {
             "[Rollout] Moved Replicas were not stopped.": () => this.finishMoves(),
             "[Rollout] Replicas that gave way were not placed again.": () => this.restoreYielded(),
             "[Rollout] Surplus Replicas were not stopped.": () => this.finishScaleIns(),
+            "[Rollout] Stopped Replicas were not removed.": () => this.removeStopped(),
         });
     }
 
@@ -263,8 +268,45 @@ class RolloutService {
                 now.getTime() - (drainingAt?.getTime() ?? now.getTime()) >= (rollout?.drainSeconds ?? 0) * 1000,
         );
         if (due.length === 0) return;
-        await dataAccess.client.replica.deleteMany({ where: { id: { in: idsOf(due) }, desiredState: "DRAIN" } });
+        await dataAccess.client.replica.updateMany({
+            where: { id: { in: idsOf(due) }, desiredState: "DRAIN" },
+            data: { desiredState: "STOP" },
+        });
         await workloadDesiredService.publish([...new Set(due.map(({ serverId }) => serverId))]);
+    }
+
+    /**
+     * Those of versions before the one the App runs, and those it scaled in, once their containers are gone. The
+     * Replicas of a rollout that failed since stay, with their logs, until another finishes.
+     */
+    private async removeStopped() {
+        const stopped = await dataAccess.client.replica.findMany({
+            where: {
+                role: "APP",
+                desiredState: "STOP",
+                yieldedAt: null,
+                app: { desiredState: "RUNNING", rollouts: { none: { endedAt: null } } },
+                ...NO_CONTAINER,
+            },
+            select: {
+                id: true,
+                appId: true,
+                serverId: true,
+                drainingAt: true,
+                rollout: { select: { id: true, startedAt: true, autoscaleMaxReplicas: true } },
+            },
+        });
+        if (stopped.length === 0) return;
+        const running = await this.runningRollouts([...new Set(stopped.map(({ appId }) => appId))]);
+        const gone = stopped.filter(({ appId, drainingAt, rollout }) => {
+            const current = running.get(appId);
+            if (!current || !rollout) return false;
+            const scaledIn = !!drainingAt && rollout.autoscaleMaxReplicas !== null;
+            return rollout.id === current.id ? scaledIn : rollout.startedAt < current.startedAt;
+        });
+        if (gone.length === 0) return;
+        await dataAccess.client.replica.deleteMany({ where: { id: { in: idsOf(gone) }, desiredState: "STOP" } });
+        await workloadDesiredService.publish([...new Set(gone.map(({ serverId }) => serverId))]);
     }
 
     /** The Replicas leave every entrance's rotation first, so no new request reaches one, then stop. */
@@ -353,7 +395,7 @@ class RolloutService {
     async runningRollouts(appIds: string[]) {
         const rollouts = await dataAccess.client.rollout.findMany({
             where: { id: { in: await newestRolloutIds(dataAccess.client, appIds, "running") } },
-            select: { id: true, appId: true, deploymentId: true },
+            select: { id: true, appId: true, deploymentId: true, startedAt: true },
         });
         return new Map(rollouts.map((rollout) => [rollout.appId, rollout]));
     }
@@ -515,10 +557,17 @@ class RolloutService {
                 where: { id: rollout.id, endedAt: null },
                 data: { ...(next.accept ? { acceptedAt: now } : {}), ...(ends ? { endedAt: now } : {}) },
             });
-        // Replicas of versions before the one that now serves go with their logs once its rollout finished.
+        // Replicas of versions before the one that now serves go with their logs once its rollout finished; those whose
+        // containers still stop go later (removeStopped).
         if (next.finish)
             await tx.replica.deleteMany({
-                where: { appId: rollout.appId, role: "APP", desiredState: "STOP", rolloutId: { not: rollout.id } },
+                where: {
+                    appId: rollout.appId,
+                    role: "APP",
+                    desiredState: "STOP",
+                    rolloutId: { not: rollout.id },
+                    ...NO_CONTAINER,
+                },
             });
         return [...touched];
     }

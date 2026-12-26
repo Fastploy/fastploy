@@ -46,6 +46,10 @@ const request = (id: string, status: string, createdAt: string) => ({
     imageStorageBusySince: null as Date | null,
 });
 
+/** The rollout `app-1` runs. */
+const runs = (id: string, deploymentId: string) =>
+    new Map([["app-1", { id, appId: "app-1", deploymentId, startedAt: new Date() }]]);
+
 describe("deployment.service", () => {
     beforeEach(() => {
         vi.clearAllMocks();
@@ -83,9 +87,7 @@ describe("deployment.service", () => {
             { id: "r2", deploymentId: "d2", startedAt: new Date("2026-12-02T00:01:00Z") },
             { id: "r1", deploymentId: "d1", startedAt: new Date("2026-12-01T00:01:00Z") },
         ] as never);
-        vi.mocked(rolloutService.runningRollouts).mockResolvedValue(
-            new Map([["app-1", { id: "r2", appId: "app-1", deploymentId: "d2" }]]),
-        );
+        vi.mocked(rolloutService.runningRollouts).mockResolvedValue(runs("r2", "d2"));
         const history = await deploymentService.getDeploymentHistory("app-1");
         expect(history.map(({ deploymentId, status, rolloutId }) => [deploymentId, status, rolloutId])).toEqual([
             ["d3", "DEPLOYING", "r3"],
@@ -143,9 +145,7 @@ describe("deployment.service", () => {
         vi.mocked(appDeploymentService.getRecentRequests).mockResolvedValue([
             request("d1", "APPLIED", "2026-12-01T00:00:00Z"),
         ]);
-        vi.mocked(rolloutService.runningRollouts).mockResolvedValue(
-            new Map([["app-1", { id: "r1", appId: "app-1", deploymentId: "d1" }]]),
-        );
+        vi.mocked(rolloutService.runningRollouts).mockResolvedValue(runs("r1", "d1"));
         const [entry] = await deploymentService.getDeploymentHistory("app-1");
         expect(entry?.status).toBe("SHUTDOWN");
         expect(buildService.getBuildsForApp).not.toHaveBeenCalled();
@@ -187,9 +187,7 @@ describe("deployment.service", () => {
 
     it("restarts the Deployment the App runs as a new rollout, its request open until it ends", async () => {
         const app = createTestApp({ id: "app-1", replicas: 3 });
-        vi.mocked(rolloutService.runningRollouts).mockResolvedValue(
-            new Map([["app-1", { id: "r1", appId: "app-1", deploymentId: "d1" }]]),
-        );
+        vi.mocked(rolloutService.runningRollouts).mockResolvedValue(runs("r1", "d1"));
         vi.mocked(workloadDesiredService.specOf).mockResolvedValue(appRuntimeSpec(app, IMAGE));
         vi.mocked(rolloutService.open).mockResolvedValue("r2");
         await expect(deploymentService.restartApp(app, false)).resolves.toBe("d1");
@@ -205,9 +203,7 @@ describe("deployment.service", () => {
 
     it("starts a stopped App, its domains Starting, waiting for its Replicas, and says why they did not start", async () => {
         const app = createTestApp({ id: "app-1", replicas: 2 });
-        vi.mocked(rolloutService.runningRollouts).mockResolvedValue(
-            new Map([["app-1", { id: "r1", appId: "app-1", deploymentId: "d1" }]]),
-        );
+        vi.mocked(rolloutService.runningRollouts).mockResolvedValue(runs("r1", "d1"));
         vi.mocked(workloadDesiredService.specOf).mockResolvedValue(appRuntimeSpec(app, IMAGE));
         vi.mocked(rolloutService.open).mockResolvedValue("r2");
         vi.mocked(rolloutService.waitForEnd).mockResolvedValue({
@@ -237,9 +233,7 @@ describe("deployment.service", () => {
             autoscalingMaxReplicas: 5,
             cpuReservation: 100,
         });
-        vi.mocked(rolloutService.runningRollouts).mockResolvedValue(
-            new Map([["app-1", { id: "r1", appId: "app-1", deploymentId: "d1" }]]),
-        );
+        vi.mocked(rolloutService.runningRollouts).mockResolvedValue(runs("r1", "d1"));
         vi.mocked(workloadDesiredService.specOf).mockResolvedValue(appRuntimeSpec(app, IMAGE));
         vi.mocked(rolloutService.open).mockResolvedValue("r2");
         vi.mocked(rolloutService.waitForEnd).mockResolvedValue({ status: "APPLIED", errorMessage: null });

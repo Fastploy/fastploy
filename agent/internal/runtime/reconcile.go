@@ -87,14 +87,17 @@ type Reconciler struct {
 	supervisors map[string]*supervisor
 	// retiring are the supervisors whose containers are being stopped, by Replica ID, each closed once it is gone.
 	retiring map[string]chan struct{}
-	kick     chan struct{}
-	once     sync.Once
+	// leaving are those supervisors, whose status still names the container's address and Environment.
+	leaving map[*supervisor]bool
+	kick    chan struct{}
+	once    sync.Once
 }
 
 func (r *Reconciler) init() {
 	r.once.Do(func() {
 		r.supervisors = map[string]*supervisor{}
 		r.retiring = map[string]chan struct{}{}
+		r.leaving = map[*supervisor]bool{}
 		r.kick = make(chan struct{}, 1)
 		if r.Now == nil {
 			r.Now = time.Now
@@ -383,10 +386,26 @@ func (r *Reconciler) supervise(ctx context.Context, replica v1.Replica, fence st
 	if !next.runs {
 		next.status.Phase = stoppingPhase(current, after, adopt)
 	}
+	next.status.Address = leavingAddress(current, adopt, next.runs)
 	next.fence = fence
 	r.supervisors[replica.ID] = next
 	r.changed(replica.ID)
 	go next.run(ctx)
+}
+
+// leavingAddress is the address of the container a new supervisor waits for or stops, nil without one. It stays the
+// Replica's until that container is gone: while it finishes its work, its DNS queries (EnvironmentOf) and its Traffic
+// rules still go by it. An adopted container that runs on names its own (adopted), and one of another spec goes at once.
+func leavingAddress(current *supervisor, adopt *Container, runs bool) *string {
+	if current != nil {
+		current.mu.Lock()
+		defer current.mu.Unlock()
+		return current.status.Address
+	}
+	if !runs && adopt != nil && adopt.Task == TaskRunning {
+		return addressOf(adopt.Labels[LabelAddress])
+	}
+	return nil
 }
 
 // stoppingPhase is what a Replica told to stop says until its container is gone: what that container was doing, and
@@ -430,20 +449,35 @@ func running(state v1.ReplicaState) bool { return state != v1.ReplicaStop }
 func (r *Reconciler) retire(s *supervisor, fenced bool) <-chan struct{} {
 	gone := make(chan struct{})
 	r.retiring[s.id] = gone
+	r.leaving[s] = true
 	go func() {
 		defer close(gone)
 		s.cancel()
 		<-s.done
 		spec := s.spec()
 		signal, _ := stopSignal(spec.StopSignal)
+		// The container of the supervisor before may still be stopping: a second signal would cut its work short, but a
+		// fence does not wait. Either way both are done before the next container is made, or one would remove it.
+		if !fenced {
+			waitGone(s.after)
+		}
 		r.stop(context.Background(), s.id, spec.PreStop, signal, r.stopGrace(spec, fenced))
+		waitGone(s.after)
 		r.mu.Lock()
+		delete(r.leaving, s)
 		if r.retiring[s.id] == gone {
 			delete(r.retiring, s.id)
 		}
 		r.mu.Unlock()
 	}()
 	return gone
+}
+
+// waitGone waits for a container being stopped, none when gone is nil.
+func waitGone(gone <-chan struct{}) {
+	if gone != nil {
+		<-gone
+	}
 }
 
 // removeOrphan stops and removes a Fastploy container no Replica owns, such as one whose Replica left the document
@@ -614,7 +648,9 @@ func (r *Reconciler) Retired(id string) (environment string, gone <-chan struct{
 func (r *Reconciler) EnvironmentOf(address netip.Addr) (string, bool) {
 	r.init()
 	r.mu.Lock()
-	supervisors := slices.Collect(maps.Values(r.supervisors))
+	// A container that is stopping asks too, also once its Replica left the document. The running ones come first, as one
+	// of them may have been given its address.
+	supervisors := slices.AppendSeq(slices.Collect(maps.Values(r.supervisors)), maps.Keys(r.leaving))
 	r.mu.Unlock()
 	want := address.String()
 	for _, s := range supervisors {

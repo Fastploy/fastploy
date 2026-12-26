@@ -614,6 +614,72 @@ func TestAnEnvironmentIsAnsweredDuringSlowWork(t *testing.T) {
 	}
 }
 
+// A container finishes its work after its stop signal, and still reaches its database by name.
+func TestAStoppingContainerKeepsItsAddressUntilItIsGone(t *testing.T) {
+	run, stopped, changed := testReplica("r-web"), testReplica("r-web"), testReplica("r-web")
+	stopped.State = v1.ReplicaStop
+	changed.Spec.Image = "registry.example.com/app@sha256:" + strings.Repeat("b", 64)
+	for name, step := range map[string]struct {
+		next      [][]v1.Replica
+		restarted bool
+		phase     string
+	}{
+		"stopped":                             {[][]v1.Replica{{stopped}}, false, v1.PhaseStopped},
+		"stopped as the Agent starts again":   {[][]v1.Replica{{stopped}}, true, v1.PhaseStopped},
+		"replaced by another spec":            {[][]v1.Replica{{changed}}, false, v1.PhaseRunning},
+		"run again before it stopped":         {[][]v1.Replica{{stopped}, {run}}, false, v1.PhaseRunning},
+		"out of the document":                 {[][]v1.Replica{{}}, false, ""},
+		"stopped, and out before it was gone": {[][]v1.Replica{{stopped}, {}}, false, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				fake := newFakeRuntime()
+				fake.ignore = map[syscall.Signal]bool{syscall.SIGTERM: true}
+				r := newTestReconciler(t, fake)
+				end := runReconciler(t, r)
+				apply(t, r, "r1", run)
+				eventually(t, "r-web runs", func() bool { return phaseOf(r, "r-web") == v1.PhaseRunning })
+				address := *statusOf(r, "r-web").Address
+				if step.restarted {
+					end()
+					synctest.Wait()
+					store := r.Store
+					r = newTestReconciler(t, fake)
+					r.Store = store
+					runReconciler(t, r)
+				}
+				var pulling []*string
+				fake.onPull = func() { pulling = append(pulling, statusOf(r, "r-web").Address) }
+				for _, replicas := range step.next {
+					apply(t, r, "r2", replicas...)
+					synctest.Wait()
+					if got := statusOf(r, "r-web").Address; len(replicas) > 0 && (got == nil || *got != address) {
+						t.Fatalf("while it stops, its address is not %s", address)
+					}
+					if environment, ok := r.EnvironmentOf(netip.MustParseAddr(address)); !ok || environment != "prod" {
+						t.Fatalf("while it stops, its Environment is %q", environment)
+					}
+				}
+				eventually(t, "the container is gone", func() bool { return phaseOf(r, "r-web") == step.phase })
+				synctest.Wait()
+				if got := fake.count("signal r-web SIGTERM"); got != 1 {
+					t.Fatalf("it was told to stop %d times", got)
+				}
+				if step.phase == v1.PhaseRunning {
+					if len(pulling) != 1 || pulling[0] != nil {
+						t.Fatal("the next container's image was pulled with the address of the one before")
+					}
+					return
+				}
+				eventually(t, "the address is nobody's", func() bool {
+					_, ok := r.EnvironmentOf(netip.MustParseAddr(address))
+					return !ok && statusOf(r, "r-web").Address == nil
+				})
+			})
+		})
+	}
+}
+
 func TestASyncThatChangesNothingTellsNoChange(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := newTestReconciler(t, newFakeRuntime())
