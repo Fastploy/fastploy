@@ -20,7 +20,13 @@ import volumeSnapshotService from "../runtime/volume-snapshot.service";
 import { KeyedQueue } from "../utils/keyed-queue.utils";
 import { liveChanges } from "../utils/live-changes.utils";
 import { withSessionLock } from "../utils/pg-lock.utils";
-import { dataVolumeOf, noRoomToUpgradeWords, startFailureReason } from "./database-upgrade.utils";
+import {
+    assertCopiesAll,
+    dataVolumeOf,
+    noRoomToUpgradeWords,
+    startBlockedWords,
+    startFailureReason,
+} from "./database-upgrade.utils";
 import { backupVersionOf, dataPathOf, moveTo, versionsOf } from "./database-version-plan.utils";
 import { upgradeFailureReason } from "./postgres-upgrade.utils";
 import postgresUpgradeTaskService from "./postgres-upgrade-task.service";
@@ -36,6 +42,10 @@ export type UpgradeImageWork = {
 
 const STOP_TIMEOUT_MS = 10 * 60_000;
 const STEP_TIMEOUT_MS = 60 * 60_000;
+/** A Deployment not even requested by then never will be, such as one the App's settings refuse. */
+const REQUEST_TIMEOUT_MS = 10 * 60_000;
+/** How long after it ended a database left stopped is deployed again, once the request made as it ended had its time. */
+const LEFT_STOPPED_MS = { from: 60_000, to: 60 * 60_000 };
 /** As long as the snapshot saved first is kept. */
 const UNDO_KEPT_MS = 7 * 24 * 3_600_000;
 const MIB = 1024 * 1024;
@@ -88,10 +98,11 @@ class DatabaseUpgradeService {
         });
         const undoable = await this.undoable(appId, app);
         // A database that never ran has no data to upgrade: its version is still only a choice.
-        const next = app.changed || !(await this.hasRun(appId)) ? undefined : versions.next;
+        const next = (await this.hasRun(appId)) ? versions.next : undefined;
         return {
             version: versions.release,
             next: next ? { version: next.version, release: next.release } : null,
+            blocked: next ? app.blocked : null,
             newest: versions.newest,
             // The column holds what the service writes: these kinds, statuses and phases.
             latest: latest as NonNullable<DatabaseUpgradeStatus>["latest"],
@@ -100,32 +111,35 @@ class DatabaseUpgradeService {
     }
 
     /**
-     * The App with the image its last Deployment runs: one saved since is `changed`, and neither what holds the data
-     * nor what an upgrade may start from. PostgreSQL's image follows its major at each Deployment.
+     * The App with the image its last Deployment runs: one saved since is neither what holds the data nor what an
+     * upgrade may start from. PostgreSQL's image follows its major at each Deployment.
      */
-    private async runningApp(appId: string) {
-        const app = await dataAccess.client.app.findUniqueOrThrow({
+    private async runningApp(appId: string, client: Prisma.TransactionClient = dataAccess.client) {
+        const app = await client.app.findUniqueOrThrow({
             where: { id: appId },
-            select: { appType: true, postgresMajor: true, containerImageSource: true },
+            select: {
+                appType: true,
+                postgresMajor: true,
+                containerImageSource: true,
+                desiredState: true,
+                replicas: true,
+            },
         });
-        const deployed = await dataAccess.client.appDeployment.findFirst({
+        const deployed = await client.appDeployment.findFirst({
             where: { appId, status: "APPLIED" },
             orderBy: { sequence: "desc" },
             select: { image: true },
         });
         const image = app.appType === "POSTGRES" ? null : (deployed?.image ?? null);
         const running = image === null ? app : { ...app, containerImageSource: image };
-        return { ...app, running, changed: running.containerImageSource !== app.containerImageSource };
+        return { ...app, running, blocked: startBlockedWords(app, running.containerImageSource) };
     }
 
     async start(appId: string, version: string, requestedBy: string | null) {
         const { default: appService } = await import("./app.service");
-        const { running, changed } = await this.runningApp(appId);
+        const { running, blocked } = await this.runningApp(appId);
         const { from, to } = moveTo(running, version);
-        if (changed)
-            throw new ServiceException(
-                "The database's image was changed and not deployed. Deploy or discard it first.",
-            );
+        if (blocked) throw new ServiceException(blocked);
         const app = await appService.getExtendedForExecution(appId);
         const volume = dataVolumeOf(dataPathOf(app.appType, app.variables), app.appVolumes);
         const made = await dataAccess.client.appVolume.findUniqueOrThrow({
@@ -134,7 +148,10 @@ class DatabaseUpgradeService {
         });
         if (!made.serverId || !MADE.includes(made.state)) throw new ServiceException("Deploy the database first.");
         await this.assertServing(appId);
-        if (to.image) await this.assertPulls(app, to.image);
+        if (to.image) {
+            assertCopiesAll(volume, app.appVolumes);
+            await this.assertPulls(app, to.image);
+        }
         const upgrade = await this.create(appId, {
             kind: "UPGRADE",
             volumeId: volume.id,
@@ -245,7 +262,12 @@ class DatabaseUpgradeService {
                 dataAccess.client.$transaction(async (tx) => {
                     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${appId}, 0))`;
                     await appDeploymentService.assertNotHeld(appId, tx);
-                    if (data.kind === "UPGRADE") await this.assertRoom(tx, data.volumeId);
+                    if (data.kind === "UPGRADE") {
+                        // Stopped or changed since the request was checked.
+                        const { blocked } = await this.runningApp(appId, tx);
+                        if (blocked) throw new ServiceException(blocked);
+                        await this.assertRoom(tx, data.volumeId);
+                    }
                     await tx.appDeployment.updateMany({
                         where: { appId, status: { in: ["PENDING", "BUILDING"] } },
                         data: { status: "SUPERSEDED" },
@@ -341,6 +363,31 @@ class DatabaseUpgradeService {
 
     async reconcileOpen(): Promise<void> {
         await this.reconcileAll({ status: "RUNNING" });
+        await this.startLeftStopped();
+    }
+
+    /** Fastploy restarted, or the request failed, right after an upgrade that stopped the database ended. */
+    private async startLeftStopped() {
+        const ended = await dataAccess.client.databaseUpgrade.findMany({
+            where: {
+                finishedAt: {
+                    gt: new Date(Date.now() - LEFT_STOPPED_MS.to),
+                    lt: new Date(Date.now() - LEFT_STOPPED_MS.from),
+                },
+                // One that ended with its own Deployment runs already, and a failed Undo stopped nothing.
+                OR: [
+                    { status: "FAILED", kind: "UPGRADE" },
+                    { status: "COMPLETED", deploymentId: null },
+                ],
+            },
+            include: OF_ITS_ENGINE,
+        });
+        await mapConcurrent(ended, CONCURRENCY, async (upgrade) => {
+            const requested = await dataAccess.client.appDeployment.count({
+                where: { appId: upgrade.appId, createdAt: { gte: upgrade.finishedAt ?? undefined } },
+            });
+            if (requested === 0) await this.deploy(upgrade as Running);
+        });
     }
 
     /** An Agent reported containers of these Apps stopped. */
@@ -483,18 +530,40 @@ class DatabaseUpgradeService {
     }
 
     private async reconcileStarting(upgrade: Running) {
-        const deployment = upgrade.deploymentId
-            ? await dataAccess.client.appDeployment.findUnique({
-                  where: { id: upgrade.deploymentId },
-                  select: { status: true, errorMessage: true },
-              })
-            : null;
+        const deployment = await this.startingDeployment(upgrade);
         if (deployment?.status === "APPLIED") return this.complete(upgrade);
         const version = `${engineOf(upgrade)} ${upgrade.toVersion}`;
         if (deployment && NOT_STARTED.includes(deployment.status))
             return this.fail(upgrade, `${version} didn't start: ${startFailureReason(deployment)}`);
-        // Requested right after the swap, unless Fastploy restarted in between.
-        if (!deployment) await this.deploy(upgrade, upgrade.deploymentId ?? undefined);
+        if (deployment) return;
+        // Requested right after the swap, unless Fastploy restarted in between or the request failed.
+        const refused = await this.deploy(upgrade, upgrade.deploymentId ?? undefined);
+        const late = upgrade.updatedAt.getTime() < Date.now() - REQUEST_TIMEOUT_MS;
+        if (late && !(await this.startingDeployment(upgrade)))
+            await this.fail(
+                upgrade,
+                `${version} didn't start: ${refused ?? "Fastploy couldn't request its Deployment."}`,
+            );
+    }
+
+    private async startingDeployment({ deploymentId }: Running) {
+        if (!deploymentId) return null;
+        return dataAccess.client.appDeployment.findUnique({
+            where: { id: deploymentId },
+            select: { status: true, errorMessage: true },
+        });
+    }
+
+    /**
+     * Whether the Deployment starts the version a running upgrade moves to: the upgrade alone puts the database's own
+     * data back with its version when that ends without running.
+     */
+    async startsWith(deploymentId: string) {
+        const upgrade = await dataAccess.client.databaseUpgrade.findUnique({
+            where: { deploymentId },
+            select: { id: true },
+        });
+        return upgrade?.id;
     }
 
     /** The Volume's image as it was is deleted once the version runs on the copy. */
@@ -582,7 +651,7 @@ class DatabaseUpgradeService {
     }
 
     private async fail(upgrade: Running, error: string) {
-        const asBefore = `The database runs ${engineOf(upgrade)} ${upgrade.fromVersion} again, as it was.`;
+        const asBefore = `The database goes back to ${engineOf(upgrade)} ${upgrade.fromVersion}, as it was.`;
         const message = `${error.replace(/\.?$/, ".")} ${upgrade.kind === "UNDO" ? "Nothing was changed." : asBefore}`;
         const failed = await dataAccess.client.$transaction(async (tx) => {
             const claimed = await tx.databaseUpgrade.updateMany({
@@ -626,19 +695,22 @@ class DatabaseUpgradeService {
         await tx.app.update({ where: { id: upgrade.appId }, data: { containerImageSource: upgrade.fromImage } });
     }
 
-    private async deploy(upgrade: Running, deploymentId?: string) {
+    /** Why it was refused, when it was: the worker's job requests it again. */
+    private async deploy(upgrade: Running, deploymentId?: string): Promise<string | undefined> {
         const { default: appService } = await import("./app.service");
-        await appService
+        return appService
             .buildAndDeploy(upgrade.appId, false, deploymentId, undefined, {
                 trigger: "settings",
                 triggeredBy: upgrade.requestedBy,
             })
-            .catch((error: unknown) =>
+            .then(() => undefined)
+            .catch((error: unknown) => {
                 console.error("[DatabaseUpgrade] The database was not deployed again.", {
                     upgradeId: upgrade.id,
                     error,
-                }),
-            );
+                });
+                return error instanceof ServiceException ? error.message : undefined;
+            });
     }
 
     private async moveOn(upgradeId: string, phase: Phase, data: Prisma.DatabaseUpgradeUpdateManyMutationInput) {

@@ -21,6 +21,26 @@ export function dataVolumeOf<T extends VolumeChoice>(dataPath: string, volumes: 
     return volume;
 }
 
+/** Another engine writes to each of its Volumes as it starts, and an update could not put one it did not copy back. */
+export function assertCopiesAll(data: VolumeChoice, volumes: VolumeChoice[]) {
+    const other = volumes.find(({ id, sharedVolumeId }) => id !== data.id && !sharedVolumeId);
+    if (other)
+        throw new ServiceException(
+            `An update copies the Volume at ${data.containerMountPath} alone, and the database also has one at ${other.containerMountPath}. Remove that Volume first, or move the data to a new database on the newer version.`,
+        );
+}
+
+/** Another engine takes the data over as it starts, so it must be started, on the image that holds the data. */
+export function startBlockedWords(
+    app: { appType: string; desiredState: string; replicas: number; containerImageSource: string | null },
+    runningImage: string | null,
+) {
+    if (app.appType === "POSTGRES") return null;
+    if (app.containerImageSource !== runningImage)
+        return "The database's image was changed and not deployed. Deploy or discard it first.";
+    return app.desiredState === "STOPPED" || app.replicas === 0 ? "Start the database first." : null;
+}
+
 export const noRoomToUpgradeWords = (
     server: string,
     { roomBytes, neededBytes }: Record<"roomBytes" | "neededBytes", number>,

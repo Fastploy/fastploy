@@ -30,20 +30,12 @@ import appService from "@/server/apps/app.service";
 import appTemplateService from "@/server/apps/app-template.service";
 import { withVersion } from "@/server/apps/app-template.utils";
 import databaseUpgradeService from "@/server/apps/database-upgrade.service";
-import agentWorkService from "@/server/compute/agent-work.service";
 import serverStorageService from "@/server/compute/server-storage.service";
-import rolloutService from "@/server/runtime/rollout.service";
 import volumeService from "@/server/runtime/volume.service";
 import type { StorageReport } from "@/server/runtime/volume.utils";
 import { closeListenConnection } from "@/server/signals/notify";
 import { CryptoUtils } from "@/server/utils/crypto.utils";
-import type { AgentWorkItem } from "@/shared/agent-protocol/v1/index";
-import {
-    type AgentContainerStatus,
-    type AgentTaskRun,
-    taskRunZodModel,
-    workloadsDesiredZodModel,
-} from "@/shared/agent-protocol/v1/runtime";
+import { type AgentTaskRun, taskRunZodModel } from "@/shared/agent-protocol/v1/runtime";
 import { type PostgresMajor, postgresVersion } from "@/shared/postgres/postgres-catalog";
 import { postgreAppTemplate } from "@/shared/templates/databases/postgres.template";
 
@@ -465,7 +457,7 @@ describe("PostgreSQL major upgrades", () => {
         const failed = await db().databaseUpgrade.findUniqueOrThrow({ where: { id: upgrade.id } });
         expect(failed).toMatchObject({ status: "FAILED", activeAppId: null });
         expect(failed.error).toBe(
-            "The upgrade failed: Your installation references loadable libraries that are missing from the new installation. pg_upgrade failed. The database runs PostgreSQL 18 again, as it was.",
+            "The upgrade failed: Your installation references loadable libraries that are missing from the new installation. pg_upgrade failed. The database goes back to PostgreSQL 18, as it was.",
         );
         expect(await db().app.findUniqueOrThrow({ where: { id: appId } })).toMatchObject({ postgresMajor: 18 });
         expect((await db().appVolume.findUniqueOrThrow({ where: { id: volume.id } })).handle).toBe(volume.handle);
@@ -498,7 +490,9 @@ describe("PostgreSQL major upgrades", () => {
         expect(await db().databaseUpgrade.findUniqueOrThrow({ where: { id: upgrade.id } })).toMatchObject({
             status: "FAILED",
             activeAppId: null,
-            error: expect.stringMatching(/^Saving the Volume failed: .*The database runs PostgreSQL 18 again/),
+            error: expect.stringMatching(
+                /^Saving the Volume failed: .*The database goes back to PostgreSQL 18, as it was\./,
+            ),
         });
         await settle(appId, server);
         const running = (await agentApplies(server)).find(({ app, state }) => app === appId && state === "RUN");

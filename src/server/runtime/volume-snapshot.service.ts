@@ -50,11 +50,21 @@ class VolumeSnapshotService {
     ): Promise<VolumeSnapshot> {
         const volume = await client.appVolume.findUnique({
             where: { id: volumeId },
-            select: { handle: true, serverId: true, state: true, sharedVolumeId: true },
+            select: {
+                handle: true,
+                serverId: true,
+                state: true,
+                sharedVolumeId: true,
+                databaseUpgrades: { where: { activeAppId: { not: null } }, select: { id: true } },
+            },
         });
         if (!volume || volume.sharedVolumeId) throw new ServiceException("Volume not found.");
         if (!volume.serverId || !MADE.includes(volume.state))
             throw new ServiceException("This Volume has not been made on a Server yet, so there is nothing to save.");
+        // It may hold the copy another version is taking over, which goes when that version does not start. A restore's
+        // own snapshot needs no check: an upgrade admits no restore.
+        if (["RESTORE_POINT", "BACKUP_SOURCE"].includes(kind) && volume.databaseUpgrades.length > 0)
+            throw new ServiceException("This database is being upgraded. Save its Volume once the upgrade finished.");
         const kept = await client.volumeSnapshot.findMany({
             where: { volumeId, state: { in: KEPT } },
             orderBy: { createdAt: "asc" },

@@ -23,6 +23,7 @@ const app = createTestApp({ id: "db-1", name: "Shop DB", appType: "POSTGRES", po
 const on18: NonNullable<DatabaseUpgradeStatus> = {
     version: "18.3",
     next: { version: "19", release: "19.0" },
+    blocked: null,
     newest: false,
     latest: null,
     undo: null,
@@ -94,7 +95,7 @@ it("says why a step of an upgrade that runs waits, without the Agent's own words
 
 it("says why the last upgrade failed and offers it again", async () => {
     const error =
-        "The upgrade failed: could not load library postgis-3. The database runs PostgreSQL 18 again, as it was.";
+        "The upgrade failed: could not load library postgis-3. The database goes back to PostgreSQL 18, as it was.";
     api.answer(appContracts.getDatabaseUpgrade, {
         ...on18,
         latest: latest({ status: "FAILED", phase: "UPGRADING", error, finishedAt: new Date() }),
@@ -109,6 +110,7 @@ it("undoes a completed upgrade after a warning that writes since are lost", asyn
     api.answer(appContracts.getDatabaseUpgrade, {
         version: "19.0",
         next: null,
+        blocked: null,
         newest: true,
         latest: latest({ status: "COMPLETED", phase: "SWAPPED", finishedAt: new Date() }),
         undo: { version: "18", until: new Date("2026-12-15T10:00:00Z") },
@@ -177,10 +179,18 @@ describe("an engine that takes over its data as it starts", () => {
     const on974: NonNullable<DatabaseUpgradeStatus> = {
         version: "9.7.4",
         next: { version: "9.7.4.1", release: "9.7.4.1" },
+        blocked: null,
         newest: false,
         latest: null,
         undo: null,
     };
+
+    it("says what to do first instead of offering an update that would be refused", async () => {
+        api.answer(appContracts.getDatabaseUpgrade, { ...on974, blocked: "Start the database first." });
+        render(<DatabaseVersion app={shop} readonly={false} />);
+        expect(await screen.findByText("Update available: MySQL 9.7.4.1. Start the database first.")).toBeTruthy();
+        expect(screen.queryByRole("button", { name: /Update to/ })).toBeNull();
+    });
 
     it("names the release available and updates to it once confirmed", async () => {
         confirm.mockResolvedValue(true);
@@ -194,7 +204,7 @@ describe("an engine that takes over its data as it starts", () => {
         expect(confirm.mock.calls[0][0]).toMatchObject({
             title: "Update Shop to MySQL 9.7.4.1?",
             description:
-                "The database stops for a few minutes and starts again on MySQL 9.7.4.1, with its data. Fastploy saves it first: Undo update brings it back on MySQL 9.7.4 for 7 days. If the update fails, the database runs MySQL 9.7.4 again, as it was.",
+                "The database stops for a few minutes and starts again on MySQL 9.7.4.1, with its data. Fastploy saves it first: Undo update brings it back on MySQL 9.7.4 for 7 days. If the update fails, the database goes back to MySQL 9.7.4, as it was.",
         });
     });
 
@@ -220,6 +230,7 @@ describe("an engine that takes over its data as it starts", () => {
         api.answer(appContracts.getDatabaseUpgrade, {
             version: "9.7.4.1",
             next: null,
+            blocked: null,
             newest: true,
             latest: { ...update, status: "COMPLETED", phase: "SWAPPED", finishedAt: new Date() },
             undo: { version: "9.7.4", until: new Date("2026-12-15T10:00:00Z") },

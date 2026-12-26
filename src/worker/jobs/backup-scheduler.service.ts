@@ -6,6 +6,7 @@ import backupPolicyRemovalService from "@/server/backups/backup-policy-removal.s
 import backupVerificationService from "@/server/backups/backup-verification.service";
 import volumeBackupService from "@/server/backups/volume-backup.service";
 import fastployBackupsService from "@/server/connections/fastploy-backups.service";
+import { volumeWorkHolds } from "@/server/runtime/volume-work-holds.utils";
 import { KeyedQueue } from "@/server/utils/keyed-queue.utils";
 import backupTasksService from "./backup-tasks.service";
 import scheduleService from "./schedule.service";
@@ -24,6 +25,8 @@ const scheduledPolicySelect = {
     verificationSchedule: true,
     createdAt: true,
     kind: true,
+    appId: true,
+    volume: { select: { appId: true } },
     runs: {
         where: { trigger: "SCHEDULED", scheduleSlot: { not: null } },
         orderBy: { scheduleSlot: "desc" },
@@ -42,6 +45,8 @@ class BackupSchedulerService {
     private readonly turns = new KeyedQueue();
     /** Unchanged, the jobs stay. */
     private scheduledFrom?: string;
+    /** By policy, the Backup that waits for its database's upgrade; a worker that restarts finds it missed. */
+    private readonly waiting = new Map<string, { policy: ScheduledPolicy; slot: Date }>();
 
     /** A policy change signals the worker, and a signal can be lost. */
     configure(): void {
@@ -62,7 +67,27 @@ class BackupSchedulerService {
      * cancelled.
      */
     reconcile(): Promise<void> {
-        return this.turns.run("reconcile", () => this.replaceJobs());
+        return this.turns.run("reconcile", async () => {
+            await this.startWaiting();
+            await this.replaceJobs();
+        });
+    }
+
+    private async startWaiting(): Promise<void> {
+        const waiting = [...this.waiting.values()];
+        this.waiting.clear();
+        for (const { policy, slot } of waiting)
+            await this.startOnceUpgraded(policy, slot).catch((error) =>
+                console.error("[BackupScheduler] Backup failed to start.", error),
+            );
+    }
+
+    /** An upgrade holds its database stopped, and its Volume may hold a copy that goes when the upgrade fails. */
+    private async startOnceUpgraded(policy: ScheduledPolicy, slot: Date): Promise<void> {
+        const appId = policy.volume?.appId ?? policy.appId;
+        const holds = appId ? await volumeWorkHolds([appId]) : undefined;
+        if (appId && holds?.get(appId) === "UPGRADING") this.waiting.set(policy.id, { policy, slot });
+        else await startScheduled(policy, slot);
     }
 
     private async replaceJobs(): Promise<void> {
@@ -101,7 +126,7 @@ class BackupSchedulerService {
         }
         for (const policy of policies) {
             scheduleService.scheduleJob(`${POLICY_PREFIX}${policy.id}`, policy.schedule, (fireDate) => {
-                void startScheduled(policy, fireDate).catch((error) =>
+                void this.startOnceUpgraded(policy, fireDate).catch((error) =>
                     console.error("[BackupScheduler] Backup failed to start.", error),
                 );
             });
@@ -128,7 +153,7 @@ class BackupSchedulerService {
                     .toDate();
                 const lastSlot = policy.runs[0]?.scheduleSlot;
                 if (slot < policy.createdAt || (lastSlot && lastSlot >= slot)) return;
-                await startScheduled(policy, slot);
+                await this.startOnceUpgraded(policy, slot);
             }),
         );
         await Promise.allSettled(

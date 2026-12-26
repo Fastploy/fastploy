@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
     clearOwnStorage: vi.fn(),
     startVolumeBackup: vi.fn(),
     reconcileOpenTasks: vi.fn(),
+    holds: vi.fn(),
 }));
 
 vi.mock("@/server/adapters/db.client", () => ({
@@ -22,6 +23,7 @@ vi.mock("@/server/adapters/db.client", () => ({
         },
     },
 }));
+vi.mock("@/server/runtime/volume-work-holds.utils", () => ({ volumeWorkHolds: mocks.holds }));
 vi.mock("@/server/backups/backup-execution.service", () => ({ default: { startScheduled: mocks.startScheduled } }));
 vi.mock("@/server/backups/backup-verification.service", () => ({ default: { start: mocks.startVerification } }));
 vi.mock("@/server/connections/fastploy-backups.service", () => ({ default: { sweep: mocks.sweep } }));
@@ -44,6 +46,7 @@ import backupSchedulerService from "./backup-scheduler.service";
 describe("BackupSchedulerService", () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        mocks.holds.mockResolvedValue(new Map());
         mocks.startScheduled.mockResolvedValue(undefined);
         mocks.startVerification.mockResolvedValue(undefined);
         mocks.findArtifact.mockResolvedValue({ id: "artifact-1" });
@@ -82,6 +85,25 @@ describe("BackupSchedulerService", () => {
             "policy-1",
             new Date("2026-07-16T02:00:00Z"),
         );
+        vi.useRealTimers();
+    });
+
+    it("keeps a Backup due while its database upgrades, and starts it once the upgrade ended", async () => {
+        vi.useFakeTimers();
+        vi.setSystemTime(new Date("2026-07-16T03:00:00Z"));
+        const [policy] = await mocks.findPolicies();
+        const slot = new Date("2026-07-16T02:00:00Z");
+        mocks.findPolicies.mockResolvedValue([{ ...policy, id: "upgrading", appId: "database-1" }]);
+        mocks.holds.mockResolvedValue(new Map([["database-1", "UPGRADING"]]));
+        await backupSchedulerService.reconcile();
+        await backupSchedulerService.reconcile();
+        expect(mocks.startScheduled).not.toHaveBeenCalled();
+
+        mocks.holds.mockResolvedValue(new Map());
+        mocks.getJobs.mockReturnValue(["fastploy-backups-sweep"]);
+        await backupSchedulerService.reconcile();
+        await backupSchedulerService.reconcile();
+        expect(mocks.startScheduled.mock.calls).toEqual([["organization-1", "upgrading", slot]]);
         vi.useRealTimers();
     });
 

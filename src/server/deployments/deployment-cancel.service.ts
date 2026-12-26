@@ -4,6 +4,7 @@ import { type DeploymentOrigin, runsEarlierDeployment } from "@/shared/model/dep
 import { ApiNotFoundException, ServiceException } from "@/shared/model/service.exception.model";
 import dataAccess from "../adapters/db.client";
 import appService from "../apps/app.service";
+import databaseUpgradeService from "../apps/database-upgrade.service";
 import buildService from "../builds/build.service";
 import githubDeploymentService from "../connections/github-deployment.service";
 import rolloutService from "../runtime/rollout.service";
@@ -83,6 +84,14 @@ class DeploymentCancelService {
 
     private async cancelled(appId: string, deploymentId: string, cancelledBy: string) {
         await dlog(deploymentId, `Cancelled by ${cancelledBy}.`);
+        const upgradeId = await databaseUpgradeService.startsWith(deploymentId);
+        // Never awaited: the version it goes back to deploys once a run still working on this one frees the App.
+        if (upgradeId)
+            void databaseUpgradeService
+                .reconcile(upgradeId)
+                .catch((error: unknown) =>
+                    console.error("[Cancel] A database upgrade did not go back yet; it retries.", { upgradeId, error }),
+                );
         void githubDeploymentService.reportAppDeployment(deploymentId);
         await this.announce(appId);
     }
@@ -106,6 +115,7 @@ class DeploymentCancelService {
 
     /** When that fails, the cancelled version goes on. */
     private async putPreviousBack(appId: string, deploymentId: string, cancelledBy: string) {
+        if (await databaseUpgradeService.startsWith(deploymentId)) return;
         try {
             const origin = { trigger: "cancel", triggeredBy: cancelledBy } as const;
             if (!(await this.runPrevious(appId, deploymentId, origin))) await this.stopFirst(appId, deploymentId);
@@ -127,8 +137,7 @@ class DeploymentCancelService {
                     select: { trigger: true },
                 });
                 if (runsEarlierDeployment(failed?.trigger) || !(await this.rolledOutLast(appId, deploymentId))) return;
-                // The upgrade it belongs to puts the database's own data back with its version.
-                if (await dataAccess.client.databaseUpgrade.count({ where: { deploymentId } })) return;
+                if (await databaseUpgradeService.startsWith(deploymentId)) return;
                 const origin = { trigger: "rollback", triggeredBy: null } as const;
                 const guard = (tx: Prisma.TransactionClient) => this.stillNewest(tx, appId, deploymentId);
                 if (await this.runPrevious(appId, deploymentId, origin, guard)) await this.announce(appId);

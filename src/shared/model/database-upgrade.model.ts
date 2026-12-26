@@ -9,6 +9,8 @@ export const databaseUpgradeStatusZodModel = z
         version: z.string(),
         /** `version` is what the upgrade asks for, PostgreSQL's major; `release` what the database runs after it. */
         next: z.object({ version: z.string(), release: z.string() }).nullable(),
+        /** Why it can't move to `next` now. */
+        blocked: z.string().nullable(),
         /** It runs the newest version Fastploy offers. */
         newest: z.boolean(),
         latest: z

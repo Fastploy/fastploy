@@ -98,7 +98,7 @@ function upgradeWords({ engine, noun }: Words, app: AppExtendedModel, from: stri
         app.appType === "POSTGRES"
             ? `The database stops for a few minutes while PostgreSQL ${version} upgrades its data in place, with its extensions.`
             : `The database stops for a few minutes and starts again on ${engine} ${version}, with its data.${seriesWords(engine, from, version)}`;
-    return `${stops} Fastploy saves it first: Undo ${noun} brings it back on ${engine} ${from} for 7 days. If the ${noun} fails, the database runs ${engine} ${from} again, as it was.`;
+    return `${stops} Fastploy saves it first: Undo ${noun} brings it back on ${engine} ${from} for 7 days. If the ${noun} fails, the database goes back to ${engine} ${from}, as it was.`;
 }
 
 function VersionRow({ app, words, status, readonly }: RowProps) {
@@ -175,7 +175,7 @@ function VersionActions({ app, words, status }: Omit<RowProps, "readonly">) {
                     Undo {noun}
                 </Button>
             )}
-            {status.next && (
+            {status.next && !status.blocked && (
                 <Button
                     type="button"
                     size="sm"
@@ -197,6 +197,7 @@ function detail(status: Status, { engine, doing, noun }: Words, running: Latest 
         const waiting = running.error?.split("\n")[0];
         return waiting ? `${what}: ${waiting}` : `${what}: ${PHASE_WORDS[running.phase]}…`;
     }
-    if (status.next) return `Update available: ${engine} ${status.next.release}.`;
+    if (status.next)
+        return [`Update available: ${engine} ${status.next.release}.`, status.blocked].filter(Boolean).join(" ");
     return status.newest ? `The newest ${engine} version Fastploy runs.` : undefined;
 }

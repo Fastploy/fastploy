@@ -744,12 +744,18 @@ class VolumeService {
     private async unknownOn(serverId: string, report: StorageReport | null) {
         if (!report || report.volumes.length === 0) return [];
         const ids = report.volumes.map(({ id }) => id);
-        const [volumes, deletions, replacements, returned] = await Promise.all([
-            dataAccess.client.appVolume.findMany({ where: { handle: { in: ids } }, select: { handle: true } }),
-            dataAccess.client.volumeDeletion.findMany({ where: { handle: { in: ids } }, select: { handle: true } }),
-            this.replacementsOn(dataAccess.client, [serverId]),
-            dataAccess.client.returnedVolume.findMany({ where: { handle: { in: ids } }, select: { handle: true } }),
-        ]);
+        const named = { where: { handle: { in: ids } }, select: { handle: true } };
+        // As of one instant: a Volume and its copy that trade places between two reads would leave one of them unknown.
+        const [volumes, deletions, replacements, returned] = await dataAccess.client.$transaction(
+            (tx) =>
+                Promise.all([
+                    tx.appVolume.findMany(named),
+                    tx.volumeDeletion.findMany(named),
+                    this.replacementsOn(tx, [serverId]),
+                    tx.returnedVolume.findMany(named),
+                ]),
+            { isolationLevel: "RepeatableRead" },
+        );
         const known = [...volumes, ...deletions, ...replacements, ...returned].map(({ handle }) => handle);
         return unknownImages(report, new Set(known));
     }

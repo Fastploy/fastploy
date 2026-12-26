@@ -24,7 +24,9 @@ import serverStorageService from "@/server/compute/server-storage.service";
 import appDeploymentService from "@/server/deployments/app-deployment.service";
 import deploymentCancelService from "@/server/deployments/deployment-cancel.service";
 import volumeService from "@/server/runtime/volume.service";
+import volumeSnapshotService from "@/server/runtime/volume-snapshot.service";
 import { closeListenConnection } from "@/server/signals/notify";
+import { ServiceException } from "@/shared/model/service.exception.model";
 import { mysqlAppTemplate } from "@/shared/templates/databases/mysql.template";
 
 const releases: Record<string, FakeImage> = {
@@ -158,6 +160,7 @@ describe("database updates", { timeout: 90_000 }, () => {
         expect(await databaseUpgradeService.status(appId)).toEqual({
             version: "8.4.13.1",
             next: { version: "9.7.4.1", release: "9.7.4.1" },
+            blocked: null,
             newest: false,
             latest: null,
             undo: null,
@@ -236,7 +239,7 @@ describe("database updates", { timeout: 90_000 }, () => {
         const failed = await upgradeOf(starting.id);
         expect(failed).toMatchObject({ status: "FAILED", activeAppId: null });
         expect(failed.error).toMatch(
-            /^MySQL 9\.7\.4\.1 didn't start: .+\. The database runs MySQL 9\.7\.4 again, as it was\.$/,
+            /^MySQL 9\.7\.4\.1 didn't start: .+\. The database goes back to MySQL 9\.7\.4, as it was\.$/,
         );
         expect((await appOf(appId)).containerImageSource).toBe(image("9.7.4"));
         expect(await volumeOf(volume.id)).toMatchObject({ handle: volume.handle, imageSize: 1024 });
@@ -281,9 +284,90 @@ describe("database updates", { timeout: 90_000 }, () => {
 
         // An image saved and not deployed is not what holds the data.
         await db().app.update({ where: { id: appId }, data: { containerImageSource: image("9.7.4.1") } });
-        expect(await databaseUpgradeService.status(appId)).toMatchObject({ version: "9.7.4", next: null });
+        expect(await databaseUpgradeService.status(appId)).toMatchObject({
+            version: "9.7.4",
+            next: { version: "9.7.4.1" },
+            blocked: "The database's image was changed and not deployed. Deploy or discard it first.",
+        });
         await refuses("9.7.4.1", "The database's image was changed and not deployed.");
+        await db().app.update({ where: { id: appId }, data: { containerImageSource: image("9.7.4") } });
+
+        // An update copies the data's Volume alone, and the release would write to the other one too.
+        const other = await db().appVolume.create({
+            data: { appId, containerMountPath: "/var/log/mysql", size: 1024 },
+        });
+        await refuses("9.7.4.1", "the database also has one at /var/log/mysql");
+        await db().appVolume.delete({ where: { id: other.id } });
         expect(await db().databaseUpgrade.count({ where: { appId } })).toBe(0);
+    });
+
+    it("refuses a stopped database, which would end its update without ever starting the release", async () => {
+        const { appId } = await seed("9.7.4");
+        await db().app.update({ where: { id: appId }, data: { desiredState: "STOPPED" } });
+        expect(await databaseUpgradeService.status(appId)).toMatchObject({
+            next: { version: "9.7.4.1" },
+            blocked: "Start the database first.",
+        });
+        await expect(databaseUpgradeService.start(appId, "9.7.4.1", null)).rejects.toThrow("Start the database first.");
+        expect(await db().databaseUpgrade.count({ where: { appId } })).toBe(0);
+    });
+
+    it("goes back when the Deployment that starts the release is cancelled, even as it rolls out", async () => {
+        const { appId, server, volume } = await seed("9.7.4");
+        const starting = await updateToStart(appId, server, "9.7.4.1");
+        const deploymentId = starting.deploymentId ?? "";
+        expect(await db().appDeployment.findUnique({ where: { id: deploymentId } })).toMatchObject({
+            status: "DEPLOYING",
+        });
+        // Its copy goes when the update fails, so nothing saves it as the database's own.
+        await expect(volumeSnapshotService.take(db(), volume.id, "RESTORE_POINT")).rejects.toThrow(
+            "This database is being upgraded.",
+        );
+
+        await deploymentCancelService.cancel(appId, deploymentId, "Ada");
+        await databaseUpgradeService.reconcileOpen();
+        expect(await db().appDeployment.findUnique({ where: { id: deploymentId } })).toMatchObject({
+            status: "CANCELLED",
+        });
+        expect(await upgradeOf(starting.id)).toMatchObject({
+            status: "FAILED",
+            error: "MySQL 9.7.4.1 didn't start: Its Deployment was cancelled. The database goes back to MySQL 9.7.4, as it was.",
+        });
+        await settle(appId, server);
+        expect(await runs(appId, server)).toEqual([{ image: pulled("9.7.4"), volume: volume.handle }]);
+    });
+
+    it("goes back when its Deployment can't be requested, and requests the next one until it is", async () => {
+        const { appId, server, volume } = await seed("9.7.4");
+        const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+        const deploy = vi
+            .spyOn(appService, "buildAndDeploy")
+            .mockRejectedValue(new ServiceException("The Compute has no Server."));
+        const { id } = await updateToStart(appId, server, "9.7.4.1");
+        expect(await upgradeOf(id)).toMatchObject({ status: "RUNNING", phase: "STARTING" });
+
+        const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000);
+        await db().databaseUpgrade.update({ where: { id }, data: { updatedAt: minutesAgo(11) } });
+        await databaseUpgradeService.reconcileOpen();
+        expect(await upgradeOf(id)).toMatchObject({
+            status: "FAILED",
+            error: "MySQL 9.7.4.1 didn't start: The Compute has no Server. The database goes back to MySQL 9.7.4, as it was.",
+        });
+        deploy.mockRestore();
+        log.mockRestore();
+
+        await db().appDeployment.updateMany({ where: { appId }, data: { createdAt: minutesAgo(12) } });
+        await db().databaseUpgrade.update({ where: { id }, data: { finishedAt: minutesAgo(2) } });
+        await databaseUpgradeService.reconcileOpen();
+        await databaseUpgradeService.reconcileOpen();
+        // Requested once, so its rollout is never replaced by another of the same.
+        expect(
+            await db().appDeployment.count({
+                where: { appId, createdAt: { gte: minutesAgo(2) }, trigger: "settings" },
+            }),
+        ).toBe(1);
+        await settle(appId, server);
+        expect(await runs(appId, server)).toEqual([{ image: pulled("9.7.4"), volume: volume.handle }]);
     });
 
     it("never rolls back to a Deployment from before the version changed", async () => {
