@@ -16,7 +16,7 @@ import (
 )
 
 const (
-	// coalesceWindow is how long a container's changes gather before the latest becomes one event.
+	// coalesceWindow is how long the containers' changes gather before the latest of each becomes one event.
 	coalesceWindow = 250 * time.Millisecond
 	// heartbeatEvery is how often the Agent sends a heartbeat, and compares every container with the journal.
 	heartbeatEvery = 15 * time.Second

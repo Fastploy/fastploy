@@ -322,7 +322,9 @@ func Run(ctx context.Context, config Config) error {
 	check := fpruntime.RuntimeCheck{Runtime: checked, Init: initBinary}
 	executors[v1.KindRuntimeCheck] = check.Execute
 	var last said
-	applier.Installed = upgradeRuntime(check, last.runtimeUpgraded)
+	applier.Installed = upgradeRuntime(func(ctx context.Context, directory string) (bool, error) {
+		return fpruntime.Upgrade(ctx, hostpolicy.SystemHost(), fpruntime.SystemInstallPaths(), directory)
+	}, check.Run, last.runtimeUpgraded)
 	ingress := &proxy.Proxy{Paths: valueOr(config.Proxy, proxy.SystemPaths), Host: hostpolicy.SystemHost(),
 		Bundle: store.Current, Open: id.Open,
 		Program: func(name string) ([]byte, error) { return store.Program(name, runtime.GOARCH) }}
@@ -490,21 +492,25 @@ func eventsDirectory(config Config) string {
 	return filepath.Join(filepath.Dir(config.JournalDirectory), "events")
 }
 
-// upgradeRuntime puts a Server bundle's runtime programs in place on the running Server, once install step 8
-// installed Fastploy's containerd, and runs the runtime check when they changed: a runtime that fails it
-// fails the bundle, which goes back to the one before. One that passes is told through upgraded. Before step 8 it does
-// nothing.
-func upgradeRuntime(check fpruntime.RuntimeCheck, upgraded func()) func(context.Context, string) error {
+// upgradeRuntime puts a Server bundle's runtime programs in place on the running Server (upgrade), once install step 8
+// installed Fastploy's containerd, and runs the runtime check when they changed: a runtime that fails it fails the
+// bundle, which goes back to the one before. Programs that failed it are checked again when they are asked for again.
+// Each check tells upgraded, as containerd may be another version now. Before step 8 it does nothing.
+func upgradeRuntime(upgrade func(context.Context, string) (bool, error), check func(context.Context) error,
+	upgraded func()) func(context.Context, string) error {
+	unchecked := false
 	return func(ctx context.Context, directory string) error {
-		changed, err := fpruntime.Upgrade(ctx, hostpolicy.SystemHost(), fpruntime.SystemInstallPaths(), directory)
-		if err != nil || !changed {
+		changed, err := upgrade(ctx, directory)
+		if err != nil {
 			return err
 		}
-		if err := check.Run(ctx); err != nil {
-			return err
+		if !changed && !unchecked {
+			return nil
 		}
+		err = check(ctx)
+		unchecked = err != nil
 		upgraded()
-		return nil
+		return err
 	}
 }
 
