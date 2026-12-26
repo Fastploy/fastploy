@@ -17,34 +17,6 @@ export const connectionPoolingZodModel = z.object({
 
 export type ConnectionPoolingModel = z.infer<typeof connectionPoolingZodModel>;
 
-/**
- * A PostgreSQL database's version, as its Version row shows it: its major and the release it runs, the
- * major it can upgrade to in place, its latest upgrade or Undo with where it is, and until when Undo is possible.
- */
-export const postgresUpgradeStatusZodModel = z
-    .object({
-        major: z.number(),
-        version: z.string(),
-        next: z.object({ major: z.number(), version: z.string() }).nullable(),
-        latest: z
-            .object({
-                id: z.string(),
-                kind: z.enum(["UPGRADE", "UNDO"]),
-                fromMajor: z.number(),
-                toMajor: z.number(),
-                status: z.enum(["RUNNING", "COMPLETED", "FAILED"]),
-                /** SWAPPED once it completed. */
-                phase: z.enum(["STOPPING", "SAVING", "CLONING", "UPGRADING", "SWAPPED"]),
-                error: z.string().nullable(),
-                createdAt: z.date(),
-                finishedAt: z.date().nullable(),
-            })
-            .nullable(),
-        undo: z.object({ upgradeId: z.string(), until: z.date() }).nullable(),
-    })
-    .nullable();
-export type PostgresUpgradeStatus = z.infer<typeof postgresUpgradeStatusZodModel>;
-
 /** Extension names are plain identifiers; anything else never reaches SQL. */
 export const postgresExtensionNameZodModel = z.string().regex(/^[a-z0-9_-]{1,63}$/, "Unknown extension.");
 

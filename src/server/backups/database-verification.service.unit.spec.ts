@@ -69,6 +69,9 @@ const app = (appType: string, containerImageSource: string, variables: Record<st
     appPorts: [{ port: PORTS[appType], protocol: "TCP" }],
 });
 
+/** The last Deployment, whose image runs. */
+const ran = (image: string) => ({ id: "deployment-1", postgresMajor: null, image, app: {} });
+
 const databaseTest = (policy: Record<string, unknown> = {}, artifact: Record<string, unknown> = {}) =>
     ({
         id: "verification-1",
@@ -160,7 +163,7 @@ describe("Test restores of database Backups", () => {
             "18/vector",
         ]);
 
-        mocks.findDeployment.mockResolvedValue({ id: "deployment-1", postgresMajor: null, app: {} });
+        mocks.findDeployment.mockResolvedValue(ran("mysql:8.4"));
         expect((await databaseVerificationService.plan(databaseTest())).postgresImages).toBeUndefined();
     });
 
@@ -207,7 +210,7 @@ describe("Test restores of database Backups", () => {
     it("keeps a database without a Volume in the throwaway one too, and MySQL's rows in it once", async () => {
         mocks.dataVolume.mockResolvedValue(null);
         mocks.specOf.mockResolvedValue({ ...deployed, args: null });
-        mocks.findDeployment.mockResolvedValue({ id: "deployment-1", postgresMajor: null, app: {} });
+        mocks.findDeployment.mockResolvedValue(ran("mysql:8.4"));
         mocks.getApp.mockResolvedValue(
             app("MYSQL", "mysql:8.4", {
                 MYSQL_DATABASE: "app",
@@ -229,7 +232,7 @@ describe("Test restores of database Backups", () => {
         ["MARIADB", "mariadb:11.8", null],
     ])("starts a public %s without the certificate only the deployed one gets", async (appType, image, args) => {
         mocks.dataVolume.mockResolvedValue(null);
-        mocks.findDeployment.mockResolvedValue({ id: "deployment-1", postgresMajor: null, app: {} });
+        mocks.findDeployment.mockResolvedValue(ran(image));
         mocks.getApp.mockResolvedValue(
             app(appType, image, { MYSQL_DATABASE: "app", MYSQL_USER: "app", MYSQL_PASSWORD: "real-secret" }),
         );
@@ -246,20 +249,24 @@ describe("Test restores of database Backups", () => {
 
     it("runs a database on its own image as its Deployment does, at the version its image says", async () => {
         mocks.getApp.mockResolvedValue(
-            app("CLICKHOUSE", "clickhouse/clickhouse-server:26.8.14.3", {
+            app("CLICKHOUSE", "clickhouse/clickhouse-server:26.9.1.1", {
                 CLICKHOUSE_DB: "app",
                 CLICKHOUSE_USER: "app",
                 CLICKHOUSE_PASSWORD: "real-secret",
             }),
         );
-        mocks.findDeployment.mockResolvedValue({ id: "deployment-1", postgresMajor: null, app: {} });
+        mocks.findDeployment.mockResolvedValue(ran("clickhouse/clickhouse-server:26.8.14.3"));
 
         const { spec, database } = await containers(
             databaseTest({ databaseEngine: "CLICKHOUSE", databaseVersion: "26.8" }),
         );
 
         expect(mocks.managedSpec).not.toHaveBeenCalled();
-        expect(spec).toMatchObject({ engine: "CLICKHOUSE", database: { host: "127.0.0.1", port: 8123 } });
+        expect(spec).toMatchObject({
+            engine: "CLICKHOUSE",
+            // Not the image an update names before it runs.
+            database: { host: "127.0.0.1", port: 8123, version: "26.8" },
+        });
         expect(spec.database.authSource).toBeUndefined();
         expect(database.spec.image).toBe(managedImage);
         expect((database.bundle.variables as unknown as Record<string, string>).CLICKHOUSE_DB).toBeUndefined();
@@ -273,7 +280,7 @@ describe("Test restores of database Backups", () => {
                 MONGO_INITDB_ROOT_PASSWORD: "real-secret",
             }),
         );
-        mocks.findDeployment.mockResolvedValue({ id: "deployment-1", postgresMajor: null, app: {} });
+        mocks.findDeployment.mockResolvedValue(ran("mongo:7"));
 
         const { spec } = await containers(
             databaseTest({ databaseEngine: "MONGODB", databaseVersion: "7" }, { sourceDatabaseName: "appdata" }),

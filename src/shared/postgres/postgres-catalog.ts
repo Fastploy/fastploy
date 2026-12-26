@@ -1,4 +1,3 @@
-import * as z from "zod";
 import catalog from "./postgres-extensions.json";
 
 /**
@@ -18,11 +17,6 @@ export const POSTGRES_MAJORS: PostgresMajor[] = POSTGRES_VERSIONS.map(({ major }
 
 export const isPostgresMajor = (value: unknown): value is PostgresMajor =>
     POSTGRES_MAJORS.includes(value as PostgresMajor);
-
-export const postgresMajorZodModel = z
-    .number()
-    .int()
-    .refine(isPostgresMajor, `Choose PostgreSQL ${POSTGRES_MAJORS.join(" or ")}.`) as z.ZodType<PostgresMajor>;
 
 /** The major an upgrade of this one goes to: the next Fastploy runs, or undefined for the newest. */
 export function nextPostgresMajor(major: PostgresMajor): PostgresMajor | undefined {

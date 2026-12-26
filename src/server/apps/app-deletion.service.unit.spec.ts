@@ -33,7 +33,7 @@ vi.mock("../adapters/db.client", () => ({
                 updateMany: mocks.updateMany,
                 findUnique: mocks.findUnique,
             },
-            postgresUpgrade: { findUnique: vi.fn().mockResolvedValue(null) },
+            databaseUpgrade: { findUnique: vi.fn().mockResolvedValue(null) },
             stackMember: { findFirst: mocks.findMembership },
             appVolume: { findMany: mocks.findSharedConsumers, findFirst: vi.fn() },
         },

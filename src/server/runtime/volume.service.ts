@@ -636,7 +636,7 @@ class VolumeService {
             dataAccess.client.backupVerification.count({
                 where: { serverId, status: "PENDING", taskId: null, errorMessage: refusal },
             }),
-            dataAccess.client.postgresUpgrade.count({
+            dataAccess.client.databaseUpgrade.count({
                 where: { status: "RUNNING", phase: "CLONING", error: refusal, volume: { serverId } },
             }),
             dataAccess.client.appVolume.count({
@@ -709,10 +709,11 @@ class VolumeService {
                 where: { move: { phase: { in: ["STOPPING", "COPYING"] }, targetServerId: { in: serverIds } } },
                 select: { targetHandle: true, sizeBytes: true, move: { select: { targetServerId: true } } },
             }),
-            client.postgresUpgrade.findMany({
+            client.databaseUpgrade.findMany({
                 where: { status: "RUNNING", volume: { serverId: { in: serverIds } } },
                 select: {
                     replacementHandle: true,
+                    previousHandle: true,
                     volume: { select: { serverId: true, size: true, imageSize: true } },
                 },
             }),
@@ -729,9 +730,10 @@ class VolumeService {
                 handle: targetHandle,
                 bytes: Number(sizeBytes),
             })),
-            ...upgrades.map(({ replacementHandle, volume }) => ({
+            // Once the Volume took the copy, its own image is the one no Volume names.
+            ...upgrades.map(({ replacementHandle, previousHandle, volume }) => ({
                 serverId: volume.serverId,
-                handle: replacementHandle,
+                handle: previousHandle ?? replacementHandle,
                 bytes: heldBytes(volume),
             })),
             ...testRestores,
@@ -742,12 +744,18 @@ class VolumeService {
     private async unknownOn(serverId: string, report: StorageReport | null) {
         if (!report || report.volumes.length === 0) return [];
         const ids = report.volumes.map(({ id }) => id);
-        const [volumes, deletions, replacements, returned] = await Promise.all([
-            dataAccess.client.appVolume.findMany({ where: { handle: { in: ids } }, select: { handle: true } }),
-            dataAccess.client.volumeDeletion.findMany({ where: { handle: { in: ids } }, select: { handle: true } }),
-            this.replacementsOn(dataAccess.client, [serverId]),
-            dataAccess.client.returnedVolume.findMany({ where: { handle: { in: ids } }, select: { handle: true } }),
-        ]);
+        const named = { where: { handle: { in: ids } }, select: { handle: true } };
+        // As of one instant: a Volume and its copy that trade places between two reads would leave one of them unknown.
+        const [volumes, deletions, replacements, returned] = await dataAccess.client.$transaction(
+            (tx) =>
+                Promise.all([
+                    tx.appVolume.findMany(named),
+                    tx.volumeDeletion.findMany(named),
+                    this.replacementsOn(tx, [serverId]),
+                    tx.returnedVolume.findMany(named),
+                ]),
+            { isolationLevel: "RepeatableRead" },
+        );
         const known = [...volumes, ...deletions, ...replacements, ...returned].map(({ handle }) => handle);
         return unknownImages(report, new Set(known));
     }

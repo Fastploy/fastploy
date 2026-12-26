@@ -7,7 +7,7 @@ import { protocolV1Fixture } from "@/__tests__/agent-protocol.utils";
 import { type FakeServer, startFakeAgent } from "@/__tests__/fake-agent.utils";
 import { createPrismaTestContext, createTestProjectAndEnvironment } from "@/__tests__/prisma-test.utils";
 import { listenAsTheWorker } from "@/__tests__/worker-test.utils";
-import postgresUpgradeService from "@/server/apps/postgres-upgrade.service";
+import databaseUpgradeService from "@/server/apps/database-upgrade.service";
 import postgresPhysicalRestoreService from "@/server/backups/postgres-physical-restore.service";
 import volumeRestoreService from "@/server/backups/volume-restore.service";
 import agentWorkService from "@/server/compute/agent-work.service";
@@ -183,7 +183,7 @@ describe("A step that waits for the Agent", () => {
         });
 
     const restoreRun = (id: string) => db().restoreRun.findUniqueOrThrow({ where: { id } });
-    const upgradeRun = (id: string) => db().postgresUpgrade.findUniqueOrThrow({ where: { id } });
+    const upgradeRun = (id: string) => db().databaseUpgrade.findUniqueOrThrow({ where: { id } });
 
     /** A restore of a restore point, whose App is asked to stop. */
     async function restoring(made: Setup) {
@@ -195,14 +195,14 @@ describe("A step that waits for the Agent", () => {
 
     /** A PostgreSQL upgrade whose database is asked to stop. */
     const upgrading = ({ app, volume }: Setup) =>
-        db().postgresUpgrade.create({
+        db().databaseUpgrade.create({
             data: {
                 appId: app.id,
                 activeAppId: app.id,
                 volumeId: volume.id,
                 kind: "UPGRADE",
-                fromMajor: 18,
-                toMajor: 19,
+                fromVersion: "18",
+                toVersion: "19",
                 phase: "STOPPING",
                 replacementHandle: "upgraded",
             },
@@ -318,7 +318,7 @@ describe("A step that waits for the Agent", () => {
                 state: "RUNNING",
             },
         });
-        await db().postgresUpgrade.update({
+        await db().databaseUpgrade.update({
             where: { id: upgrade.id },
             data: { phase: "UPGRADING", taskId: task.id },
         });
@@ -559,8 +559,8 @@ describe("A step that waits for the Agent", () => {
             stops(made),
             volumeRestoreService.reconcileOpen(),
             elsewhere(volumeRestoreService).reconcileOpen(),
-            postgresUpgradeService.reconcileOpen(),
-            elsewhere(postgresUpgradeService).reconcileOpen(),
+            databaseUpgradeService.reconcileOpen(),
+            elsewhere(databaseUpgradeService).reconcileOpen(),
         ]);
 
         await expect.poll(async () => (await restoreRun(restore.id)).appsStartedAt, EVENTUALLY).toBeInstanceOf(Date);

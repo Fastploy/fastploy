@@ -28,7 +28,7 @@ vi.mock("@/server/runtime/volume-relocation.service", () => ({
     default: { reconcileOwnership: mocks.reconcileOwnership, reconcileOpen: mocks.reconcileRecoveries },
 }));
 vi.mock("@/server/backups/volume-restore.service", () => ({ default: mocks.restores }));
-vi.mock("@/server/apps/postgres-upgrade.service", () => ({ default: mocks.upgrades }));
+vi.mock("@/server/apps/database-upgrade.service", () => ({ default: mocks.upgrades }));
 vi.mock("@/server/runtime/drain.service", () => ({ default: { relocateAll: mocks.relocateAll } }));
 vi.mock("@/server/runtime/cron-job-placement.service", () => ({ default: { reconcileAll: mocks.placeCronJobs } }));
 vi.mock("./schedule.service", () => ({ default: { scheduleJob: mocks.scheduleJob } }));

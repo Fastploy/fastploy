@@ -376,12 +376,8 @@ function versionBlock(desired: DesiredService, current: CurrentService) {
         return undefined;
     const template = engineTemplate(desired.engine);
     const runs = (template && findDatabaseVersion(template, current.version)?.label) ?? current.version;
-    const upgrade =
-        desired.engine === "postgres"
-            ? "its Version settings in the dashboard do, not fastploy.yaml"
-            : "fastploy.yaml does not do";
     const written = template ? fileVersionText(template, current.version) : current.version;
-    return `${desired.name} runs ${runs}. Write ${desired.engine}@${written}: changing the version upgrades the data, which ${upgrade}.`;
+    return `${desired.name} runs ${runs}. Write ${desired.engine}@${written}: changing the version upgrades the data, which its Version settings in the dashboard do, not fastploy.yaml.`;
 }
 
 function volumeBlock(desired: DesiredService, current: CurrentService) {

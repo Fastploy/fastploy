@@ -636,6 +636,23 @@ model check of both facts above, and the deaths around the deadline), `cron_test
 asks for), `server-loss.utils.unit.spec.ts` and the Cron job and lease integration specs; drill 10's step 11 and
 `tools/drills/dr-loss.sh` cases 4 to 7 prove it on real Servers.
 
+## Amendment, 2026-12-26: every database updates in place, on a copy
+
+Decision 43 gave PostgreSQL an upgrade with Undo. Every other engine moves to the release its template offers the same
+way, from the database's Version settings: the database stops, its Volume is saved, and the release starts on a clone
+of it. The Volume's own image is kept apart until the Deployment runs, so a release that does not start costs nothing:
+the database runs its own release again on its own image. Undo clones the saved copy back for 7 days.
+
+- **On a copy, not on the Volume itself.** Going back is then a change of image, not a restore, and needs
+  no room of its own. The copy shares its blocks with the original, so it is made in seconds.
+- **Offered by the template, one step at a time.** First the newest release of the database's own series, then a series
+  whose template entry names it in `updatesFrom`, which `tools/verify/verify-database-updates.sh` proves with both
+  images. Never an older release, and nothing for an image that is not the template's.
+- **Pressed, never automatic.** PostgreSQL's minor releases keep its data's format and come with each deploy. The other
+  engines rewrite system tables or files as they start, so their owner picks the moment.
+- **No roll back across it.** A Deployment from before a database's version changed is refused: its release would start
+  on data another one wrote.
+
 ## Consequences
 
 **Gains**

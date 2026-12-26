@@ -80,25 +80,38 @@ const restoredVolume = {
 } satisfies Prisma.AppVolumeWhereInput;
 
 /**
- * A running PostgreSQL upgrade; an active restore of it, of a Volume it keeps or attaches, of a Volume attached from
- * one of its Volumes, or of an App across such a share; or a Volume it keeps or attaches moving to another Server.
+ * A running upgrade of its database, but for the Deployment that starts the version it moves to; an active restore of
+ * it, of a Volume it keeps or attaches, of a Volume attached from one of its Volumes, or of an App across such a share;
+ * or a Volume it keeps or attaches moving to another Server.
  */
-const heldApp = [
-    { postgresUpgrades: { some: { activeAppId: { not: null } } } },
-    activeRestore,
-    {
-        appVolumes: {
-            some: {
-                OR: [
-                    restoredVolume,
-                    { movingSince: { not: null } },
-                    { sharedVolumes: { some: { OR: [restoredVolume, { app: activeRestore }] } } },
-                    { sharedVolume: { OR: [restoredVolume, { app: activeRestore }, { movingSince: { not: null } }] } },
-                ],
+const heldApp = (deploymentId = "") =>
+    [
+        {
+            databaseUpgrades: {
+                some: {
+                    activeAppId: { not: null },
+                    OR: [{ deploymentId: null }, { deploymentId: { not: deploymentId } }],
+                },
             },
         },
-    },
-] satisfies Prisma.AppWhereInput[];
+        activeRestore,
+        {
+            appVolumes: {
+                some: {
+                    OR: [
+                        restoredVolume,
+                        { movingSince: { not: null } },
+                        { sharedVolumes: { some: { OR: [restoredVolume, { app: activeRestore }] } } },
+                        {
+                            sharedVolume: {
+                                OR: [restoredVolume, { app: activeRestore }, { movingSince: { not: null } }],
+                            },
+                        },
+                    ],
+                },
+            },
+        },
+    ] satisfies Prisma.AppWhereInput[];
 
 export class AppDeploymentService {
     async reserve(
@@ -144,6 +157,7 @@ export class AppDeploymentService {
                 "The original deployment configuration is unavailable. Create a new release instead.",
             );
         const rollback = runsEarlierDeployment(origin.trigger);
+        await this.assertReadsData(tx, appId, previous.createdAt);
         await this.reserveUnlocked(tx, appId, id, !rollback && previous.forceBuild, origin, async () =>
             decodeAppDeploymentSnapshot(previous.encryptedApp),
         );
@@ -164,6 +178,18 @@ export class AppDeploymentService {
         });
     }
 
+    /** A version from before an upgrade, or before its Undo, would start on data another version wrote. */
+    private async assertReadsData(tx: Prisma.TransactionClient, appId: string, deployedAt: Date) {
+        const upgraded = await tx.databaseUpgrade.findFirst({
+            where: { appId, status: "COMPLETED", createdAt: { gt: deployedAt } },
+            select: { id: true },
+        });
+        if (upgraded)
+            throw new ServiceException(
+                "This Deployment is from before the database's version changed, and its version may not read the data. Use the Version settings to undo an upgrade.",
+            );
+    }
+
     private async reserveUnlocked(
         tx: Prisma.TransactionClient,
         appId: string,
@@ -173,7 +199,7 @@ export class AppDeploymentService {
         snapshot: (tx: Prisma.TransactionClient) => Promise<AppExecutionModel>,
     ): Promise<AppDeployment> {
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${appId}, 0))`;
-        await this.assertNotHeld(appId, tx);
+        await this.assertNotHeld(appId, tx, id);
         const existing = await tx.appDeployment.findUnique({ where: { id } });
         if (existing) {
             if (existing.appId !== appId) throw new ServiceException("Deployment belongs to another App.");
@@ -229,7 +255,7 @@ export class AppDeploymentService {
                 appChanged(appId);
                 return;
             }
-            await this.assertNotHeld(appId);
+            await this.assertNotHeld(appId, undefined, id);
             try {
                 const status = await operation(decodeAppDeploymentSnapshot(request.encryptedApp), request);
                 const { count } = await client.appDeployment.updateMany({
@@ -660,11 +686,14 @@ export class AppDeploymentService {
     }
 
     /** One query for the common case, where nothing holds the App; the reason is looked up only when something does. */
-    async assertNotHeld(appId: string, tx?: Prisma.TransactionClient): Promise<void> {
+    async assertNotHeld(appId: string, tx?: Prisma.TransactionClient, deploymentId?: string): Promise<void> {
         const client = tx ?? dataAccess.client;
-        const held = await client.app.findFirst({ where: { id: appId, OR: heldApp }, select: { id: true } });
+        const held = await client.app.findFirst({
+            where: { id: appId, OR: heldApp(deploymentId) },
+            select: { id: true },
+        });
         if (!held) return;
-        const upgrading = await client.postgresUpgrade.findUnique({
+        const upgrading = await client.databaseUpgrade.findUnique({
             where: { activeAppId: appId },
             select: { id: true },
         });

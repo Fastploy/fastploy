@@ -162,7 +162,9 @@ storage and Remove Compute.
   database or App it backs up, deletes its Backups.
 - A PostgreSQL database's major changes with "Upgrade to PostgreSQL 19" in its Version settings; the copy Fastploy
   saves first is never shown as a restore point, and "Undo upgrade" brings it back for 7 days. Its steps read
-  "Stopping the database", "Saving the database for Undo", "Copying the database" and "Upgrading the data".
+  "Stopping the database", "Saving the database for Undo", "Copying the database" and "Upgrading the data". Any
+  other database updates to a release: "Update available: MySQL 9.7.4.1.", "Update to MySQL 9.7.4.1" and "Undo
+  update", with "Starting the database" as its last step.
 - A Cloudflare connection whose grant lacks an optional permission says "Reconnect Cloudflare to allow …" with
   what it would allow, and offers "Reconnect Cloudflare". A zone's SSL/TLS warning offers "Fix it for me",
   which sets Full (strict) after a confirmation. An App's Cloudflare traffic card reads "Cloudflare traffic".
@@ -196,7 +198,7 @@ catches up.
 | Deploying | Deployment (noun), deploy (verb) | release, rollout, roll |
 | Environment delete lock | Deletion protection | Protection (that word is for App domains) |
 | Network boundary | Environment | Project (in network copy) |
-| Backups | Backup schedule, Test restore, Undo restore, Undo upgrade | Backup Policy, verification, artifact, runner |
+| Backups | Backup schedule, Test restore, Undo restore, Undo upgrade, Undo update | Backup Policy, verification, artifact, runner |
 | A Volume as it was, kept on its Server | Restore point; "Saved before restore" for the one a restore takes first | snapshot, checkpoint, clone |
 | Taking a Volume to another Server | Move (verb), Moving (while it copies) | migrate, relocate, transfer, replicate |
 | Bringing an App back from its Backups on another Server after its Server was lost | Restore on another Server; "Copies kept apart" for the data left on the lost Server | relocate, failover, migrate, quarantine |

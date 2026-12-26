@@ -50,11 +50,21 @@ class VolumeSnapshotService {
     ): Promise<VolumeSnapshot> {
         const volume = await client.appVolume.findUnique({
             where: { id: volumeId },
-            select: { handle: true, serverId: true, state: true, sharedVolumeId: true },
+            select: {
+                handle: true,
+                serverId: true,
+                state: true,
+                sharedVolumeId: true,
+                databaseUpgrades: { where: { activeAppId: { not: null } }, select: { id: true } },
+            },
         });
         if (!volume || volume.sharedVolumeId) throw new ServiceException("Volume not found.");
         if (!volume.serverId || !MADE.includes(volume.state))
             throw new ServiceException("This Volume has not been made on a Server yet, so there is nothing to save.");
+        // It may hold the copy another version is taking over, which goes when that version does not start. A restore's
+        // own snapshot needs no check: an upgrade admits no restore.
+        if (["RESTORE_POINT", "BACKUP_SOURCE"].includes(kind) && volume.databaseUpgrades.length > 0)
+            throw new ServiceException("This database is being upgraded. Save its Volume once the upgrade finished.");
         const kept = await client.volumeSnapshot.findMany({
             where: { volumeId, state: { in: KEPT } },
             orderBy: { createdAt: "asc" },
@@ -144,7 +154,7 @@ class VolumeSnapshotService {
                 backupRun: { select: { status: true } },
                 restoresFrom: { where: { status: { in: OPEN_RESTORES } }, select: { id: true } },
                 savedBefore: { where: { status: { in: OPEN_RESTORES } }, select: { id: true } },
-                postgresUpgrades: { where: { status: "RUNNING" }, select: { id: true } },
+                databaseUpgrades: { where: { status: "RUNNING" }, select: { id: true } },
             },
         });
         return snapshots.flatMap((snapshot): SnapshotWork[] => {
@@ -177,11 +187,11 @@ class VolumeSnapshotService {
             backupRun: { status: string } | null;
             restoresFrom: { id: string }[];
             savedBefore: { id: string }[];
-            postgresUpgrades: { id: string }[];
+            databaseUpgrades: { id: string }[];
         },
         now: Date,
     ) {
-        const readers = [...snapshot.restoresFrom, ...snapshot.savedBefore, ...snapshot.postgresUpgrades];
+        const readers = [...snapshot.restoresFrom, ...snapshot.savedBefore, ...snapshot.databaseUpgrades];
         if (readers.length > 0) return false;
         if (snapshot.state === "DELETING" || snapshot.volumeId === null) return true;
         // An Agent that stopped while it took one may have made it all the same.
@@ -225,13 +235,13 @@ class VolumeSnapshotService {
             select: {
                 backupRunId: true,
                 savedBefore: { select: { id: true } },
-                postgresUpgrades: { where: { status: "RUNNING" }, select: { id: true } },
+                databaseUpgrades: { where: { status: "RUNNING" }, select: { id: true } },
             },
         });
         return {
             backupRunId: snapshot?.backupRunId ?? null,
             restoreIds: snapshot?.savedBefore.map(({ id }) => id) ?? [],
-            upgradeIds: snapshot?.postgresUpgrades.map(({ id }) => id) ?? [],
+            upgradeIds: snapshot?.databaseUpgrades.map(({ id }) => id) ?? [],
         };
     }
 

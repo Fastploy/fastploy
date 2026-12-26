@@ -4,7 +4,7 @@ vi.mock("@/server/deployments/redeploy-as-last-ran.utils", () => ({ redeployAsLa
 
 import { type FakeServer, startFakeAgent } from "@/__tests__/fake-agent.utils";
 import { createPrismaTestContext, createTestProjectAndEnvironment } from "@/__tests__/prisma-test.utils";
-import postgresUpgradeService from "@/server/apps/postgres-upgrade.service";
+import databaseUpgradeService from "@/server/apps/database-upgrade.service";
 import backupStorageService from "@/server/backups/backup-storage.service";
 import backupVerificationService from "@/server/backups/backup-verification.service";
 import volumeRestoreService from "@/server/backups/volume-restore.service";
@@ -330,7 +330,7 @@ describe("An image a Server refused for room while it deletes Volumes", () => {
 
     /** An upgrade that copies its database's Volume, taken only as far as its clone. */
     async function upgrading({ source, app, volume }: Awaited<ReturnType<typeof setup>>) {
-        vi.spyOn(postgresUpgradeService, "reconcile").mockResolvedValue(undefined);
+        vi.spyOn(databaseUpgradeService, "reconcile").mockResolvedValue(undefined);
         const snapshot = await db().volumeSnapshot.create({
             data: {
                 name: "pre-upgrade",
@@ -342,14 +342,14 @@ describe("An image a Server refused for room while it deletes Volumes", () => {
                 sizeBytes: BigInt(GIB),
             },
         });
-        return db().postgresUpgrade.create({
+        return db().databaseUpgrade.create({
             data: {
                 appId: app.id,
                 activeAppId: app.id,
                 volumeId: volume.id,
                 kind: "UPGRADE",
-                fromMajor: 18,
-                toMajor: 19,
+                fromVersion: "18",
+                toVersion: "19",
                 phase: "CLONING",
                 snapshotId: snapshot.id,
                 replacementHandle: "upgraded",
@@ -362,7 +362,7 @@ describe("An image a Server refused for room while it deletes Volumes", () => {
         const { source, app } = made;
         await upgrading(made);
         const { seen, deleted } = await holdsTheImageBack(source, 5 * GIB);
-        const message = async () => (await postgresUpgradeService.status(app.id))?.latest?.error;
+        const message = async () => (await databaseUpgradeService.status(app.id))?.latest?.error;
 
         await agentWorkService.deliver(source.id);
 
@@ -383,18 +383,18 @@ describe("An image a Server refused for room while it deletes Volumes", () => {
 
         expect(refused.payload).toMatchObject({ volume: "upgraded", snapshot: "pre-upgrade" });
         const waiting = `Server fake-server-1 is still deleting Volumes to make room for the database's copy.\n${NO_ROOM}`;
-        expect(await db().postgresUpgrade.findUniqueOrThrow({ where: { id: upgrade.id } })).toMatchObject({
+        expect(await db().databaseUpgrade.findUniqueOrThrow({ where: { id: upgrade.id } })).toMatchObject({
             status: "RUNNING",
             phase: "CLONING",
             error: waiting,
         });
-        expect((await postgresUpgradeService.status(app.id))?.latest).toMatchObject({
+        expect((await databaseUpgradeService.status(app.id))?.latest).toMatchObject({
             phase: "CLONING",
             error: waiting,
         });
         await deletesTheQueuedImageFirst(source, "volume.clone", seen);
         expect((await next(source, "volume.clone", seen)).payload).toMatchObject({ volume: "upgraded" });
-        expect(await db().postgresUpgrade.findUniqueOrThrow({ where: { id: upgrade.id } })).toMatchObject({
+        expect(await db().databaseUpgrade.findUniqueOrThrow({ where: { id: upgrade.id } })).toMatchObject({
             status: "RUNNING",
             phase: "UPGRADING",
             error: null,

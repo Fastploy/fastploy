@@ -1428,7 +1428,7 @@ model App {
   roleAppPermissions   RoleAppPermission[]
   backupPolicies       BackupPolicy[]
   restoreRuns          RestoreRun[]
-  postgresUpgrades     PostgresUpgrade[]
+  databaseUpgrades     DatabaseUpgrade[]
   stackMemberships     StackMember[]
   variableRequests     VariableRequest[]
   stackDeploymentApps  StackDeploymentApp[]
@@ -1855,7 +1855,7 @@ model AppVolume {
   backupPolicies     BackupPolicy[]
   restoreRuns        RestoreRun[]
   snapshots          VolumeSnapshot[]
-  postgresUpgrades   PostgresUpgrade[]
+  databaseUpgrades   DatabaseUpgrade[]
   sharedVolume       AppVolume?        @relation("SharedVolume", fields: [sharedVolumeId], references: [id], onDelete: Cascade)
   sharedVolumes      AppVolume[]       @relation("SharedVolume")
 
@@ -1898,7 +1898,7 @@ model VolumeSnapshot {
   restoresFrom        RestoreRun[]      @relation("RestoreSourceSnapshot")
   savedBefore         RestoreRun[]      @relation("RestorePreRestoreSnapshot")
   /// The upgrades that took it (PRE_UPGRADE) and the Undo that clones it back.
-  postgresUpgrades    PostgresUpgrade[]
+  databaseUpgrades    DatabaseUpgrade[]
   readyAt             DateTime?
 
   createdAt DateTime @default(now())
@@ -1908,12 +1908,13 @@ model VolumeSnapshot {
   @@index([serverId, state])
 }
 
-/// A PostgreSQL database's upgrade to a newer major in place, or the Undo of one. An upgrade stops the
-/// database, saves its Volume (a PRE_UPGRADE snapshot), clones that into a new image, runs `pg_upgrade --link` on the
-/// clone by an Agent task, and only then gives the Volume the new image and the App the new major, in one transaction,
-/// and deploys it. Until then the Volume and the App are as they were, and a failure deploys the database again on its
-/// old major. Undo clones the saved snapshot back and returns the App to the major it upgraded from.
-model PostgresUpgrade {
+/// A database's move to another version in place, or the Undo of one. It stops the database, saves its Volume (a
+/// PRE_UPGRADE snapshot) and clones that into another image. PostgreSQL then runs `pg_upgrade --link` on the clone by an
+/// Agent task, and one transaction gives the Volume that image and the App the major. Any other engine reads the data of
+/// the version before itself: the Volume takes the clone, the App the image, and it completes once their Deployment runs.
+/// Until it completes, the Volume's own image is kept as it was, and a failure deploys the database again on it, on the
+/// version it had. Undo clones the saved snapshot back and returns the App to the version it had.
+model DatabaseUpgrade {
   id                String           @id @default(uuid())
   appId             String
   app               App              @relation(fields: [appId], references: [id], onDelete: Cascade)
@@ -1921,23 +1922,32 @@ model PostgresUpgrade {
   volume            AppVolume        @relation(fields: [volumeId], references: [id], onDelete: Cascade)
   /// UPGRADE, or UNDO of the upgrade in `undoOfId`.
   kind              String
-  fromMajor         Int
-  toMajor           Int
+  /// PostgreSQL's major, such as "18", or another engine's release, such as "9.7.4".
+  fromVersion       String
+  toVersion         String
+  /// The images of those releases; null for PostgreSQL, whose image follows its major.
+  fromImage         String?
+  toImage           String?
   /// RUNNING | COMPLETED | FAILED
   status            String           @default("RUNNING")
-  /// Where it is, in order: STOPPING | SAVING | CLONING | UPGRADING, then SWAPPED once it completed. Undo starts at CLONING.
+  /// Where it is, in order: STOPPING | SAVING | CLONING | UPGRADING (PostgreSQL) or STARTING (any other), then SWAPPED
+  /// once it completed. Undo goes from CLONING to SWAPPED.
   phase             String
   /// The App while it runs: one upgrade or Undo at a time, and none beside a restore.
   activeAppId       String?          @unique
   /// The new image the Volume takes when it succeeds.
   replacementHandle String           @unique
+  /// While it is STARTING, the Volume's own image, which it takes back when the Deployment fails.
+  previousHandle    String?
+  /// The Deployment that starts the other version, the only one admitted meanwhile.
+  deploymentId      String?          @unique
   /// The upgrade's PRE_UPGRADE snapshot, which an Undo clones.
   snapshotId        String?
   snapshot          VolumeSnapshot?  @relation(fields: [snapshotId], references: [id], onDelete: SetNull)
   /// The upgrade an Undo brings back from.
   undoOfId          String?          @unique
-  undoOf            PostgresUpgrade? @relation("PostgresUpgradeUndo", fields: [undoOfId], references: [id], onDelete: SetNull)
-  undoneBy          PostgresUpgrade? @relation("PostgresUpgradeUndo")
+  undoOf            DatabaseUpgrade? @relation("DatabaseUpgradeUndo", fields: [undoOfId], references: [id], onDelete: SetNull)
+  undoneBy          DatabaseUpgrade? @relation("DatabaseUpgradeUndo")
   /// The upgrade's task (`postgres-upgrade-<id>`) on the Volume's Server.
   taskId            String?
   /// Why it failed, as the dashboard says it.

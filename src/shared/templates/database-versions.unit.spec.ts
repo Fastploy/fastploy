@@ -4,6 +4,7 @@ import {
     fileVersionText,
     findDatabaseVersion,
     findFileVersion,
+    nextDatabaseRelease,
     versionRefusal,
 } from "./database-versions";
 
@@ -64,5 +65,50 @@ describe("database versions", () => {
         expect(findFileVersion(mysql, "9.4")?.value).toBe("9.7");
         expect(findFileVersion(mysql, "5.7")).toBeUndefined();
         expect(findDatabaseVersion(mysql, "9.4")).toBeUndefined();
+    });
+});
+
+describe("nextDatabaseRelease", () => {
+    const digest = `sha256:${"a".repeat(64)}`;
+    const versions = [
+        { release: "9.7.4.1", image: `mysql:9.7.4.1@${digest}`, updatesFrom: ["8.4"] },
+        { release: "8.4.13", image: `mysql:8.4.13@${digest}` },
+    ];
+    const offered = { ...mysql, versions };
+    const next = (image: string | null) => nextDatabaseRelease(offered, image)?.release;
+
+    it("offers the newer release of its own series first, then the series that takes over its data", () => {
+        expect(next("mysql:9.7.4")).toBe("9.7.4.1");
+        expect(next("docker.io/library/mysql:8.4.9")).toBe("8.4.13");
+        expect(next("mysql:8.4.13")).toBe("9.7.4.1");
+        expect(nextDatabaseRelease(offered, "mysql:9.7.3")).toEqual({
+            release: "9.7.4.1",
+            image: `mysql:9.7.4.1@${digest}`,
+        });
+    });
+
+    it("never offers an older release, nor a series whose data the offered one does not take over", () => {
+        expect(next("mysql:9.7.4.1")).toBeUndefined();
+        expect(next("mysql:9.7.10")).toBeUndefined();
+        expect(next("mysql:8.0.36")).toBeUndefined();
+        expect(next("mysql:26.7.1")).toBeUndefined();
+    });
+
+    it("offers nothing for an image that is not the template's, or whose tag does not say its release", () => {
+        for (const image of ["mysql:8.4", "mysql:latest", `mysql@${digest}`, "acme/mysql:8.4.9", "mysql:8.4.9-oracle"])
+            expect(next(image)).toBeUndefined();
+        expect(next(null)).toBeUndefined();
+    });
+
+    it("gives each earlier release of the templates its update", () => {
+        const from = (appType: string, image: string) => nextDatabaseRelease(templateOf(appType), image)?.release;
+        const newest = (appType: string) => templateOf(appType).versions?.[0]?.release;
+        expect(from("MARIADB", "mariadb:11.8.10")).toBe(newest("MARIADB"));
+        expect(from("MONGODB", "mongo:9.0.4")).toBe(newest("MONGODB"));
+        expect(from("MONGODB", "mongo:7.0.12")).toBeUndefined();
+        expect(from("REDIS", "redis:8.10.2-alpine")).toBe(newest("REDIS"));
+        expect(from("REDIS", "redis:8.10.2")).toBeUndefined();
+        expect(from("CLICKHOUSE", "clickhouse/clickhouse-server:26.8.14.3")).toBe(newest("CLICKHOUSE"));
+        expect(from("CLICKHOUSE", "clickhouse/clickhouse-server:25.8.2.1")).toBeUndefined();
     });
 });

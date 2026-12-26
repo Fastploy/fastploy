@@ -523,7 +523,7 @@ describe("planService", () => {
             "a database changing its MySQL series",
             { appType: "MYSQL", engine: "mysql", version: "9.7" },
             { appType: "MYSQL", version: "8.4" },
-            "web runs MySQL 8.4. Write mysql@8: changing the version upgrades the data, which fastploy.yaml does not do.",
+            "web runs MySQL 8.4. Write mysql@8: changing the version upgrades the data, which its Version settings in the dashboard do, not fastploy.yaml.",
         ],
         [
             "a shrinking Volume",

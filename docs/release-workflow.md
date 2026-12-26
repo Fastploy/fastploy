@@ -139,6 +139,8 @@ Databases follow the line meant for production, so short-lived releases ahead of
 
 Backups support each database series the backup runner has a client for: change `backup-runner/internal/engine/plan.go` and `SUPPORTED_VERSIONS` in `src/server/backups/backup-policy.utils.ts` together, and prove a new series with `tools/verify/verify-backup-runner-e2e.sh`, whose `FASTPLOY_BACKUP_E2E_*_IMAGE` and `*_VERSION` variables pick the series to test.
 
+A release listed in a template is what a database running an earlier one is offered in its Version settings, so before listing it prove that it starts on that data with `tools/verify/verify-database-updates.sh`, whose pairs name both images. Never remove a series people may run without an `updatesFrom` that names it: they would be offered nothing.
+
 Fastploy checks every six hours, or at once with **Check now**. Anonymous GitHub calls are limited to 60 an hour per address, so a dependency that could not be checked says so and keeps its pinned version.
 
 Each dependency copies an agent prompt with the step, the file that pins it, and every newer release's notes. Updates that change Compute still go through [Release Fastploy OS changes](#release-fastploy-os-changes) and a rehearsal.

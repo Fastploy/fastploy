@@ -57,6 +57,21 @@ To build another branch or root directory later, change them under **Source**, *
 
 A database is private to its Environment. Its credentials are generated when it is added, and in Production every database except Redis is backed up every day. Its **Connect** tab shows the credentials and the reference variable other Apps use.
 
+### Updating a database
+
+MySQL, MariaDB, MongoDB, ClickHouse and Redis stay on the exact release they run until you update them. When Fastploy offers a newer one, the database's **Settings**, **Version** says **Update available** with a button such as **Update to MySQL 9.7.4.1**:
+
+1. The database stops, and Fastploy saves its Volume as it is, on its Server.
+2. It starts on the new release, on a copy of that Volume, and Fastploy checks that it runs. It is stopped for a few minutes.
+
+If it does not start, or you cancel its Deployment, the database runs the release it had again, on its own data, and the **Version** settings say why. A very large database that needs longer than its health check allows can be given a longer **Start period** under **Health check** first.
+
+For 7 days after an update, **Undo update** brings the database back to the release it had, with its data as it was right before the update. Everything written since the update is lost.
+
+Fastploy offers only what the database can start on its own data: never an older release, first the newest one of its own series, such as 8.4, and then the next series where the engine supports it, as from MySQL 8.4 to 9.7, MariaDB 11.8 to 12.3 and Redis 8.10 to 8.12. A new series may drop what your Apps use, so read its release notes first. A stopped database must be started first, one with a second Volume of its own cannot update in place, and a Backup that comes due during an update runs right after it. A database whose image you replaced with one from another repository or without a full release in its tag, such as `mysql:9`, shows no update.
+
+PostgreSQL takes the newest release of its major by itself at every deploy, and moves to the next major as below.
+
 ### Upgrading PostgreSQL
 
 A PostgreSQL database stays on its major version, such as 18, and runs its newest release, such as 18.7, at every deploy. Once it has run, **Upgrade to PostgreSQL 19** in its **Settings**, **Version** moves it to the next major in place, with its data and extensions:

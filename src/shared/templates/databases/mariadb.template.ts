@@ -6,6 +6,7 @@ const mariadbVersions = [
     {
         release: "12.3.4",
         image: "mariadb:12.3.4@sha256:b34e1f2b9d369e43e98f3345357ad009bbbe05ccba97c83f1ee616b6f614d021",
+        updatesFrom: ["11.8"],
     },
     {
         release: "11.8.10",

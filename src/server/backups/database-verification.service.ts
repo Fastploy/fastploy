@@ -63,7 +63,7 @@ class DatabaseVerificationService implements TestRestoreKind {
 
     async containers({ id, artifact }: TestRestore, volumeHandle: string) {
         const { policy, organizationId } = artifact.run;
-        const { appId, spec: deployed, postgres } = await this.deployed(artifact);
+        const { appId, image, spec: deployed, postgres } = await this.deployed(artifact);
         const dataVolume = await volumeService.dataVolumeOf(appId);
         const app = await appService.getExtendedForExecution(appId);
         const credentials = {
@@ -76,7 +76,7 @@ class DatabaseVerificationService implements TestRestoreKind {
         const spec = postgres ? managedPostgresSpec(deployed, postgres) : deployed;
         const version = postgres
             ? String(postgres.major)
-            : backupPolicyUtils.databaseSource(app.appType, app.containerImageSource).version;
+            : backupPolicyUtils.databaseSource(app.appType, image).version;
         const runSpec = backupRunSpecModel.parse({
             version: 1,
             action: "VERIFY",
@@ -136,7 +136,7 @@ class DatabaseVerificationService implements TestRestoreKind {
         const deployment = await dataAccess.client.appDeployment.findFirst({
             where: { appId, status: "APPLIED" },
             orderBy: { createdAt: "desc" },
-            select: { id: true, postgresMajor: true, app: { select: { containerImageSource: true } } },
+            select: { id: true, postgresMajor: true, image: true, app: { select: { containerImageSource: true } } },
         });
         const spec = deployment && (await workloadDesiredService.specOf(deployment.id));
         if (!deployment || !spec) throw new ServiceException("Deploy the database first, then test the Backup.");
@@ -145,7 +145,8 @@ class DatabaseVerificationService implements TestRestoreKind {
             isManagedPostgresImage(app.containerImageSource) && isPostgresMajor(major)
                 ? { major, extensions: withRequiredExtensions(postgresExtensions) }
                 : undefined;
-        return { appId, spec, postgres };
+        // The image that runs, as an update names the next one before it runs.
+        return { appId, image: deployment.image ?? app.containerImageSource, spec, postgres };
     }
 }
 

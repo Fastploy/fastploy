@@ -305,13 +305,13 @@ describe("Volume snapshots", () => {
         const { serverId, volume: made } = await volume();
         const saved = await volumeSnapshotService.take(db(), made.id, "PRE_UPGRADE");
         await taken(serverId, saved.name, made.handle);
-        const upgrade = await db().postgresUpgrade.create({
+        const upgrade = await db().databaseUpgrade.create({
             data: {
                 appId: made.appId,
                 volumeId: made.id,
                 kind: "UPGRADE",
-                fromMajor: 18,
-                toMajor: 19,
+                fromVersion: "18",
+                toVersion: "19",
                 phase: "CLONING",
                 snapshotId: saved.id,
                 activeAppId: made.appId,
@@ -328,7 +328,7 @@ describe("Volume snapshots", () => {
             data: { createdAt: new Date(Date.now() - 8 * 24 * 3_600_000) },
         });
         expect(await volumeSnapshotService.workFor(serverId)).toEqual([]);
-        await db().postgresUpgrade.update({
+        await db().databaseUpgrade.update({
             where: { id: upgrade.id },
             data: { status: "COMPLETED", phase: "SWAPPED", activeAppId: null, finishedAt: new Date() },
         });

@@ -10,6 +10,8 @@ const mocks = vi.hoisted(() => ({
     markCancelled: vi.fn(),
     reopen: vi.fn(),
     cancelBuild: vi.fn(),
+    startsWith: vi.fn(),
+    reconcileUpgrade: vi.fn(),
     newestRollout: vi.fn(),
     stopAll: vi.fn(),
     previous: vi.fn(),
@@ -61,6 +63,9 @@ vi.mock("../apps/app.service", async () => {
         },
     };
 });
+vi.mock("../apps/database-upgrade.service", () => ({
+    default: { startsWith: mocks.startsWith, reconcile: mocks.reconcileUpgrade },
+}));
 vi.mock("../runtime/rollout.service", () => ({ default: { stopAll: mocks.stopAll } }));
 vi.mock("../builds/build.service", () => ({
     default: { cancelBuild: mocks.cancelBuild },
@@ -210,6 +215,16 @@ describe("cancelling a rollout", () => {
         expect(mocks.dlog).toHaveBeenCalledWith("d-3", "Cancelled by Alex.");
         expect(mocks.changes).toHaveBeenCalledWith({ topic: "app", id: "app-a" });
         expect(mocks.stopAll).not.toHaveBeenCalled();
+        expect(mocks.reopen).not.toHaveBeenCalled();
+    });
+
+    it("leaves a database to the upgrade its Deployment belongs to, which goes back at once", async () => {
+        rolledOut("d-3");
+        mocks.startsWith.mockResolvedValueOnce("upgrade-1").mockResolvedValueOnce("upgrade-1");
+        mocks.reconcileUpgrade.mockResolvedValue(undefined);
+        await deploymentCancelService.cancel("app-a", "d-3", "Alex");
+        expect(mocks.reconcileUpgrade).toHaveBeenCalledExactlyOnceWith("upgrade-1");
+        expect(mocks.reserveRollback).not.toHaveBeenCalled();
         expect(mocks.reopen).not.toHaveBeenCalled();
     });
 
