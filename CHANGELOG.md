@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.93.6](https://github.com/Fastploy/fastploy/compare/v0.93.5...v0.93.6) (2026-12-26)
+
+### Bug Fixes
+
+* **runtime:** keep an old Replica until its container is gone, and stop it once ([#205](https://github.com/Fastploy/fastploy/issues/205)) ([4189d5f](https://github.com/Fastploy/fastploy/commit/4189d5f732b22ba5b19ae0afea8e3eebffdb842b))
+* **runtime:** deploy on without a Server that went quiet while an old Replica stopped there ([#206](https://github.com/Fastploy/fastploy/issues/206)) ([8b3c009](https://github.com/Fastploy/fastploy/commit/8b3c009feecfea57dbb16a11828e122858e8e33d))
+
 ## [0.93.5](https://github.com/Fastploy/fastploy/compare/v0.93.4...v0.93.5) (2026-12-26)
 
 ### Bug Fixes
