@@ -158,7 +158,7 @@ describe("the template catalog", () => {
             name: "ClickHouse",
             description: "Column-oriented database for analytics",
             iconName: "clickhouse.svg",
-            versions: [{ value: "26.8", label: "ClickHouse 26.8", release: "26.8.76.5", recommended: true }],
+            versions: [{ value: "26.8", label: "ClickHouse 26.8", release: "26.8.77.10", recommended: true }],
             size: { cpuReservation: 500, memoryReservation: 1_024, volumeSize: 2_048 },
             minimumVolumeSize: 1_024,
         });
