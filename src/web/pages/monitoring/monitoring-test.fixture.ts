@@ -114,6 +114,7 @@ export function testComputePage(
     return {
         compute: { status: "READY", ...compute },
         servers,
+        shortestRoom: null,
         lifecycleNodes: [],
         environmentCount: 0,
         appCount: 0,

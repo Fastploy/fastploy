@@ -9,7 +9,7 @@ it("mounts a new Volume at the first path the App does not use yet", () => {
 });
 
 it("gives a new Volume real values to save, and an existing one its own", () => {
-    expect(DEFAULT_VOLUME_MB).toBe(10_240);
+    expect(DEFAULT_VOLUME_MB).toBe(2_048);
     expect(getStorageDefaults(undefined, 2, at("/data"))).toEqual({
         containerMountPath: "/data-2",
         size: DEFAULT_VOLUME_MB,

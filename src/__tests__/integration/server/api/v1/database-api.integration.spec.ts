@@ -65,8 +65,8 @@ describe("REST API v1 databases", () => {
         const cpu = await refused({ engine: "redis", size: { cpuReservation: 10 } });
         expect(cpu.status).toBe(422);
         expect(JSON.stringify(cpu.problem)).toContain("Reserve at least 0.1 CPU, or none.");
-        const volume = await refused({ engine: "postgres", size: { volumeSize: 2_048 } });
+        const volume = await refused({ engine: "postgres", size: { volumeSize: 1_024 } });
         expect(volume.status).toBe(400);
-        expect(volume.problem.detail).toBe("A PostgreSQL Volume needs at least 4 GB.");
+        expect(volume.problem.detail).toBe("A PostgreSQL Volume needs at least 2 GB.");
     });
 });
