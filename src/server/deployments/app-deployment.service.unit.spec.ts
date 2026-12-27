@@ -93,7 +93,7 @@ describe("App lifecycle lock", () => {
         moving.mockResolvedValueOnce({ id: "volume-a" });
         const operation = vi.fn();
         await expect(new AppDeploymentService().withMutableApp("app-a", operation)).rejects.toThrow(
-            "A Volume of this App is moving to another Server",
+            "This App is moving to another Server",
         );
         expect(moving).toHaveBeenCalledWith({
             where: {

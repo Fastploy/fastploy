@@ -1,5 +1,8 @@
 import {
     COPY_TIMEOUT_MS,
+    copiesLive,
+    copyProgress,
+    FINISH_TIMEOUT_MS,
     type GroupVolume,
     groupRefusal,
     type MoveFacts,
@@ -35,7 +38,7 @@ const server = (patch: Partial<MoveTarget> = {}): MoveTarget => ({
     schedulable: true,
     lostAt: null,
     meshAddress: "10.192.37.5/24",
-    capabilities: ["volumes", "volume.images"],
+    capabilities: ["volumes", "volume.images", "volume.copy"],
     roomBytes: 100 * GIB,
     spareBytes: 90 * GIB,
     ...patch,
@@ -43,6 +46,8 @@ const server = (patch: Partial<MoveTarget> = {}): MoveTarget => ({
 
 const facts = (patch: Partial<MoveFacts> = {}): MoveFacts => ({
     phase: "COPYING",
+    live: true,
+    attempts: 1,
     now: NOW,
     since: new Date(NOW.getTime() - 60_000),
     held: false,
@@ -162,10 +167,10 @@ describe("a move's next step", () => {
         expect(nextMoveStep(facts({ held: true, phase: "MOVED" }))).toEqual({ kind: "wait" });
     });
 
-    it("stops the Apps until none runs, then copies, and fails once they did not stop in time", () => {
+    it("stops the Apps until none runs, then copies what changed since, and fails once they did not stop in time", () => {
         const stopping = { phase: "STOPPING" as const };
-        expect(nextMoveStep(facts({ ...stopping, running: 2 }))).toEqual({ kind: "stop" });
-        expect(nextMoveStep(facts({ ...stopping, running: 0 }))).toEqual({ kind: "copy" });
+        expect(nextMoveStep(facts({ ...stopping, running: 2 }))).toEqual({ kind: "await-stop" });
+        expect(nextMoveStep(facts({ ...stopping, running: 0 }))).toEqual({ kind: "finish" });
         const late = new Date(NOW.getTime() - STOP_TIMEOUT_MS - 1);
         expect(nextMoveStep(facts({ ...stopping, running: 1, since: late }))).toMatchObject({
             kind: "fail",
@@ -173,7 +178,20 @@ describe("a move's next step", () => {
         });
     });
 
-    it("waits for every copy, and swaps once each was received as it was sent", () => {
+    it("waits for its time, then starts the copy, and starts one again that broke off twice", () => {
+        expect(nextMoveStep(facts({ phase: "SCHEDULED", sourceLost: true }))).toEqual({ kind: "wait" });
+        expect(nextMoveStep(facts({ attempts: 0 }))).toEqual({ kind: "copy" });
+        const broken = [{ sent: null, received: null, error: "interrupted" }];
+        for (const attempts of [1, 2])
+            expect(nextMoveStep(facts({ attempts, copies: broken }))).toEqual({ kind: "copy" });
+        // A full Server stays full.
+        const full = [{ sent: null, received: null, error: "a copy while its App runs does not fit: only 1 GB" }];
+        expect(nextMoveStep(facts({ copies: full }))).toMatchObject({ kind: "fail" });
+        // Its Apps wait for the last copy, so that one starts them again where they were instead.
+        expect(nextMoveStep(facts({ phase: "FINISHING", copies: broken }))).toMatchObject({ kind: "fail" });
+    });
+
+    it("waits for every copy, then stops the Apps after the first and swaps after the last", () => {
         expect(nextMoveStep(facts())).toEqual({ kind: "wait" });
         const half = [
             { sent: "m1", received: "m1", error: null },
@@ -184,23 +202,33 @@ describe("a move's next step", () => {
             { sent: "m1", received: "m1", error: null },
             { sent: "m2", received: "m2", error: null },
         ];
-        expect(nextMoveStep(facts({ copies: done }))).toEqual({ kind: "swap" });
+        expect(nextMoveStep(facts({ copies: done }))).toEqual({ kind: "stop" });
+        expect(nextMoveStep(facts({ copies: done, phase: "FINISHING" }))).toEqual({ kind: "swap" });
     });
 
-    it("fails back to the source on a copy that failed, manifests that differ, or a copy past its time", () => {
-        expect(nextMoveStep(facts({ copies: [{ sent: null, received: null, error: "interrupted" }] }))).toEqual({
+    it("fails back to the source on a copy that failed, copies that differ, or a copy past its time", () => {
+        expect(
+            nextMoveStep(facts({ attempts: 3, copies: [{ sent: null, received: null, error: "interrupted" }] })),
+        ).toEqual({
             kind: "fail",
             error: "The copy failed, so the Volume stays where it was. Move it again.\ninterrupted",
         });
         expect(nextMoveStep(facts({ copies: [{ sent: "m1", received: "m2", error: null }] }))).toMatchObject({
             kind: "fail",
-            error: expect.stringMatching(/files differ/),
+            error: expect.stringMatching(/differs from the Volume/),
         });
         const late = new Date(NOW.getTime() - COPY_TIMEOUT_MS - 1);
         expect(nextMoveStep(facts({ since: late }))).toMatchObject({
             kind: "fail",
             error: expect.stringMatching(/within 24 hours/),
         });
+        // Its Apps are stopped meanwhile: half an hour, but for a copy they are stopped for from the start.
+        const finishing = { phase: "FINISHING" as const, since: new Date(NOW.getTime() - FINISH_TIMEOUT_MS - 1) };
+        expect(nextMoveStep(facts(finishing))).toMatchObject({
+            kind: "fail",
+            error: expect.stringMatching(/within 30 minutes/),
+        });
+        expect(nextMoveStep(facts({ ...finishing, live: false }))).toEqual({ kind: "wait" });
     });
 
     it("fails back to the source when either Server is lost before the swap", () => {
@@ -218,6 +246,19 @@ describe("a move's next step", () => {
         expect(nextMoveStep(facts({ phase: "MOVED", sourceLost: true }))).toEqual({ kind: "start" });
         expect(nextMoveStep(facts({ phase: "FAILED" }))).toEqual({ kind: "start" });
         expect(nextMoveStep(facts({ phase: "MOVED", appsStarted: true }))).toEqual({ kind: "done" });
+    });
+});
+
+it("copies beside running Apps only while the source has room for what they write meanwhile", () => {
+    expect(copiesLive(null)).toBe(true);
+    expect(copiesLive({ sizeBytes: 100 * GIB, freeBytes: 6 * GIB })).toBe(true);
+    expect(copiesLive({ sizeBytes: 100 * GIB, freeBytes: 5 * GIB })).toBe(false);
+});
+
+it("reads a copy's progress from what the images take on each side", () => {
+    expect(copyProgress([{ source: 100, target: 40 }, { source: 50, target: 60 }, {}])).toEqual({
+        copiedBytes: 90,
+        totalBytes: 150,
     });
 });
 

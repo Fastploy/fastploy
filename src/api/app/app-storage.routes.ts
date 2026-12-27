@@ -87,7 +87,12 @@ export const appStorageRoutes = [
         volumeMoveService.optionsFor(session.organizationId, baseVolumeId(row)),
     ),
     bind(appStorageContracts.moveVolume, async ({ identity: { session }, resolved: { row }, body }) => {
-        await volumeMoveService.start(session.organizationId, baseVolumeId(row), body.serverId);
+        const startsAt = body.startsAt ? new Date(body.startsAt) : null;
+        await volumeMoveService.start(session.organizationId, baseVolumeId(row), body.serverId, startsAt);
+        return { appId: row.appId };
+    }),
+    bind(appStorageContracts.cancelVolumeMove, async ({ identity: { session }, resolved: { row } }) => {
+        await volumeMoveService.cancel(session.organizationId, baseVolumeId(row));
         return { appId: row.appId };
     }),
     bind(appStorageContracts.listRestorePoints, async ({ identity: { session }, resolved: { row } }) => {

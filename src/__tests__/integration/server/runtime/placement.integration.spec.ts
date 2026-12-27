@@ -139,6 +139,7 @@ describe("placement under the Compute's advisory lock", () => {
             chosenServerId: null,
             entrance: false,
             newVolumeBytes: 0,
+            running: true,
         });
     });
 

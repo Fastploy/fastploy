@@ -7,11 +7,17 @@ export function SubmitButton(props: {
     children: React.ReactNode;
     className?: string;
     pending?: boolean;
+    disabled?: boolean;
     autoFocus?: boolean;
 }) {
     const pending = useFormStatus().pending || props.pending === true;
     return (
-        <Button type="submit" className={props.className} disabled={pending} autoFocus={props.autoFocus}>
+        <Button
+            type="submit"
+            className={props.className}
+            disabled={pending || props.disabled}
+            autoFocus={props.autoFocus}
+        >
             {pending ? <Spinner className="size-6" /> : props.children}
         </Button>
     );

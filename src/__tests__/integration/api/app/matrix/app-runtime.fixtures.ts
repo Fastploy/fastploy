@@ -39,6 +39,7 @@ export function appRuntimeFixtures(ids: OrganizationIds) {
         downloadVolumeData: volume,
         getVolumeMoveOptions: volume,
         moveVolume: { ...volume, body: { serverId: "server-of-no-one" } },
+        cancelVolumeMove: volume,
         listRestorePoints: volume,
         createRestorePoint: { ...volume, body: { label: "before upgrade" } },
         deleteRestorePoint: { params: { snapshotId: ids.snapshotId } },

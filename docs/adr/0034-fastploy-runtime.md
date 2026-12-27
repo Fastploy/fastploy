@@ -655,6 +655,26 @@ the database runs its own release again on its own image. Undo clones the saved 
 - **No roll back across it.** A Deployment from before a database's version changed is refused: its release would start
   on data another one wrote.
 
+## Amendment, 2026-12-27: a Volume moves while its Apps run, and databases get Servers of their own
+
+A move used to stop the Volume's Apps for the whole copy, which for a large database is hours. Its Server now copies a
+snapshot while they run, then what changed since, round after round, until little is left. Only then do they stop, for
+the last changes and the start on the other Server.
+
+- **Blocks, not files.** A Volume is one image file, so the copy is that file's blocks and works the same for every
+  engine and any files. Two snapshots of one image differ in the extents they no longer share, which the filesystem
+  lists without reading the data.
+- **Checked by both sides.** Each round carries a digest of what was sent, and after the first round the target
+  compares the blocks it has with the source's, so a round that breaks off is repeated without starting again. The
+  Volume changes Servers only when both digests of the finished image are equal.
+- **The source stays whole until then.** A copy that fails, a cancelled move and a lost target all end with the Apps on
+  the source, and the old image is kept for a day after a move that worked.
+- **Stopped when there is no room.** The snapshots keep every block the Apps write over during the copy. A Server with
+  less than 6% free copies with the Apps stopped, and the dialog says so before the move.
+- **A database's Server can be chosen, and a Server can be for databases.** The Databases role takes databases, beside
+  Apps or alone. A Server with only that role is a Database Server: new databases go there first, and no App takes
+  memory from them.
+
 ## Consequences
 
 **Gains**

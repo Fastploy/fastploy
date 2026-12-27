@@ -4,23 +4,33 @@ import { useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { appContracts } from "@/shared/contracts/app";
 import type { VolumeMoveOptions } from "@/shared/contracts/app/app-storage";
+import { formatBytes } from "@/shared/format/number";
 import { type ServerTargetValues, serverTargetFormZodModel } from "@/shared/model/server-target-edit.model";
 import { ActionFormDialog } from "@/web/components/custom/action-form-dialog";
 import { DialogFormFooter } from "@/web/components/custom/dialog-form-footer";
 import { ErrorBlock } from "@/web/components/custom/error-block";
+import { MomentField, usePickedMoment } from "@/web/components/custom/moment-field";
 import { ServerTargetField } from "@/web/components/custom/server-target-field";
 import { Alert, AlertDescription } from "@/web/components/ui/alert";
 import { Button } from "@/web/components/ui/button";
 import { DialogBody, DialogFooter } from "@/web/components/ui/dialog";
+import { Label } from "@/web/components/ui/label";
+import { SegmentedControl, SegmentedControlItem } from "@/web/components/ui/segmented-control";
 import { SkeletonRows } from "@/web/components/ui/skeleton";
 import { presentFailure } from "@/web/lib/api/problem-ui";
 import { useApiQuery } from "@/web/lib/api/use-api";
 import { useApiForm } from "@/web/lib/api/use-api-form";
+import { useDateFormat } from "@/web/lib/hooks/use-date-format";
+import { MoveVolumeProgress } from "./move-volume-progress";
+
+/** How often a page asks how far a move is. */
+export const MOVE_REFRESH_MS = 3_000;
+const WHEN = "volume-move-when";
 
 /**
- * Moves a Volume to another Server of its Compute. It moves with every Volume its Apps keep or attach,
- * since an App runs where its Volumes are; the Apps stop while the files are copied, and start on the new Server once
- * the copy matched. A move that fails leaves everything where it was.
+ * Moves a Volume to another Server of its Compute, now or at a set time. It moves with every Volume its Apps keep or
+ * attach, since an App runs where its Volumes are; the Apps keep running while it is copied, stop for the last changes,
+ * and start on the other Server. While it moves, the dialog shows how far it is.
  */
 export function MoveVolumeDialog({
     volumeId,
@@ -37,12 +47,16 @@ export function MoveVolumeDialog({
         resolver: zodResolver(serverTargetFormZodModel),
         defaultValues: { serverId: "" },
     });
+    const [later, setLater] = React.useState(false);
+    const picked = usePickedMoment();
+    const startsAt = (later && picked.moment) || null;
+    const { formatDateTime } = useDateFormat();
     const move = useApiForm(appContracts.moveVolume, {
         form,
-        input: (body) => ({ params: { volumeId }, body }),
+        input: (body) => ({ params: { volumeId }, body: { ...body, startsAt } }),
         onSuccess: () => {
-            toast.success("Volume moving", { description: "Its Apps start on the new Server once it moved." });
-            setOpen(false);
+            if (startsAt) toast.success("Move planned", { description: `It moves at ${formatDateTime(startsAt)}.` });
+            else toast.success(`Moving ${name}`, { description: "It keeps running while it is copied." });
         },
     });
     const close = () => setOpen(false);
@@ -51,7 +65,10 @@ export function MoveVolumeDialog({
             open={open}
             onOpenChange={(next) => {
                 setOpen(next);
-                if (!next) form.reset();
+                if (next) return;
+                form.reset();
+                setLater(false);
+                picked.setTime({ wall: "" });
             }}
             size="md"
             form={form}
@@ -59,9 +76,13 @@ export function MoveVolumeDialog({
             className="contents"
             trigger={children}
             title={`Move ${name}`}
-            description="Its files are copied to the other Server while its Apps are stopped. If anything goes wrong, the Volume stays where it is and the Apps start again."
+            description="It keeps running while it is copied, then stops briefly for the last changes. If anything goes wrong, it stays where it is."
         >
-            {open && <MoveVolumeBody volumeId={volumeId} form={form} onClose={close} />}
+            {open && (
+                <MoveVolumeBody volumeId={volumeId} form={form} onClose={close} ready={!later || startsAt !== null}>
+                    <When later={later} onLater={setLater} picked={picked} />
+                </MoveVolumeBody>
+            )}
         </ActionFormDialog>
     );
 }
@@ -74,17 +95,26 @@ function MoveVolumeBody({
     volumeId,
     form,
     onClose,
+    ready,
+    children,
 }: {
     volumeId: string;
     form: ReturnType<typeof useForm<ServerTargetValues>>;
     onClose: () => void;
+    /** Whether it says when the move starts. */
+    ready: boolean;
+    children: React.ReactNode;
 }) {
     const {
         data: options,
         error,
         isFetchedAfterMount,
         refetch,
-    } = useApiQuery(appContracts.getVolumeMoveOptions, { params: { volumeId } }, { refetchOnMount: "always" });
+    } = useApiQuery(
+        appContracts.getVolumeMoveOptions,
+        { params: { volumeId } },
+        { refetchOnMount: "always", refetchInterval: ({ state }) => (state.data?.move ? MOVE_REFRESH_MS : false) },
+    );
     if (error)
         return (
             <>
@@ -100,6 +130,7 @@ function MoveVolumeBody({
                 <SkeletonRows label="Loading the Servers" />
             </DialogBody>
         );
+    if (options.move) return <MoveVolumeProgress volumeId={volumeId} move={options.move} onClose={onClose} />;
     const able = options.targets.filter(({ refusal }) => !refusal);
     const refusal = options.refusal ?? (able.length === 0 ? noServer(options) : null);
     return (
@@ -111,27 +142,68 @@ function MoveVolumeBody({
                         <AlertDescription>{refusal}</AlertDescription>
                     </Alert>
                 ) : (
-                    <ServerTargetField control={form.control} label="Move to" targets={able} />
+                    <>
+                        <ServerTargetField control={form.control} label="Move to" targets={able} />
+                        {children}
+                    </>
                 )}
                 <UnavailableServers options={options} />
             </DialogBody>
             {refusal ? (
                 <CloseFooter onClose={onClose} />
             ) : (
-                <DialogFormFooter onCancel={onClose} submitLabel="Move Volume" />
+                <DialogFormFooter onCancel={onClose} submitLabel="Move" disabled={!ready} />
             )}
         </>
     );
 }
 
-/** What moves together and what stops while it moves. */
+function When({
+    later,
+    onLater,
+    picked,
+}: {
+    later: boolean;
+    onLater: (later: boolean) => void;
+    picked: ReturnType<typeof usePickedMoment>;
+}) {
+    return (
+        <div className="space-y-3">
+            <div className="space-y-2">
+                <Label id={WHEN}>When</Label>
+                <SegmentedControl
+                    aria-labelledby={WHEN}
+                    value={later ? "LATER" : "NOW"}
+                    onValueChange={(value) => onLater(value === "LATER")}
+                >
+                    <SegmentedControlItem value="NOW">Now</SegmentedControlItem>
+                    <SegmentedControlItem value="LATER">At a set time</SegmentedControlItem>
+                </SegmentedControl>
+            </div>
+            {later && (
+                <MomentField id="volume-move-time" picked={picked} words={(at) => `Starts at ${at}.`} step={60} />
+            )}
+        </div>
+    );
+}
+
+/** What moves together and what stops for it. */
 function MovePlan({ options }: { options: VolumeMoveOptions }) {
     return (
         <div className="space-y-3 text-copy-14">
             {options.serverName && (
                 <p>
-                    On <span className="text-foreground">{options.serverName}</span> now.
+                    On <span className="text-foreground">{options.serverName}</span> now
+                    {options.copyBytes ? `, with ${formatBytes(options.copyBytes)} to copy` : ""}.
                 </p>
+            )}
+            {!options.live && (
+                <Alert variant="warning">
+                    <AlertDescription>
+                        {options.serverName} is almost full, so it cannot copy this while it is in use: what is listed
+                        below stops until the move ends.
+                    </AlertDescription>
+                </Alert>
             )}
             {options.volumes.length > 1 && (
                 <div className="space-y-1">
@@ -147,7 +219,8 @@ function MovePlan({ options }: { options: VolumeMoveOptions }) {
             )}
             <div className="space-y-1">
                 <p className="text-muted-foreground">
-                    {options.apps.length === 1 ? "This App stops" : "These Apps stop"} until the move ends:
+                    {options.apps.length === 1 ? "This stops" : "These stop"}{" "}
+                    {options.live ? "briefly at the end" : "until the move ends"}:
                 </p>
                 <ul className="list-disc space-y-1 pl-6">
                     {options.apps.map(({ id, name }) => (

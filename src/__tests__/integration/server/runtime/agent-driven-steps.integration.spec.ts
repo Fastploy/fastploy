@@ -25,7 +25,7 @@ import { cleanupZodModel, volumesCopyZodModel } from "@/shared/agent-protocol/v1
 const GIB = 1024 ** 3;
 const KEPT = "moved-away";
 const SENT = "a".repeat(64);
-const COPIED = { manifestSha256: SENT, files: 3, directories: 2, links: 1, bytes: 4096 };
+const COPIED = { sha256: SENT, rounds: 3, bytes: 4096, lastBytes: 512 };
 /** Waits for the Agent's reports and their signals, never for a job: none is scheduled here. */
 const EVENTUALLY = { timeout: 10_000 };
 
@@ -362,20 +362,15 @@ describe("A step that waits for the Agent", () => {
         ).values(),
     ];
 
-    it("copies a moving Volume once the Agent reports its Apps' containers stopped, and ends with the copies", async () => {
-        const made = await setup({ servers: 2 });
-        const target = fake?.servers[1] as FakeServer;
-        const move = await volumeMoveService.start(made.organizationId, made.volume.id, target.id);
-        expect(copies(made.server)).toEqual([]);
-
-        await stops(made);
-
-        await expect.poll(() => [copies(made.server), copies(target)], EVENTUALLY).toEqual([["send"], ["receive"]]);
-        // Both ends report at the same moment, on different instances of the API.
-        await Promise.all(
-            [made.server, target].map((server) =>
+    /** Both ends of the move's stage under way report at the same moment, on different instances of the API. */
+    const copied = (servers: FakeServer[], stage: string) =>
+        Promise.all(
+            servers.map((server) =>
                 server.sendResult({
-                    workId: server.operations("volumes.copy")[0]?.id ?? "",
+                    workId:
+                        server
+                            .operations("volumes.copy")
+                            .find(({ payload }) => volumesCopyZodModel.parse(payload).stage === stage)?.id ?? "",
                     attempt: 1,
                     state: "SUCCEEDED",
                     output: null,
@@ -384,9 +379,27 @@ describe("A step that waits for the Agent", () => {
                 }),
             ),
         );
+
+    it("copies a moving Volume while its App runs, and once more when the Agent reports it stopped", async () => {
+        const made = await setup({ servers: 2 });
+        const target = fake?.servers[1] as FakeServer;
+        const move = await volumeMoveService.start(made.organizationId, made.volume.id, target.id);
+        await expect.poll(() => [copies(made.server), copies(target)], EVENTUALLY).toEqual([["send"], ["receive"]]);
+        await copied([made.server, target], "live");
+        const moved = () => db().volumeMove.findUniqueOrThrow({ where: { id: move.id } });
+        await expect.poll(async () => (await moved()).phase, EVENTUALLY).toBe("STOPPING");
+        expect([copies(made.server), copies(target)]).toEqual([["send"], ["receive"]]);
+
+        await stops(made);
+
         await expect
-            .poll(async () => db().volumeMove.findUniqueOrThrow({ where: { id: move.id } }), EVENTUALLY)
-            .toMatchObject({ phase: "MOVED", appsStartedAt: expect.any(Date) });
+            .poll(() => [copies(made.server), copies(target)], EVENTUALLY)
+            .toEqual([
+                ["send", "send"],
+                ["receive", "receive"],
+            ]);
+        await copied([made.server, target], "final");
+        await expect.poll(moved, EVENTUALLY).toMatchObject({ phase: "MOVED", appsStartedAt: expect.any(Date) });
         expect(mocks.redeploy).toHaveBeenCalledExactlyOnceWith([made.app.id], "VolumeMove", expect.any(Date));
     });
 
@@ -405,7 +418,6 @@ describe("A step that waits for the Agent", () => {
         const answer = target.answer;
         target.answer = (item) => (item.kind === "volume.delete" ? { state: "RUNNING" } : answer(item));
         await volumeMoveService.start(made.organizationId, made.volume.id, target.id);
-        await stops(made);
         const stateError = async () =>
             (await db().appVolume.findUniqueOrThrow({ where: { id: made.volume.id } })).stateError;
 

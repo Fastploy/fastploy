@@ -6,16 +6,18 @@ import { SubmitButton } from "./submit-button";
 export function DialogFormFooter({
     onCancel,
     submitLabel = "Save",
+    disabled,
 }: {
     onCancel: () => void;
     submitLabel?: ReactNode;
+    disabled?: boolean;
 }) {
     return (
         <DialogFooter>
             <Button type="button" variant="outline" onClick={onCancel}>
                 Cancel
             </Button>
-            <SubmitButton>{submitLabel}</SubmitButton>
+            <SubmitButton disabled={disabled}>{submitLabel}</SubmitButton>
         </DialogFooter>
     );
 }

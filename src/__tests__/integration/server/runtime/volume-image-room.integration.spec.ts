@@ -426,7 +426,7 @@ describe("An image a Server refused for room while it deletes Volumes", () => {
                 state: failed ? "FAILED" : "SUCCEEDED",
                 output: null,
                 error: failed ? outcome.error : null,
-                data: failed ? null : { manifestSha256: outcome, files: 3, directories: 2, links: 1, bytes: 4096 },
+                data: failed ? null : { sha256: outcome, rounds: 3, bytes: 4096, lastBytes: 512 },
             });
         };
 
@@ -455,6 +455,9 @@ describe("An image a Server refused for room while it deletes Volumes", () => {
         const sendAgain = await copy(source, "send");
         await ended(target, receive, SENT);
         await ended(source, sendAgain, SENT);
+        // Its Apps stopped, and what changed since follows into the image the first copy made.
+        await ended(target, await copy(target, "receive"), SENT);
+        await ended(source, await copy(source, "send"), SENT);
 
         expect(await db().volumeMove.findFirstOrThrow()).toMatchObject({ phase: "MOVED", error: null });
         expect(await db().appVolume.findUniqueOrThrow({ where: { id: volume.id } })).toMatchObject({

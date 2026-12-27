@@ -4,7 +4,7 @@ import { DatabaseServerSelect } from "@/web/components/custom/database-server-se
 import { ServerName } from "@/web/components/custom/server-name";
 import { Button } from "@/web/components/ui/button";
 import { useApiMutation, useApiQuery } from "@/web/lib/api/use-api";
-import { MoveVolumeDialog } from "../volumes/move-volume-dialog";
+import { MOVE_REFRESH_MS, MoveVolumeDialog } from "../volumes/move-volume-dialog";
 
 const TITLE_ID = "database-server-title";
 
@@ -22,11 +22,13 @@ function Section({ children }: { children: ReactNode }) {
 /** The Server a database is on, with Move, or the choice of one until its first deploy makes it there. */
 export function DatabaseServer({ appId, appName, readonly }: { appId: string; appName: string; readonly: boolean }) {
     const input = { params: { appId } };
-    const { data } = useApiQuery(appDatabaseContracts.getDatabaseServer, input);
+    const { data } = useApiQuery(appDatabaseContracts.getDatabaseServer, input, {
+        refetchInterval: ({ state }) => (state.data?.moving ? MOVE_REFRESH_MS : false),
+    });
     const choose = useApiMutation(appDatabaseContracts.chooseDatabaseServer);
     const choiceId = useId();
     if (!data) return null;
-    const { server, volumeId, choices, chosenServerId } = data;
+    const { server, volumeId, moving, choices, chosenServerId } = data;
     if (server && volumeId)
         return (
             <Section>
@@ -35,7 +37,7 @@ export function DatabaseServer({ appId, appName, readonly }: { appId: string; ap
                     {!readonly && (
                         <MoveVolumeDialog volumeId={volumeId} name={appName}>
                             <Button variant="outline" size="sm">
-                                Move
+                                {moving ? "Moving…" : "Move"}
                             </Button>
                         </MoveVolumeDialog>
                     )}

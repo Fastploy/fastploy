@@ -1,6 +1,5 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
-import { volumesCopyResultZodModel } from "@/shared/agent-protocol/v1/work";
 import { ServiceException } from "@/shared/model/service.exception.model";
 import { mapConcurrent } from "@/shared/utils/concurrency.utils";
 import dataAccess from "../adapters/db.client";
@@ -13,54 +12,28 @@ import controlPlaneRestoreService from "./control-plane-restore.service";
 import rolloutService from "./rollout.service";
 import { startAppsAgain } from "./start-apps-again.utils";
 import volumeService from "./volume.service";
-import { imageBytes, NO_ROOM } from "./volume.utils";
+import { imageBytes, type StorageReport } from "./volume.utils";
 import {
+    copiesLive,
+    copyProgress,
     type GroupVolume,
     groupRefusal,
     type MoveFacts,
     type MoveNeeds,
     type MovePhase,
     type MoveTarget,
-    meshIp,
     moveGroup,
     nextMoveStep,
+    OPEN_MOVE,
+    SCHEDULE_GRACE_MS,
     SOURCE_KEPT_MS,
     sourceRefusal,
     targetRefusal,
 } from "./volume-move.utils";
 
-const COPY_PORT = 9850;
-const OPEN: MovePhase[] = ["STOPPING", "COPYING"];
 const CONCURRENCY = 4;
-/** What a move that waits for room waits to make. */
-const IMAGE = "the Volume's copy";
-
-export type CopyWork = {
-    kind: "volumes.copy";
-    source: string;
-    payload: {
-        volume: string;
-        direction: "send" | "receive";
-        peer: string;
-        peerAddress: string;
-        sealedToken: string;
-        sizeBytes: number;
-    };
-};
-
-const copySelect = {
-    id: true,
-    moveId: true,
-    volumeId: true,
-    receivedManifest: true,
-    move: { select: { sourceServerId: true, targetServerId: true } },
-    volume: { select: { appId: true, stateError: true } },
-} as const;
-
-type MovingVolume = Prisma.VolumeMoveCopyGetPayload<{ select: typeof copySelect }>;
 
 const moveLock = (moveId: string) => `fastploy:volume-move:${moveId}`;
-const receiveSource = (copyId: string) => `move-receive:${copyId}`;
 
 const serverSelect = {
     id: true,
@@ -70,15 +43,26 @@ const serverSelect = {
     schedulable: true,
     lostAt: true,
     meshAddress: true,
+    storageReport: true,
     agentSessions: { where: { closedAt: null }, select: { capabilities: true }, take: 1 },
 } as const;
 
 type ServerRow = Prisma.ComputeNodeGetPayload<{ select: typeof serverSelect }>;
 
-const asTarget = (
-    { agentSessions: [session], ...server }: ServerRow,
+type MoveServer = MoveTarget & {
+    /** Whether a Volume can leave it while its Apps run. */
+    live: boolean;
+};
+
+const asServer = (
+    { agentSessions: [session], storageReport, ...server }: ServerRow,
     room: Pick<MoveTarget, "roomBytes" | "spareBytes">,
-): MoveTarget => ({ ...server, capabilities: session?.capabilities ?? null, ...room });
+): MoveServer => ({
+    ...server,
+    capabilities: session?.capabilities ?? null,
+    live: copiesLive((storageReport as StorageReport | null)?.filesystem),
+    ...room,
+});
 
 type MovedVolume = GroupVolume & { size: number; imageSize: number | null; handle: string };
 
@@ -87,6 +71,7 @@ const imageMegabytes = (volume: { size: number; imageSize: number | null }) =>
     Math.max(volume.size, volume.imageSize ?? 0);
 
 /**
+ * A move copies its Volumes while their Apps run, stops them only for what changed since, and starts them on the target.
  * Until the swap transaction nothing about the Volumes changed, and anything that goes wrong ends the move back on the
  * source. So a move ends on the target or on the source, never on neither or both.
  *
@@ -103,14 +88,18 @@ class VolumeMoveService {
         });
         const servers = await this.serversOf(volume.app.environment.computeId);
         const needs = await this.needsOf(groupVolumes, group.appIds);
+        const source = servers.find(({ id }) => id === sourceServerId);
         return {
+            move: await this.openMoveOf(volumeId, servers),
+            live: source?.live ?? true,
+            copyBytes: needs.writtenBytes ?? null,
             volumes: group.volumes.map(({ id, containerMountPath, appId }) => ({
                 id,
                 containerMountPath,
                 appName: appNames.find((app) => app.id === appId)?.name ?? "",
             })),
             apps: appNames,
-            serverName: servers.find(({ id }) => id === sourceServerId)?.name ?? null,
+            serverName: source?.name ?? null,
             refusal: groupRefusal(group.volumes, sourceServerId) ?? null,
             targets: servers
                 .filter(({ id }) => id !== sourceServerId)
@@ -123,7 +112,35 @@ class VolumeMoveService {
         };
     }
 
-    async start(organizationId: string, volumeId: string, targetServerId: string) {
+    /** The Volume's move under way, or the one that waits for its time. */
+    private async openMoveOf(volumeId: string, servers: MoveServer[]) {
+        const move = await dataAccess.client.volumeMove.findFirst({
+            where: {
+                phase: { in: [...OPEN_MOVE, "SCHEDULED"] },
+                OR: [{ volumeId }, { copies: { some: { volumeId } } }],
+            },
+            // One under way before one that waits.
+            orderBy: [{ startsAt: { sort: "asc", nulls: "first" } }],
+            include: { copies: { select: { sourceHandle: true, targetHandle: true } } },
+        });
+        if (!move) return null;
+        const written = await volumeService.allocatedOn(dataAccess.client, [move.sourceServerId, move.targetServerId]);
+        return {
+            phase: move.phase as Extract<MovePhase, "SCHEDULED" | "COPYING" | "STOPPING" | "FINISHING">,
+            live: move.live,
+            targetName: servers.find(({ id }) => id === move.targetServerId)?.name ?? "another Server",
+            startsAt: move.startsAt,
+            ...copyProgress(
+                move.copies.map(({ sourceHandle, targetHandle }) => ({
+                    source: written.get(sourceHandle),
+                    target: written.get(targetHandle),
+                })),
+            ),
+        };
+    }
+
+    /** At `startsAt`, the move is checked again as one asked for then. */
+    async start(organizationId: string, volumeId: string, targetServerId: string, startsAt?: Date | null) {
         const { volume, group, groupVolumes } = await this.groupOf(organizationId, volumeId);
         const computeId = volume.app.environment.computeId;
         const sourceServerId = volume.serverId;
@@ -141,12 +158,72 @@ class VolumeMoveService {
         const unusable =
             sourceRefusal(source) ?? targetRefusal(target, source.id, await this.needsOf(groupVolumes, group.appIds));
         if (unusable) throw new ServiceException(unusable);
-        const move = await this.reserve(computeId, source.id, target.id, group.appIds, groupVolumes);
-        for (const appId of group.appIds) liveChanges.publish({ topic: "app", id: appId });
-        await this.stopApps(group.appIds).catch((error: unknown) =>
-            console.error("[VolumeMove] The Apps did not all stop yet; the move tries again.", { error }),
+        const plan = {
+            computeId,
+            volumeId,
+            sourceServerId: source.id,
+            targetServerId: target.id,
+            appIds: group.appIds,
+        };
+        if (startsAt && startsAt > new Date()) return this.schedule(plan, startsAt);
+        const move = await this.reserve({ ...plan, live: source.live }, groupVolumes);
+        this.changed(plan);
+        await this.reconcile(move.id).catch((error: unknown) =>
+            console.error("[VolumeMove] The move did not start yet; it tries again.", { error }),
         );
         return move;
+    }
+
+    /** One a Volume: the last time asked for counts. */
+    private async schedule(plan: MovePlan, startsAt: Date) {
+        const [, move] = await dataAccess.client.$transaction([
+            dataAccess.client.volumeMove.deleteMany({ where: { volumeId: plan.volumeId, phase: "SCHEDULED" } }),
+            dataAccess.client.volumeMove.create({
+                data: { ...plan, phase: "SCHEDULED", startsAt },
+                select: { id: true },
+            }),
+        ]);
+        this.changed(plan);
+        return move;
+    }
+
+    /** Whatever refuses it when its time came, such as a deployment, may pass, so it is asked again for an hour. */
+    private async startDue(now = new Date()) {
+        const due = await dataAccess.client.volumeMove.findMany({
+            where: { phase: "SCHEDULED", startsAt: { lte: now } },
+            include: { copies: true },
+        });
+        await mapConcurrent(due, CONCURRENCY, async (move) => {
+            const volume = await dataAccess.client.appVolume.findUnique({
+                where: { id: move.volumeId },
+                select: { app: { select: { project: { select: { organizationId: true } } } } },
+            });
+            try {
+                if (!volume) throw new ServiceException("The Volume was deleted.");
+                await this.start(volume.app.project.organizationId, move.volumeId, move.targetServerId);
+            } catch (error) {
+                if (!(error instanceof ServiceException))
+                    return console.error("[VolumeMove] A move did not start at its time; it retries.", { error });
+                if (volume && now.getTime() - (move.startsAt?.getTime() ?? 0) < SCHEDULE_GRACE_MS) return;
+                await this.end(move, "FAILED", error.message);
+            }
+        });
+    }
+
+    /** Until the swap everything is still on the source, so its Apps keep running there, or start there again. */
+    async cancel(organizationId: string, volumeId: string) {
+        // The caller's right to the Volume.
+        await this.groupOf(organizationId, volumeId);
+        const move = await dataAccess.client.volumeMove.findFirst({
+            where: {
+                phase: { in: [...OPEN_MOVE, "SCHEDULED"] },
+                OR: [{ volumeId }, { copies: { some: { volumeId } } }],
+            },
+            orderBy: [{ startsAt: { sort: "asc", nulls: "first" } }],
+            include: { copies: true },
+        });
+        const cancelled = move && (await withSessionLock(moveLock(move.id), () => this.end(move, "CANCELLED", null)));
+        if (!cancelled) throw new ServiceException("This Volume is not moving any more.");
     }
 
     async groupOf(organizationId: string, volumeId: string) {
@@ -204,7 +281,7 @@ class VolumeMoveService {
         };
     }
 
-    async serversOf(computeId: string): Promise<MoveTarget[]> {
+    async serversOf(computeId: string): Promise<MoveServer[]> {
         const rows = await dataAccess.client.computeNode.findMany({
             where: { computeId },
             select: serverSelect,
@@ -216,18 +293,13 @@ class VolumeMoveService {
             volumeService.sparesOn(dataAccess.client, ids),
         ]);
         return rows.map((row) =>
-            asTarget(row, { roomBytes: rooms.get(row.id) ?? null, spareBytes: spares.get(row.id) ?? null }),
+            asServer(row, { roomBytes: rooms.get(row.id) ?? null, spareBytes: spares.get(row.id) ?? null }),
         );
     }
 
     /** One transaction that holds the Apps: a second move, a restore or a deploy started meanwhile is refused. */
-    private async reserve(
-        computeId: string,
-        sourceServerId: string,
-        targetServerId: string,
-        appIds: string[],
-        volumes: MovedVolume[],
-    ) {
+    private async reserve({ live, ...plan }: MovePlan & { live: boolean }, volumes: MovedVolume[]) {
+        const { appIds, sourceServerId } = plan;
         return appDeploymentService.inTransactionHolding(appIds, async (tx) => {
             const deploying = await tx.appDeployment.count({
                 where: { appId: { in: appIds }, status: { in: ["PENDING", "BUILDING"] } },
@@ -246,12 +318,15 @@ class VolumeMoveService {
                 data: { movingSince: new Date(), stateError: null },
             });
             if (marked.count !== volumes.length) throw new ServiceException("The Volume changed. Choose it again.");
+            await tx.volumeMove.deleteMany({
+                where: { phase: "SCHEDULED", volumeId: { in: volumes.map(({ id }) => id) } },
+            });
             return tx.volumeMove.create({
                 data: {
-                    computeId,
-                    sourceServerId,
-                    targetServerId,
-                    appIds,
+                    ...plan,
+                    live,
+                    phase: live ? "COPYING" : "STOPPING",
+                    stoppedAt: live ? null : new Date(),
                     copies: {
                         create: volumes.map((volume) => ({
                             volumeId: volume.id,
@@ -276,153 +351,12 @@ class VolumeMoveService {
         }
     }
 
-    /**
-     * A target that holds back its images for its deletions (volume.service.ts `deletionsDue`) gets no receiver, and
-     * the source no sender, which would give up on a receiver that never listens.
-     */
-    async workFor(serverId: string): Promise<CopyWork[]> {
-        const found = await dataAccess.client.volumeMoveCopy.findMany({
-            where: {
-                error: null,
-                move: { phase: "COPYING", OR: [{ sourceServerId: serverId }, { targetServerId: serverId }] },
-            },
-            orderBy: { targetHandle: "asc" },
-            include: { move: copySelect.move, volume: copySelect.volume },
-        });
-        const held = await this.heldBack(found);
-        const copies = found.filter(({ id }) => !held.has(id));
-        if (copies.length === 0) return [];
-        const ids = [...new Set(copies.flatMap(({ move }) => [move.sourceServerId, move.targetServerId]))];
-        const servers = new Map(
-            (
-                await dataAccess.client.computeNode.findMany({
-                    where: { id: { in: ids } },
-                    select: { id: true, name: true, meshAddress: true },
-                })
-            ).map((server) => [server.id, server]),
-        );
-        return copies.flatMap((copy): CopyWork[] => {
-            const source = servers.get(copy.move.sourceServerId);
-            const target = servers.get(copy.move.targetServerId);
-            if (!source?.meshAddress || !target?.meshAddress || !copy.sealedForSource || !copy.sealedForTarget)
-                return [];
-            const common = { sizeBytes: Number(copy.sizeBytes) };
-            const receive: CopyWork = {
-                kind: "volumes.copy",
-                source: receiveSource(copy.id),
-                payload: {
-                    ...common,
-                    volume: copy.targetHandle,
-                    direction: "receive",
-                    peer: source.name,
-                    peerAddress: `${meshIp(source.meshAddress)}:${COPY_PORT}`,
-                    sealedToken: copy.sealedForTarget,
-                },
-            };
-            const send: CopyWork = {
-                kind: "volumes.copy",
-                source: `move-send:${copy.id}`,
-                payload: {
-                    ...common,
-                    volume: copy.sourceHandle,
-                    direction: "send",
-                    peer: target.name,
-                    peerAddress: `${meshIp(target.meshAddress)}:${COPY_PORT}`,
-                    sealedToken: copy.sealedForSource,
-                },
-            };
-            return [
-                ...(target.id === serverId && !copy.receivedManifest ? [receive] : []),
-                ...(source.id === serverId && !copy.sentManifest ? [send] : []),
-            ];
-        });
-    }
-
-    async recordCopy(
-        serverId: string,
-        work: { payload: unknown },
-        outcome: { state: string; error: string | null; data?: unknown },
-    ) {
-        const { volume, direction } = work.payload as CopyWork["payload"];
-        const receiving = direction === "receive";
-        const copy = await dataAccess.client.volumeMoveCopy.findFirst({
-            where: receiving
-                ? { targetHandle: volume, move: { targetServerId: serverId, phase: "COPYING" } }
-                : { sourceHandle: volume, move: { sourceServerId: serverId, phase: "COPYING" } },
-            select: copySelect,
-        });
-        if (!copy) return;
-        const result = volumesCopyResultZodModel.safeParse(outcome.data);
-        const succeeded = outcome.state === "SUCCEEDED" && result.success;
-        if (!succeeded && (await this.waitsForDeletions(serverId, copy, receiving, outcome.error))) return;
-        const manifest = result.data?.manifestSha256 ?? null;
-        await dataAccess.client.volumeMoveCopy.updateMany({
-            where: { id: copy.id, error: null },
-            data: succeeded
-                ? receiving
-                    ? { receivedManifest: manifest }
-                    : { sentManifest: manifest }
-                : { error: outcome.error || `The Server could not ${direction} the Volume.` },
-        });
-        if (!succeeded) console.warn(`[VolumeMove] ${direction} of ${volume} on ${serverId} failed: ${outcome.error}`);
-        await this.reconcile(copy.moveId);
-    }
-
-    /** The copies whose target makes no image until its deletions are done. A received one has its image. */
-    private async heldBack(copies: MovingVolume[]) {
-        const unmade = copies.filter(({ receivedManifest }) => !receivedManifest);
-        const held = new Set<string>();
-        for (const [serverId, group] of Map.groupBy(unmade, ({ move }) => move.targetServerId)) {
-            const waiting = group.map((copy) => ({
-                wait: copy.volume.stateError,
-                keep: (from: string | null, to: string | null) => this.keepWait(copy, to, from),
-            }));
-            if (await volumeService.holdsBack(serverId, IMAGE, waiting)) for (const { id } of group) held.add(id);
-        }
-        return held;
-    }
-
-    /**
-     * Why it waits for its copy, unless it no longer says `from`. Once it waits no more both ends go out, whichever
-     * Server's work found that first.
-     */
-    private async keepWait({ volumeId, volume, move }: MovingVolume, stateError: string | null, from?: string | null) {
-        const { count } = await dataAccess.client.appVolume.updateMany({
-            where: { id: volumeId, movingSince: { not: null }, stateError: from },
-            data: { stateError },
-        });
-        if (count === 0) return;
-        liveChanges.publish({ topic: "app", id: volume.appId });
-        if (stateError !== null) return;
-        signalNodeWork(move.targetServerId);
-        signalNodeWork(move.sourceServerId);
-    }
-
-    /**
-     * A receiver its target refused for room while it deletes images waits for them, the moving Volume saying so; its
-     * sender, which gives up on a receiver that never listened, goes again with it. Once the image is received, its
-     * sender's failures count again.
-     */
-    private async waitsForDeletions(serverId: string, copy: MovingVolume, receiving: boolean, error: string | null) {
-        if (receiving)
-            return volumeService.waitForDeletions(serverId, error, IMAGE, (wait) => this.keepWait(copy, wait));
-        if (copy.receivedManifest) return false;
-        const refusals = await dataAccess.client.agentWork.count({
-            where: {
-                serverId: copy.move.targetServerId,
-                kind: "volumes.copy",
-                source: { startsWith: receiveSource(copy.id) },
-                state: "FAILED",
-                error: { contains: NO_ROOM },
-            },
-        });
-        return refusals > 0;
-    }
-
     /** Leaves out a move another process holds: that one goes on with it. */
     async reconcileOpen(): Promise<void> {
-        await this.reconcileAll({ OR: [{ phase: { in: OPEN } }, { appsStartedAt: null }] }, (id) =>
-            tryWithSessionLock(moveLock(id), () => this.reconcileNow(id)),
+        await this.startDue();
+        await this.reconcileAll(
+            { phase: { not: "SCHEDULED" }, OR: [{ phase: { in: OPEN_MOVE } }, { appsStartedAt: null }] },
+            (id) => tryWithSessionLock(moveLock(id), () => this.reconcileNow(id)),
         );
     }
 
@@ -434,8 +368,9 @@ class VolumeMoveService {
     /** An ended move's Apps start once their Server's Agent is back; without a `serverId`, any Server's. */
     async serverConnected(serverId?: string): Promise<void> {
         const onServer = serverId ? { OR: [{ sourceServerId: serverId }, { targetServerId: serverId }] } : {};
-        await this.reconcileAll({ phase: { notIn: OPEN }, appsStartedAt: null, ...onServer }, (id) =>
-            this.reconcile(id),
+        await this.reconcileAll(
+            { phase: { notIn: [...OPEN_MOVE, "SCHEDULED"] }, appsStartedAt: null, ...onServer },
+            (id) => this.reconcile(id),
         );
     }
 
@@ -460,10 +395,12 @@ class VolumeMoveService {
         });
         if (!move) return;
         const step = nextMoveStep(await this.facts(move));
-        if (step.kind === "stop") await this.stopApps(move.appIds);
-        else if (step.kind === "copy") await this.startCopies(move);
+        if (step.kind === "copy") await this.startCopies(move, "COPYING");
+        else if (step.kind === "stop") await this.beginStopping(move);
+        else if (step.kind === "await-stop") await this.stopApps(move.appIds);
+        else if (step.kind === "finish") await this.startCopies(move, "FINISHING");
         else if (step.kind === "swap") await this.swap(move);
-        else if (step.kind === "fail") await this.fail(move, step.error);
+        else if (step.kind === "fail") await this.end(move, "FAILED", step.error);
         else if (step.kind === "start") await this.startApps(move);
     }
 
@@ -482,22 +419,37 @@ class VolumeMoveService {
         };
         return {
             phase: move.phase as MovePhase,
+            live: move.live,
             now: new Date(),
-            since: move.copyStartedAt ?? move.createdAt,
+            since: move.phaseStartedAt,
+            attempts: move.copyAttempts,
             held,
             sourceLost: lost(move.sourceServerId),
             targetLost: lost(move.targetServerId),
             running,
-            copies: move.copies.map(({ sentManifest, receivedManifest, error }) => ({
-                sent: sentManifest,
-                received: receivedManifest,
+            copies: move.copies.map(({ sentDigest, receivedDigest, error }) => ({
+                sent: sentDigest,
+                received: receivedDigest,
                 error,
             })),
             appsStarted: move.appsStartedAt !== null,
         };
     }
 
-    private async startCopies(move: Move) {
+    /** Copied but for what its Apps wrote since, which they stop for. */
+    private async beginStopping(move: Move) {
+        const { count } = await dataAccess.client.volumeMove.updateMany({
+            where: { id: move.id, phase: "COPYING" },
+            data: { phase: "STOPPING", phaseStartedAt: new Date(), stoppedAt: new Date() },
+        });
+        if (count !== 1) return;
+        this.changed(move);
+        await this.stopApps(move.appIds);
+        await this.reconcileNow(move.id);
+    }
+
+    /** Each attempt has a token of its own, so a late result of an earlier one changes nothing. */
+    private async startCopies(move: Move, phase: "COPYING" | "FINISHING") {
         const servers = await dataAccess.client.computeNode.findMany({
             where: { id: { in: [move.sourceServerId, move.targetServerId] } },
             select: { id: true, sealingPublicKey: true },
@@ -506,21 +458,31 @@ class VolumeMoveService {
         const sourceKey = keyOf(move.sourceServerId);
         const targetKey = keyOf(move.targetServerId);
         if (!sourceKey || !targetKey) {
-            await this.fail(move, "A Server of the move is gone, so the Volume stays where it was.");
+            await this.end(move, "FAILED", "A Server of the move is gone, so the Volume stays where it was.");
             return;
         }
         const seal = (key: string, token: Buffer) => AgeSealUtils.seal(key, token).toString("base64");
         await dataAccess.client.$transaction(async (tx) => {
             const claimed = await tx.volumeMove.updateMany({
-                where: { id: move.id, phase: "STOPPING" },
-                data: { phase: "COPYING", copyStartedAt: new Date() },
+                where: { id: move.id, phase: move.phase, copyAttempts: move.copyAttempts },
+                data: {
+                    phase,
+                    phaseStartedAt: new Date(),
+                    ...(phase === "COPYING" ? { copyAttempts: { increment: 1 } } : {}),
+                },
             });
             if (claimed.count !== 1) return;
             for (const copy of move.copies) {
                 const token = Buffer.from(randomBytes(32).toString("base64url"));
                 await tx.volumeMoveCopy.update({
                     where: { id: copy.id },
-                    data: { sealedForSource: seal(sourceKey, token), sealedForTarget: seal(targetKey, token) },
+                    data: {
+                        sealedForSource: seal(sourceKey, token),
+                        sealedForTarget: seal(targetKey, token),
+                        sentDigest: null,
+                        receivedDigest: null,
+                        error: null,
+                    },
                 });
             }
         });
@@ -534,7 +496,7 @@ class VolumeMoveService {
         const now = new Date();
         const swapped = await dataAccess.client.$transaction(async (tx) => {
             const claimed = await tx.volumeMove.updateMany({
-                where: { id: move.id, phase: "COPYING" },
+                where: { id: move.id, phase: "FINISHING" },
                 data: { phase: "MOVED", endedAt: now },
             });
             if (claimed.count !== 1) return false;
@@ -567,7 +529,7 @@ class VolumeMoveService {
                     data: { volumeId: null },
                 });
             }
-            await this.recordEvents(tx, move, "VOLUME_MOVED", "Its Volumes moved to another Server; it starts there.");
+            await this.recordEvents(tx, move, "VOLUME_MOVED", "Its data moved to another Server; it starts there.");
             return true;
         });
         if (!swapped) return;
@@ -575,22 +537,29 @@ class VolumeMoveService {
         await this.reconcileNow(move.id);
     }
 
-    private async fail(move: Move, error: string) {
+    /** Everything stays on the source, and what was copied is deleted on both Servers; false once it had ended. */
+    private async end(move: Move, phase: "FAILED" | "CANCELLED", error: string | null) {
         const target = await dataAccess.client.computeNode.findUnique({
             where: { id: move.targetServerId },
             select: { id: true },
         });
-        const failed = await dataAccess.client.$transaction(async (tx) => {
+        const now = new Date();
+        const ended = await dataAccess.client.$transaction(async (tx) => {
             const claimed = await tx.volumeMove.updateMany({
-                where: { id: move.id, phase: { in: OPEN } },
-                data: { phase: "FAILED", error, endedAt: new Date() },
+                where: { id: move.id, phase: { in: [...OPEN_MOVE, "SCHEDULED"] } },
+                data: { phase, error, endedAt: now },
             });
             if (claimed.count !== 1) return false;
+            // Apps the move had not stopped yet keep running.
+            await tx.volumeMove.updateMany({
+                where: { id: move.id, stoppedAt: null },
+                data: { appsStartedAt: now },
+            });
             await tx.appVolume.updateMany({
                 where: { id: { in: move.copies.map(({ volumeId }) => volumeId) } },
                 data: { movingSince: null, stateError: null },
             });
-            if (move.phase === "COPYING" && target)
+            if (target)
                 await tx.volumeDeletion.createMany({
                     data: move.copies.map(({ targetHandle, sizeBytes }) => ({
                         handle: targetHandle,
@@ -599,13 +568,30 @@ class VolumeMoveService {
                     })),
                     skipDuplicates: true,
                 });
-            await this.recordEvents(tx, move, "VOLUME_MOVE_FAILED", `Its Volumes were not moved. ${error}`);
+            if (move.live)
+                await tx.volumeSnapshot.createMany({
+                    data: move.copies.map(({ id, sourceHandle }) => ({
+                        name: id,
+                        handle: sourceHandle,
+                        serverId: move.sourceServerId,
+                        kind: "MOVE",
+                        state: "DELETING",
+                    })),
+                    skipDuplicates: true,
+                });
+            await this.recordEvents(
+                tx,
+                move,
+                phase === "FAILED" ? "VOLUME_MOVE_FAILED" : "VOLUME_MOVE_CANCELLED",
+                error ? `It was not moved to another Server. ${error}` : "Its move to another Server was cancelled.",
+            );
             return true;
         });
-        if (!failed) return;
-        console.warn(`[VolumeMove] Move ${move.id} failed: ${error}`);
+        if (!ended) return false;
+        if (error) console.warn(`[VolumeMove] Move ${move.id} failed: ${error}`);
         this.changed(move);
         await this.reconcileNow(move.id);
+        return true;
     }
 
     private async startApps(move: Move) {
@@ -624,13 +610,14 @@ class VolumeMoveService {
         });
     }
 
-    private changed(move: Move) {
+    private changed(move: Pick<Move, "sourceServerId" | "targetServerId" | "appIds">) {
         signalNodeWork(move.sourceServerId);
         signalNodeWork(move.targetServerId);
         for (const appId of move.appIds) liveChanges.publish({ topic: "app", id: appId });
     }
 }
 
+type MovePlan = Pick<Move, "computeId" | "volumeId" | "sourceServerId" | "targetServerId" | "appIds">;
 type Move = Prisma.VolumeMoveGetPayload<{ include: { copies: true } }>;
 
 const volumeMoveService = new VolumeMoveService();

@@ -93,7 +93,7 @@ describe("Server enrollment with protocol 1", () => {
 
             expect(answer.name).toBe("test-bed-2");
             const stored = await db().computeNode.findUniqueOrThrow({ where: { id: answer.serverId } });
-            expect(stored.roles).toEqual(["general", "ingress"]);
+            expect(stored.roles).toEqual(["general", "database", "ingress"]);
         });
 
         it("lets a replaced machine enroll again under the name its revoked Server had", async () => {

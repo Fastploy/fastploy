@@ -224,7 +224,7 @@ function VolumeState({ volume }: { volume: AppVolumeWithCapacity }) {
                 <TooltipContent>
                     <p className="max-w-[350px]">
                         {volume.stateError?.split("\n")[0] ??
-                            "Its files are being copied to another Server. Its Apps start there once the copy matched."}
+                            "It is being copied to another Server. Its Apps keep running, and stop briefly at the end."}
                     </p>
                 </TooltipContent>
             </Tooltip>
@@ -316,7 +316,7 @@ function VolumeActions({
                         variant="ghost"
                         size="icon"
                         aria-label={`Move ${volume.containerMountPath}`}
-                        disabled={isLoading || !!volume.movingSince}
+                        disabled={isLoading}
                     >
                         <MoveIcon />
                     </Button>

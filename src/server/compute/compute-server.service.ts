@@ -113,7 +113,7 @@ class ComputeService {
                     where: here,
                     orderBy: { createdAt: "asc" },
                     take: 1,
-                    select: { id: true, server: { select: { name: true } } },
+                    select: { id: true, movingSince: true, server: { select: { name: true } } },
                 },
             },
             orderBy: [{ name: "asc" }, { id: "asc" }],
@@ -128,6 +128,7 @@ class ComputeService {
                 environmentName: environment.name,
                 serverName: volume.server?.name ?? "",
                 volumeId: volume.id,
+                moving: volume.movingSince !== null,
             })),
         );
     }

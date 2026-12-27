@@ -37,6 +37,7 @@ const computeDatabase = z.object({
     environmentName: z.string(),
     serverName: z.string(),
     volumeId: z.string(),
+    moving: z.boolean(),
 });
 export type ComputeDatabase = z.infer<typeof computeDatabase>;
 

@@ -246,16 +246,14 @@ it("says in plain words why a Volume could not be made, with the Server's own wo
     expect(details?.textContent).toContain("losetup: exit status 1");
 });
 
-it("marks a Volume moving to another Server, and offers no second move", () => {
+it("marks a Volume moving to another Server", () => {
     renderVolumes([
         volume({ id: "a", containerMountPath: "/a", state: "READY", movingSince: new Date("2026-12-08T10:00:00Z") }),
         volume({ id: "b", containerMountPath: "/b", state: "READY", movingSince: null }),
     ]);
     const [moving, staying] = screen.getAllByRole("listitem");
     expect(within(moving).getByText("Moving")).toBeTruthy();
-    expect((within(moving).getByRole("button", { name: "Move /a" }) as HTMLButtonElement).disabled).toBe(true);
     expect(within(staying).queryByText("Moving")).toBeNull();
-    expect((within(staying).getByRole("button", { name: "Move /b" }) as HTMLButtonElement).disabled).toBe(false);
 });
 
 it("says why a moving Volume waits, without the Agent's own words", async () => {

@@ -7,14 +7,18 @@ import { useShowAll } from "@/web/components/custom/list-limit";
 import { Button } from "@/web/components/ui/button";
 import { Link } from "@/web/components/ui/link";
 import { useApiQuery } from "@/web/lib/api/use-api";
-import { MoveVolumeDialog } from "@/web/pages/project/app/$appId/volumes/move-volume-dialog";
+import { MOVE_REFRESH_MS, MoveVolumeDialog } from "@/web/pages/project/app/$appId/volumes/move-volume-dialog";
 
 /**
  * The databases on a Server, each with Move. A Database Server also lists those on the Compute's other Servers, since
  * giving it the role moves none by itself.
  */
 export function ServerDatabases({ computeId, server }: { computeId: string; server: ComputeServerModel }) {
-    const { data = [] } = useApiQuery(computeContracts.listComputeDatabases, { params: { computeId } });
+    const { data = [] } = useApiQuery(
+        computeContracts.listComputeDatabases,
+        { params: { computeId } },
+        { refetchInterval: ({ state }) => (state.data?.some(({ moving }) => moving) ? MOVE_REFRESH_MS : false) },
+    );
     const here = data.filter(({ serverName }) => serverName === server.name);
     const elsewhere = isDatabaseServer(server.roles) ? data.filter(({ serverName }) => serverName !== server.name) : [];
     return (
@@ -49,8 +53,12 @@ function Databases({
                             </span>
                         </span>
                         <MoveVolumeDialog volumeId={database.volumeId} name={database.name}>
-                            <Button variant="outline" size="xs" aria-label={`Move ${database.name}`}>
-                                Move
+                            <Button
+                                variant="outline"
+                                size="xs"
+                                aria-label={`${database.moving ? "Moving" : "Move"} ${database.name}`}
+                            >
+                                {database.moving ? "Moving…" : "Move"}
                             </Button>
                         </MoveVolumeDialog>
                     </div>

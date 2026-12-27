@@ -1263,20 +1263,20 @@ model Environment {
 }
 
 model App {
-  id            String      @id @default(uuid())
-  name          String
-  appType       String      @default("APP") // APP, POSTGRES, MYSQL, MARIADB, MONGODB, CLICKHOUSE, REDIS
-  iconSource    String? // Template icon URL or local template icon filename
-  templateName  String? // The template the App was created from, counted for the New menu's template stats
-  projectId     String
-  project       Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  environmentId String
-  environment   Environment @relation("AppEnvironment", fields: [environmentId], references: [id], onDelete: Cascade)
+  id             String       @id @default(uuid())
+  name           String
+  appType        String       @default("APP") // APP, POSTGRES, MYSQL, MARIADB, MONGODB, CLICKHOUSE, REDIS
+  iconSource     String? // Template icon URL or local template icon filename
+  templateName   String? // The template the App was created from, counted for the New menu's template stats
+  projectId      String
+  project        Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  environmentId  String
+  environment    Environment  @relation("AppEnvironment", fields: [environmentId], references: [id], onDelete: Cascade)
   /// The Server chosen for a new database, null for Automatic. Its Volumes name their Server once they are made.
   chosenServerId String?
   chosenServer   ComputeNode? @relation("ChosenServer", fields: [chosenServerId], references: [id], onDelete: SetNull)
-  sourceType    String      @default("GIT") // GITHUB, GIT, GIT_SSH, CONTAINER
-  buildMethod   String      @default("AUTOMATIC") // AUTOMATIC, DOCKERFILE
+  sourceType     String       @default("GIT") // GITHUB, GIT, GIT_SSH, CONTAINER
+  buildMethod    String       @default("AUTOMATIC") // AUTOMATIC, DOCKERFILE
 
   containerImageSource          String?
   containerRegistryConnectionId String?
@@ -1887,7 +1887,7 @@ model VolumeSnapshot {
   handle              String
   serverId            String
   server              ComputeNode       @relation(fields: [serverId], references: [id], onDelete: Cascade)
-  kind                String // RESTORE_POINT | BACKUP_SOURCE | PRE_RESTORE | PRE_UPGRADE
+  kind                String // RESTORE_POINT | BACKUP_SOURCE | PRE_RESTORE | PRE_UPGRADE | MOVE (an ended move's, named as its copy)
   state               String            @default("PENDING") // PENDING | READY | FAILED | DELETING
   /// A restore point's name, as someone gave it.
   label               String?
@@ -1988,23 +1988,34 @@ model VolumeDeletion {
 }
 
 /// A move of Volumes to another Server of their Compute: the Volume asked for, with every Volume its Apps
-/// keep or attach, which run on one Server. Their Apps stop, each Volume's files are copied over wg0 into a new image on
-/// the target (volumes.copy) and checked against one manifest on both sides, then, in one transaction, every Volume
-/// takes its new image and the target, and its Apps start there. The old images are kept 24 hours. A move that ends
-/// before that transaction leaves every Volume on its Server, and its Apps start there again.
+/// keep or attach, which run on one Server. Each Volume's image is copied over wg0 into a new one on the target
+/// (volumes.copy) while its Apps keep running, then once more what changed since, with its Apps stopped, and checked on
+/// both sides; then, in one transaction, every Volume takes its new image and the target, and its Apps start there. The
+/// old images are kept 24 hours. A move that ends before that transaction leaves every Volume on its Server.
 model VolumeMove {
   id             String           @id @default(uuid())
   computeId      String
+  /// The Volume it was asked for.
+  volumeId       String
   sourceServerId String
   targetServerId String
-  /// STOPPING (its Apps stop) | COPYING | MOVED | FAILED (error says why)
-  phase          String           @default("STOPPING")
+  /// SCHEDULED (until startsAt; holds nothing) | COPYING (its Apps run) | STOPPING (they stop) | FINISHING (what changed
+  /// since is copied) | MOVED | FAILED (error says why) | CANCELLED
+  phase          String           @default("COPYING")
+  /// False for a source too full to copy from while its Apps write: they stop first, for the whole copy.
+  live           Boolean          @default(true)
   error          String?
   /// The Apps that stop for the move; those that ran start again once it ended.
   appIds         String[]
+  startsAt       DateTime?
+  /// When the phase, or the copy's latest attempt within it, started.
+  phaseStartedAt DateTime         @default(now())
+  /// The copies started while its Apps run; one that broke off starts again.
+  copyAttempts   Int              @default(0)
+  /// When its Apps began to stop.
+  stoppedAt      DateTime?
   /// When its Apps were started again after it ended; null until then.
   appsStartedAt  DateTime?
-  copyStartedAt  DateTime?
   endedAt        DateTime?
   copies         VolumeMoveCopy[]
 
@@ -2012,25 +2023,26 @@ model VolumeMove {
   updatedAt DateTime @updatedAt
 
   @@index([phase])
+  @@index([volumeId])
 }
 
-/// One Volume's copy within a move: its image on the source, the new one on the target, the one-time token sealed to
-/// each Server, and the digest of the manifest each side reported.
+/// One Volume's copy within a move: its image on the source, the new one on the target, and of the stage under way the
+/// one-time token sealed to each Server and the digest each side reported.
 model VolumeMoveCopy {
-  id               String     @id @default(uuid())
-  moveId           String
-  move             VolumeMove @relation(fields: [moveId], references: [id], onDelete: Cascade)
-  volumeId         String
-  volume           AppVolume  @relation(fields: [volumeId], references: [id], onDelete: Cascade)
-  sourceHandle     String
+  id              String     @id @default(uuid())
+  moveId          String
+  move            VolumeMove @relation(fields: [moveId], references: [id], onDelete: Cascade)
+  volumeId        String
+  volume          AppVolume  @relation(fields: [volumeId], references: [id], onDelete: Cascade)
+  sourceHandle    String
   /// The new image's name on the target, which the Volume takes once moved.
-  targetHandle     String     @unique
-  sizeBytes        BigInt
-  sealedForSource  String?
-  sealedForTarget  String?
-  sentManifest     String?
-  receivedManifest String?
-  error            String?
+  targetHandle    String     @unique
+  sizeBytes       BigInt
+  sealedForSource String?
+  sealedForTarget String?
+  sentDigest      String?
+  receivedDigest  String?
+  error           String?
 
   @@index([moveId])
   @@index([volumeId])

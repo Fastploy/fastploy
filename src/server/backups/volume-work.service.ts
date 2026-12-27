@@ -2,7 +2,8 @@ import dataAccess from "../adapters/db.client";
 import databaseUpgradeService, { type UpgradeImageWork } from "../apps/database-upgrade.service";
 import { signalNodeWork } from "../compute/node-work-signal.utils";
 import volumeService, { type VolumeWork } from "../runtime/volume.service";
-import volumeMoveService, { type CopyWork } from "../runtime/volume-move.service";
+import volumeMoveService from "../runtime/volume-move.service";
+import volumeMoveCopyService, { type CopyWork } from "../runtime/volume-move-copy.service";
 import volumeRelocationService, { type ReturnWork } from "../runtime/volume-relocation.service";
 import volumeSnapshotService, { type SnapshotWork } from "../runtime/volume-snapshot.service";
 import backupPolicyService from "./backup-policy.service";
@@ -33,7 +34,7 @@ class VolumeWorkService {
             backupVerificationService.workFor(serverId),
             databaseUpgradeService.workFor(serverId),
             volumeSnapshotService.workFor(serverId),
-            volumeMoveService.workFor(serverId),
+            volumeMoveCopyService.workFor(serverId),
             volumeRelocationService.workFor(serverId),
         ]);
         // Deletions and quarantines come last, after every image a Server makes or snapshots.
@@ -59,7 +60,11 @@ class VolumeWorkService {
     }
 
     async recordResult(serverId: string, work: { kind: string; payload: unknown }, outcome: Outcome) {
-        if (work.kind === "volumes.copy") return volumeMoveService.recordCopy(serverId, work, outcome);
+        if (work.kind === "volumes.copy") {
+            const moveId = await volumeMoveCopyService.record(serverId, work, outcome);
+            if (moveId) await volumeMoveService.reconcile(moveId);
+            return;
+        }
         if (work.kind === "volume.return")
             return volumeRelocationService.recordReturn(serverId, (work.payload as { volume: string }).volume, outcome);
         if (work.kind === "volume.snapshot" || work.kind === "volume.snapshotDelete")

@@ -25,6 +25,7 @@ import {
     volumeRoom,
     volumeWaitWords,
 } from "./volume.utils";
+import { OPEN_MOVE } from "./volume-move.utils";
 
 type Client = Prisma.TransactionClient | typeof dataAccess.client;
 
@@ -212,7 +213,7 @@ class VolumeService {
     /** The copies of the open moves to these Servers, each as large as the files it copies. */
     private async movingTo(client: Client, serverIds: string[]) {
         const copies = await client.volumeMoveCopy.findMany({
-            where: { move: { phase: { in: ["STOPPING", "COPYING"] }, targetServerId: { in: serverIds } } },
+            where: { move: { phase: { in: OPEN_MOVE }, targetServerId: { in: serverIds } } },
             select: {
                 targetHandle: true,
                 sourceHandle: true,
@@ -664,7 +665,9 @@ class VolumeService {
                 where: {
                     movingSince: { not: null },
                     stateError: refusal,
-                    moveCopies: { some: { move: { phase: "COPYING", targetServerId: serverId } } },
+                    moveCopies: {
+                        some: { move: { phase: { in: ["COPYING", "FINISHING"] }, targetServerId: serverId } },
+                    },
                 },
             }),
         ]);
@@ -727,7 +730,7 @@ class VolumeService {
                 },
             }),
             client.volumeMoveCopy.findMany({
-                where: { move: { phase: { in: ["STOPPING", "COPYING"] }, targetServerId: { in: serverIds } } },
+                where: { move: { phase: { in: OPEN_MOVE }, targetServerId: { in: serverIds } } },
                 select: { targetHandle: true, sizeBytes: true, move: { select: { targetServerId: true } } },
             }),
             client.databaseUpgrade.findMany({

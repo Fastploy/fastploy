@@ -54,6 +54,7 @@ export const appDatabaseContracts = {
             server: z.object({ id: z.string(), name: z.string() }).nullable(),
             /** Null until its Volume is made on a Server. */
             volumeId: z.string().nullable(),
+            moving: z.boolean(),
             /** Null for Automatic. */
             chosenServerId: z.string().nullable(),
             /** Null once it is on a Server. */

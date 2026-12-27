@@ -111,21 +111,34 @@ class PlacementService {
                 appVolumes: {
                     where: { sharedVolumeId: null },
                     orderBy: { createdAt: "asc" },
-                    select: { id: true, size: true, state: true, server: { select: { id: true, name: true } } },
+                    select: {
+                        id: true,
+                        size: true,
+                        state: true,
+                        movingSince: true,
+                        server: { select: { id: true, name: true } },
+                    },
                 },
             },
         });
         if (app.appType === "APP") throw new ServiceException("Only a database has one Server of its own.");
         const { chosenServerId, cpuReservation, memoryReservation } = app;
         const placed = app.appVolumes.find(({ state }) => state !== "PENDING");
-        if (placed) return { server: placed.server, volumeId: placed.id, chosenServerId, choices: null };
+        if (placed)
+            return {
+                server: placed.server,
+                volumeId: placed.id,
+                moving: placed.movingSince !== null,
+                chosenServerId,
+                choices: null,
+            };
         const volumeSize = app.appVolumes.reduce((sum, { size }) => sum + size, 0);
         const choices = await this.databaseServers(app.environment.computeId, {
             cpuReservation,
             memoryReservation,
             volumeSize,
         });
-        return { server: null, volumeId: null, chosenServerId, choices };
+        return { server: null, volumeId: null, moving: false, chosenServerId, choices };
     }
 
     async databaseServerNamed(environmentId: string, name: string) {

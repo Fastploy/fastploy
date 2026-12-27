@@ -12,6 +12,7 @@ import { type Leaving, type Move, relocations, type Stuck } from "./placement.ut
 import { makeRoom } from "./rollout.service";
 import { progressedAt } from "./rollout-decide.utils";
 import volumeMoveService from "./volume-move.service";
+import { OPEN_MOVE } from "./volume-move.utils";
 import workloadDesiredService from "./workload-desired.service";
 import { newReplicaId } from "./workload-plan.utils";
 
@@ -366,13 +367,14 @@ class DrainService {
     private async moveVolumes(serverId: string, since: Date) {
         const [failed, moving, next] = await Promise.all([
             dataAccess.client.volumeMove.findFirst({
-                where: { sourceServerId: serverId, phase: "FAILED", createdAt: { gte: since } },
+                where: { sourceServerId: serverId, phase: { in: ["FAILED", "CANCELLED"] }, createdAt: { gte: since } },
                 select: { error: true, appIds: true },
             }),
             dataAccess.client.volumeMove.count({
                 where: {
                     sourceServerId: serverId,
-                    OR: [{ phase: { in: ["STOPPING", "COPYING"] } }, { appsStartedAt: null }],
+                    phase: { not: "SCHEDULED" },
+                    OR: [{ phase: { in: OPEN_MOVE } }, { appsStartedAt: null }],
                 },
             }),
             dataAccess.client.appVolume.findFirst({
@@ -382,7 +384,10 @@ class DrainService {
             }),
         ]);
         if (failed)
-            return { moving, failed: `${await appList(failed.appIds)} did not move: ${failed.error ?? ""}`.trim() };
+            return {
+                moving,
+                failed: `${await appList(failed.appIds)} did not move: ${failed.error ?? "the move was cancelled."}`.trim(),
+            };
         if (!next) return { moving };
         const organizationId = next.app.project.organizationId;
         const options = await volumeMoveService.optionsFor(organizationId, next.id);
