@@ -1880,7 +1880,8 @@ before it verifies. The control plane never holds the key.
    `POST /v1/installed` (every 10 seconds until one is accepted); a confirmation that fails is tried again every 10
    seconds. It writes `confirmed-<version>` and the item `SUCCEEDED` with `Agent <version> confirmed through the
    session.` or `…through HTTPS.`.
-5. Without a confirmation in 90 seconds, or when the new Agent could not be started at all, the supervisor copies the
+5. Without a confirmation in 90 seconds, once the new Agent crashed four times (systemd's `NRestarts`, about 25 seconds,
+   before the control plane would declare the Server lost), or when it could not be started at all, the supervisor copies the
    previous binary back, records why and restarts it; that Agent reports `ROLLED_BACK` with the reason (`Agent <v> did
    not confirm within 90 seconds, so Agent <previous> was restored.`). The confirmation and this decision take one
    lock (`update.lock`), so a confirmation lands before the rollback, or after it and is refused: a confirmation is

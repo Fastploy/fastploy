@@ -11,7 +11,7 @@ import (
 
 // Supervise is `fastploy-agent supervise-update <version>`, run by fastploy-agent-update@<version>.service from the
 // previous binary: it swaps the staged Agent in, restarts it, and restores the previous one unless the new Agent
-// confirms within 90 seconds. It may run again at any point (a restart of its unit, a reboot): a run after the swap
+// confirms within 90 seconds, or as soon as it crashed CrashesBeforeRollback times. It may run again at any point (a restart of its unit, a reboot): a run after the swap
 // waits 90 seconds anew, and a run after the rollback starts the restored Agent again, since the run before it failed
 // to.
 func (u *Updater) Supervise(ctx context.Context, version string) error {
@@ -40,12 +40,11 @@ func (u *Updater) Supervise(ctx context.Context, version string) error {
 			return err
 		}
 	}
-	u.waitConfirmed(ctx, state)
+	failure := u.waitConfirmed(ctx, state)
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	return u.decide(ctx, fmt.Sprintf("Agent %s did not confirm within %d seconds, so Agent %s was restored.",
-		state.Version, int(u.within()/time.Second), state.Previous))
+	return u.decide(ctx, fmt.Sprintf("Agent %s %s, so Agent %s was restored.", state.Version, failure, state.Previous))
 }
 
 // swap puts the staged Agent in place under the update's lock and records it: a copy beside the live binary, synced
@@ -99,19 +98,23 @@ func (u *Updater) restartRestored(ctx context.Context) error {
 	return u.restart(ctx)
 }
 
-// waitConfirmed waits until the new Agent confirmed or the time is up.
-func (u *Updater) waitConfirmed(ctx context.Context, state *State) {
+// waitConfirmed waits until the new Agent confirmed, crashed too often or the time is up, and answers how it failed.
+func (u *Updater) waitConfirmed(ctx context.Context, state *State) string {
 	deadline := time.NewTimer(u.within())
 	defer deadline.Stop()
 	for !u.isConfirmed(state) {
 		select {
 		case <-ctx.Done():
-			return
+			return "was not awaited"
 		case <-deadline.C:
-			return
+			return fmt.Sprintf("did not confirm within %d seconds", int(u.within()/time.Second))
 		case <-time.After(u.Pause):
 		}
+		if u.Crashes != nil && u.Crashes(ctx) >= CrashesBeforeRollback {
+			return fmt.Sprintf("crashed %d times as it started", CrashesBeforeRollback)
+		}
 	}
+	return ""
 }
 
 // decide ends the update under its lock: kept when the new Agent confirmed, otherwise rolled back for reason. The new

@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -667,11 +668,22 @@ func systemctl(ctx context.Context, args ...string) error {
 	return nil
 }
 
+// agentCrashes is how often systemd started the Agent again since it was last restarted; 0 when systemd does not say.
+func agentCrashes(ctx context.Context) int {
+	output, err := exec.CommandContext(ctx, "systemctl", "show", "--property=NRestarts", "--value",
+		"fastploy-agent.service").Output()
+	if err != nil {
+		return 0
+	}
+	crashes, _ := strconv.Atoi(strings.TrimSpace(string(output)))
+	return crashes
+}
+
 // Supervise is `fastploy-agent supervise-update <version>`, which fastploy-agent-update@<version>.service runs; without
 // a version, as fastploy-agent-update-boot.service runs it after a reboot, it starts the supervisor of the update under
 // way.
 func Supervise(ctx context.Context, version string) error {
-	updater := &update.Updater{Paths: update.SystemPaths(), Systemctl: systemctl, Now: time.Now,
+	updater := &update.Updater{Paths: update.SystemPaths(), Systemctl: systemctl, Crashes: agentCrashes, Now: time.Now,
 		Pause: 250 * time.Millisecond}
 	if version == "" {
 		return updater.StartSupervisor(ctx)
