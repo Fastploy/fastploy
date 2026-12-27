@@ -1,3 +1,4 @@
+import type { Prisma } from "@prisma/client";
 import { formatBytes } from "@/shared/format/number";
 import { refusedForRoom } from "./volume.utils";
 
@@ -8,6 +9,13 @@ export type MovePhase =
 export const OPEN_MOVE = ["COPYING", "STOPPING", "FINISHING"] satisfies MovePhase[];
 /** Those in which its Apps are stopped, for an adopted one until they started again. */
 export const STOPPED_MOVE = ["STOPPING", "FINISHING", "ADOPTED"] satisfies MovePhase[];
+
+/** Every move of these Volumes that waits for its time or is under way. */
+export const unendedMovesOf = (volumeIds: string[]) =>
+    ({
+        phase: { in: [...OPEN_MOVE, "SCHEDULED"] },
+        OR: [{ volumeId: { in: volumeIds } }, { copies: { some: { volumeId: { in: volumeIds } } } }],
+    }) satisfies Prisma.VolumeMoveWhereInput;
 
 /** The longest stop grace period, and more. */
 export const STOP_TIMEOUT_MS = 5 * 60_000;

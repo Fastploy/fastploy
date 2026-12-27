@@ -5,7 +5,7 @@ import { mountedImages, type StorageReport } from "./volume.utils";
 import { type MovedImage, newestMoved } from "./volume-adoption.utils";
 import { handOver } from "./volume-hand-over.utils";
 import volumeMoveService from "./volume-move.service";
-import { OPEN_MOVE } from "./volume-move.utils";
+import { unendedMovesOf } from "./volume-move.utils";
 
 type Client = Pick<Prisma.TransactionClient, "volumeDeletion" | "returnedVolume">;
 type GroupOfVolume = Awaited<ReturnType<typeof volumeMoveService.groupOf>>;
@@ -78,13 +78,7 @@ class VolumeAdoptionService {
         for (const appId of group.appIds) await rolloutService.stopAll(appId);
         const now = new Date();
         await dataAccess.client.$transaction(async (tx) => {
-            const ids = adopted.map(({ id }) => id);
-            await tx.volumeMove.deleteMany({
-                where: {
-                    phase: { in: [...OPEN_MOVE, "SCHEDULED"] },
-                    OR: [{ volumeId: { in: ids } }, { copies: { some: { volumeId: { in: ids } } } }],
-                },
-            });
+            await tx.volumeMove.deleteMany({ where: unendedMovesOf(adopted.map(({ id }) => id)) });
             for (const { id, handle, serverId, image } of adopted) {
                 await handOver(
                     tx,

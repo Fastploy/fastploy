@@ -245,20 +245,32 @@ type WorkloadsDesired = z.infer<typeof workloadsDesiredZodModel>;
  * names its Volume volume.copyAppVolume, and a WAL stream wal.streams.
  */
 export function requiredCapabilities(item: AgentWorkItem): AgentCapability[] {
-    const required: AgentCapability[] = [];
     const capability: AgentCapability | null = AGENT_WORK_KINDS[item.kind].capability;
-    if (capability) required.push(capability);
-    const blocking = item.kind === "security.desired" ? (item.payload as SecurityDesired).blocking : null;
-    if (blocking) required.push("security.blocking");
-    if (blocking?.countries.length) required.push("security.countryRanges");
-    const action = item.kind === "security.operation" ? (item.payload as SecurityOperation).action : null;
-    if (action === "SET_BOOT_KERNEL") required.push("kernel.choice");
-    if (item.kind === "storage.credentials" && (item.payload as StorageCredentials).registry) required.push("registry");
-    if (item.kind === "task.run" && (item.payload as TaskRun).spec.volumes.length > 0)
-        required.push("volume.snapshots");
-    if (item.kind === "volume.clone" && (item.payload as VolumeClone).replaces) required.push("volume.cloneReplaces");
-    if (item.kind === "volumes.copy" && (item.payload as VolumesCopy).appVolume) required.push("volume.copyAppVolume");
-    if (item.kind === "workloads.desired" && (item.payload as WorkloadsDesired).replicas.some((r) => r.walStream))
-        required.push("wal.streams");
-    return required;
+    return [...(capability ? [capability] : []), ...payloadCapabilities(item)];
+}
+
+function payloadCapabilities({ kind, payload }: AgentWorkItem): AgentCapability[] {
+    switch (kind) {
+        case "security.desired":
+            return blockingCapabilities(payload as SecurityDesired);
+        case "security.operation":
+            return (payload as SecurityOperation).action === "SET_BOOT_KERNEL" ? ["kernel.choice"] : [];
+        case "storage.credentials":
+            return (payload as StorageCredentials).registry ? ["registry"] : [];
+        case "task.run":
+            return (payload as TaskRun).spec.volumes.length > 0 ? ["volume.snapshots"] : [];
+        case "volume.clone":
+            return (payload as VolumeClone).replaces ? ["volume.cloneReplaces"] : [];
+        case "volumes.copy":
+            return (payload as VolumesCopy).appVolume ? ["volume.copyAppVolume"] : [];
+        case "workloads.desired":
+            return (payload as WorkloadsDesired).replicas.some((r) => r.walStream) ? ["wal.streams"] : [];
+        default:
+            return [];
+    }
+}
+
+function blockingCapabilities({ blocking }: SecurityDesired): AgentCapability[] {
+    if (!blocking) return [];
+    return blocking.countries.length > 0 ? ["security.blocking", "security.countryRanges"] : ["security.blocking"];
 }

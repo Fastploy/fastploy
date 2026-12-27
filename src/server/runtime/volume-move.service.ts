@@ -31,6 +31,7 @@ import {
     SCHEDULE_GRACE_MS,
     sourceRefusal,
     targetRefusal,
+    unendedMovesOf,
 } from "./volume-move.utils";
 
 const CONCURRENCY = 4;
@@ -121,17 +122,17 @@ class VolumeMoveService {
         };
     }
 
-    /** The Volume's move under way, or the one that waits for its time. */
-    private async openMoveOf(volumeId: string, servers: MoveServer[]) {
-        const move = await dataAccess.client.volumeMove.findFirst({
-            where: {
-                phase: { in: [...OPEN_MOVE, "SCHEDULED"] },
-                OR: [{ volumeId }, { copies: { some: { volumeId } } }],
-            },
-            // One under way before one that waits.
+    /** One under way before one that waits for its time. */
+    private unendedMoveOf(volumeId: string) {
+        return dataAccess.client.volumeMove.findFirst({
+            where: unendedMovesOf([volumeId]),
             orderBy: [{ startsAt: { sort: "asc", nulls: "first" } }],
-            include: { copies: { select: { sourceHandle: true, targetHandle: true } } },
+            include: { copies: true },
         });
+    }
+
+    private async openMoveOf(volumeId: string, servers: MoveServer[]) {
+        const move = await this.unendedMoveOf(volumeId);
         if (!move) return null;
         const written = await volumeService.allocatedOn(dataAccess.client, [move.sourceServerId, move.targetServerId]);
         return {
@@ -223,14 +224,7 @@ class VolumeMoveService {
     async cancel(organizationId: string, volumeId: string) {
         // The caller's right to the Volume.
         await this.groupOf(organizationId, volumeId);
-        const move = await dataAccess.client.volumeMove.findFirst({
-            where: {
-                phase: { in: [...OPEN_MOVE, "SCHEDULED"] },
-                OR: [{ volumeId }, { copies: { some: { volumeId } } }],
-            },
-            orderBy: [{ startsAt: { sort: "asc", nulls: "first" } }],
-            include: { copies: true },
-        });
+        const move = await this.unendedMoveOf(volumeId);
         const cancelled = move && (await withSessionLock(moveLock(move.id), () => this.end(move, "CANCELLED", null)));
         if (!cancelled) throw new ServiceException("This Volume is not moving any more.");
     }

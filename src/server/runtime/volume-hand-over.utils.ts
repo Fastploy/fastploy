@@ -1,7 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import { SOURCE_KEPT_MS } from "./volume-move.utils";
 
-export type HandedOver = {
+type HandedOver = {
     volumeId: string;
     sourceServerId: string;
     sourceHandle: string;
