@@ -43,6 +43,9 @@ type WorkloadContent = PlanSummary & { document(): Omit<AgentWorkloadsDesired, "
 
 type PlanOwnership = { workload: string; epoch: number };
 
+/** A Volume that grows by itself up to `maxBytes`, by its handle. */
+export type VolumeLimit = NonNullable<AgentWorkloadsDesired["volumes"]>[number];
+
 export type PlanCronJob = {
     id: string;
     appId: string;
@@ -95,6 +98,7 @@ export function workloadPlan(
     replicas: PlanReplica[],
     ownership: PlanOwnership[] = [],
     cronJobs: PlanCronJob[] = [],
+    volumes: VolumeLimit[] = [],
 ): WorkloadContent {
     const document = (key: (certificate: PlanCertificate) => string): Omit<AgentWorkloadsDesired, "generation"> => ({
         replicas: replicas
@@ -123,6 +127,7 @@ export function workloadPlan(
             timeoutSeconds: job.timeoutSeconds,
             since: job.since.toISOString(),
         })),
+        ...(volumes.length > 0 ? { volumes: volumes.toSorted(byKey(({ volume }) => volume)) } : {}),
     });
     const unsealed = document(({ fingerprint }) => fingerprint);
     const hash = createHash("sha256").update(JSON.stringify(unsealed)).digest("hex");

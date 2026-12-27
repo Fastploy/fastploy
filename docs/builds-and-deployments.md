@@ -366,8 +366,8 @@ A Volume that is not shared can be mounted by one Replica at a time. A Volume is
 is turned on. Such an App rolls out with `RECREATE`: its Replicas stop first, and the new version starts once their
 Server says no container of the old one runs, so every deploy has a brief downtime, which the App's Volumes card says.
 These Apps get no drain time, which would only make the downtime longer. Share the Volume to update without downtime.
-A Volume saved with a larger size grows at the next deploy (`volume.resize` on its Server), which stops an App whose
-Volume one Replica mounts briefly, as every deploy of it does.
+A Volume saved with a larger size grows at once (`volume.resize` on its Server) while its Replicas run, and one that is
+nearly full grows by itself up to its largest size (`AppVolume.maxSize`; docs/agent-protocol.md, "Volumes").
 
 ### How a rollout ends
 

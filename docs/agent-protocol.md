@@ -28,7 +28,7 @@ it may still change; after that gate it is frozen too.
 | The work envelope, the work list, results and `error.json` | `reboot` |
 | Enrollment, its request and its answer | |
 | The hello, its facts, the facts report and the capabilities; the welcome and the refusal | `mesh.config` and the mesh report |
-| The security report (schema 1) | `volumes.copy`, `volumes.grow`, the `volume.*` kinds and the storage report |
+| The security report (schema 1) | `volumes.copy`, the `volume.*` kinds and the storage report |
 | The kinds already built: `security.desired`, `security.keyRemoval`, `security.operation`, `security.report`, `cleanup`, `update`, `bundle.apply` | `workloads.desired`, the runtime's streams and `report.runtime` ("The runtime") |
 | `POST /v1/installed` (`installed.json`) and `GET /v1/releases/{version}/{file}` | |
 
@@ -133,7 +133,6 @@ below say what the Agent does with them:
 | `storage.credentials` | [Storage credentials](#storage-credentials) |
 | `task.*` | [Tasks](#tasks) |
 | `volume.*`, `volumes.copy` | [Volumes](#volumes) |
-| `volumes.grow` | [The volume filesystem](#the-volume-filesystem) |
 | `workloads.desired` | [The runtime](#the-runtime) |
 
 A capability may gate an optional field rather than a kind (`requiredCapabilities` in
@@ -310,11 +309,11 @@ a synchronized clock; the container network's addresses; the ports; and either t
 - **The volume filesystem:** the named device (a `/dev/disk/by-id/` path of 20 GiB or more holding no partition table
   or filesystem, unless `--wipe-volume-device`; never the disk the root filesystem is on, nor one it or a partition or
   holder of it is mounted from, matched by device number through lsblk and `/proc/self/mountinfo`, whatever the flag
-  says) or loop mode (an ext4 or XFS root whose free space less the reserve, `max(20 GiB, 25%)` or `max(40 GiB, 40%)`
-  with the Builds role, leaves 20 GiB, rounded down to a GiB).
+  says) or loop mode (an ext4 or XFS root whose free space less the reserve, 10% between 10 and 50 GiB, doubled with
+  the Builds role, leaves 20 GiB, rounded down to a GiB).
 
 Every refusal reads `<check>: <value found>, <what is needed>`, for example `Loop file: root 37.3 GiB, 29.8 GiB free,
-reserve 20.0 GiB, loop file 9.0 GiB, 11.0 GiB short of the 20 GiB loop mode needs: …`. A Server already installed
+reserve 10.0 GiB, loop file 19.0 GiB, 1.0 GiB short of the 20 GiB loop mode needs: …`. A Server already installed
 skips the addresses, the ports and the free space: its own routes, ports and loop file are there by design. The
 volume checks are skipped only once `/etc/fastploy/volumes.json` says the volume filesystem is `made`; until then
 step 6 or repair may still format the target, so it is checked on an enrolled Server too. A loop file or a named
@@ -628,8 +627,8 @@ removed: its Agent applies no more work", and fences nothing;
 `fastploy-cleanup-<work ID>`, so a second delivery waits for the first to end rather than run beside it, answered when
 it is done; `FINALIZE` answered at once, after writing `fastploy-finalize.service` (`uninstall --finalize <work ID>`)
 and `fastploy-finalize.timer` (30 seconds after it starts, and after the next boot), so a reboot in between still
-removes the Agent, and only once its result was delivered. Of `volumes`' kinds it runs `volumes.grow` ("The volume
-filesystem", below) and `volumes.copy` ("Volumes", copies between Servers). It runs the `volume.*` kinds and sends the
+removes the Agent, and only once its result was delivered. It runs `volumes.copy` ("Volumes", copies
+between Servers). It runs the `volume.*` kinds and sends the
 storage report ("Volumes").
 
 ### The runtime
@@ -813,9 +812,9 @@ a follow of it ends once its container is gone and the log was read to its end.
 **Housekeeping.** The Agent itself collects images (ADR 0034's `image.prune`; no work item carries it) and old logs,
 at start and every 5 minutes, once it knows a workloads document. An image in the `fastploy` namespace that no
 container (running or not) and no Replica of the applied document uses is unused. When the root's free space falls
-under a quarter of the reserve (`volumes.Reserve`, the Builds role's when the volume filesystem's record names it;
+under one and a half times the reserve (`volumes.Reserve`, the Builds role's when the volume filesystem's record names it;
 "The volume filesystem"), the Agent removes unused images, oldest pull first, each waiting for containerd to free its
-content and snapshots, until the free space is back at two fifths of the reserve; it logs each image it removes, and
+content and snapshots, until the free space is back at twice the reserve; it logs each image it removes, and
 warns when every unused image is gone and the root is still short. A log directory whose name is no container and no
 Replica of the document, such as a Replica's that left the document or one whose container was removed while the
 Agent was stopped, is deleted 24 hours after its last write.
@@ -861,8 +860,7 @@ The Agent sends `POST /v1/reports/runtime`, signed, once its session's first wel
 
 Every report also carries the epoch, the applied workloads revision, whether containerd answers, and `pressure`: what
 the Server runs short of (`memory` under 100 MiB available, `disk` when the root's free space
-falls under a quarter of its reserve, where the Agent's image collection starts, or the volume filesystem has under 10%
-free, `pids` over 90% of `pid_max` taken; a reading that fails counts as none). `digest` is the
+falls under half of its reserve, or what Volumes may fill, the root's room for them included, has under 10% free, `pids` over 90% of `pid_max` taken; a reading that fails counts as none). `digest` is the
 SHA-256 of the containers' state in protocol 1's encoding, sorted by Replica. The answer (`report.runtime.answer.json`)
 is the sequence the control plane holds and whether it wants a snapshot. The API (`src/api/agent/v1/reports.ts`,
 `src/server/runtime/runtime-report.service.ts`) applies each report in one transaction that holds the Server's
@@ -930,8 +928,8 @@ images the restored control plane does not know are quarantined, never deleted (
 **The documents.** `net.config` lists `servers`, the Compute's Servers with the Apps role and their `wg0` addresses
 (every one but the Server itself is its takeover set), and `moved`, every workload moved away from a Server that has
 not acknowledged the move; the control plane keeps the set each Server last applied (`ComputeNode.netTakeover`).
-`workloads.desired` lists `ownership`, the workloads the Server owns at their epochs, and `cronJobs`, the Cron jobs
-it fires ("Cron jobs").
+`workloads.desired` lists `ownership`, the workloads the Server owns at their epochs, `cronJobs`, the Cron jobs
+it fires ("Cron jobs"), and `volumes`, those that grow by themselves ("Volumes").
 
 **Probes.** Each Agent sends every member a UDP datagram every P/2 (so one lost datagram is no silence) from and to port 51821 of its `wg0` address
 (`agent/internal/runtime/probe.go`), JSON `{"kind": "probe", "server", "nonce", "moved": []}`, and answers each probe
@@ -1478,21 +1476,33 @@ mounted. The installer calls it as step 6 with the install's choice: `volumes.In
 `volumes.Install` the apply and repair, `volumes.Uninstall` the uninstall.
 
 **Where it lives.** On a named device (`--volume-device`, a link directly in `/dev/disk/by-id/`, so no `..` leaves
-it) or on the loop file `/var/lib/fastploy/volumes.img`, created by `fallocate` at the root's free space less the
+it) or on the loop file `/var/lib/fastploy/volumes.img`, created at the root's free space less the
 reserve, rounded down to a GiB (as `volumes.img.new`, synced and renamed, so an interrupted allocation is never
-adopted; a make that fails removes the file it created). The reserve `R` is `max(20 GiB, 25%)` of the root, or
-`max(40 GiB, 40%)` with the Builds role, and under 20 GiB left loop mode is refused with the figures, for example
-`root 37.3 GiB, 29.8 GiB free, reserve 20.0 GiB, loop file 9.0 GiB, 11.0 GiB short of the 20 GiB loop mode needs`. The
+adopted; a make that fails removes the file it created). The reserve `R` is 10% of the root, between 10 and
+50 GiB, or twice that with the Builds role, and under 20 GiB left loop mode is refused with the figures, for example
+`root 37.3 GiB, 29.8 GiB free, reserve 10.0 GiB, loop file 19.0 GiB, 1.0 GiB short of the 20 GiB loop mode needs`. The
 reserve is what the root keeps beside the loop file for the system, container logs, BuildKit's cache with the Builds
-role, and containerd's image store (`/var/lib/fastploy/containerd`), which grows with every pull: the preallocated
-loop file counts as used on the root, so the Agent's image collection follows the reserve, never a share of
-the disk, and growth never takes it.
+role, and containerd's image store (`/var/lib/fastploy/containerd`), which grows with every pull; the Agent's image
+collection follows it, and Volumes never grow into it.
+
+**The keeper.** The loop file takes of the root only what the volume filesystem uses, and a write inside it still never
+finds the root full, which XFS would see as an I/O error. The Agent's keeper (`volumes.Keeper`, a pass every second)
+holds the blocks nothing uses in one file of the volume filesystem, `held`, allocated there and never written, and
+punches those blocks, and no others, out of the loop file: every block a Volume could be given is allocated on the root
+first. It keeps between 2 and 8 GiB of such blocks free (a thirty-second of the filesystem) and up to twice that after a
+release, more while Volumes fill fast, takes them from `held` before they run out, and gives them back above three times
+the mark. It releases into the root's reserve only half way. When everything held is released and the root still has
+room, it makes the loop file larger under the mounted filesystem (`fallocate`, `losetup --set-capacity`, `xfs_growfs`),
+up to the root's size less the reserve, so a larger disk is used without anyone asking; a named device's filesystem grows
+to its device the same way. Holes are made only after `held`'s allocation is on disk, and a release fills the hole before
+`held` lets go of it, so a crash at any point leaves a block allocated twice at most, never one missing; the first pass
+after a start and one an hour compare the two and settle the rest. What the Agent reports as the filesystem's size and
+free space (`volumes.Space`) is what Volumes may fill: `held` and the room the root could still give count as free.
 
 **Attaching.** `losetup --nooverlap --direct-io=on --sector-size 4096`; losetup falls back to buffered I/O without
 saying so, so step 6 and boot read `/sys/block/loopN/loop/dio` and `queue/logical_block_size` after attaching and
 refuse, detaching it, a loop device without direct I/O or 4,096-byte sectors. They also set its
-`queue/discard_max_bytes` to 0, so a trim never punches holes in the loop file (a container's sysfs is read-only:
-there boot's refill does it). The loop device is found by `losetup --associated`, which matches the file's device and
+`queue/discard_max_bytes` to 0, so a trim never punches holes in the loop file: the keeper alone does. The loop device is found by `losetup --associated`, which matches the file's device and
 inode, never another container's file at the same path; where two loop devices back the file, the mounted one is used.
 
 **Never formatted twice.** `/etc/fastploy/volumes.json` records the device, the Builds role and a phase: `making`
@@ -1514,21 +1524,13 @@ loop file, nothing on the Server names the device: repair asks to run the instal
 
 **At boot.** `fastploy-volumes.service` (oneshot, `fastploy-agent boot volumes`, `Before=fastploy-agent.service
 fastploy-containerd.service`, which require nothing of it, so a storage fault stops only volume Apps and the hello
-reports it) waits up to 90 seconds for a named device's link, fills any hole a trim punched in the loop file
-(`fallocate` over its whole length) when the root has the room (else it mounts all the same, and the hello warns),
-attaches it, turns its discards off and mounts the filesystem. It never formats anything. Step 6 writes this unit and
+reports it) waits up to 90 seconds for a named device's link, attaches it, turns its discards off and mounts the filesystem. It never formats anything. Step 6 writes this unit and
 nothing else outside its record; uninstall removes it, unmounts the filesystem and detaches its loop device, and erases
 it only with `--erase-data`. A boot that could not mount it tries again every 10 seconds, as `fastploy-mesh.service` does
 for `wg0`. The Agent waits on the kernel's mount table (`poll` on `/proc/self/mountinfo`, `Images.Watch`): as soon as
 the filesystem is mounted, every Replica with a Volume whose start failed is started at once, whatever its wait had
 grown to, and a storage report follows. It also reads the table every 5 seconds, since some kernels raise no event for
 some of the mounts made outside the Agent's own mount namespace.
-
-**Growth.** `volumes.grow` runs `fastploy-agent volumes grow [--size <bytes>]` outside the sandbox in a transient
-unit `fastploy-volumes-grow-<work ID>`, so a second delivery waits for the first to end rather than run beside it: a
-loop file grows to a whole number of GiB, never smaller, and never into the reserve on the root, by `fallocate`,
-`losetup --set-capacity` and `xfs_growfs`; a named device's filesystem grows to the device's size with `xfs_growfs`,
-and takes no size. A size already reached grows nothing.
 
 **fsync.** Each fdatasync inside a volume crosses both loop layers: spike S3 measured its p99 at 4 to 10 times the
 root's on the test bed's virtual disks, whatever the loop settings, so on such a disk a Server that holds databases'
@@ -1564,6 +1566,18 @@ mounted as it must be; before install step 6, or when boot could not mount it, e
   image still counts against the filesystem.
 - `volume.return` moves a volume restored on another Server while this one was away to `returned/`, kept for download
   and never mounted ("After a Server loss" below).
+
+**Growth** (capability `volume.growth`). `workloads.desired` lists `volumes`, the Server's that may grow by themselves,
+each with its largest size (`AppVolume.maxSize`). The Agent grows them, not the control plane: an import fills a small
+volume in seconds. Five times a second it reads how full each staged one is (`volumes.Growth`), and grows it as
+`volume.resize` does, by half its size and at least a GiB, once under a fifth of it or 512 MiB is free or it fills so
+fast that the rest would last under four seconds. A volume its Server has no room to grow is tried again a minute later.
+The storage report that follows each growth carries the new size, which the control plane keeps
+(`volumeService.recordGrowth`) with an event on the App.
+
+**Space given back.** An hourly pass trims (`FITRIM`) each staged volume whose image takes 512 MiB, or a quarter of what
+the volume holds when that is more, beyond what its files use, so what a database deleted returns to the volume
+filesystem and, through the keeper, to the root.
 
 **Snapshots** (capability `volume.snapshots`) are copies of a volume's image kept beside it,
 `s/<snapshot>.img` with its record:

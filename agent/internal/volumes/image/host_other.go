@@ -22,6 +22,9 @@ func ownerOf(string) (int, int, error)             { return 0, 0, errNotLinux }
 func extentsOf(*os.File) ([]Extent, error)         { return nil, errNotLinux }
 
 // Reserved is on Linux only, as Punch is.
-func Reserved(*os.File) ([]Extent, error) { return nil, errNotLinux }
-func Punch(*os.File, int64, int64) error  { return errNotLinux }
-func forget(*os.File, int64, int64)       {}
+func Reserved(*os.File) ([]Extent, error)            { return nil, errNotLinux }
+func Punch(*os.File, int64, int64) error             { return errNotLinux }
+func forget(*os.File, int64, int64)                  {}
+func stagedSpace(string) (int64, int64, bool, error) { return 0, 0, false, errNotLinux }
+func allowDiscard(string) error                      { return errNotLinux }
+func trim(string) error                              { return errNotLinux }

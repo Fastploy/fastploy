@@ -26,7 +26,7 @@ services:
 
   db:
     database: postgres
-    volume: 10GB
+    volume: 2GB
     backup: { schedule: "0 3 * * *", keep: 14 }
 
   cache:
@@ -70,16 +70,17 @@ environments:
 | `predeploy` | A command that runs in the new image before each rollout, such as database migrations. { command, backup: true } backs up every database the reference variables first and waits for each Backup; a failed Backup fails the deployment before the command runs. |
 | `env` | Literal variables and references such as ${{db.DATABASE_URL}}. A literal that looks like a credential (such as a URL with a password), or any literal under a name ending in PASSWORD, PASSWD, SECRET, SECRET_KEY, SECRET_ACCESS_KEY, PRIVATE_KEY, TOKEN or API_KEY, is refused; list it in secrets. |
 | `secrets` | Names of variables whose values never appear in the file. A person sets them in Fastploy or Zeeli Vault. |
-| `volume` | A database's data Volume, such as 5GB. Without it: 2GB, or 10GB for PostgreSQL. Size it for the data you expect: it holds its full size on its Server, a Volume its Server has no room for is refused, and a Volume grows later but never shrinks. |
+| `volume` | The size a database's data Volume starts with, 2GB without it. It grows by itself before it is full, while its Server has room, and never shrinks. A size its Server has no room for is refused. |
+| `volumeMax` | What a database's data Volume may grow to by itself: 100GB unless the file or the dashboard says otherwise. The same as volume, it never grows. |
 | `server` | A database's Server, by name, one of its Compute's with the Databases role. Without it, Fastploy chooses. It is read when the database is created; Move in the dashboard changes it later, and previews ignore it. |
-| `volumes` | An App's Volumes: path, size, and shared when several Replicas mount it. A Volume lives on one Server, where every Replica that mounts it runs, and keeps the sharing it was created with. |
+| `volumes` | An App's Volumes: path, the size each starts with, max for what it may grow to by itself (100GB without it), and shared when several Replicas mount it. A Volume lives on one Server, where every Replica that mounts it runs, and keeps the sharing it was created with. |
 | `backup` | A database's backups: a UTC cron schedule, how many to keep (14) or for how long ({ days: 30 }), and a Storage Connection by name, Fastploy Backups unless named. continuous: true sets PostgreSQL's continuous schedule and leaves the daily one as it is: it streams the database's changes as they happen, so it restores to any second, and the schedule takes its base backups. Without backup, Production databases other than Redis are backed up daily to Fastploy Backups; false turns every schedule off. |
 | `pooler` | PostgreSQL only: PgBouncer in front of the database, as true or { size: 30 }, the database connections it keeps open (20 unless set). Services connect through it with ${{db.POOLED_URL}}. |
 | `extensions` | PostgreSQL only: extensions to create before the services that reference the database deploy, such as [vector, postgis]. Removing one from the list leaves it in the database. |
 | `cronJobs` | Cron jobs by name: a five-field UTC cron schedule, a command, a timeout in minutes, enabled. fastploy cron SERVICE and fastploy cron runs SERVICE show their runs of the last 7 days. |
 | `depends_on` | Services that deploy before this one. References already imply this order. |
 
-Database engines and the versions Fastploy runs, the recommended first: `postgres` (18 or 19, a volume of at least 4GB), `mysql` (9.7 or 8.4), `mariadb` (12.3 or 11.8), `mongodb` (9.0), `clickhouse` (26.8), `redis` (8.12).
+Database engines and the versions Fastploy runs, the recommended first: `postgres` (18 or 19, a volume of at least 2GB), `mysql` (9.7 or 8.4), `mariadb` (12.3 or 11.8), `mongodb` (9.0), `clickhouse` (26.8), `redis` (8.12).
 
 ## References
 

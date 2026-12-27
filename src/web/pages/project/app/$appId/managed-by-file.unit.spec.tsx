@@ -222,6 +222,7 @@ const webApp = createTestApp({
             appId: "demo-app",
             containerMountPath: "/data",
             size: 1024,
+            maxSize: 102_400,
             sharedAccess: false,
             shareWithOtherApps: false,
             sharedVolumeId: null,

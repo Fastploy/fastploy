@@ -279,6 +279,7 @@ func Run(ctx context.Context, config Config) error {
 		reconciler.Views = system
 		retired.start(fpruntime.Housekeeping{Store: system, Logs: reconciler.Logs, Desired: reconciler.Desired,
 			Root: volumes.System().RootSpace, Now: time.Now}.Run)
+		retired.start((&volumes.Growth{Images: images, Limits: reconciler.VolumeLimits, Now: time.Now}).Run)
 		retired.start(func(ctx context.Context) {
 			if err := install.KeepUnits(ctx, hostpolicy.SystemHost()); err != nil {
 				slog.Warn("the units of the next boot are not this Agent's", "error", err)
@@ -723,13 +724,13 @@ func Capabilities(installed, hub, ingress, containers bool) []v1.Capability {
 	// The runtime's documents only once install step 8 put Fastploy's containerd in place: the workloads it runs, the
 	// network document its containers' private addresses and names come from, the storage credentials of the
 	// registry and the WAL streams it runs, its tasks with their sidecars and builds, the Compute's registry with
-	// its collection, volume snapshots with the tasks that read and restore them, and the WAL streams' spools.
+	// its collection, volume snapshots with the tasks that read and restore them, the volumes that grow by themselves, and the WAL streams' spools.
 	if containers {
 		capabilities = append(capabilities, v1.CapabilityWorkloads, v1.CapabilityNet, v1.CapabilityStorageCredentials,
 			v1.CapabilityTasks, v1.CapabilityTasksSidecarVolumes, v1.CapabilityTasksSidecars, v1.CapabilityBuilds,
 			v1.CapabilityBuildsScoped, v1.CapabilityRegistry,
-			v1.CapabilityVolumeSnapshots, v1.CapabilityVolumeCloneReplaces, v1.CapabilityVolumeCopy, v1.CapabilityWALStreams,
-			v1.CapabilityRuntimeCheck)
+			v1.CapabilityVolumeSnapshots, v1.CapabilityVolumeCloneReplaces, v1.CapabilityVolumeCopy, v1.CapabilityVolumeGrowth,
+			v1.CapabilityWALStreams, v1.CapabilityRuntimeCheck)
 	}
 	return slices.Sorted(slices.Values(capabilities))
 }

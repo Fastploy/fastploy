@@ -35,6 +35,7 @@ const (
 	CapabilityUpdate                Capability = "update"
 	CapabilityVolumeCloneReplaces   Capability = "volume.cloneReplaces"
 	CapabilityVolumeCopy            Capability = "volume.copy"
+	CapabilityVolumeGrowth          Capability = "volume.growth"
 	CapabilityVolumeImages          Capability = "volume.images"
 	CapabilityVolumeSnapshots       Capability = "volume.snapshots"
 	CapabilityWALStreams            Capability = "wal.streams"
@@ -71,6 +72,7 @@ var Capabilities = []Capability{
 	CapabilityUpdate,
 	CapabilityVolumeCloneReplaces,
 	CapabilityVolumeCopy,
+	CapabilityVolumeGrowth,
 	CapabilityVolumeImages,
 	CapabilityVolumeSnapshots,
 	CapabilityWALStreams,

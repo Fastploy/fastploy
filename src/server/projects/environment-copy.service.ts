@@ -267,6 +267,7 @@ class EnvironmentCopyService {
                     appId: appIds.get(volume.appId) as string,
                     containerMountPath: volume.containerMountPath,
                     size: volume.size,
+                    maxSize: volume.maxSize,
                     sharedAccess: volume.sharedAccess,
                     shareWithOtherApps: volume.shareWithOtherApps,
                     sharedVolumeId,

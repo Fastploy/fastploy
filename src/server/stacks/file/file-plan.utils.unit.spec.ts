@@ -81,7 +81,7 @@ describe("planService", () => {
                     settings: { containerImageSource: "nginx:1" },
                     domains: [{ hostname: "shop.test", pathPrefix: "/api", port: 3000 }],
                     generatedDomain: "assign",
-                    volumes: [{ containerMountPath: "/data", size: 1, sharedAccess: false }],
+                    volumes: [{ containerMountPath: "/data", size: 1, maxSize: 102_400, sharedAccess: false }],
                     cronJobs: [
                         { name: "nightly", schedule: "0 6 * * *", command: "x", timeoutMinutes: 60, enabled: true },
                     ],
@@ -252,8 +252,8 @@ describe("planService", () => {
                     { name: "b", schedule: "0 2 * * *", command: "y", timeoutMinutes: 60, enabled: true },
                 ],
                 volumes: [
-                    { containerMountPath: "/data", size: 2_048, sharedAccess: false },
-                    { containerMountPath: "/cache", size: 10, sharedAccess: false },
+                    { containerMountPath: "/data", size: 2_048, maxSize: 102_400, sharedAccess: false },
+                    { containerMountPath: "/cache", size: 10, maxSize: 102_400, sharedAccess: false },
                 ],
                 backup: { schedule: "0 3 * * *", retentionCount: 7 },
             }),
@@ -268,6 +268,7 @@ describe("planService", () => {
                         id: "v",
                         containerMountPath: "/data",
                         size: 1_024,
+                        maxSize: 102_400,
                         sharedAccess: false,
                     },
                 ],
@@ -369,6 +370,7 @@ describe("planService", () => {
                     id: "v",
                     containerMountPath: "/var/lib/fp-postgres",
                     size: 10_240,
+                    maxSize: 102_400,
                     sharedAccess: false,
                 },
             ],
@@ -527,25 +529,25 @@ describe("planService", () => {
         ],
         [
             "a shrinking Volume",
-            { volumes: [{ containerMountPath: "/d", size: 1, sharedAccess: false }] },
+            { volumes: [{ containerMountPath: "/d", size: 1, maxSize: 102_400, sharedAccess: false }] },
             {
-                volumes: [{ id: "v", containerMountPath: "/d", size: 2, sharedAccess: false }],
+                volumes: [{ id: "v", containerMountPath: "/d", size: 2, maxSize: 102_400, sharedAccess: false }],
             },
             "Volume /d cannot shrink from 2 MB",
         ],
         [
             "a Volume that replicas start sharing",
-            { volumes: [{ containerMountPath: "/d", size: 2, sharedAccess: true }] },
+            { volumes: [{ containerMountPath: "/d", size: 2, maxSize: 102_400, sharedAccess: true }] },
             {
-                volumes: [{ id: "v", containerMountPath: "/d", size: 2, sharedAccess: false }],
+                volumes: [{ id: "v", containerMountPath: "/d", size: 2, maxSize: 102_400, sharedAccess: false }],
             },
             "Volume /d cannot change whether replicas share it. Create a new Volume at another path",
         ],
         [
             "a growing Volume that replicas stop sharing",
-            { volumes: [{ containerMountPath: "/d", size: 4, sharedAccess: false }] },
+            { volumes: [{ containerMountPath: "/d", size: 4, maxSize: 102_400, sharedAccess: false }] },
             {
-                volumes: [{ id: "v", containerMountPath: "/d", size: 2, sharedAccess: true }],
+                volumes: [{ id: "v", containerMountPath: "/d", size: 2, maxSize: 102_400, sharedAccess: true }],
             },
             "cannot change whether replicas share it",
         ],
@@ -553,7 +555,7 @@ describe("planService", () => {
             "a removed Volume",
             { volumes: [] },
             {
-                volumes: [{ id: "v", containerMountPath: "/d", size: 2, sharedAccess: false }],
+                volumes: [{ id: "v", containerMountPath: "/d", size: 2, maxSize: 102_400, sharedAccess: false }],
             },
             "Removing Volume /d deletes its data",
         ],
@@ -562,7 +564,7 @@ describe("planService", () => {
             { appType: "POSTGRES", dataVolumeSize: 1 },
             {
                 appType: "POSTGRES",
-                volumes: [{ id: "v", containerMountPath: "/d", size: 2, sharedAccess: false }],
+                volumes: [{ id: "v", containerMountPath: "/d", size: 2, maxSize: 102_400, sharedAccess: false }],
             },
             "The database volume cannot shrink from 2 MB.",
         ],

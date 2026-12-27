@@ -67,7 +67,7 @@ export function getPostgresAppTemplate(config?: {
                 PGDATA: "/var/lib/fp-postgres/data",
             },
             startCommand:
-                "-c hba_file=/etc/fastploy/pg_hba.conf -c wal_level=replica -c summarize_wal=on -c max_wal_senders=10 -c max_replication_slots=10 -c wal_keep_size=512MB -c max_slot_wal_keep_size=2048MB",
+                "-c hba_file=/etc/fastploy/pg_hba.conf -c wal_level=replica -c summarize_wal=on -c max_wal_senders=10 -c max_replication_slots=10 -c wal_keep_size=128MB -c max_slot_wal_keep_size=2048MB",
             securityContextRunAsUser: 70,
             securityContextRunAsGroup: 70,
             securityContextFsGroup: 70,
@@ -77,8 +77,7 @@ export function getPostgresAppTemplate(config?: {
         },
         appVolumes: [
             {
-                // More than DEFAULT_DATABASE_VOLUME_MB: the WAL kept for replicas and backups alone may reach 2 GB.
-                size: 10 * 1_024,
+                size: Constants.DEFAULT_DATABASE_VOLUME_MB,
                 containerMountPath: "/var/lib/fp-postgres",
                 shareWithOtherApps: false,
             },
@@ -108,7 +107,7 @@ export const postgreAppTemplate: AppTemplateModel = {
     description: "Relational SQL database with pgvector, PostGIS and more",
     iconName: "postgres.svg",
     reservation: { cpu: 500, memory: 512 },
-    // The WAL kept for replicas and backups alone may reach 2.5 GB (wal_keep_size and max_slot_wal_keep_size above).
-    minimumVolumeSize: 4 * 1_024,
+    // The WAL a Backup still has to copy may reach 2 GB (max_slot_wal_keep_size above); the Volume grows for it.
+    minimumVolumeSize: 2 * 1_024,
     templates: [getPostgresAppTemplate()],
 };

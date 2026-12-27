@@ -145,6 +145,7 @@ export const AppVolumeModel = z.object({
     id: z.string(),
     containerMountPath: z.string(),
     size: z.number().int(),
+    maxSize: z.number().int().default(102400),
     sharedAccess: z.boolean(),
     shareWithOtherApps: z.boolean(),
     sharedVolumeId: z.string().nullish(),

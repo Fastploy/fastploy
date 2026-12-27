@@ -66,7 +66,6 @@ runner lives on the test bed.
 | DR-6 | firewall reboot | T4 | ports filtered before containerd starts |
 | DR-9 | a Server holding a Continuous PostgreSQL database (fresh archive and lagging archive), a MySQL database and a volume App is lost, then returns | T3 | only the fresh PostgreSQL relocates, no earlier than T0 + 10 minutes, on a new timeline and WAL prefix, with its recovery point shown; the others get the Alert and the action only after the three-signal verdict, with the exact window; they serve their own data when the Server returns first or after a restore that failed before its swap; a returned copy is never mounted or started |
 | DR-11 | runtime upgrade through the bundle, the proxy's included, under load | T3 | one Server at a time, drained; rollback on failure; a proxy upgrade under 200 requests per second with open WebSockets gives zero resets and zero 5xx |
-| DR-12 | volume filesystem growth under load | T3 | no write error; the new size reported |
 | DR-13 | snapshot and clone of a database under write load | T3 | `pg_amcheck` and `pg_checksums` clean; freeze within budget |
 | DR-14 | PostgreSQL failover on three Servers | T3 | every acknowledged commit present; the address follows |
 | DR-15 | large transfers and a volume move | T3, T4 | equal manifests |

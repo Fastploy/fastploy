@@ -32,7 +32,7 @@ export type CurrentService = {
     generatedDomains: string[];
     /** `passwordVariable` names the variable a credential from the file reads. */
     basicAuths: { username: string; passwordVariable: string | null }[];
-    volumes: (VolumeSpec & { id: string })[];
+    volumes: (Required<VolumeSpec> & { id: string })[];
     cronJobs: CronJobSpec[];
     /** Its continuous one when it has no daily one. */
     backup?: BackupSpec & { enabled: boolean };
@@ -554,18 +554,28 @@ function volumeChanges(desired: VolumeSpec[] | undefined, current: CurrentServic
     return (desired ?? []).flatMap((volume) => {
         const existing = current.find(({ containerMountPath }) => containerMountPath === volume.containerMountPath);
         if (!existing) return [`volume ${volume.containerMountPath} added`];
-        return existing.size === volume.size
-            ? []
-            : [
-                  `volume ${volume.containerMountPath}: ${formatMegabytes(existing.size)} → ${formatMegabytes(volume.size)}`,
-              ];
+        return sizeChanges(`volume ${volume.containerMountPath}`, volume, existing);
     });
+}
+
+function sizeChanges(
+    volume: string,
+    desired: { size?: number; maxSize?: number },
+    current: { size: number; maxSize: number },
+) {
+    const { size = current.size, maxSize = current.maxSize } = desired;
+    return [
+        ...(size === current.size ? [] : [`${volume}: ${formatMegabytes(current.size)} → ${formatMegabytes(size)}`]),
+        ...(maxSize === current.maxSize
+            ? []
+            : [`${volume} grows to at most: ${formatMegabytes(current.maxSize)} → ${formatMegabytes(maxSize)}`]),
+    ];
 }
 
 function dataVolumeChange(desired: DesiredService, current: CurrentService) {
     const volume = current.volumes[0];
-    if (desired.dataVolumeSize === undefined || !volume || volume.size === desired.dataVolumeSize) return [];
-    return [`database volume: ${formatMegabytes(volume.size)} → ${formatMegabytes(desired.dataVolumeSize)}`];
+    if (!volume) return [];
+    return sizeChanges("database volume", { size: desired.dataVolumeSize, maxSize: desired.dataVolumeMax }, volume);
 }
 
 /** The file leaves the other schedule as it is. */

@@ -119,7 +119,9 @@ describe("fileExportService", () => {
                     { hostname: "shop.test", pathPrefix: "/", port: 3000 },
                     { hostname: "shop.test", pathPrefix: "/api", port: 3000 },
                 ],
-                volumes: [{ id: "v", containerMountPath: "/uploads", size: 1_536, sharedAccess: true }],
+                volumes: [
+                    { id: "v", containerMountPath: "/uploads", size: 1_536, maxSize: 102_400, sharedAccess: true },
+                ],
                 cronJobs: [
                     { name: "nightly", schedule: "0 6 * * *", command: "report", timeoutMinutes: 30, enabled: false },
                 ],
@@ -236,6 +238,7 @@ describe("fileExportService", () => {
                         id: "v",
                         containerMountPath: "/var/lib/fp-postgres",
                         size: 20_480,
+                        maxSize: 102_400,
                         sharedAccess: false,
                     },
                 ],

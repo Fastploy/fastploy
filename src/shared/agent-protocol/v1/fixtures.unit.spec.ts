@@ -147,6 +147,12 @@ describe("protocol 1 fixtures", () => {
 });
 
 describe("the lists both sides share", () => {
+    it("leaves out a capability it does not know, so an Agent that names one it lost still connects", () => {
+        const hello = fixture("hello.json") as { capabilities: string[] };
+        const parsed = agentHelloZodModel.parse({ ...hello, capabilities: ["volumes", ...hello.capabilities] });
+        expect(parsed.capabilities).toEqual(hello.capabilities);
+    });
+
     it("has the capabilities of capabilities.json, so a capability on one side only fails", () => {
         expect(fixture("capabilities.json")).toEqual({ capabilities: [...AGENT_CAPABILITIES] });
         expect([...AGENT_CAPABILITIES].sort()).toEqual([...AGENT_CAPABILITIES]);
@@ -221,7 +227,7 @@ describe("work items", () => {
 
     it("refuses an unknown kind and a payload of another kind", () => {
         expect(agentWorkZodModel.safeParse({ ...item("reboot"), kind: "volumes.shrink" }).success).toBe(false);
-        expect(agentWorkZodModel.safeParse({ ...item("volumes.grow"), payload: item("reboot").payload }).success).toBe(
+        expect(agentWorkZodModel.safeParse({ ...item("volumes.copy"), payload: item("reboot").payload }).success).toBe(
             false,
         );
     });

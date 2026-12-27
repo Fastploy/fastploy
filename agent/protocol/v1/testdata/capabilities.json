@@ -28,6 +28,7 @@
         "update",
         "volume.cloneReplaces",
         "volume.copy",
+        "volume.growth",
         "volume.images",
         "volume.snapshots",
         "wal.streams",

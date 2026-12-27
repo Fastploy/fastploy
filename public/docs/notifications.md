@@ -73,7 +73,7 @@ An Alert message names where the problem is and splits the Alert's detail into a
 ```json
 {
     "event": "alert.opened",
-    "text": "Volume almost full: /var/lib/fp-postgres of PostgreSQL (Shop · Production)\n92% of its 10 GB is used. Free up space or give it more storage before writes fail.\nApp: PostgreSQL · Project: Shop · Environment: Production · Compute: Main\nhttps://app.fastploy.com/PROJECT_ID/ENVIRONMENT_ID/APP_ID/storage",
+    "text": "Volume almost full: /var/lib/fp-postgres of PostgreSQL (Shop · Production)\n92% of its 100 GB is used, and it is at its largest size. Raise that on the App's Storage tab, or free up space, before writes fail.\nApp: PostgreSQL · Project: Shop · Environment: Production · Compute: Main\nhttps://app.fastploy.com/PROJECT_ID/ENVIRONMENT_ID/APP_ID/storage",
     "content": "…same as text…",
     "organization": "Acme",
     "app": { "id": "…", "name": "PostgreSQL" },
@@ -85,9 +85,9 @@ An Alert message names where the problem is and splits the Alert's detail into a
         "kind": "VOLUME_FULL",
         "title": "Volume almost full",
         "subject": "/var/lib/fp-postgres of PostgreSQL (Shop · Production)",
-        "summary": "92% of its 10 GB is used. Free up space or give it more storage before writes fail.",
+        "summary": "92% of its 100 GB is used, and it is at its largest size. Raise that on the App's Storage tab, or free up space, before writes fail.",
         "technicalDetails": null,
-        "detail": "92% of its 10 GB is used. Free up space or give it more storage before writes fail.",
+        "detail": "92% of its 100 GB is used, and it is at its largest size. Raise that on the App's Storage tab, or free up space, before writes fail.",
         "url": "https://app.fastploy.com/PROJECT_ID/ENVIRONMENT_ID/APP_ID/storage",
         "openedAt": "2026-09-25T11:55:00.000Z",
         "resolvedAt": null

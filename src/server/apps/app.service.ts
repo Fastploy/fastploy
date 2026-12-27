@@ -812,11 +812,14 @@ class AppService {
         if (sharedId !== undefined && sharedId !== null && typeof sharedId !== "string")
             throw new ServiceException("Shared Volume must use an explicit ID.");
         const owners = await this.getSharedVolumeOwners(sharedId ? [sharedId] : [], tx);
-        return appDeploymentService.withMutableApps(
+        const saved = await appDeploymentService.withMutableApps(
             [appId, ...owners],
             () => this.saveVolumeUnlocked(volumeToBeSaved, tx),
             tx,
         );
+        // Within a transaction the App is being made, and its Volumes have no image yet.
+        if (!tx) await volumeService.applySizes(appId);
+        return saved;
     }
 
     private async getSharedVolumeOwners(ids: string[], tx?: Prisma.TransactionClient): Promise<string[]> {

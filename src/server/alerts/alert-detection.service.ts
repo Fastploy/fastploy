@@ -12,6 +12,7 @@ import { isUntested } from "../backups/test-restore-failure.utils";
 import serverSecurityService from "../compute/server-security.service";
 import acmeDelegationService from "../domains/acme-delegation.service";
 import { coveredByDomainCertificate } from "../domains/certificate-name.utils";
+import usageSamplerService from "../metrics/usage-sampler.service";
 import volumeService from "../runtime/volume.service";
 import { quarantineWords, type StorageReport, VOLUME_SPACE_LOW_BELOW, volumeSpaceWords } from "../runtime/volume.utils";
 import alertService, { type AlertInput, appSubjectName, computeSubjectName, serverSubjectName } from "./alert.service";
@@ -209,6 +210,12 @@ function findingsDetail(findings: SecurityFinding[]) {
     return more > 0 ? `${shown.join(" ")} And ${more} more on the Security tab.` : shown.join(" ");
 }
 
+/** A Volume grows by itself long before it is this full, unless its largest size or its Server's room keeps it from it. */
+const volumeRemedy = ({ capacityBytes, maxBytes }: AppVolumeMonitoringUsageModel) =>
+    capacityBytes < maxBytes
+        ? "its Server has no room to let it grow. Move it to another Server, or delete Volumes there, before writes fail."
+        : "it is at its largest size. Raise that on the App's Storage tab, or free up space, before writes fail.";
+
 function volumeAlert(organizationId: string, volume: AppVolumeMonitoringUsageModel, ratio: number): AlertInput {
     return {
         organizationId,
@@ -219,7 +226,7 @@ function volumeAlert(organizationId: string, volume: AppVolumeMonitoringUsageMod
             environment: { name: volume.environmentName },
         }),
         path: appPath({ ...volume, tab: "storage" }),
-        detail: `${Math.round(ratio * 100)}% of its ${formatBytes(volume.capacityBytes)} is used. Free up space or give it more storage before writes fail.`,
+        detail: `${Math.round(ratio * 100)}% of its ${formatBytes(volume.capacityBytes)} is used, and ${volumeRemedy(volume)}`,
         appId: volume.appId,
         computeId: volume.computeId,
     };
@@ -576,7 +583,12 @@ class AlertDetectionService {
     /** A Volume shared into another App is measured once, by its owner. */
     private async measureVolumes(organizationId: string) {
         try {
-            const volumes = await volumeService.usageOfOrganization(organizationId);
+            const computes = await dataAccess.client.compute.findMany({
+                where: { organizationId },
+                select: { id: true },
+            });
+            const used = await usageSamplerService.volumeUsed(computes.map(({ id }) => id));
+            const volumes = await volumeService.usageOfOrganization(organizationId, used);
             return volumes.filter(({ isBaseVolume, capacityBytes }) => isBaseVolume && capacityBytes > 0);
         } catch (error) {
             console.warn(`[Alerts] Could not measure the Volumes of Organization ${organizationId}.`, error);

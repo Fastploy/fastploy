@@ -13,6 +13,14 @@ type WorkloadsDesired struct {
 	Replicas   []Replica        `json:"replicas"`
 	Ownership  []OwnershipEpoch `json:"ownership"`
 	CronJobs   []CronJob        `json:"cronJobs"`
+	// Volumes are this Server's that grow by themselves.
+	Volumes []VolumeLimit `json:"volumes,omitempty"`
+}
+
+// VolumeLimit is a volume that grows before it is full, up to MaxBytes.
+type VolumeLimit struct {
+	Volume   string `json:"volume"`
+	MaxBytes int64  `json:"maxBytes"`
 }
 
 // CronJob is a Cron job this Server fires. Its workload is "cron:<ID>", which the document's Ownership holds at its

@@ -219,8 +219,6 @@ export const volumesCopyResultZodModel = z.strictObject({
     lastBytes: byteCountZodModel,
 });
 
-export const volumesGrowZodModel = z.strictObject({ sizeBytes: byteCountZodModel.nullable() });
-
 /** Password sign-in was kept on because no account has an SSH key. */
 export const securityDesiredResultZodModel = z.strictObject({ sshPasswordKept: z.boolean() });
 export const securityKeyRemovalResultZodModel = z.strictObject({ removed: z.number().int().min(0) });

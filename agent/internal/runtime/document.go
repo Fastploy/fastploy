@@ -92,13 +92,18 @@ func (s Store) Save(applied Applied) error {
 
 // Validate refuses a document the Agent cannot run as written: a Replica ID that cannot name a container or appears
 // twice, an image not named by its digest, a sealed bundle not named by its SHA-256, an unknown priority, state or
-// stop signal, or a check that is not exactly one of HTTP, TCP and a command.
+// stop signal, a check that is not exactly one of HTTP, TCP and a command, or a volume that grows to no size.
 func Validate(document v1.WorkloadsDesired) error {
 	if err := validateOwnership(document.Ownership); err != nil {
 		return err
 	}
 	if err := validateCronJobs(document); err != nil {
 		return err
+	}
+	for _, limit := range document.Volumes {
+		if !volumeName.MatchString(limit.Volume) || limit.MaxBytes <= 0 {
+			return fmt.Errorf("the volume %q cannot grow to %d bytes", limit.Volume, limit.MaxBytes)
+		}
 	}
 	seen := map[string]bool{}
 	for _, replica := range document.Replicas {

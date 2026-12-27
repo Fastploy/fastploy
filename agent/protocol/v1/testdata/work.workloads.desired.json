@@ -200,7 +200,8 @@
                 "timeoutSeconds": 3600,
                 "since": "2026-12-01T09:00:00Z"
             }
-        ]
+        ],
+        "volumes": [{ "volume": "0b6d2f4a-6f0c-4a55-8a3e-2f6f3f0f8a11", "maxBytes": 107374182400 }]
     },
     "deadline": "2026-12-08T10:00:00Z"
 }

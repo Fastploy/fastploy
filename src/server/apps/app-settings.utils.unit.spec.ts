@@ -90,6 +90,12 @@ describe("assertVolumeSettings", () => {
         );
     });
 
+    it("lets a Volume that grew by itself keep the size it was given", () => {
+        const grown = { size: 2_048, imageSize: 6_144, sharedAccess: false };
+        expect(assertVolumeSettings({ size: 2_048 }, grown, {})).toBe(false);
+        expect(() => assertVolumeSettings({ size: 1_024 }, grown, {})).toThrow("this one has 2 GB");
+    });
+
     it.each<
         [Parameters<typeof assertVolumeSettings>[0], Parameters<typeof assertVolumeSettings>[1], AppSettings, string]
     >([

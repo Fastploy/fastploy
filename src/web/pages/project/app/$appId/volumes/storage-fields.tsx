@@ -44,16 +44,29 @@ export function StorageSizeFields({ form, volume }: StorageFieldProps) {
                 )}
             />
 
-            {volume && volume.size !== Number(size) && (
-                <p className="text-copy-13 text-muted-foreground">
-                    The new size applies at the next deploy
-                    {volume.sharedAccess ? "." : ", which stops the App briefly while it grows."}
-                </p>
+            {!volume?.sharedVolumeId && (
+                <LabeledFormField
+                    control={form.control}
+                    name="maxSize"
+                    label={
+                        <StorageFieldLabel title="Grows to at most">
+                            <p className="max-w-[350px]">
+                                The Volume grows by itself before it is full, without a restart, while its Server has
+                                room. Set it to the storage size to never grow.
+                            </p>
+                        </StorageFieldLabel>
+                    }
+                    labelProps={{ className: "flex items-center gap-2" }}
+                    render={({ field }) => (
+                        <FormControl>
+                            <MegabytesInput value={field.value} onChange={field.onChange} defaultUnit="GB" />
+                        </FormControl>
+                    )}
+                />
             )}
-            {volume && volume.size !== Number(size) && volume.shareWithOtherApps && (
-                <p className="text-copy-13 text-warning">
-                    Stop every App that attaches this Volume before you deploy the new size.
-                </p>
+
+            {volume && Number(size) > volume.size && (
+                <p className="text-copy-13 text-muted-foreground">The Volume grows when you save, without a restart.</p>
             )}
         </>
     );

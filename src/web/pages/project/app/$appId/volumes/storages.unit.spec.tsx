@@ -117,10 +117,10 @@ it("shows usage, sharing and the actions each Volume allows", async () => {
     expect(within(attached).getByRole("button", { name: "Detach /shared" })).toBeTruthy();
 });
 
-it("shows the size a restore enlarged a Volume to, and its usage of that size", async () => {
-    renderList(false, createTestApp({ appVolumes: [volume({ imageSize: 125 })] }));
+it("shows the size a Volume grew to, what it may grow to, and its usage", async () => {
+    renderList(false, createTestApp({ appVolumes: [volume({ imageSize: 125, maxSize: 1024 })] }));
     expect(await screen.findByText("25 MB used (20%)")).toBeTruthy();
-    expect(screen.getByText(/125 MB, enlarged from 100 MB by a restore/)).toBeTruthy();
+    expect(screen.getByText(/125 MB, grows to 1 GB/)).toBeTruthy();
 });
 
 it("only offers downloads to readers", async () => {

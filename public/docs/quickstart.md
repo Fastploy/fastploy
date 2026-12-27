@@ -51,7 +51,7 @@ services:
 
   db:
     database: postgres
-    volume: 10GB
+    volume: 2GB
 ```
 
 Check the port your app listens on and its health check path, then validate the file. `validate` runs the same check Fastploy runs, offline:

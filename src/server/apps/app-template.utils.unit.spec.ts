@@ -462,8 +462,8 @@ describe("a PostgreSQL database from its template", () => {
         const { postgreAppTemplate } = await import("@/shared/templates/databases/postgres.template");
         const { redisAppTemplate } = await import("@/shared/templates/databases/redis.template");
         const { checkDatabaseSize } = await import("./app-template.utils");
-        const size = { cpuReservation: null, memoryReservation: null, volumeSize: 2_048 };
-        expect(() => checkDatabaseSize(postgreAppTemplate, size)).toThrow("A PostgreSQL Volume needs at least 4 GB.");
+        const size = { cpuReservation: null, memoryReservation: null, volumeSize: 1_024 };
+        expect(() => checkDatabaseSize(postgreAppTemplate, size)).toThrow("A PostgreSQL Volume needs at least 2 GB.");
         expect(checkDatabaseSize(redisAppTemplate, size)).toBe(size);
     });
 });

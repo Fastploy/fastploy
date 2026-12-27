@@ -190,6 +190,11 @@ export const workloadsDesiredZodModel = z.strictObject({
             }),
         )
         .max(4096),
+    /** This Server's Volumes that grow by themselves before they are full; an Agent without `volume.growth` gets none. */
+    volumes: z
+        .array(z.strictObject({ volume: volumeNameZodModel, maxBytes: byteCountZodModel.min(1) }))
+        .max(4096)
+        .optional(),
 });
 
 /** Runs the spec (no checks) until it exits or `timeoutSeconds` pass. */

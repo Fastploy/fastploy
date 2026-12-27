@@ -37,7 +37,6 @@ import {
     volumeSnapshotZodModel,
     volumesCopyResultZodModel,
     volumesCopyZodModel,
-    volumesGrowZodModel,
 } from "./work";
 
 type KindSpec = {
@@ -197,7 +196,6 @@ export const AGENT_WORK_KINDS = {
         payload: volumesCopyZodModel,
         result: volumesCopyResultZodModel,
     },
-    "volumes.grow": { document: false, provisional: true, capability: "volumes", payload: volumesGrowZodModel },
     "workloads.desired": {
         document: true,
         provisional: true,

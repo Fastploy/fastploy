@@ -146,6 +146,7 @@ const healthcheck = z
 const volume = z.strictObject({
     path: z.string().startsWith("/", "Mount paths start with /."),
     size,
+    max: size.optional(),
     type: z.never({ error: "Volumes have no type: each lives on one Server. Remove type." }).optional(),
     shared: z.boolean().optional(),
 });
@@ -354,7 +355,12 @@ const serviceShape = {
     volume: size
         .optional()
         .describe(
-            "A database's data Volume, such as 5GB. Without it: 2GB, or 10GB for PostgreSQL. Size it for the data you expect: it holds its full size on its Server, a Volume its Server has no room for is refused, and a Volume grows later but never shrinks.",
+            "The size a database's data Volume starts with, 2GB without it. It grows by itself before it is full, while its Server has room, and never shrinks. A size its Server has no room for is refused.",
+        ),
+    volumeMax: size
+        .optional()
+        .describe(
+            "What a database's data Volume may grow to by itself: 100GB unless the file or the dashboard says otherwise. The same as volume, it never grows.",
         ),
     server: z
         .string()
@@ -370,7 +376,7 @@ const serviceShape = {
         .max(20)
         .optional()
         .describe(
-            "An App's Volumes: path, size, and shared when several Replicas mount it. A Volume lives on one Server, where every Replica that mounts it runs, and keeps the sharing it was created with.",
+            "An App's Volumes: path, the size each starts with, max for what it may grow to by itself (100GB without it), and shared when several Replicas mount it. A Volume lives on one Server, where every Replica that mounts it runs, and keeps the sharing it was created with.",
         ),
     backup: z
         .union([backup, z.literal(false)])
@@ -547,6 +553,20 @@ const serviceRules: ((service: z.output<typeof serviceObject>) => ServiceIssue[]
         service.database === undefined && service.volume !== undefined
             ? [{ path: "volume", message: "Only databases take volume; use volumes for an App." }]
             : [],
+    (service) =>
+        service.database === undefined && service.volumeMax !== undefined
+            ? [{ path: "volumeMax", message: "Only databases take volumeMax; use max in volumes for an App." }]
+            : [],
+    (service) =>
+        service.volume && service.volumeMax && megabytes(service.volumeMax) < megabytes(service.volume)
+            ? [{ path: "volumeMax", message: "volumeMax is the size of volume or more." }]
+            : [],
+    (service) =>
+        (service.volumes ?? []).flatMap(({ size, max }, index) =>
+            max && megabytes(max) < megabytes(size)
+                ? [{ path: ["volumes", index, "max"], message: "max is the Volume's size or more." }]
+                : [],
+        ),
     (service) =>
         service.database === undefined && service.server !== undefined
             ? [{ path: "server", message: "Only databases take server; Fastploy places an App's Replicas." }]

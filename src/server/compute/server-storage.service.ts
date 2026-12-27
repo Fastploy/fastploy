@@ -1,6 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import dataAccess from "../adapters/db.client";
 import volumeWorkService from "../backups/volume-work.service";
+import volumeService from "../runtime/volume.service";
 import type { StorageReport } from "../runtime/volume.utils";
 import volumeSnapshotService from "../runtime/volume-snapshot.service";
 import { databaseNow } from "../utils/database-now.utils";
@@ -12,6 +13,7 @@ class ServerStorageService {
             data: { storageReport: report as Prisma.InputJsonValue, storageReportedAt: await databaseNow() },
             select: { id: true },
         });
+        await volumeService.recordGrowth(serverId, report);
         await volumeWorkService.reconcile(serverId);
         await volumeSnapshotService.reclaim(serverId, report);
     }

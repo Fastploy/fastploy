@@ -20,7 +20,7 @@ const currentQuery = {
         domains: { select: { hostname: true, pathPrefix: true, port: true, domainId: true } },
         appBasicAuths: { select: { username: true, passwordVariable: true }, orderBy: { createdAt: "asc" } },
         appVolumes: {
-            select: { id: true, containerMountPath: true, size: true, sharedAccess: true },
+            select: { id: true, containerMountPath: true, size: true, maxSize: true, sharedAccess: true },
             orderBy: { createdAt: "asc" },
         },
         cronJobs: { select: { name: true, schedule: true, command: true, timeoutMinutes: true, enabled: true } },

@@ -633,6 +633,17 @@ func (r *Reconciler) Desired() ([]v1.Replica, bool) {
 	return slices.Clone(r.applied.Document.Replicas), true
 }
 
+// VolumeLimits are the applied document's volumes that grow by themselves.
+func (r *Reconciler) VolumeLimits() []v1.VolumeLimit {
+	r.init()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.applied == nil {
+		return nil
+	}
+	return slices.Clone(r.applied.Document.Volumes)
+}
+
 // Replica is the Replica of the applied document with the ID, if any.
 func (r *Reconciler) Replica(id string) (v1.Replica, bool) {
 	r.init()

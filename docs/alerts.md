@@ -122,10 +122,11 @@ Details that decide the thresholds:
   The rate limit and Fastploy's own challenge service add "You have nothing to change." A Compute's
   built-in domain has no records for the Organization to fix, so its Alerts name only those two causes
   and otherwise say Fastploy is retrying and there is nothing to change.
-- **Volumes.** Usage is what the Monitoring page shows: the blocks each Volume's image takes on its
-  Server's volume filesystem, from that Server's storage report (`volume.service.ts`). Sparse images
-  grow as data is written and do not shrink when files are deleted. A Volume shared into another App
-  is measured once, by its owner.
+- **Volumes.** Usage is what the Monitoring page shows: what the Volume's filesystem uses while a Replica
+  mounts it (`usageSamplerService.volumeUsed`), or else the blocks its image takes, from its Server's storage
+  report (`volume.service.ts`). A Volume grows by itself long before it is 85% full, so the detail says what
+  kept it from growing: its largest size, or its Server's room. A Volume shared into another App is measured
+  once, by its owner.
 - **Volume images.** Each Volume is an image on one Server's volume filesystem, which the Agent never
   overcommits: a Volume or a larger size its Server has no room for is refused when saved, and a new
   Volume goes only to a Server with room. An image the storage report lists that no Volume names is
@@ -211,7 +212,7 @@ structured fields. The events are `alert.opened`, `alert.resolved`, `deployment.
 ```json
 {
     "event": "alert.opened",
-    "text": "Volume almost full: /var/lib/fp-postgres of PostgreSQL (Shop · Production)\n91% of its 10 GB is used. Free up space or give it more storage before writes fail.\nApp: PostgreSQL · Project: Shop · Environment: Production · Compute: internal-compute\nhttps://fastploy.example/<project id>/<environment id>/<app id>/storage",
+    "text": "Volume almost full: /var/lib/fp-postgres of PostgreSQL (Shop · Production)\n91% of its 100 GB is used, and it is at its largest size. Raise that on the App's Storage tab, or free up space, before writes fail.\nApp: PostgreSQL · Project: Shop · Environment: Production · Compute: internal-compute\nhttps://fastploy.example/<project id>/<environment id>/<app id>/storage",
     "content": "…same as text…",
     "organization": "Acme",
     "app": { "id": "…", "name": "PostgreSQL" },
@@ -223,9 +224,9 @@ structured fields. The events are `alert.opened`, `alert.resolved`, `deployment.
         "kind": "VOLUME_FULL",
         "title": "Volume almost full",
         "subject": "/var/lib/fp-postgres of PostgreSQL (Shop · Production)",
-        "summary": "91% of its 10 GB is used. Free up space or give it more storage before writes fail.",
+        "summary": "91% of its 100 GB is used, and it is at its largest size. Raise that on the App's Storage tab, or free up space, before writes fail.",
         "technicalDetails": null,
-        "detail": "91% of its 10 GB is used. Free up space or give it more storage before writes fail.",
+        "detail": "91% of its 100 GB is used, and it is at its largest size. Raise that on the App's Storage tab, or free up space, before writes fail.",
         "url": "https://fastploy.example/<project id>/<environment id>/<app id>/storage",
         "openedAt": "2026-09-25T11:55:00.000Z",
         "resolvedAt": null

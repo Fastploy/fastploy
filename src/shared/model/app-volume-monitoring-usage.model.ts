@@ -11,5 +11,7 @@ export interface AppVolumeMonitoringUsageModel {
     mountPath: string;
     usedBytes: number;
     capacityBytes: number;
+    /** What it may grow to by itself. */
+    maxBytes: number;
     isBaseVolume: boolean;
 }

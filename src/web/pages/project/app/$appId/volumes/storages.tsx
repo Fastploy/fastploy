@@ -149,10 +149,11 @@ function withUsage(volume: AppVolume, usedBytes: number | undefined): AppVolumeW
     return { ...volume, usedBytes, capacityBytes, usedPercentage: (usedBytes / capacityBytes) * 100 };
 }
 
-/** A restore that needs more room than the Volume has leaves it larger than its size. */
-function sizeLabel({ size, imageSize }: AppVolume) {
-    if (!imageSize || imageSize <= size) return formatMegabytes(size);
-    return `${formatMegabytes(imageSize)}, enlarged from ${formatMegabytes(size)} by a restore`;
+/** One that grew, by itself or for a restore, is larger than the size it was given. */
+function sizeLabel({ size, maxSize, imageSize, sharedVolumeId }: AppVolume) {
+    const current = Math.max(size, imageSize ?? 0);
+    const grows = !sharedVolumeId && maxSize > current;
+    return grows ? `${formatMegabytes(current)}, grows to ${formatMegabytes(maxSize)}` : formatMegabytes(current);
 }
 
 /** One Volume: its path and sharing on top, size, type and who mounts it underneath, usage and actions on the right. */

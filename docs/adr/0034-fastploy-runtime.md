@@ -121,8 +121,8 @@ place.
   reports the revision it applied, and a rollout never acts on a revision a Server has not applied.
 - **Operations** in the same ledger, each journalled so a re-delivery runs once: `task.run` and `task.cancel`
   (pre-deploy steps, commands, scheduled job runs, backups, restores, imports), `build.run` and `build.cancel`,
-  `volume.create`, `volume.resize`, `volume.snapshot`, `volume.clone`, `volume.delete`, the existing `volumes.copy`
-  and `volumes.grow`, `image.prune` and `registry.gc`.
+  `volume.create`, `volume.resize`, `volume.snapshot`, `volume.clone`, `volume.delete`, the existing `volumes.copy`,
+  `image.prune` and `registry.gc`.
 - **One report, `report.runtime`**, pushed by the Agent as signed HTTPS. It carries an epoch and a sequence number
   from a journal on disk: container, task, image-pull and Server events, coalesced per container within 250 ms. The
   API applies a batch only when its first sequence follows the stored one; a gap or an unknown epoch answers 409 and
@@ -674,6 +674,23 @@ the last changes and the start on the other Server.
 - **A database's Server can be chosen, and a Server can be for databases.** The Databases role takes databases, beside
   Apps or alone. A Server with only that role is a Database Server: new databases go there first, and no App takes
   memory from them.
+
+## Amendment, 2026-12-27: disks take what is used, and Volumes grow by themselves
+
+The volume filesystem's loop file used to be allocated whole when a Server joined, three quarters of the disk, so a
+Server looked full with almost nothing on it, and a Volume held the size someone guessed on the day it was made.
+
+- **The loop file is sparse and never overcommitted.** The Agent keeps a few GiB of allocated room ahead of the Volumes'
+  writes and holds the rest out of use, so a write never meets a full root: that would reach a database as an I/O
+  error, which is why the file was allocated whole before. A crash can leave a block allocated twice, never missing.
+- **The root keeps 10%,** between 10 and 50 GiB, twice that with the Builds role, instead of a quarter or 40%. The
+  Agent watches it every second rather than leaving it to one calculation at the install.
+- **A Volume starts small and grows before it is full,** while its containers write, up to a largest size a person sets
+  (100 GB unless they do). Room is still promised by size, so growth is refused where the Server has none, and an Alert
+  says so.
+- **What is deleted comes back** to the Server within the hour. A Volume's size itself never shrinks: XFS cannot.
+- Not chosen: thin provisioning with LVM (needs a device of its own, and a full pool fails every Volume at once), and
+  quotas on one shared filesystem (no snapshot of a single Volume, and a move would copy files, not blocks).
 
 ## Consequences
 

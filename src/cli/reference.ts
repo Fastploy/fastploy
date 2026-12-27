@@ -35,7 +35,7 @@ services:
 
   db:
     database: postgres
-    volume: 10GB
+    volume: 2GB
     backup: { schedule: "0 3 * * *", keep: 14 }
 
   cache:

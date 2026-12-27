@@ -30,7 +30,7 @@ services:
 
   db:
     database: postgres
-    volume: 10GB
+    volume: 2GB
     backup: { schedule: "0 3 * * *", keep: 14 }
 
   cache:
@@ -65,8 +65,8 @@ A service is one App. Its name is the App's name and its private domain, so `db:
 | `predeploy` | A command that runs in the new image before each rollout, such as migrations. `{ command, backup: true }` first backs up every database the reference variables and waits for each Backup; a failed Backup fails the deployment before the command runs. |
 | `env` | Literal variables and references. A literal that looks like a credential (`sk_live_…`, `ghp_…`, `AKIA…`, a private key) is refused, and so is any literal under a name ending in `PASSWORD`, `PASSWD`, `SECRET`, `SECRET_KEY`, `SECRET_ACCESS_KEY`, `PRIVATE_KEY`, `TOKEN` or `API_KEY`, in any case, unless it is empty or holds a reference. |
 | `secrets: [NAMES]` | Variables the service needs whose values never appear in the file. See "Secrets". |
-| `volume: 10GB` | A database's data Volume; PostgreSQL needs at least `4GB`. Size it for the data you expect: it holds its full size on its Server, so Fastploy refuses a size its Server has no room for. A Volume grows later but never shrinks. |
-| `volumes: [{ path, size, shared }]` | An App's Volumes. A Volume lives on one Server, where every Replica that mounts it runs: `shared: true` lets several Replicas, all on that Server, mount it at once, and a Volume keeps the sharing it was created with. A Volume its Server has no room for is refused. A file that still names `type` fails validation: Volumes have no type. |
+| `volume: 2GB`, `volumeMax: 100GB` | The size a database's data Volume starts with, `2GB` without it, and what it may grow to by itself before it is full, `100GB` without it; with both the same it never grows. Fastploy refuses a size its Server has no room for. A larger `volume` applies at once, without a restart; a Volume never shrinks. |
+| `volumes: [{ path, size, max, shared }]` | An App's Volumes; `max` is what one may grow to by itself, as `volumeMax`. A Volume lives on one Server, where every Replica that mounts it runs: `shared: true` lets several Replicas, all on that Server, mount it at once, and a Volume keeps the sharing it was created with. A Volume its Server has no room for is refused. A file that still names `type` fails validation: Volumes have no type. |
 | `backup: { schedule, keep, storage, continuous }` | A database's backups: a UTC cron schedule, how many to keep (`14`) or for how long (`{ days: 30 }`), and a Storage Connection by name, Fastploy Backups when left out. `continuous: true` sets PostgreSQL's continuous schedule, which streams the database's changes as they happen, and leaves the daily one as it is. Databases other than Redis in a Production Environment are backed up daily at 03:00 UTC, the last 7 kept, without `backup`; `backup: false` turns backups off. Another `storage` starts a new schedule and then turns the old one off, whose Backups stay restorable until a person deletes it (`FileApplyService.reconcileBackup`). |
 | `pooler: true`, `pooler: { size }` | PostgreSQL only: PgBouncer in front of the database, keeping `size` connections open (20 by default). |
 | `extensions: [vector, postgis]` | PostgreSQL only: extensions created before the services that reference the database deploy. Removing one from the list leaves it in the database. |
