@@ -15,7 +15,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -205,7 +204,7 @@ func TestACopyThatReplacesAVolumeTakesItsRoom(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mustRun(t, "fallocate", "-l", strconv.FormatInt(free-128*mib, 10), filepath.Join(store.config.Root, "filler"))
+	mustRun(t, "xfs_io", "-f", "-c", fmt.Sprintf("falloc 0 %d", free-128*mib), filepath.Join(store.config.Root, "filler"))
 	other := Source{Snapshot: "snapshot-0", Replaces: "vol-updated"}
 	if _, err := store.CreateVolume(ctx, "vol-again", Size{}, other, Format{}); !errors.Is(err, ErrNoRoom) ||
 		!strings.Contains(err.Error(), "a copy of a Volume that holds") {

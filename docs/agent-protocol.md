@@ -999,7 +999,8 @@ document it is sent now (which no longer holds the replaced Replicas, so its Age
 snapshot; only then do its Replicas count again. Once all three signals of ADR 0031 hold (no session, no WireGuard
 handshake with a peer in 4 minutes, and the outside probe, TCP 80 and 443 at the address Cloudflare saw, reaching
 nothing), the Alert `STUCK_ON_LOST_SERVER` opens for each App that keeps its data there and for each Cron job or
-database whose move `serverLossVerdict` blocks; it resolves when the Server is back. Once the verdict says "move", the
+database whose move `serverLossVerdict` blocks; it resolves when the Server is back, and does not open in the first 10
+minutes of a restart a system update makes. Once the verdict says "move", the
 lost Server's Cron jobs go to members of its takeover set (`cronJobPlacementService.takeOverFromLost`), and so do its
 Continuous PostgreSQL databases (`volumeRelocationService.relocateLost`, "Volumes", "After a Server loss"). A Server that
 still owns a fenceable workload cannot be forgotten: deleting its row would drop the ownership and place the work

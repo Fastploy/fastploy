@@ -115,6 +115,9 @@ const FENCEABLE: Record<FenceableKind, { prefix: string; words: "cron job" | "da
 };
 type Rollout = RunningApp["rollouts"][number];
 
+/** What a Server's restart takes at most; one away for longer may not come back. */
+const RESTART_MS = 10 * 60_000;
+
 /** As this process saw it. */
 let notRunningSince = new Map<string, number>();
 let diskShortSince = new Map<string, number>();
@@ -246,12 +249,14 @@ class RuntimeAlertsService {
     ): Promise<void> {
         const alerts = await this.unplaced(unplaced);
         const told = new Set<string>();
+        const restarting = await this.restarting(lost.map(({ id }) => id));
         await eachApart(
             lost,
             1,
             ({ name }) => `[Alerts] The Apps stuck on ${name} were not judged.`,
             async (server) => {
-                alerts.push(...(await this.stuckData(server, waits)), ...(await this.blockedMoves(server)));
+                if (!restarting.has(server.id))
+                    alerts.push(...(await this.stuckData(server, waits)), ...(await this.blockedMoves(server)));
                 told.add(server.id);
             },
         );
@@ -267,6 +272,21 @@ class RuntimeAlertsService {
             [...bySubject.values()],
             ({ computeId }) => !!computeId && judged.has(computeId) && !unknown.has(computeId),
         );
+    }
+
+    /** Those Fastploy restarts for a system update, which come back by themselves. */
+    private async restarting(serverIds: string[]): Promise<Set<string>> {
+        if (serverIds.length === 0) return new Set();
+        const steps = await dataAccess.client.systemUpdateStep.findMany({
+            where: {
+                nodeId: { in: serverIds },
+                state: { in: ["RESTARTING", "CHECKING"] },
+                phaseStartedAt: { gt: new Date(Date.now() - RESTART_MS) },
+                run: { state: "RUNNING" },
+            },
+            select: { nodeId: true },
+        });
+        return new Set(steps.map(({ nodeId }) => nodeId));
     }
 
     /** A preview's loss is its pull request's to show. */
