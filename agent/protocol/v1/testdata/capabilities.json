@@ -30,7 +30,6 @@
         "volume.copy",
         "volume.images",
         "volume.snapshots",
-        "volumes",
         "wal.streams",
         "workloads"
     ]

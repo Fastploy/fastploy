@@ -222,7 +222,7 @@ const (
 func (s *Store) RoomToGoOn() error { return s.roomToCopy(copyEndsBelow) }
 
 func (s *Store) roomToCopy(percent int64) error {
-	total, free, err := filesystemSpace(s.files.root)
+	total, free, err := s.config.Space()
 	if err != nil {
 		return err
 	}

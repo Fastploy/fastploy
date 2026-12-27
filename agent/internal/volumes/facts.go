@@ -41,7 +41,7 @@ func (v Volumes) Facts(ctx context.Context) *v1.VolumeFsFacts {
 		}
 		return fail(message)
 	}
-	space, err := v.Host.Filesystem(v.Paths.Mount)
+	space, err := v.Space()
 	if err != nil {
 		return fail(err.Error())
 	}
@@ -49,7 +49,7 @@ func (v Volumes) Facts(ctx context.Context) *v1.VolumeFsFacts {
 	info, err := v.Host.Run(ctx, "xfs_info", v.Paths.Mount)
 	facts.Reflink = err == nil && strings.Contains(string(info), "reflink=1")
 	if choice.Device == "" {
-		// Mounted, but a loop file the root does not wholly hold is a warning: boot could not fill its holes.
+		// Mounted, but with holes where Volumes may write is a warning: the keeper could not fill them.
 		if file, err := v.Host.Stat(v.Paths.LoopFile); err == nil {
 			if warning, _ := v.sparse(file.Size()); warning != "" {
 				return fail(warning)

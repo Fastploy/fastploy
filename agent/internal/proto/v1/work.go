@@ -369,9 +369,3 @@ type VolumesCopyResult struct {
 	Bytes     int64  `json:"bytes"`
 	LastBytes int64  `json:"lastBytes"`
 }
-
-// VolumesGrow grows the volume filesystem: a loop file to SizeBytes, a named device (SizeBytes null) to the
-// device's size.
-type VolumesGrow struct {
-	SizeBytes *int64 `json:"sizeBytes"`
-}

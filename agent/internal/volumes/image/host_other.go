@@ -20,5 +20,8 @@ func filesystemSpace(string) (int64, int64, error) { return 0, 0, errNotLinux }
 func allocatedOf(string) (int64, error)            { return 0, errNotLinux }
 func ownerOf(string) (int, int, error)             { return 0, 0, errNotLinux }
 func extentsOf(*os.File) ([]Extent, error)         { return nil, errNotLinux }
-func punch(*os.File, int64, int64) error           { return errNotLinux }
-func forget(*os.File, int64, int64)                {}
+
+// Reserved is on Linux only, as Punch is.
+func Reserved(*os.File) ([]Extent, error) { return nil, errNotLinux }
+func Punch(*os.File, int64, int64) error  { return errNotLinux }
+func forget(*os.File, int64, int64)       {}

@@ -43,8 +43,8 @@ func TestALeftoverAllocationIsNeverAdopted(t *testing.T) {
 	if _, err := server.volumes().Install(ctx, Choice{}); err != nil {
 		t.Fatal(err)
 	}
-	if got := server.sizes[server.paths.LoopFile]; got != 47*GiB {
-		t.Fatalf("the loop file is %s, not the planned 47.0 GiB", Gibs(got))
+	if got := server.sizes[server.paths.LoopFile]; got != 57*GiB {
+		t.Fatalf("the loop file is %s, not the planned 57.0 GiB", Gibs(got))
 	}
 	if _, ok := server.sizes[server.paths.LoopFile+".new"]; ok {
 		t.Fatal("left the interrupted allocation behind")
@@ -126,57 +126,11 @@ func TestTheMountedLoopDeviceIsTheOneUsed(t *testing.T) {
 	}
 	// A second loop device over the same file, listed first: growth must take the mounted one.
 	server.loops["/dev/loop1"] = &fakeLoop{file: server.paths.LoopFile, number: "7:1", dio: true, size: 47 * GiB}
-	server.root.FreeBytes += 10 * GiB
-	if _, err := volumes.Grow(ctx, size(48*GiB)); err != nil {
+	if err := (&Keeper{Volumes: volumes, Grow: server.Run}).fill(ctx, Choice{}); err != nil {
 		t.Fatal(err)
 	}
 	if ran := server.mutations(); !slices.Contains(ran, "losetup --set-capacity /dev/loop3") {
 		t.Fatalf("ran %v", ran)
-	}
-}
-
-// Boot fills the loop file's holes only when the root has the room, and mounts all the same, with a warning in
-// the facts.
-func TestBootMountsWhenTheRootCannotFillTheHoles(t *testing.T) {
-	server := newLoopServer()
-	volumes := server.volumes()
-	if _, err := volumes.Install(ctx, Choice{}); err != nil {
-		t.Fatal(err)
-	}
-	server.loops, server.mounts = map[string]*fakeLoop{}, map[string]string{}
-	server.allocated[server.paths.LoopFile] -= 30 * GiB
-	server.root.FreeBytes = 10 * GiB
-	server.mutations()
-	if err := volumes.Boot(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if server.mounts[server.paths.Mount] == "" || indexOf(server.mutations(), "allocate") >= 0 {
-		t.Fatal("did not mount, or filled holes the root has no room for")
-	}
-	facts := volumes.Facts(ctx)
-	if facts == nil || facts.Error == nil || !strings.Contains(*facts.Error, "the loop file holds 17.0 GiB of its 47.0 GiB") ||
-		facts.SizeBytes == 0 {
-		t.Fatalf("facts %+v", facts)
-	}
-}
-
-// A kept loop file installed again with the Builds role keeps the Builds role's reserve, or is refused.
-func TestAKeptLoopFileWithTheBuildsRoleNeedsItsReserve(t *testing.T) {
-	server := newLoopServer()
-	volumes := server.volumes()
-	if _, err := volumes.Install(ctx, Choice{}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := volumes.Remove(ctx, false); err != nil {
-		t.Fatal(err)
-	}
-	_, err := volumes.Install(ctx, Choice{Builds: true})
-	if err == nil || !strings.Contains(err.Error(), "reserve 40.0 GiB with the Builds role") {
-		t.Fatalf("error %v", err)
-	}
-	server.root.FreeBytes += 25 * GiB
-	if _, err := volumes.Install(ctx, Choice{Builds: true}); err != nil {
-		t.Fatal(err)
 	}
 }
 
@@ -231,26 +185,6 @@ func TestTheUnitRunsBeforeTheAgentAndContainerd(t *testing.T) {
 		if path != server.paths.State && path != server.paths.Units+"/"+UnitName {
 			t.Fatalf("step 6 wrote %s", path)
 		}
-	}
-}
-
-// Installing again on a kept loop file fills what a trim punched in it.
-func TestMakeFillsTheHolesOfAKeptLoopFile(t *testing.T) {
-	server := newLoopServer()
-	volumes := server.volumes()
-	if _, err := volumes.Install(ctx, Choice{}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := volumes.Remove(ctx, false); err != nil {
-		t.Fatal(err)
-	}
-	server.allocated[server.paths.LoopFile] -= 5 * GiB
-	server.root.FreeBytes += 5 * GiB
-	if _, err := volumes.Install(ctx, Choice{}); err != nil {
-		t.Fatal(err)
-	}
-	if server.allocated[server.paths.LoopFile] != server.sizes[server.paths.LoopFile] {
-		t.Fatal("the kept loop file stayed sparse")
 	}
 }
 

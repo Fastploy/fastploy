@@ -52,7 +52,7 @@ func TestTheHelloIsProtocolOnesWithTheCapabilitiesOfTheWorkThisAgentRuns(t *test
 	want := []v1.Capability{v1.CapabilityBundle, v1.CapabilityCleanup, v1.CapabilityKernelChoice, v1.CapabilityMesh,
 		v1.CapabilityMeshProbe, v1.CapabilityReboot, v1.CapabilitySecurityBlocking,
 		v1.CapabilitySecurityCountryRanges, v1.CapabilitySecurityKeyRemoval, v1.CapabilitySecurityReport,
-		v1.CapabilityUpdate, v1.CapabilityVolumeImages, v1.CapabilityVolumes}
+		v1.CapabilityUpdate, v1.CapabilityVolumeImages}
 	if !slices.Equal(hello.Capabilities, want) {
 		t.Fatalf("capabilities %v", hello.Capabilities)
 	}

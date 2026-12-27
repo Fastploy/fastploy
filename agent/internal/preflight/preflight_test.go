@@ -436,7 +436,7 @@ func TestEachRefusalNamesItsRuleAndItsValue(t *testing.T) {
 			change: func(h *fakeHost) {
 				h.filesystems["/var/lib"] = Filesystem{Type: "ext4", SizeBytes: 40e9, FreeBytes: 32e9}
 			},
-			want: "Loop file: root 37.3 GiB, 29.8 GiB free, reserve 20.0 GiB, loop file 9.0 GiB, 11.0 GiB short of the " +
+			want: "Loop file: root 37.3 GiB, 29.8 GiB free, reserve 10.0 GiB, loop file 19.0 GiB, 1.0 GiB short of the " +
 				"20 GiB loop mode needs: free space on the root or name a device for volumes with --volume-device.",
 		},
 	}
@@ -486,7 +486,7 @@ func TestAnEmptyOrWipedVolumeDevicePassesAndSkipsLoopMode(t *testing.T) {
 // on the root or its device's filesystem must not refuse that install.
 func TestTheVolumeFilesystemOfAnEarlierInstallIsKept(t *testing.T) {
 	host := newFakeHost()
-	// The loop file holds the root's space: what is left is the reserve, under the 30 GB a new install needs.
+	// A Server full of Volumes has less free than the 30 GB a new install needs.
 	host.filesystems["/var/lib"] = Filesystem{Type: "ext4", SizeBytes: 80e9, FreeBytes: 22e9}
 	host.exists["/var/lib/fastploy/volumes.img"] = true
 	report := run(t, host, Options{})
@@ -602,7 +602,7 @@ func TestTheReportIsJSON(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{`"passed":true`, `"name":"Loop file"`, `"reserveBytes":42949672960`, `"rootP99Micros":2140`} {
+	for _, want := range []string{`"passed":true`, `"name":"Loop file"`, `"reserveBytes":21474836480`, `"rootP99Micros":2140`} {
 		if !strings.Contains(string(data), want) {
 			t.Fatalf("%s lacks %s", data, want)
 		}

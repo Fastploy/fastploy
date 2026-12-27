@@ -195,7 +195,7 @@ func (v Volumes) Make(ctx context.Context, choice Choice) (detail string, err er
 			describe(Choice{Device: rec.Device}))
 	}
 	locked := exists && rec.Phase != phaseMaking
-	device, created, err := v.attachForMake(ctx, choice, rec, exists, locked)
+	device, created, err := v.attachForMake(ctx, choice, locked)
 	createdFile := created
 	defer func() {
 		if created && err != nil {
@@ -265,7 +265,7 @@ func (v Volumes) rootFree() int64 {
 // attachForMake returns the device to make the filesystem on: the named device, checked, or the loop file attached,
 // created and sized when there is none and the filesystem was never made. A loop file shorter than any
 // the plan makes is what an interrupted allocation of an older Agent left, and is never adopted.
-func (v Volumes) attachForMake(ctx context.Context, choice Choice, rec record, exists, locked bool) (string, bool,
+func (v Volumes) attachForMake(ctx context.Context, choice Choice, locked bool) (string, bool,
 	error) {
 	if choice.Device != "" {
 		if err := CheckDevicePath(choice.Device); err != nil {
@@ -294,33 +294,9 @@ func (v Volumes) attachForMake(ctx context.Context, choice Choice, rec record, e
 	case err != nil:
 		return "", false, err
 	default:
-		if err := v.checkReserve(choice, rec, exists); err != nil {
-			return "", false, err
-		}
-		if _, err := v.refill(); err != nil {
-			return "", false, err
-		}
 	}
 	device, err := v.attachLoop(ctx)
 	return device, created, err
-}
-
-// checkReserve refuses a loop file made with a smaller reserve than the role now asks, when the root no longer has
-// that reserve free: the Builds role keeps 40 GiB for BuildKit, which the loop file would otherwise take.
-func (v Volumes) checkReserve(choice Choice, rec record, exists bool) error {
-	if !exists || !choice.Builds || rec.Builds {
-		return nil
-	}
-	root, err := v.Host.Filesystem(v.Paths.Root)
-	if err != nil {
-		return err
-	}
-	if reserve := Reserve(root.SizeBytes, true); root.FreeBytes < reserve {
-		return fmt.Errorf("the loop file %s leaves %s free on the root, under the reserve %s with the Builds role: "+
-			"free space on the root, or erase the volume filesystem with `fastploy-agent uninstall --erase-data` "+
-			"and install again", v.Paths.LoopFile, Gibs(root.FreeBytes), Gibs(reserve))
-	}
-	return nil
 }
 
 // createLoopFile preallocates the loop file at the size computed from the root's free space now. It is
@@ -377,7 +353,7 @@ func (v Volumes) formatIfEmpty(ctx context.Context, device string, choice Choice
 			return false, err
 		}
 	}
-	// -K: no discard, which would punch holes in the preallocated loop file and make it sparse.
+	// -K: no discard, which would make holes in the loop file where Volumes may write.
 	_, err = v.Host.Run(ctx, "mkfs.xfs", "-q", "-f", "-K", "-m", "crc=1,reflink=1", "-L", Label, device)
 	return err == nil, err
 }
@@ -435,7 +411,7 @@ type loopDevice struct {
 
 // attachLoop returns the loop device of the loop file, attaching it with direct I/O and 4,096-byte sectors when none
 // is, and checks both: losetup falls back to buffered I/O without saying so when the root cannot do direct I/O. It
-// turns the device's discards off, so a trim never punches holes in the preallocated loop file.
+// turns the device's discards off (Host.DisableDiscard).
 func (v Volumes) attachLoop(ctx context.Context) (string, error) {
 	devices, err := v.loopsOf(ctx)
 	if err != nil {
@@ -571,13 +547,6 @@ func (v Volumes) device(ctx context.Context, choice Choice) (string, error) {
 	if choice.Device != "" {
 		return choice.Device, v.waitForDevice(ctx, choice.Device)
 	}
-	warning, err := v.refill()
-	if err != nil {
-		return "", err
-	}
-	if warning != "" {
-		slog.Warn(warning)
-	}
 	return v.attachLoop(ctx)
 }
 
@@ -598,44 +567,27 @@ func (v Volumes) waitForDevice(ctx context.Context, device string) error {
 	}
 }
 
-// refill fills any hole a trim punched in the loop file, so it holds its whole size on the root again, when the
-// root has the room; when it has not, it says so and the filesystem is mounted all the same.
-func (v Volumes) refill() (string, error) {
-	info, err := v.Host.Stat(v.Paths.LoopFile)
-	if errors.Is(err, fs.ErrNotExist) {
-		return "", fmt.Errorf("the loop file %s is gone", v.Paths.LoopFile)
-	}
-	if err != nil {
-		return "", err
-	}
-	warning, err := v.sparse(info.Size())
-	if err != nil || warning == "" {
-		return "", err
-	}
-	root, err := v.Host.Filesystem(v.Paths.Root)
-	if err != nil {
-		return "", err
-	}
-	allocated, _ := v.Host.AllocatedBytes(v.Paths.LoopFile)
-	if info.Size()-allocated > root.FreeBytes {
-		return warning, nil
-	}
-	return "", v.Host.Allocate(v.Paths.LoopFile, info.Size())
-}
-
-// sparse says how much of the loop file the root holds when it is not all, "" when it is.
+// sparse says how much of the loop file the root's disk lacks beside what it has back (HeldBytes), "" when nothing.
 func (v Volumes) sparse(size int64) (string, error) {
 	allocated, err := v.Host.AllocatedBytes(v.Paths.LoopFile)
-	if err != nil || allocated >= size {
+	if err != nil {
 		return "", err
+	}
+	held, err := v.HeldBytes()
+	if err != nil {
+		return "", err
+	}
+	missing := size - held - allocated
+	if missing <= unbackedAllowed {
+		return "", nil
 	}
 	root, err := v.Host.Filesystem(v.Paths.Root)
 	if err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("The volume filesystem is mounted, but the loop file holds %s of its %s on the root, which "+
-		"has %s free: volumes may fail to write before the filesystem is full. Free space on the root, then run "+
-		"`fastploy-agent repair`.", Gibs(allocated), Gibs(size), Gibs(root.FreeBytes)), nil
+	return fmt.Sprintf("The volume filesystem is mounted, but %s of its room is not on the root's disk, which has %s "+
+		"free: Volumes may fail to write before the filesystem is full. Free space on the root.", Gibs(missing),
+		Gibs(root.FreeBytes)), nil
 }
 
 // Boot is fastploy-volumes.service: it attaches the made filesystem's loop file, checks its direct I/O and mounts

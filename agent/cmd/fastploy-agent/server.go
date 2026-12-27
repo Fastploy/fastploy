@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"os"
 	"os/signal"
@@ -70,15 +69,13 @@ var serverModes = map[string]func(){
 	},
 }
 
-// flagModes take flags after their one word: the installer's subcommands (installer.go), `volumes grow` and the
-// containers' logger.
+// flagModes take flags after their one word: the installer's subcommands (installer.go) and the containers' logger.
 var flagModes = map[string]func(args []string){
 	"logger":    runLogger,
 	"install":   runInstall,
 	"repair":    runRepair,
 	"uninstall": runUninstall,
 	"preflight": runPreflight,
-	"volumes":   runVolumes,
 }
 
 func serverMode(args []string) (func(), bool) {
@@ -94,37 +91,7 @@ func serverMode(args []string) (func(), bool) {
 	return mode, ok
 }
 
-// runVolumes is `volumes grow`, which the volumes.grow work runs outside the Agent's sandbox: a loop file grows to
-// --size, a named device's filesystem to the device's size.
-func runVolumes(args []string) {
-	if len(args) == 0 || args[0] != "grow" {
-		exit(errors.New("usage: fastploy-agent volumes grow [--size BYTES]"))
-	}
-	flags := flag.NewFlagSet("volumes grow", flag.ContinueOnError)
-	size := flags.Int64("size", 0, "the loop file's new size in bytes, a whole number of GiB")
-	if err := flags.Parse(args[1:]); err != nil {
-		os.Exit(2)
-	}
-	if flags.NArg() > 0 {
-		exit(fmt.Errorf("unexpected argument %q", flags.Arg(0)))
-	}
-	if err := requireRoot(os.Geteuid()); err != nil {
-		exit(err)
-	}
-	var sizeBytes *int64
-	flags.Visit(func(set *flag.Flag) {
-		if set.Name == "size" {
-			sizeBytes = size
-		}
-	})
-	detail, err := volumes.System().Grow(context.Background(), sizeBytes)
-	if err != nil {
-		exit(err)
-	}
-	fmt.Println(detail)
-}
-
-// requireRoot refuses to change the Server as another user: the installer's steps and volume growth change the system,
+// requireRoot refuses to change the Server as another user: the installer's steps change the system,
 // and the preflight could not see the ports, modules and devices it checks.
 func requireRoot(euid int) error {
 	if euid != 0 {

@@ -54,7 +54,6 @@ const (
 	KindVolumeSnapshot       Kind = "volume.snapshot"
 	KindVolumeSnapshotDelete Kind = "volume.snapshotDelete"
 	KindVolumesCopy          Kind = "volumes.copy"
-	KindVolumesGrow          Kind = "volumes.grow"
 	KindWorkloadsDesired     Kind = "workloads.desired"
 )
 
@@ -113,8 +112,6 @@ var kinds = map[Kind]kindSpec{
 		payload: func() any { return new(VolumeSnapshotDelete) }},
 	KindVolumesCopy: {provisional: true, capability: CapabilityVolumeCopy,
 		payload: func() any { return new(VolumesCopy) }, result: func() any { return new(VolumesCopyResult) }},
-	KindVolumesGrow: {provisional: true, capability: CapabilityVolumes,
-		payload: func() any { return new(VolumesGrow) }},
 	KindWorkloadsDesired: {document: true, provisional: true, capability: CapabilityWorkloads,
 		payload: func() any { return new(WorkloadsDesired) }},
 }

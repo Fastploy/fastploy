@@ -33,7 +33,9 @@ type Config struct {
 	Staging string
 	// Host runs mount, umount and xfs_growfs in the host's mount namespace, where containerd sees what they mount
 	// (the sandboxed Agent has its own); run when nil.
-	Host   Command
+	Host Command
+	// Space is what Volumes may fill and how much of that is free; the filesystem's own when nil.
+	Space  func() (totalBytes, freeBytes int64, err error)
 	Logger *slog.Logger
 }
 
@@ -95,6 +97,9 @@ func Open(config Config) (*Store, error) {
 	}
 	if store.config.Host == nil {
 		store.config.Host = run
+	}
+	if store.config.Space == nil {
+		store.config.Space = func() (int64, int64, error) { return filesystemSpace(config.Root) }
 	}
 	for _, directory := range store.files.directories() {
 		if err := os.MkdirAll(directory, 0o700); err != nil {
@@ -261,7 +266,7 @@ func (s *Store) shared(copy Volume, image string) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	total, free, err := filesystemSpace(s.files.root)
+	total, free, err := s.config.Space()
 	if err != nil {
 		return 0, err
 	}
@@ -297,7 +302,7 @@ func (s *Store) writeImage(image string, write func(temporary string) error, rec
 // current the bytes already promised to it: what the volume holds, for a growth, or what a copy shares with the volume
 // it replaces.
 func (s *Store) reserve(size, current int64) error {
-	total, _, err := filesystemSpace(s.files.root)
+	total, _, err := s.config.Space()
 	if err != nil {
 		return err
 	}
@@ -454,7 +459,7 @@ func (s *Store) snapshotAllowed(volume string) error {
 		return fmt.Errorf("a snapshot %w: volume %s already has %d snapshots", ErrNoRoom, volume,
 			maxSnapshotsPerVolume)
 	}
-	total, free, err := filesystemSpace(s.files.root)
+	total, free, err := s.config.Space()
 	if err != nil {
 		return err
 	}
@@ -513,7 +518,7 @@ func (s *Store) Snapshots(volume string) ([]Snapshot, error) {
 func (s *Store) Available() (int64, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	total, _, err := filesystemSpace(s.files.root)
+	total, _, err := s.config.Space()
 	if err != nil {
 		return 0, err
 	}

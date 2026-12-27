@@ -36,10 +36,10 @@ type ImageStore interface {
 	RemoveImage(ctx context.Context, name string) error
 }
 
-// Housekeeping keeps the root filesystem within its reserve (volumes.Reserve, which holds containerd's image store and
-// the containers' logs; the Agent prunes images on its own): it removes the images no container and
-// no Replica of the applied document uses, oldest first, once the root's free space falls under a quarter of the
-// reserve, until it is back over two fifths of it; and it deletes the log directories of containers that are gone,
+// Housekeeping keeps the root filesystem out of its reserve (volumes.Reserve), which containerd's image store fills
+// otherwise: it removes the images no container and no Replica of the applied document uses, oldest first, once the
+// root's free space falls under one and a half times the reserve, until it is back over twice that; so images nobody
+// needs are gone before Volumes run short of room; and it deletes the log directories of containers that are gone,
 // such as ones removed while the Agent was stopped, a day after their last write.
 type Housekeeping struct {
 	Store ImageStore
@@ -85,7 +85,7 @@ func (h Housekeeping) Pass(ctx context.Context) {
 
 // collectThresholds are the root's free space under which image collection starts and at which it stops.
 func collectThresholds(reserveBytes int64) (start, stop int64) {
-	return reserveBytes / 4, reserveBytes * 2 / 5
+	return reserveBytes * 3 / 2, reserveBytes * 2
 }
 
 // unusedImages are the images no container and no Replica uses, as its image or an image mount, oldest first.

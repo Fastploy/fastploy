@@ -195,7 +195,6 @@ func Run(ctx context.Context, config Config) error {
 	rebooter := &reboot.Rebooter{Host: reboot.SystemHost(run)}
 	executors[v1.KindReboot] = rebooter.Execute
 	executors[v1.KindBundleApply] = applier.Execute
-	executors[v1.KindVolumesGrow] = volumes.SystemOutside().Grow()
 	images := volumes.SystemImages(func(ctx context.Context, body []byte) error {
 		_, err := client.SignedPost(ctx, id, server.ServerID, storageReportPath, body)
 		return err
@@ -203,6 +202,7 @@ func Run(ctx context.Context, config Config) error {
 	maps.Copy(executors, images.Executors())
 	// A Replica whose volumes cannot be staged yet starts as soon as their filesystem is mounted.
 	retired.start(images.Watch)
+	retired.start(volumes.SystemKeeper().Run)
 	// Volume moves between Servers: each copy hands its item over and finishes it when it ended.
 	copies := volumes.SystemCopies(images, id.Open)
 	executors[v1.KindVolumesCopy] = copies.Execute
@@ -701,15 +701,15 @@ func Hello(ctx context.Context, host facts.Host, id *identity.Identity, serverID
 	})
 }
 
-// Capabilities is what this Agent can do, sorted: the security work, the Server bundle, the cleanup, the volume
-// filesystem's growth, the mesh and its outside probe, the hub's forwarding where the firewall can hold it, its own
+// Capabilities is what this Agent can do, sorted: the security work, the Server bundle, the cleanup, the
+// volume images, the mesh and its outside probe, the hub's forwarding where the firewall can hold it, its own
 // update and the Server's restart once install wrote the units systemd runs it with, the proxy document and its
 // upgrade once install step 10 put fastploy-proxy's unit in place, and the workloads and network documents and the
 // runtime check once install step 8 put Fastploy's containerd's unit in place, so the control plane sends this Agent
 // nothing it cannot run.
 func Capabilities(installed, hub, ingress, containers bool) []v1.Capability {
 	capabilities := append(slices.Clone(securitywork.Capabilities), v1.CapabilityBundle, v1.CapabilityCleanup,
-		v1.CapabilityVolumes, v1.CapabilityVolumeImages, v1.CapabilityMesh, v1.CapabilityMeshProbe)
+		v1.CapabilityVolumeImages, v1.CapabilityMesh, v1.CapabilityMeshProbe)
 	if hub {
 		capabilities = append(capabilities, v1.CapabilityMeshHub)
 	}

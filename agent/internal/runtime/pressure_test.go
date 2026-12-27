@@ -22,7 +22,7 @@ func TestMemAvailable(t *testing.T) {
 
 func TestDiskShort(t *testing.T) {
 	cases := []struct {
-		available, total uint64
+		available, total int64
 		want             bool
 	}{{9, 100, true}, {10, 100, false}, {50, 100, false}, {0, 0, false}}
 	for _, c := range cases {
@@ -32,15 +32,14 @@ func TestDiskShort(t *testing.T) {
 	}
 }
 
-// A 96 GiB root in loop mode keeps a 24 GiB reserve; image collection starts under a quarter of it, 6 GiB free. The
-// loop file makes such a root read 90% full while 9.5 GiB are free, which is no pressure.
+// A 96 GiB root keeps a 10 GiB reserve.
 func TestRootShort(t *testing.T) {
 	const gib = int64(1) << 30
 	reserve := volumes.Reserve(96*gib, false)
 	cases := []struct {
 		free int64
 		want bool
-	}{{gib * 19 / 2, false}, {6 * gib, false}, {6*gib - 1, true}, {0, true}}
+	}{{9 * gib, false}, {5 * gib, false}, {5*gib - 1, true}, {0, true}}
 	for _, c := range cases {
 		if got := rootShort(c.free, reserve); got != c.want {
 			t.Errorf("rootShort(%d, %d) = %v, want %v", c.free, reserve, got, c.want)
@@ -50,10 +49,10 @@ func TestRootShort(t *testing.T) {
 
 func TestVolumesShortWithoutAVolumeFilesystem(t *testing.T) {
 	dir := t.TempDir()
-	if volumesShort(volumes.Paths{Root: dir, Mount: dir}) {
+	if volumesShort(volumes.Volumes{Paths: volumes.Paths{Root: dir, Mount: dir}}) {
 		t.Fatal("a volume directory on the root's own filesystem reported pressure")
 	}
-	if volumesShort(volumes.Paths{Root: dir, Mount: dir + "/missing"}) {
+	if volumesShort(volumes.Volumes{Paths: volumes.Paths{Root: dir, Mount: dir + "/missing"}}) {
 		t.Fatal("a missing volume filesystem reported pressure")
 	}
 }

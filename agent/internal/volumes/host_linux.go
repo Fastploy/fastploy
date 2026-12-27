@@ -24,24 +24,6 @@ func (systemHost) Filesystem(path string) (Space, error) {
 	return Space{SizeBytes: int64(stat.Blocks) * stat.Bsize, FreeBytes: int64(stat.Bavail) * stat.Bsize}, nil
 }
 
-func (systemHost) Allocate(path string, size int64) error {
-	file, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600)
-	if err != nil {
-		return err
-	}
-	info, err := file.Stat()
-	if err == nil && info.Size() > size {
-		err = fmt.Errorf("%s is %d bytes, more than %d: it never shrinks", path, info.Size(), size)
-	}
-	if err == nil {
-		err = unix.Fallocate(int(file.Fd()), 0, 0, size)
-	}
-	if err == nil {
-		err = file.Sync()
-	}
-	return errors.Join(err, file.Close())
-}
-
 func (systemHost) Preallocate(path string, size int64) error {
 	file, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {

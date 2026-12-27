@@ -134,7 +134,7 @@ func (r *Received) WriteAt(data []byte, offset int64) (int, error) {
 }
 
 // Punch makes a range read as zeros.
-func (r *Received) Punch(offset, length int64) error { return punch(r.file, offset, length) }
+func (r *Received) Punch(offset, length int64) error { return Punch(r.file, offset, length) }
 
 // Sync writes the image out and drops it from memory, so what is read next is what the disk holds.
 func (r *Received) Sync() error {

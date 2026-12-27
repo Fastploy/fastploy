@@ -5,14 +5,12 @@ import (
 	"strconv"
 	"strings"
 
-	"golang.org/x/sys/unix"
-
 	v1 "github.com/fastploy/fastploy/agent/internal/proto/v1"
 	"github.com/fastploy/fastploy/agent/internal/volumes"
 )
 
-// The pressure thresholds: under 100 MiB of memory available, under 10% of the volume filesystem free, and PIDs over
-// 90%. The root is short of disk under the free space at which the Agent's image collection starts (collectThresholds).
+// The pressure thresholds: under 100 MiB of memory available, under 10% of the Volumes' room free, and PIDs over 90%.
+// The root's is its reserve's (rootShort).
 const (
 	memoryAvailableMin = 100 << 20
 	diskAvailableMin   = 0.10
@@ -33,37 +31,27 @@ func memoryPressure() bool {
 	return ok && available < memoryAvailableMin
 }
 
-// diskPressure is whether the root runs into its reserve or the volume filesystem is short. The root's share of the
-// disk says nothing alone: in loop mode the volume filesystem's file, preallocated whole, counts as used there from the
-// start, so a root 90% full can be a Server with little on it.
 func diskPressure() bool {
 	free, reserve, err := volumes.System().RootSpace()
-	return (err == nil && rootShort(free, reserve)) || volumesShort(volumes.SystemPaths())
+	return (err == nil && rootShort(free, reserve)) || volumesShort(volumes.System())
 }
 
-// rootShort is whether the root's free space is under the point where image collection starts: the reserve, which
-// holds the system, the image store and the logs, is then nearly used up.
-func rootShort(free, reserve int64) bool {
-	start, _ := collectThresholds(reserve)
-	return free < start
-}
+// rootShort is whether half of the root's reserve is gone: every unused image was removed before that.
+func rootShort(free, reserve int64) bool { return free < reserve/2 }
 
-// volumesShort is whether the volume filesystem, when it is mounted (from its loop file or a named device), has under
-// 10% free. A Server without one has nothing to report.
-func volumesShort(paths volumes.Paths) bool {
-	root, rootOK := statSpace(paths.Root)
-	mounted, mountedOK := statSpace(paths.Mount)
+// volumesShort is whether Volumes have under 10% of their room left. A Server whose volume filesystem is not mounted
+// has nothing to report.
+func volumesShort(filesystem volumes.Volumes) bool {
+	root, rootOK := statSpace(filesystem.Paths.Root)
+	mounted, mountedOK := statSpace(filesystem.Paths.Mount)
 	if !rootOK || !mountedOK || mounted.device == root.device {
 		return false
 	}
-	var stat unix.Statfs_t
-	if err := unix.Statfs(paths.Mount, &stat); err != nil {
-		return false
-	}
-	return diskShort(stat.Bavail, stat.Blocks)
+	room, err := filesystem.Space()
+	return err == nil && diskShort(room.FreeBytes, room.SizeBytes)
 }
 
-func diskShort(available, total uint64) bool {
+func diskShort(available, total int64) bool {
 	return total > 0 && float64(available) < diskAvailableMin*float64(total)
 }
 

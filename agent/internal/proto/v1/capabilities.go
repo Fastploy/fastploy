@@ -37,7 +37,6 @@ const (
 	CapabilityVolumeCopy            Capability = "volume.copy"
 	CapabilityVolumeImages          Capability = "volume.images"
 	CapabilityVolumeSnapshots       Capability = "volume.snapshots"
-	CapabilityVolumes               Capability = "volumes"
 	CapabilityWALStreams            Capability = "wal.streams"
 	CapabilityWorkloads             Capability = "workloads"
 )
@@ -74,7 +73,6 @@ var Capabilities = []Capability{
 	CapabilityVolumeCopy,
 	CapabilityVolumeImages,
 	CapabilityVolumeSnapshots,
-	CapabilityVolumes,
 	CapabilityWALStreams,
 	CapabilityWorkloads,
 }

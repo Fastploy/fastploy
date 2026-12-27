@@ -48,7 +48,10 @@ type Images struct {
 func SystemImages(post func(ctx context.Context, body []byte) error) *Images {
 	volumes := System()
 	return &Images{Volumes: volumes, Post: post, Now: time.Now, Config: image.Config{Root: volumes.Paths.Mount,
-		ThawTimer: true, Staging: StagingDirectory, Host: image.InHostNamespace}}
+		ThawTimer: true, Staging: StagingDirectory, Host: image.InHostNamespace, Space: func() (int64, int64, error) {
+			space, err := volumes.Space()
+			return space.SizeBytes, space.FreeBytes, err
+		}}}
 }
 
 // Store is the image store, opened once the volume filesystem is mounted as it must be.
@@ -348,7 +351,7 @@ func (v Volumes) Filesystem(ctx context.Context) (*v1.VolumeFilesystem, error) {
 	if err != nil {
 		return nil, err
 	}
-	space, err := v.Host.Filesystem(v.Paths.Mount)
+	space, err := v.Space()
 	if err != nil {
 		return nil, err
 	}

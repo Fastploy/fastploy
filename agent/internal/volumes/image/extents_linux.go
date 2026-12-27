@@ -34,7 +34,13 @@ type fiemapRequest struct {
 }
 
 // extentsOf is where a file's written blocks are (FIEMAP), once what is still in memory is written out.
-func extentsOf(file *os.File) ([]Extent, error) {
+func extentsOf(file *os.File) ([]Extent, error) { return mapped(file, extentUnwritten) }
+
+// Reserved is where a file's blocks are, those reserved and never written with them.
+func Reserved(file *os.File) ([]Extent, error) { return mapped(file, 0) }
+
+// mapped leaves out the extents with one of the flags in without.
+func mapped(file *os.File, without uint32) ([]Extent, error) {
 	var extents []Extent
 	request := new(fiemapRequest)
 	for start := uint64(0); ; {
@@ -52,7 +58,7 @@ func extentsOf(file *os.File) ([]Extent, error) {
 				return nil, fmt.Errorf("FIEMAP %s: the extent at %d has flags %#x", file.Name(), extent.logical,
 					extent.flags)
 			}
-			if extent.flags&extentUnwritten == 0 {
+			if extent.flags&without == 0 {
 				extents = append(extents, Extent{Offset: int64(extent.logical), Physical: int64(extent.physical),
 					Length: int64(extent.length)})
 			}
@@ -64,8 +70,8 @@ func extentsOf(file *os.File) ([]Extent, error) {
 	}
 }
 
-// punch makes a range of a file a hole, which reads as zeros and takes no blocks.
-func punch(file *os.File, offset, length int64) error {
+// Punch makes a range of a file a hole, which reads as zeros and takes no blocks.
+func Punch(file *os.File, offset, length int64) error {
 	if err := unix.Fallocate(int(file.Fd()), unix.FALLOC_FL_PUNCH_HOLE|unix.FALLOC_FL_KEEP_SIZE, offset,
 		length); err != nil {
 		return fmt.Errorf("making a hole in %s: %w", file.Name(), err)
