@@ -511,7 +511,7 @@ class AgentWorkService {
         for (const source of AGENT_WORK_SOURCES) {
             try {
                 const candidates = await source.pending(known, context);
-                for (const candidate of candidates) await this.make(server, candidate, now);
+                await this.makeMissing(server, candidates, unfinished, now);
                 const kept = (await source.kept?.(server)) ?? [];
                 const wanted = new Set([...candidates, ...kept].map(({ kind, source: key }) => `${kind} ${key}`));
                 const retired = unfinished.filter(
@@ -570,6 +570,13 @@ class AgentWorkService {
                 refused: true,
             }).catch((error) => console.error(`[Agent work] Item ${row.id} was not refused.`, error));
         }
+    }
+
+    /** One of `unfinished` may have got its result since, which a source read before that does not know. */
+    private async makeMissing(server: ServerRow, candidates: WorkCandidate[], unfinished: WorkRow[], now: Date) {
+        const open = new Set(unfinished.map(({ kind, source }) => `${kind} ${baseOf(source)}`));
+        const missing = candidates.filter(({ kind, source }) => !open.has(`${kind} ${source}`));
+        for (const candidate of missing) await this.make(server, candidate, now);
     }
 
     private async make(server: ServerRow, candidate: WorkCandidate, now: Date) {

@@ -340,6 +340,20 @@ describe("Agent work", () => {
         );
     });
 
+    it("does not send work again whose result arrives while the Server's work is read", async () => {
+        const server = await enrolledServer();
+        const lockdown = required((await agentWorkService.pending(server.id)).find(isLockdown));
+        const read = securityPolicyService.desiredStateFor.bind(securityPolicyService);
+        const reading = vi.spyOn(securityPolicyService, "desiredStateFor").mockImplementationOnce(async (serverId) => {
+            const desired = await read(serverId);
+            await agentWorkService.record(server.id, result(lockdown.id, "SUCCEEDED", { sshPasswordKept: false }));
+            return desired;
+        });
+        onTestFinished(() => reading.mockRestore());
+
+        expect((await agentWorkService.pending(server.id)).filter(isLockdown)).toEqual([]);
+    });
+
     it("looks again at what a Server should hold once it answered for a document", async () => {
         const server = await enrolledServer();
         const signalled = vi.spyOn(nodeWorkSignal, "publish").mockResolvedValue();
