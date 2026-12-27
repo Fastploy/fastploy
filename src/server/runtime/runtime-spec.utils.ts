@@ -8,6 +8,7 @@ import { rollsWithoutDowntime } from "@/shared/model/volume-edit.model";
 import { commandWords } from "@/shared/utils/command-words.utils";
 import { canonicalImage } from "@/shared/utils/image-reference.utils";
 import { required } from "@/shared/utils/required.utils";
+import { withDatabaseSettings } from "./database-settings.utils";
 
 type ServedCertificateSpec = Pick<NonNullable<AgentRuntimeSpec["certificate"]>, "path" | "reload">;
 
@@ -29,6 +30,7 @@ type RuntimeSpecApp = Pick<
     | "cpuLimit"
     | "cpuReservation"
     | "memoryLimit"
+    | "memoryReservation"
     | "healthChechHttpGetPath"
     | "healthCheckHttpPort"
     | "healthCheckHttpScheme"
@@ -82,13 +84,11 @@ export const runtimeSpecHash = (spec: RuntimeSpec) => sha256(JSON.stringify(spec
  * the image's command. An entrypoint alone runs without the image's command, and an empty start command replaces it
  * with none. `$(NAME)` stays as written for fastploy-init to expand from the Deployment's variables.
  */
-function commandOf(app: Pick<RuntimeSpecApp, "entrypoint" | "startCommand">): Pick<RuntimeSpec, "command" | "args"> {
+function commandOf(app: RuntimeSpecApp): Pick<RuntimeSpec, "command" | "args"> {
     // "sleep infinity" is the program and its first argument; sh -c "a && b" keeps its script as one word.
     const entrypoint = commandWords(app.entrypoint ?? "");
-    return {
-        command: entrypoint.length ? entrypoint : null,
-        args: app.startCommand == null ? null : commandWords(app.startCommand),
-    };
+    const args = app.startCommand == null ? null : commandWords(app.startCommand);
+    return entrypoint.length ? { command: entrypoint, args } : { command: null, args: withDatabaseSettings(app, args) };
 }
 
 function hostnamePort(app: RuntimeSpecApp) {

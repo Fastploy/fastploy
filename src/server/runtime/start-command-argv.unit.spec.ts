@@ -180,7 +180,7 @@ const OLD_TEMPLATES: [string, AppTemplateModel, OldCommand][] = [
         },
     ],
     ["MariaDB", mariadbAppTemplate, {}],
-    ["MySQL", mysqlAppTemplate, {}],
+    ["MySQL", mysqlAppTemplate, { containerArgs: '["--skip-log-bin"]' }],
     ["MongoDB", mongodbAppTemplate, {}],
     ["ClickHouse", clickhouseAppTemplate, {}],
 ];

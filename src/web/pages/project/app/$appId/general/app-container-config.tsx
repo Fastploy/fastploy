@@ -8,6 +8,7 @@ import { stopSignalZodModel } from "@/shared/model/stop-signal.model";
 import { deployToApply } from "@/shared/settings/field-behaviour";
 import { RareSetting, Setting } from "@/web/components/custom/settings-filter";
 import { SettingsFormCard } from "@/web/components/custom/settings-form-card";
+import { Button } from "@/web/components/ui/button";
 import { FormControl, FormField, FormItem, FormMessage } from "@/web/components/ui/form";
 import { Input } from "@/web/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/web/components/ui/select";
@@ -18,6 +19,7 @@ import { deployNowAction } from "../deploy-now";
 import { useFileGuardedSave } from "../managed-by-file";
 import { changedFields } from "../managed-by-file.utils";
 import { useAppSettingSave } from "../use-app-setting-save";
+import { newPostgresCommand } from "./postgres-settings.utils";
 import { FieldLabel, Subsection, SwitchField } from "./setting-fields";
 
 /** The values the form starts from: what the App has saved. */
@@ -83,6 +85,7 @@ export default function GeneralAppContainerConfig({
                             : "Runs in place of the image's command, through its entrypoint, which prepares the database's data first. Quote a word with spaces."
                     }
                 />
+                {app.appType === "POSTGRES" && !readonly && <NewSettingsHint form={form} />}
             </Setting>
             <RareSetting terms="Entrypoint, ENTRYPOINT" set={!!app.entrypoint}>
                 <CommandField
@@ -106,6 +109,25 @@ export default function GeneralAppContainerConfig({
                 </Subsection>
             </RareSetting>
         </SettingsFormCard>
+    );
+}
+
+/** A database keeps the settings it was made with, so this offers it those a new one gets. */
+function NewSettingsHint({ form }: { form: ContainerConfigForm }) {
+    const offered = newPostgresCommand(form.watch("startCommand") ?? "");
+    if (!offered) return null;
+    return (
+        <p className="flex flex-wrap items-center gap-2 text-copy-13 text-muted-foreground">
+            New PostgreSQL databases start with other settings.
+            <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => form.setValue("startCommand", offered, { shouldDirty: true, shouldValidate: true })}
+            >
+                Use them
+            </Button>
+        </p>
     );
 }
 

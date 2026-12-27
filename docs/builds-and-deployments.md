@@ -298,6 +298,11 @@ A database App without a configured Health Check gets its engine's own readiness
 six failed checks. It counts as deployed only once its real server answers, not the one that initializes a new data
 directory.
 
+Each deploy also works out the engine's settings from the memory the database may use, its limit or else what is
+reserved for it (`src/server/runtime/database-settings.utils.ts`): PostgreSQL gets a quarter as `shared_buffers`, MySQL and
+MariaDB up to half as their InnoDB buffer pool. MySQL runs without its binary log, which nothing in Fastploy reads. A
+setting the database's Start command names stays as written.
+
 ### Rolling updates never lose a ready Replica
 
 An App without Volumes, or whose Volumes are all shared, rolls (`ROLLING`): one Replica of the new version starts
