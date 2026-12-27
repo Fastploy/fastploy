@@ -116,7 +116,8 @@ const probe = (handler: Partial<Handler>, timing: Timing): AgentProbe => ({
 const DATABASE_READINESS: Record<string, string> = {
     POSTGRES: 'pg_isready -q -h 127.0.0.1 -p 5432 -U "$POSTGRES_USER" -d "$POSTGRES_DB"',
     MYSQL: "mysqladmin ping -h 127.0.0.1 --silent",
-    MARIADB: "mariadb-admin ping -h 127.0.0.1 --silent",
+    // MariaDB logs each refused sign-in, and counts as up however this one ends.
+    MARIADB: 'MYSQL_PWD="$MYSQL_PASSWORD" mariadb-admin ping -h 127.0.0.1 -u "$MYSQL_USER" --silent',
     MONGODB: 'mongosh --quiet --norc --host 127.0.0.1 --eval "quit(db.adminCommand({ ping: 1 }).ok ? 0 : 1)"',
     CLICKHOUSE: "wget -q -O /dev/null http://127.0.0.1:8123/ping",
     REDIS: 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli -h 127.0.0.1 ping | grep -q PONG',

@@ -842,9 +842,14 @@ func (p *execProcess) CloseStdin(ctx context.Context) error {
 }
 
 func (p *execProcess) Kill(ctx context.Context) error {
-	err := p.process.Kill(ctx, syscall.SIGKILL)
-	if errors.Is(err, errdefs.ErrNotFound) {
-		return nil
+	killDescendants(ctx, "/proc", int(p.process.Pid()))
+	if err := p.process.Kill(ctx, syscall.SIGKILL); err != nil && !errors.Is(err, errdefs.ErrNotFound) {
+		return err
 	}
-	return err
+	select {
+	case <-p.statuses:
+		_, _ = p.process.Delete(ctx)
+	case <-time.After(endedWithin):
+	}
+	return nil
 }
