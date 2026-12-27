@@ -198,6 +198,14 @@ _Avoid_: SSH tunnel, daemon
 A machine that belongs to exactly one **Compute** and supplies workload capacity.
 _Avoid_: Node, customer server, worker machine when the product concept is meant
 
+**Server role**:
+What a **Server** takes: Apps, Databases, Web traffic or Builds. A new Server has Apps, Databases and Web traffic.
+_Avoid_: node pool, label, taint
+
+**Database Server**:
+A **Server** with the Databases role and not the Apps role. New databases go there first, and no **App** shares it.
+_Avoid_: database node, dedicated instance
+
 **Environment Compute Assignment**:
 The immutable **Compute** linkage of an **Environment** set at creation time.
 _Avoid_: Project Compute Assignment, moving an Environment between Compute
