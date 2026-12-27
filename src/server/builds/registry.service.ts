@@ -125,6 +125,9 @@ const POSTGRES_COPY = new RegExp(
     "g",
 );
 
+const postgresDigestsOf = (encryptedSpec: string) =>
+    Array.from(CryptoUtils.decrypt(encryptedSpec).matchAll(POSTGRES_COPY), ([, digest]) => digest);
+
 /**
  * The tags of this release's PostgreSQL images, of those the Compute's Replicas run, which a Server pulls again to
  * start one elsewhere, and of those each App's live Deployment names, which a stopped database starts on again without
@@ -159,8 +162,7 @@ async function postgresCopiesInUse(computeId: string) {
         ].flatMap((spec) => (spec ? [[spec.specHash, spec.encryptedSpec] as const] : [])),
     );
     const digests = configured.map((image) => image.split("@")[1] ?? "");
-    for (const spec of specs.values())
-        for (const [, digest] of CryptoUtils.decrypt(spec).matchAll(POSTGRES_COPY)) digests.push(digest);
+    for (const spec of specs.values()) digests.push(...postgresDigestsOf(spec));
     return new Set(digests.map(copyTag));
 }
 
@@ -354,6 +356,17 @@ class RegistryService {
             if (!(await registry.has(repository, "manifests", copyTag(digest)))) return false;
         }
         return true;
+    }
+
+    /** Whether an App's live Deployment runs these PostgreSQL images: its Server holds them, and cleanups keep them. */
+    async liveDeploymentRuns(appId: string, images: string[]) {
+        const live = await dataAccess.client.appDeployment.findFirst({
+            where: { appId, status: "APPLIED", runtimeSpecHash: { not: null } },
+            orderBy: { sequence: "desc" },
+            select: { runtimeSpec: { select: { encryptedSpec: true } } },
+        });
+        const running = new Set(live?.runtimeSpec ? postgresDigestsOf(live.runtimeSpec.encryptedSpec) : []);
+        return images.every((image) => running.has(resolveImageReference(image).digest ?? ""));
     }
 
     async registryHostOf(computeId: string) {

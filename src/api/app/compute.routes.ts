@@ -183,6 +183,8 @@ async function setRegistryStorage(organizationId: string, computeId: string, loc
     else if ((await imageBuckets(organizationId)).some(({ id }) => id === location))
         await computeSettingService.save(computeId, ParamService.REGISTRY_SOTRAGE_LOCATION, location);
     else throw new ServiceException("Choose Fastploy's storage or one of your Storage Connections.");
+    // The other storage holds none of the PostgreSQL images, so the next run copies them again.
+    await dataAccess.client.compute.update({ where: { id: computeId }, data: { postgresImagesMirrored: null } });
     await computeCredentialsService.deliver(computeId);
 }
 

@@ -365,6 +365,31 @@ describe("PostgreSQL databases on the runtime", () => {
         expect((await deploymentService.getDeploymentHistoryEntryById(appId, deploymentId))?.imageCopy).toBe(undefined);
     });
 
+    it("starts a database on the images it runs while the Compute's registry is away", async () => {
+        const { appId, server } = await seed();
+        const live = await deploy(appId, server);
+        server.registry = undefined;
+        const statusOf = async (id: string) => (await db().appDeployment.findUniqueOrThrow({ where: { id } })).status;
+
+        expect(await statusOf(live)).toBe("APPLIED");
+        const again = await appService.redeployPrevious(appId, live, { trigger: "redeploy", triggeredBy: null });
+        expect(await statusOf(again)).toBe("DEPLOYING");
+    }, 60_000);
+
+    it("waits for a registry that is away with images its Servers lack", async () => {
+        const { appId, server } = await seed();
+        const { route } = registry;
+        server.registry = undefined;
+        const deploymentId = await appService.buildAndDeploy(appId);
+        const record = () => db().appDeployment.findUniqueOrThrow({ where: { id: deploymentId } });
+        await deploymentImageCopyService.copy(appId, deploymentId);
+        expect(await record()).toMatchObject({ status: "PENDING", imageStorageBusySince: expect.any(Date) });
+
+        server.registry = route;
+        await deploymentImageCopyService.copyAwaiting();
+        expect((await record()).status).toBe("DEPLOYING");
+    });
+
     it("fails the Deployment with the reason when its image cannot be copied to the Compute", async () => {
         const { appId } = await seed();
         // ghcr.io no longer serves the release's image.
