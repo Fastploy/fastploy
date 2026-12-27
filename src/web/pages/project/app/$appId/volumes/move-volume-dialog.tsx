@@ -169,7 +169,7 @@ function When({
 }) {
     return (
         <div className="space-y-3">
-            <div className="space-y-2">
+            <div className="flex flex-col items-start gap-2">
                 <Label id={WHEN}>When</Label>
                 <SegmentedControl
                     aria-labelledby={WHEN}
