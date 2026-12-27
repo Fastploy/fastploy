@@ -265,6 +265,23 @@ class VolumeService {
         return undefined;
     }
 
+    /**
+     * What keeps a copy that takes a Volume's place from being written whole: it shares the Volume's blocks until then,
+     * and the room promised to the Volume is its own. Nothing while the Server has not reported its room.
+     */
+    async rewriteShortage(client: Client, serverId: string, handle: string) {
+        const [allocated, spares, server] = await Promise.all([
+            this.allocatedOn(client, [serverId]),
+            this.sparesOn(client, [serverId], 0),
+            client.computeNode.findUniqueOrThrow({ where: { id: serverId }, select: { name: true } }),
+        ]);
+        const spare = spares.get(serverId) ?? null;
+        const neededBytes = allocated.get(handle) ?? 0;
+        return spare === null || spare >= neededBytes
+            ? undefined
+            : { server: server.name, roomBytes: spare, neededBytes };
+    }
+
     /** By its last storage report, whether a Server has less than `share` of its volume filesystem free. */
     async isBelowFree(serverId: string, share: number): Promise<boolean> {
         const server = await dataAccess.client.computeNode.findUnique({

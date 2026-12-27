@@ -67,6 +67,14 @@ func TestNoRoomSaysTheSizesAsPeopleReadThem(t *testing.T) {
 	}
 }
 
+func TestNoRoomToRewriteSaysWhatIsFree(t *testing.T) {
+	err := noRoomToRewrite(3*gib, 2*gib, 34*gib)
+	want := "a copy of a Volume that holds 3 GB does not fit: only 2 GB of 34 GB are free"
+	if !errors.Is(err, ErrNoRoom) || err.Error() != want {
+		t.Fatalf("noRoomToRewrite = %v; want %q", err, want)
+	}
+}
+
 func TestReadableBytes(t *testing.T) {
 	for bytes, want := range map[int64]string{0: "0 B", 512: "512 B", mib: "1 MB", 1536 * mib: "1.5 GB",
 		10*gib + gib/3: "10.33 GB"} {

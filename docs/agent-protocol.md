@@ -139,7 +139,7 @@ below say what the Agent does with them:
 A capability may gate an optional field rather than a kind (`requiredCapabilities` in
 `src/shared/agent-protocol/v1/index.ts`): `security.desired` needs `security.blocking` while it blocks and
 `security.countryRanges` while it blocks countries, and `security.operation` needs `kernel.choice` for
-`SET_BOOT_KERNEL`. A route's `stopped` in `proxy.config` never holds the document back: the control plane writes it only
+`SET_BOOT_KERNEL`, and `volume.clone` needs `volume.cloneReplaces` for `replaces`. A route's `stopped` in `proxy.config` never holds the document back: the control plane writes it only
 for an Agent that names `proxy.stopped` (`src/server/runtime/proxy-config.service.ts`).
 
 **Results** are `{workId, attempt, state, output, error, data}`; `state` is `RUNNING`, `SUCCEEDED`, `FAILED`,
@@ -1582,7 +1582,11 @@ mounted as it must be; before install step 6, or when boot could not mount it, e
 - `volume.snapshotDelete` removes a snapshot; one a task still has staged is refused, one that does not exist is
   already deleted.
 - `volume.clone` makes a new volume from a snapshot of this Server, as `volume.create` would, at least the snapshot's
-  size: a restore's new image from a restore point or from the copy a restore saved first.
+  size: a restore's new image from a restore point or from the copy a restore saved first, or a database update's.
+  With `replaces` (capability `volume.cloneReplaces`) it takes that volume's place, which nothing writes to while both
+  are there: the volume's size is not counted beside the clone's, so an update needs no second room. The clone shares
+  the snapshot's blocks until it writes them, so it is refused when what the snapshot holds could not be written once
+  more in the filesystem's free space. The two count in full for every other volume until one is deleted.
 
 A task binds a snapshot read-only (`snapshot` on the task spec's volume): it is mounted `ro` at
 `/run/fastploy/volumes/<snapshot>` and never changes. `GET /v1/runtime/volumes/{volume}/archive?path=` serves a

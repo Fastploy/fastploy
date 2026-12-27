@@ -5,7 +5,8 @@
     "payload": {
         "volume": "vol-1a2b3c4d5e6f",
         "snapshot": "snap-8a7b6c5d4e3f",
-        "sizeBytes": 10737418240
+        "sizeBytes": 10737418240,
+        "replaces": "vol-0f1e2d3c4b5a"
     },
     "deadline": "2026-12-01T10:15:00Z"
 }

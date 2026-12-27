@@ -200,7 +200,7 @@ func (i *Images) snapshot(ctx context.Context, store *image.Store, payload any) 
 func (i *Images) clone(ctx context.Context, store *image.Store, payload any) (any, error) {
 	request := payload.(*v1.VolumeClone)
 	volume, err := store.CreateVolume(ctx, request.Volume, image.Size{Required: request.SizeBytes},
-		image.Source{Snapshot: request.Snapshot}, image.Format{})
+		image.Source{Snapshot: request.Snapshot, Replaces: request.Replaces}, image.Format{})
 	if err != nil {
 		return nil, err
 	}

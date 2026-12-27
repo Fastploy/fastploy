@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -141,6 +142,73 @@ func checksum(t *testing.T, path string) [sha256.Size]byte {
 		t.Fatal(err)
 	}
 	return [sha256.Size]byte(hash.Sum(nil))
+}
+
+// A copy that takes a volume's place is promised that volume's room, not its own beside it, and is refused once the
+// data it may write again has no free blocks.
+func TestACopyThatReplacesAVolumeTakesItsRoom(t *testing.T) {
+	ctx := context.Background()
+	store, err := Open(Config{Root: volumeFilesystem(t, "8G"), ThawTimer: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.CreateVolume(ctx, "vol-database", Size{Required: 5 * gib}, Source{}, Format{}); err != nil {
+		t.Fatal(err)
+	}
+	staging, unmount := mountVolume(t, store, "vol-database")
+	data := filepath.Join(staging, "data")
+	mustRun(t, "dd", "if=/dev/urandom", "of="+data, "bs=1M", "count=256", "status=none")
+	want := checksum(t, data)
+	unmount()
+	if _, err := store.CreateSnapshot(ctx, "snapshot-0", "vol-database"); err != nil {
+		t.Fatal(err)
+	}
+	beside := Source{Snapshot: "snapshot-0"}
+	if _, err := store.CreateVolume(ctx, "vol-beside", Size{}, beside, Format{}); !errors.Is(err, ErrNoRoom) {
+		t.Fatalf("made a copy beside the volume without the room: %v", err)
+	}
+	inPlace := Source{Snapshot: "snapshot-0", Replaces: "vol-database"}
+	if _, err := store.CreateVolume(ctx, "vol-larger", Size{Required: 9 * gib}, inPlace, Format{}); !errors.Is(err, ErrNoRoom) {
+		t.Fatalf("made a copy larger than the filesystem: %v", err)
+	}
+	for _, name := range []string{"vol-updated", "vol-second"} {
+		if _, err := store.CreateVolume(ctx, name, Size{}, inPlace, Format{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := store.DeleteVolume(ctx, "vol-second"); err != nil {
+		t.Fatal(err)
+	}
+	copied, unmountCopy := mountVolume(t, store, "vol-updated")
+	if got := checksum(t, filepath.Join(copied, "data")); got != want {
+		t.Error("the copy does not hold the volume's data")
+	}
+	unmountCopy()
+	// Both count until one is deleted, so nothing else is promised that room.
+	if available, err := store.Available(); err != nil || available != 0 {
+		t.Errorf("available %d, %v", available, err)
+	}
+	if err := store.DeleteVolume(ctx, "vol-database"); err != nil {
+		t.Fatal(err)
+	}
+	if available, err := store.Available(); err != nil || available <= 0 {
+		t.Errorf("available once the volume is gone %d, %v", available, err)
+	}
+	// Its volume gone, the copy asks for its own room.
+	if _, err := store.CreateVolume(ctx, "vol-late", Size{}, inPlace, Format{}); !errors.Is(err, ErrNoRoom) {
+		t.Errorf("made a copy for a volume that is gone without the room: %v", err)
+	}
+
+	_, free, err := filesystemSpace(store.config.Root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustRun(t, "fallocate", "-l", strconv.FormatInt(free-128*mib, 10), filepath.Join(store.config.Root, "filler"))
+	other := Source{Snapshot: "snapshot-0", Replaces: "vol-updated"}
+	if _, err := store.CreateVolume(ctx, "vol-again", Size{}, other, Format{}); !errors.Is(err, ErrNoRoom) ||
+		!strings.Contains(err.Error(), "a copy of a Volume that holds") {
+		t.Errorf("made a copy its data could not be written in: %v", err)
+	}
 }
 
 // A snapshot of a mounted volume holds what was written before it, its clones mount beside the source and grow,

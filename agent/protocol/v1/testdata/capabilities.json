@@ -26,6 +26,7 @@
         "tasks.sidecarVolumes",
         "tasks.sidecars",
         "update",
+        "volume.cloneReplaces",
         "volume.images",
         "volume.snapshots",
         "volumes",

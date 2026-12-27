@@ -37,7 +37,7 @@ type Phase = "STOPPING" | "SAVING" | "CLONING" | "UPGRADING" | "STARTING" | "SWA
 export type UpgradeImageWork = {
     kind: "volume.clone";
     source: string;
-    payload: { volume: string; snapshot: string; sizeBytes: number };
+    payload: { volume: string; snapshot: string; sizeBytes: number; replaces?: string };
 };
 
 const STOP_TIMEOUT_MS = 10 * 60_000;
@@ -237,6 +237,15 @@ class DatabaseUpgradeService {
         if (!rollouts.some(({ acceptedAt }) => acceptedAt)) throw new ServiceException("Deploy the database first.");
     }
 
+    /** Whether the Server's Agent counts a Volume and the copy that takes its place once. */
+    private async replacesOn(client: Prisma.TransactionClient, serverId: string) {
+        const server = await client.computeNode.findUnique({
+            where: { id: serverId },
+            select: { capabilities: true },
+        });
+        return server?.capabilities.includes("volume.cloneReplaces") ?? false;
+    }
+
     /**
      * Refuses an upgrade whose Server can't take the Volume's snapshot or its clone. Checked under the App's locks,
      * with nothing left to wait for before the database stops, so one that can't be made never stops it.
@@ -244,12 +253,18 @@ class DatabaseUpgradeService {
     private async assertRoom(client: Prisma.TransactionClient, volumeId: string) {
         const refusal = await volumeSnapshotService.saveRefusal(volumeId, client);
         if (refusal) throw new ServiceException(refusal);
-        const { serverId, size, imageSize } = await client.appVolume.findUniqueOrThrow({
+        const { serverId, handle, size, imageSize } = await client.appVolume.findUniqueOrThrow({
             where: { id: volumeId },
-            select: { serverId: true, size: true, imageSize: true },
+            select: { serverId: true, handle: true, size: true, imageSize: true },
         });
-        const needed = { imageBytes: imageBytes(Math.max(imageSize ?? 0, size)), writtenBytes: 0, reserve: 0 };
-        const short = serverId && (await volumeService.restoreShortage(client, serverId, needed));
+        if (!serverId) return;
+        const short = (await this.replacesOn(client, serverId))
+            ? await volumeService.rewriteShortage(client, serverId, handle)
+            : await volumeService.restoreShortage(client, serverId, {
+                  imageBytes: imageBytes(Math.max(imageSize ?? 0, size)),
+                  writtenBytes: 0,
+                  reserve: 0,
+              });
         if (short) throw new ServiceException(noRoomToUpgradeWords(short.server, short));
     }
 
@@ -296,7 +311,7 @@ class DatabaseUpgradeService {
                 appId: true,
                 error: true,
                 replacementHandle: true,
-                volume: { select: { size: true, imageSize: true } },
+                volume: { select: { handle: true, size: true, imageSize: true } },
                 snapshot: { select: { name: true, sizeBytes: true } },
             },
         });
@@ -305,6 +320,7 @@ class DatabaseUpgradeService {
             keep: (from: string | null, to: string | null) => this.keepWait(upgrade, to, from),
         }));
         if (await volumeService.holdsBack(serverId, IMAGE, waiting)) return [];
+        const inPlace = upgrades.length > 0 && (await this.replacesOn(dataAccess.client, serverId));
         return upgrades.flatMap(({ replacementHandle, volume, snapshot }): UpgradeImageWork[] => {
             if (!snapshot) return [];
             const sizeBytes = Math.max(volume.imageSize ?? volume.size, volume.size) * MIB;
@@ -316,6 +332,7 @@ class DatabaseUpgradeService {
                         volume: replacementHandle,
                         snapshot: snapshot.name,
                         sizeBytes: Math.max(sizeBytes, Number(snapshot.sizeBytes ?? 0)),
+                        ...(inPlace ? { replaces: volume.handle } : {}),
                     },
                 },
             ];
