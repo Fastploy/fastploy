@@ -391,13 +391,14 @@ class VolumeRelocationService {
         if (lost) await Promise.all(volumes.map((volume) => this.makeRoom(organizationId, volume)));
         const servers = await volumeMoveService.serversOf(computeId);
         const neededBytes = volumes.reduce((sum, { restoredSize }) => sum + imageBytes(restoredSize), 0);
+        const appTypes = apps.map(({ appType }) => appType);
         const targets = servers
             .filter(({ id }) => id !== sourceServerId)
             .map((server) => ({
                 id: server.id,
                 name: server.name,
                 roomBytes: server.roomBytes,
-                refusal: targetRefusal(server, sourceServerId ?? "", { imageBytes: neededBytes }) ?? null,
+                refusal: targetRefusal(server, sourceServerId ?? "", { imageBytes: neededBytes, appTypes }) ?? null,
             }));
         return {
             ...empty,

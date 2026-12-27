@@ -69,7 +69,7 @@ describe("Server enrollment with protocol 1", () => {
             revokedAt: null,
         });
         // The roles and facts the setup code and the request named: by default an Apps Server taking web traffic.
-        expect(stored).toMatchObject({ roles: ["general", "ingress"], osVersion: "ubuntu 26.04" });
+        expect(stored).toMatchObject({ roles: ["general", "database", "ingress"], osVersion: "ubuntu 26.04" });
         // Nothing but public keys and their signatures: no private key ever reaches the control plane.
         expect(JSON.stringify(stored)).not.toMatch(/PRIVATE KEY|AGE-SECRET-KEY/);
         expect(token.usedAt).not.toBeNull();

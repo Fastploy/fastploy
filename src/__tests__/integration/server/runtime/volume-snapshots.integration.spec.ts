@@ -48,7 +48,7 @@ describe("Volume snapshots", () => {
                 status: "ACTIVE",
                 identityPublicKey: `ed25519:${crypto.randomUUID()}`,
                 sealingPublicKey: `age1${crypto.randomUUID()}`,
-                roles: ["general"],
+                roles: ["general", "database"],
             },
         });
         const { project, environment } = await createTestProjectAndEnvironment(

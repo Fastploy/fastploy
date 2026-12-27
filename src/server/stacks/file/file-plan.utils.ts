@@ -343,6 +343,7 @@ function creationSummary(desired: DesiredService) {
             : desired.settings.containerImageSource
               ? `image ${desired.settings.containerImageSource}`
               : "built from the repository",
+        ...(desired.server ? [`on Server ${desired.server}`] : []),
         ...addressSummary(desired),
         ...(desired.settings.protection === "TEAM" ? ["team login"] : []),
         ...(desired.passwordProtection ? [`a password for ${desired.passwordProtection.username}`] : []),

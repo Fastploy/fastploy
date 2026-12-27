@@ -8,6 +8,7 @@ import postgresExtensionService from "@/server/apps/postgres-extension.service";
 import publicDatabaseService from "@/server/apps/public-database.service";
 import { signalCompute } from "@/server/compute/security-policy.service";
 import { originOf } from "@/server/deployments/deployment-origin.utils";
+import placementService from "@/server/runtime/placement.service";
 import { appDatabaseContracts } from "@/shared/contracts/app/app-database";
 import { servesOwnTls } from "@/shared/model/public-database.model";
 import { ServiceException } from "@/shared/model/service.exception.model";
@@ -18,6 +19,11 @@ export const appDatabaseRoutes = [
         const credentials = AppTemplateUtils.getDatabaseModelFromApp(app);
         const pooled = app.connectionPooling ? pooledConnectionUrls(app.id, credentials) : undefined;
         return { ...credentials, pooled, public: publicDatabaseService.connection(app) };
+    }),
+    bind(appDatabaseContracts.getDatabaseServer, ({ params }) => placementService.databaseServerOf(params.appId)),
+    bind(appDatabaseContracts.chooseDatabaseServer, async ({ params, body }) => {
+        await placementService.chooseDatabaseServer(params.appId, body.serverId);
+        return undefined;
     }),
     bind(appDatabaseContracts.saveConnectionPooling, async ({ resolved: { app }, body }) => {
         if (app.appType !== "POSTGRES") throw new ServiceException("Only PostgreSQL databases have this setting.");

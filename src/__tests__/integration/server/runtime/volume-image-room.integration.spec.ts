@@ -102,7 +102,7 @@ describe("An image a Server refused for room while it deletes Volumes", () => {
         for (const [index, server] of fake.servers.entries()) {
             await db().computeNode.update({
                 where: { id: server.id },
-                data: { roles: ["general"], meshAddress: `10.192.39.${index + 4}/24`, schedulable: true },
+                data: { roles: ["general", "database"], meshAddress: `10.192.39.${index + 4}/24`, schedulable: true },
             });
             await serverStorageService.recordReport(server.id, report());
         }

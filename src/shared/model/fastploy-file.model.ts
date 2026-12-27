@@ -356,6 +356,15 @@ const serviceShape = {
         .describe(
             "A database's data Volume, such as 5GB. Without it: 2GB, or 10GB for PostgreSQL. Size it for the data you expect: it holds its full size on its Server, a Volume its Server has no room for is refused, and a Volume grows later but never shrinks.",
         ),
+    server: z
+        .string()
+        .trim()
+        .min(1)
+        .max(253)
+        .optional()
+        .describe(
+            "A database's Server, by name, one of its Compute's with the Databases role. Without it, Fastploy chooses. It is read when the database is created; Move in the dashboard changes it later, and previews ignore it.",
+        ),
     volumes: z
         .array(volume)
         .max(20)
@@ -537,6 +546,10 @@ const serviceRules: ((service: z.output<typeof serviceObject>) => ServiceIssue[]
     (service) =>
         service.database === undefined && service.volume !== undefined
             ? [{ path: "volume", message: "Only databases take volume; use volumes for an App." }]
+            : [],
+    (service) =>
+        service.database === undefined && service.server !== undefined
+            ? [{ path: "server", message: "Only databases take server; Fastploy places an App's Replicas." }]
             : [],
     (service) => backupIssues(service.database, service.backup).map((message) => ({ path: "backup", message })),
     (service) => publicIssues(service.database, service.public).map((message) => ({ path: "public", message })),

@@ -58,7 +58,7 @@ describe("the volume model", () => {
                     status: "ACTIVE",
                     identityPublicKey: `ed25519:${crypto.randomUUID()}`,
                     sealingPublicKey: `age1${crypto.randomUUID()}`,
-                    roles: ["general"],
+                    roles: ["general", "database"],
                     cpuMillis: 4000,
                     memoryBytes: BigInt(4 * GIB),
                     storageReport: report(volumeBytes),

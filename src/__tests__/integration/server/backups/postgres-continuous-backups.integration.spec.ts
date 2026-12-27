@@ -809,7 +809,7 @@ describe("Continuous PostgreSQL Backups on the runtime", () => {
         for (const [index, server] of [lost, target].entries()) {
             await db().computeNode.update({
                 where: { id: server.id },
-                data: { roles: ["general"], meshAddress: `10.192.38.${index + 4}/24`, schedulable: true },
+                data: { roles: ["general", "database"], meshAddress: `10.192.38.${index + 4}/24`, schedulable: true },
             });
             await serverStorageService.recordReport(server.id, roomyStorage());
         }

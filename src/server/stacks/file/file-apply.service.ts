@@ -124,6 +124,8 @@ class FileApplyService {
             name: service.name,
             version: service.version,
             size: { volumeSize: service.dataVolumeSize },
+            // A preview may run on another Compute, where no Server has that name.
+            serverName: stack.previewSourceStackId ? undefined : service.server,
         });
         // So creating them restarts nothing.
         if (service.extensions?.length) await postgresExtensionService.enableAtNextDeploy(appId, service.extensions);

@@ -35,7 +35,7 @@ async function requireEnvironment(identity: RequesterIdentity, environmentId: st
 async function createDatabase(
     identity: RequesterIdentity,
     environmentId: string,
-    body: { engine: DatabaseEngine; name?: string; version?: string; size?: Partial<DatabaseSize> },
+    body: { engine: DatabaseEngine; name?: string; version?: string; size?: Partial<DatabaseSize>; server?: string },
 ) {
     const environment = await requireEnvironment(identity, environmentId);
     await ensureCreateAppInProject(identity, environment.projectId);
@@ -46,6 +46,7 @@ async function createDatabase(
         name: body.name,
         version: body.version,
         size: body.size && template ? checkDatabaseSize(template, body.size) : body.size,
+        serverName: body.server,
     });
     await backupPolicyService.backUpNewApps(identity.session.organizationId, [appId]);
     const app = await dataAccess.client.app.findUniqueOrThrow({

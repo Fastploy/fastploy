@@ -102,7 +102,7 @@ class VolumeMoveService {
             orderBy: { name: "asc" },
         });
         const servers = await this.serversOf(volume.app.environment.computeId);
-        const needs = await this.needsOf(groupVolumes);
+        const needs = await this.needsOf(groupVolumes, group.appIds);
         return {
             volumes: group.volumes.map(({ id, containerMountPath, appId }) => ({
                 id,
@@ -138,7 +138,8 @@ class VolumeMoveService {
         const target = servers.find(({ id }) => id === targetServerId);
         if (!source) throw new ServiceException("The Server this Volume is on was removed.");
         if (!target) throw new ServiceException("Choose a Server of this Volume's Compute.");
-        const unusable = sourceRefusal(source) ?? targetRefusal(target, source.id, await this.needsOf(groupVolumes));
+        const unusable =
+            sourceRefusal(source) ?? targetRefusal(target, source.id, await this.needsOf(groupVolumes, group.appIds));
         if (unusable) throw new ServiceException(unusable);
         const move = await this.reserve(computeId, source.id, target.id, group.appIds, groupVolumes);
         for (const appId of group.appIds) liveChanges.publish({ topic: "app", id: appId });
@@ -183,12 +184,18 @@ class VolumeMoveService {
     }
 
     /** An image its Server has not reported yet counts as full. */
-    private async needsOf(volumes: MovedVolume[]): Promise<MoveNeeds> {
+    private async needsOf(volumes: MovedVolume[], appIds: string[]): Promise<MoveNeeds> {
+        const apps = await dataAccess.client.app.findMany({
+            where: { id: { in: appIds } },
+            select: { appType: true },
+            distinct: ["appType"],
+        });
         const allocated = await volumeService.allocatedOn(
             dataAccess.client,
             volumes.flatMap(({ serverId }) => (serverId ? [serverId] : [])),
         );
         return {
+            appTypes: apps.map(({ appType }) => appType),
             imageBytes: this.neededBytes(volumes),
             writtenBytes: volumes.reduce(
                 (sum, volume) => sum + (allocated.get(volume.handle) ?? imageBytes(imageMegabytes(volume))),

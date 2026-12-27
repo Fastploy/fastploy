@@ -71,14 +71,14 @@ A build waiting its turn stays queued until a Server takes it; that is not a fai
 A Build Server is a Server that runs only builds for its Compute. Add one when builds slow down your Apps, or to build several services at once.
 
 - **Add one:** on the Compute's page, choose **Add Server** and the type **Build Server**, then run the command on the machine. It meets the same requirements as any other Server, which the dialog lists.
-- **Or turn a Server into one:** in the Compute's Servers list, set its role to **Builds**. Set it back to **Apps** to run Apps on it again.
+- **Or turn a Server into one:** in the Compute's Servers list, set its role to **Builds**. Give it **Apps**, **Databases** or both to run them on it again.
 
 A Build Server runs builds and nothing else:
 
 - No Apps, databases, cron jobs, commands, backups or registry run on it.
 - It holds no Volumes. Fastploy refuses to turn a Server into a Build Server while a database or an App with a Volume keeps data on it; move that Volume to another Server first, with **Move** in the App's **Storage** settings. Volumes move by themselves only when a Server is removed.
 - Its address is never published for web traffic.
-- At least one Server of the Compute keeps the Apps role, because only those Servers run Apps.
+- At least one Server of the Compute keeps the Apps role and one the Databases role, because only those Servers run Apps and databases.
 - Giving a Server with the Apps role another role first moves its Apps to the other Servers with that role. If they cannot move, it keeps the Apps role. A database or an App with a Volume on that Server does not move by itself, because its data is there, so Fastploy refuses the change and the Server keeps its role until that Volume moves to another Server, with **Move** beside it in the App's **Storage** settings, or is gone.
 
 Every image a Build Server builds travels over the Compute's private network to the registry. A Build Server far from the other Servers, or behind a slow upload, makes every deployment wait for that upload.

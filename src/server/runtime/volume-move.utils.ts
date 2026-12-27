@@ -76,7 +76,20 @@ export type MoveTarget = {
 };
 
 /** `imageBytes` is what the Volumes' images are promised, `writtenBytes` what their files take, where it is known. */
-export type MoveNeeds = { imageBytes: number; writtenBytes?: number };
+export type MoveNeeds = {
+    imageBytes: number;
+    writtenBytes?: number;
+    /** `App.appType` of what moves with the Volume: a Server runs each kind only with its role. */
+    appTypes: readonly string[];
+};
+
+function roleRefusal({ name, roles }: MoveTarget, appTypes: readonly string[]) {
+    if (appTypes.some((type) => type !== "APP") && !roles.includes("database"))
+        return `${name} runs no databases. Give it the Databases role first.`;
+    if (appTypes.includes("APP") && !roles.includes("general"))
+        return `${name} does not run Apps. Give it the Apps role first.`;
+    return undefined;
+}
 
 const readable = (bytes: number) => formatBytes(Math.max(bytes, 0));
 
@@ -85,7 +98,8 @@ export function targetRefusal(target: MoveTarget, sourceServerId: string, needs:
     if (target.id === sourceServerId) return `The Volume is on ${name} already.`;
     if (!target.meshAddress)
         return `${name} runs an older Agent, which cannot take a Volume. Install it again to update it.`;
-    if (!target.roles.includes("general")) return `${name} does not run Apps. Give it the Apps role first.`;
+    const role = roleRefusal(target, needs.appTypes);
+    if (role) return role;
     if (target.status !== "ACTIVE" || target.lostAt || !target.capabilities)
         return `${name} is not connected. Move the Volume once it is back.`;
     if (!target.schedulable) return `${name} takes no new Apps now, as during a drain or a restart. Try again later.`;
@@ -94,7 +108,10 @@ export function targetRefusal(target: MoveTarget, sourceServerId: string, needs:
     return roomRefusal(target, needs);
 }
 
-function roomRefusal({ name, roomBytes, spareBytes }: MoveTarget, { imageBytes, writtenBytes = 0 }: MoveNeeds) {
+function roomRefusal(
+    { name, roomBytes, spareBytes }: MoveTarget,
+    { imageBytes, writtenBytes = 0 }: Pick<MoveNeeds, "imageBytes" | "writtenBytes">,
+) {
     if (roomBytes === null || spareBytes === null)
         return `${name} has not reported its volume space yet. Try again in a minute.`;
     if (roomBytes < imageBytes)

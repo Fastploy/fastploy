@@ -29,8 +29,8 @@ const CALM_MS = 5 * 60_000;
 const READY_WITHIN_MS = 10 * 60_000;
 
 /**
- * Spreads an App's Replicas over the Compute's Servers again (ADR 0034, decision 36) once a Server joined or came back,
- * or a drain or a loss left several on one: one Replica in the whole Compute at a time, its replacement serving before
+ * Spreads an App's Replicas, and the Apps of one Replica, over the Compute's Servers again (ADR 0034, decision 36) once a
+ * Server joined or came back, or a drain or a loss left several on one: one Replica in the whole Compute at a time, its replacement serving before
  * it stops. Never while a Server is drained, updated or away, or an App rolls out, and never an App that keeps data.
  * What it remembers lives in the one worker that runs it; a new worker waits again.
  */
@@ -40,7 +40,7 @@ export class ReplicaSpreadService {
     private readonly stays = new Map<string, string | null>();
 
     async rebalanceAll(now = Date.now()) {
-        const computeIds = await this.lopsidedComputes();
+        const computeIds = await this.spreadableComputes();
         for (const id of this.lopsidedSince.keys()) if (!computeIds.includes(id)) this.lopsidedSince.delete(id);
         for (const computeId of computeIds) {
             await this.rebalance(computeId, now).catch((error: unknown) =>
@@ -49,29 +49,18 @@ export class ReplicaSpreadService {
         }
     }
 
-    /** Those where an App has two Replicas on one Server, or a Replica is moving. */
-    private async lopsidedComputes() {
-        const running = { role: "APP", desiredState: "RUN" };
-        const [crowded, moving] = await Promise.all([
-            dataAccess.client.replica.groupBy({
-                by: ["appId", "serverId"],
-                where: running,
-                having: { id: { _count: { gt: 1 } } },
-            }),
-            dataAccess.client.replica.findMany({
-                where: { ...running, replacesId: { not: null } },
-                select: { serverId: true },
-            }),
-        ]);
-        const computes = await dataAccess.client.compute.findMany({
+    /** Those with two Servers for Apps to spread over. */
+    private async spreadableComputes() {
+        const servers = await dataAccess.client.computeNode.groupBy({
+            by: ["computeId"],
             where: {
-                status: "READY",
-                restoreHeldSince: null,
-                nodes: { some: { id: { in: [...crowded, ...moving].map(({ serverId }) => serverId) } } },
+                status: "ACTIVE",
+                roles: { has: "general" },
+                compute: { status: "READY", restoreHeldSince: null },
             },
-            select: { id: true },
+            having: { id: { _count: { gt: 1 } } },
         });
-        return computes.map(({ id }) => id);
+        return servers.map(({ computeId }) => computeId);
     }
 
     private async rebalance(computeId: string, now: number) {
@@ -124,7 +113,7 @@ export class ReplicaSpreadService {
         if (appId)
             await tellMove(tx, appId, move.replicaId, {
                 serverId: move.from,
-                message: `Moves from ${from} to ${to}, so the App's Replicas spread over the Compute's Servers. It serves until its replacement does.`,
+                message: `Moves from ${from} to ${to}, so the Compute's Servers share its Apps evenly. It serves until its replacement does.`,
             });
         return makeRoom(tx, { moves: [move], stops: [] }, state);
     }

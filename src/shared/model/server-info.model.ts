@@ -1,27 +1,35 @@
 import * as z from "zod";
 
-const serverRoleZodModel = z.enum(["general", "build", "ingress"]);
+const serverRoleZodModel = z.enum(["general", "database", "build", "ingress"]);
 export type ServerRole = z.infer<typeof serverRoleZodModel>;
 
 /** What each Server role means to a user; the values are what `ComputeNode.roles` holds. */
 const serverRoleLabels: Record<ServerRole, string> = {
     general: "Apps",
+    database: "Databases",
     build: "Builds",
     ingress: "Web traffic",
 };
 
-/** Apps or Builds, never both, as a Build Server never runs Apps; Web traffic with either or alone. */
+/** Builds never with Apps or Databases, as a Build Server runs neither; Web traffic with any of them or alone. */
 export const serverRolesZodModel = z
     .array(serverRoleZodModel)
     .min(1, "Choose at least one role.")
-    .max(3)
+    .max(serverRoleZodModel.options.length)
     .refine((roles) => new Set(roles).size === roles.length, "Choose each role once.")
-    .refine(
-        (roles) => !(roles.includes("general") && roles.includes("build")),
-        "A Server runs Apps or Builds, not both.",
-    );
+    .refine((roles) => !(roles.includes("build") && runsWorkloads(roles)), "A Build Server runs no Apps or databases.");
 
-export const DEFAULT_SERVER_ROLES: ServerRole[] = ["general", "ingress"];
+export const DEFAULT_SERVER_ROLES: ServerRole[] = ["general", "database", "ingress"];
+
+/** Whether it runs Apps, databases or both. */
+export function runsWorkloads(roles: readonly string[]) {
+    return roles.includes("general") || roles.includes("database");
+}
+
+/** A Database Server: databases have it to themselves, so Automatic sends new ones there first. */
+export function isDatabaseServer(roles: readonly string[]) {
+    return roles.includes("database") && !roles.includes("general");
+}
 
 /** A Server's roles in the order the dashboard names them, from `ComputeNode.roles`; unknown values are left out. */
 export function serverRolesOf(roles: readonly string[]): ServerRole[] {
@@ -33,12 +41,15 @@ export function serverRolesLabel(roles: readonly ServerRole[]) {
     return roles.length === 0 ? "No role" : roles.map((role) => serverRoleLabels[role]).join(" · ");
 }
 
+function runsWords(roles: readonly ServerRole[]) {
+    if (isDatabaseServer(roles)) return "Runs databases and no Apps";
+    if (roles.includes("general"))
+        return roles.includes("database") ? "Runs Apps and databases" : "Runs Apps and no databases";
+    return roles.includes("build") ? "Runs builds and no Apps" : "Runs no Apps";
+}
+
 export function serverRolesDescription(roles: readonly ServerRole[]) {
-    const runs = roles.includes("general")
-        ? "Runs Apps"
-        : roles.includes("build")
-          ? "Runs builds and no Apps"
-          : "Runs no Apps";
+    const runs = runsWords(roles);
     return roles.includes("ingress")
         ? `${runs}, and serves the Compute's domains on ports 80 and 443.`
         : `${runs}, and serves no web traffic.`;
@@ -46,8 +57,12 @@ export function serverRolesDescription(roles: readonly ServerRole[]) {
 
 /** Every set of roles a Server can take, as the dashboard offers them, the default first. */
 export const SERVER_ROLE_CHOICES: readonly ServerRole[][] = [
+    ["general", "database", "ingress"],
+    ["general", "database"],
     ["general", "ingress"],
     ["general"],
+    ["database"],
+    ["database", "ingress"],
     ["build", "ingress"],
     ["build"],
     ["ingress"],

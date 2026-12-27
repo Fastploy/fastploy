@@ -22,6 +22,7 @@ export function projectsFixtures(ids: OrganizationIds) {
         listGitHubRepositories: { query: { installationId: INSTALLATION, projectId: ids.projectId } },
         listGitHubBranches: { query: { ...repository, projectId: ids.projectId } },
         createApp: { ...project, body: { name: "worker", environmentId: ids.environmentId } },
+        listDatabaseServers: { ...project, query: { environmentId: ids.environmentId, templateName: "Redis" } },
         createAppsFromTemplate: { ...project, body: { environmentId: ids.environmentId, templateName: "Redis" } },
         createAppFromQuickSource: { ...project, body: { environmentId: ids.environmentId, source: { kind: "empty" } } },
         renameApp: { ...app, body: { name: "web" } },

@@ -53,7 +53,7 @@ let api = createTestApi();
 
 function open() {
     render(
-        <MoveVolumeDialog volume={volume}>
+        <MoveVolumeDialog volumeId={volume.id} name={volume.containerMountPath}>
             <button type="button">Move</button>
         </MoveVolumeDialog>,
         { wrapper: api.wrapper },

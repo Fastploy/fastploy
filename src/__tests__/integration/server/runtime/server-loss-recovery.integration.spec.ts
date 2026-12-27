@@ -122,7 +122,7 @@ describe("A Server loss", () => {
         for (const [index, server] of [source, target].entries()) {
             await db().computeNode.update({
                 where: { id: server.id },
-                data: { roles: ["general"], meshAddress: `10.192.38.${index + 4}/24`, schedulable: true },
+                data: { roles: ["general", "database"], meshAddress: `10.192.38.${index + 4}/24`, schedulable: true },
             });
             await serverStorageService.recordReport(server.id, report(100 * GIB));
         }
@@ -897,7 +897,11 @@ describe("A Server loss", () => {
             for (const [index, server] of [source, b, c].entries()) {
                 await db().computeNode.update({
                     where: { id: server.id },
-                    data: { roles: ["general"], meshAddress: `10.192.38.${index + 4}/24`, schedulable: true },
+                    data: {
+                        roles: ["general", "database"],
+                        meshAddress: `10.192.38.${index + 4}/24`,
+                        schedulable: true,
+                    },
                 });
                 await serverStorageService.recordReport(server.id, report(spaces[index] as number));
             }

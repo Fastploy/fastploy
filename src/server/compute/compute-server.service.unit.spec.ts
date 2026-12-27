@@ -256,7 +256,7 @@ describe("compute-server.service", () => {
                 },
                 select: { roles: true },
             });
-            expect(mocks.assertMovable).toHaveBeenCalledWith("id-b", "b", false);
+            expect(mocks.assertMovable).toHaveBeenCalledWith("id-b", "b", { apps: true, databases: false });
             expect(mocks.update).toHaveBeenCalledWith({ where: { id: "id-b" }, data: { roles: ["build"] } });
             expect(mocks.relocate).toHaveBeenCalledWith("compute-1");
             expect(mocks.publish).toHaveBeenCalledWith({ topic: "compute", id: "compute-1" });
@@ -267,7 +267,11 @@ describe("compute-server.service", () => {
 
             await computeServerService.setServerRoles("compute-1", "b", ["general"]);
 
-            expect(mocks.assertMovable).toHaveBeenCalledWith("id-b", "b", true);
+            expect(mocks.assertMovable).toHaveBeenCalledWith("id-b", "b", {
+                apps: true,
+                databases: true,
+                entranceOnly: true,
+            });
             expect(mocks.update).toHaveBeenCalledWith({ where: { id: "id-b" }, data: { roles: ["general"] } });
         });
 

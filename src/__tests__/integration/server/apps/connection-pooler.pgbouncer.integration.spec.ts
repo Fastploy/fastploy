@@ -142,7 +142,7 @@ describe("a pooler's PgBouncer", () => {
                 status: "ACTIVE",
                 identityPublicKey: "ed25519:test",
                 sealingPublicKey: "age1test",
-                roles: ["general"],
+                roles: ["general", "database"],
             },
         });
         await db.app.create({

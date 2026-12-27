@@ -136,7 +136,7 @@ class BackupVerificationService {
                 where: { computeId },
                 select: { id: true },
             });
-            const open = taskServers("", state.servers, state.replicas, new Set(keyed.map(({ id }) => id)));
+            const open = taskServers("", state.servers, state.replicas, new Set(keyed.map(({ id }) => id)), "FASTPLOY");
             if (open.length === 0) return asked ? { refusal: NO_OPEN_SERVER } : { wait: WAITS_FOR_SERVER };
             const able = open.filter(({ capabilities }) => hasAll(capabilities, needs));
             if (able.length === 0) return asked ? { refusal: OLD_SERVERS } : { wait: WAITS_FOR_UPDATE };

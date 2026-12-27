@@ -33,7 +33,7 @@ describe("Changes to a Compute's Servers with PostgreSQL", () => {
                     identityPublicKey: `ed25519:${crypto.randomUUID()}`,
                     sealingPublicKey: "age1test",
                     status: "ACTIVE",
-                    roles: ["general", "ingress"],
+                    roles: ["general", "database", "ingress"],
                 },
             });
         }
@@ -111,7 +111,7 @@ describe("Changes to a Compute's Servers with PostgreSQL", () => {
                     identityPublicKey: `ed25519:${crypto.randomUUID()}`,
                     sealingPublicKey: "age1test",
                     status: "ACTIVE",
-                    roles: ["general", "ingress"],
+                    roles: ["general", "database", "ingress"],
                     lastSeenAt,
                 },
             });

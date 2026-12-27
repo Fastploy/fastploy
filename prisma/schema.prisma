@@ -426,6 +426,7 @@ model ComputeNode {
   id                       String                  @id @default(uuid())
   computeId                String
   compute                  Compute                 @relation("ComputeNodes", fields: [computeId], references: [id], onDelete: Cascade)
+  chosenBy                 App[]                   @relation("ChosenServer")
   name                     String
   status                   String                  @default("ENROLLING") // ENROLLING | ACTIVE | OFFLINE | DECOMMISSIONING | CLEANED | ERROR
   agentVersion             String?
@@ -480,9 +481,10 @@ model ComputeNode {
   /// The setup code the Server enrolled with; a retry must bring both the same code and the same keys.
   enrollmentTokenId        String?                   @unique
   capabilities             String[]                  @default([])
-  /// What the Server takes (serverRoleZodModel): Apps run only on Servers with "general" (ADR 0034, placement), and
-  /// one with "ingress" is an entrance, which every Server is by default (decision 34).
-  roles                    String[]                  @default(["general", "ingress"])
+  /// What the Server takes (serverRoleZodModel): Apps run only on Servers with "general" (ADR 0034, placement),
+  /// databases only on Servers with "database", and one with "ingress" is an entrance, which every Server is by
+  /// default (decision 34).
+  roles                    String[]                  @default(["general", "database", "ingress"])
   /// The address the Compute's DNS lists it at, null while it lists it nowhere; and when DNS stopped listing it, kept
   /// until visitors' resolvers forgot it (60 s TTL plus a margin), so its proxy drains and its restart waits that long.
   entranceAddress          String?
@@ -1133,7 +1135,7 @@ model ComputeRegistrationToken {
   compute      Compute             @relation(fields: [computeId], references: [id], onDelete: Cascade)
   tokenHash    String              @unique
   /// The roles the joining Server starts with (serverRoleZodModel).
-  serverRoles  String[]            @default(["general", "ingress"])
+  serverRoles  String[]            @default(["general", "database", "ingress"])
   expiresAt    DateTime
   usedAt       DateTime?
   installation ServerInstallation?
@@ -1270,6 +1272,9 @@ model App {
   project       Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
   environmentId String
   environment   Environment @relation("AppEnvironment", fields: [environmentId], references: [id], onDelete: Cascade)
+  /// The Server chosen for a new database, null for Automatic. Its Volumes name their Server once they are made.
+  chosenServerId String?
+  chosenServer   ComputeNode? @relation("ChosenServer", fields: [chosenServerId], references: [id], onDelete: SetNull)
   sourceType    String      @default("GIT") // GITHUB, GIT, GIT_SSH, CONTAINER
   buildMethod   String      @default("AUTOMATIC") // AUTOMATIC, DOCKERFILE
 
@@ -1452,6 +1457,7 @@ model App {
   @@index([environmentId])
   @@index([previewEnvironmentId])
   @@index([deletionStatus, deletionRequestedAt])
+  @@index([chosenServerId])
 }
 
 model Stack {

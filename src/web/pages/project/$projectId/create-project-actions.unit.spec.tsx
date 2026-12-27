@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
     linkFile: vi.fn(),
     installUrl: vi.fn(),
     branches: vi.fn(),
+    servers: vi.fn(),
 }));
 let routing = createTestRouter();
 vi.mock("@/web/lib/utils/toast.utils", () => ({
@@ -38,9 +39,9 @@ vi.mock("@/web/lib/permissions/use-permissions", () => ({
     usePermissions: () => ({ permissions: { can: { manageOrganization: true } } }),
 }));
 vi.mock("@/web/lib/api/use-api", () => ({
-    /** Only the branch page reads through a query: a repository's branches. */
-    useApiQuery: (_contract: unknown, { query }: { query: { githubRepositoryId: string } }) =>
-        mocks.branches(query.githubRepositoryId),
+    /** The branch page reads a repository's branches through a query, the database step its Servers. */
+    useApiQuery: ({ path }: { path: string }, { query }: { query: { githubRepositoryId: string } }) =>
+        path.endsWith("/database-servers") ? mocks.servers() : mocks.branches(query.githubRepositoryId),
     useApiMutation: ({ path }: { path: string }) => ({
         isPending: false,
         mutateAsync: ({ params, body }: Input) => {
@@ -50,7 +51,7 @@ vi.mock("@/web/lib/api/use-api", () => ({
                     message: "added",
                 }));
             if (path.endsWith("/from-template")) {
-                mocks.setup(body.templateName, { version: body.version, size: body.size });
+                mocks.setup(body.templateName, { version: body.version, serverId: body.serverId });
                 return answer(mocks.template(params.projectId, body.environmentId, body.templateName), (appIds) => ({
                     appIds,
                     message: "added",
@@ -88,6 +89,16 @@ const installation = (id: string, accountLogin: string, accountType = "Organizat
     removedAt: null,
 });
 
+const databaseServer = (id: string, refusal: string | null = null) => ({
+    id,
+    name: `db-${id}`,
+    dedicated: true,
+    freeCpuMillis: 2000,
+    freeMemoryBytes: 4 * 1024 ** 3,
+    freeVolumeBytes: 80 * 1024 ** 3,
+    refusal,
+});
+
 const repository = (name: string, owner = "acme", defaultBranch = "main") => ({
     id: `r-${name}`,
     name,
@@ -113,6 +124,7 @@ beforeEach(() => {
     mocks.quick.mockResolvedValue({ status: "success", data: "new-app" });
     mocks.template.mockResolvedValue({ status: "success", data: ["template-app", "second-app"] });
     mocks.repositories.mockResolvedValue({ status: "success", data: [] });
+    mocks.servers.mockReturnValue({ data: { automaticId: "one", servers: [databaseServer("one")] } });
     mocks.branches.mockReturnValue({ data: ["main", "feature/search"], isLoading: false, error: null });
 });
 
@@ -198,7 +210,7 @@ describe("CreateProjectActions", () => {
         await act(async () => fireEvent.click(screen.getByRole("button", { name: "Add MySQL" })));
         expect(mocks.template).toHaveBeenCalledWith("project", "env", "MySQL");
         // No size: the API adds it at the template's own.
-        expect(mocks.setup).toHaveBeenCalledWith("MySQL", { version: "9.7", size: undefined });
+        expect(mocks.setup).toHaveBeenCalledWith("MySQL", { version: "9.7", serverId: undefined });
         // It opens in its own panel on the canvas.
         expect(routing.navigate).toHaveBeenCalledWith(
             expect.objectContaining({ href: "/project/env/template-app", resetScroll: false }),
@@ -220,7 +232,28 @@ describe("CreateProjectActions", () => {
         ]);
         fireEvent.click(screen.getByRole("option", { name: "PostgreSQL 19 · 19.0 · newest" }));
         await act(async () => fireEvent.click(screen.getByRole("button", { name: "Add PostgreSQL" })));
-        expect(mocks.setup).toHaveBeenCalledWith("PostgreSQL", { version: "19", size: undefined });
+        expect(mocks.setup).toHaveBeenCalledWith("PostgreSQL", { version: "19", serverId: undefined });
+    });
+
+    it("offers the Compute's Servers for a database once there are several, Automatic first", async () => {
+        const full = databaseServer("three", "db-three lacks free memory");
+        mocks.servers.mockReturnValue({
+            data: { automaticId: "two", servers: [databaseServer("one"), databaseServer("two"), full] },
+        });
+        openMenu();
+        search("postgres");
+        await act(async () => key("Enter"));
+        fireEvent.click(screen.getByRole("combobox", { name: "Server" }));
+        expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual([
+            "Automatic · db-two",
+            "db-one · 80 GB disk, 4 GB memory free",
+            "db-two · 80 GB disk, 4 GB memory free",
+            "db-three lacks free memory",
+        ]);
+        expect(screen.getByRole("option", { name: "db-three lacks free memory" }).ariaDisabled).toBe("true");
+        fireEvent.click(screen.getByRole("option", { name: /^db-one/ }));
+        await act(async () => fireEvent.click(screen.getByRole("button", { name: "Add PostgreSQL" })));
+        expect(mocks.setup).toHaveBeenCalledWith("PostgreSQL", { version: "18", serverId: "one" });
     });
 
     it("goes back from a database's version to the search it was found in", async () => {
@@ -515,6 +548,7 @@ describe("CreateProjectActions", () => {
     });
 
     it("says nothing matches only once a repository's branches are listed", async () => {
+        mocks.servers.mockReturnValue({ data: { automaticId: "one", servers: [databaseServer("one")] } });
         mocks.branches.mockReturnValue({ data: undefined, isLoading: true, error: null });
         mocks.repositories.mockResolvedValue({ status: "success", data: [repository("web")] });
         openMenu([installation("one", "acme")]);
@@ -529,6 +563,7 @@ describe("CreateProjectActions", () => {
     });
 
     it("adds the default branch when its repository's branches can't be listed, and goes back to repositories", async () => {
+        mocks.servers.mockReturnValue({ data: { automaticId: "one", servers: [databaseServer("one")] } });
         mocks.branches.mockReturnValue({ data: undefined, isLoading: false, error: new Error("GitHub is down") });
         mocks.repositories.mockResolvedValue({ status: "success", data: [repository("web", "acme", "trunk")] });
         openMenu([installation("one", "acme")]);

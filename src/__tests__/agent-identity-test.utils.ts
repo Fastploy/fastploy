@@ -116,7 +116,7 @@ export function testWireGuardKey(serverId: string) {
 export async function issueTestSetupCode(
     computeId: string,
     expiresAt = new Date(Date.now() + 3_600_000),
-    serverRoles = ["general", "ingress"],
+    serverRoles = ["general", "database", "ingress"],
 ) {
     const setupCode = ComputeRegistrationTokenUtils.generate();
     await dataAccess.client.computeRegistrationToken.create({

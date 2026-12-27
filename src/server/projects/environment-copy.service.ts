@@ -99,6 +99,7 @@ export const NOT_COPIED = {
     networkPolicyPeerAppIds: "names Apps of the source Environment, so it is mapped to their copies",
     autoDeploy: "off: a push to the branch would deploy the copies with the source's variables",
     previewEnvironmentId: "a preview must not run beside its App, and the new Environment may be the one chosen",
+    chosenServerId: "the new Environment may run on another Compute, whose Servers it doesn't name",
     previewSourceAppId: "previews are not copied",
     previewPullRequest: "previews are not copied",
     stoppedAt: "the copy has never run",

@@ -11,6 +11,7 @@ import { ServiceException } from "@/shared/model/service.exception.model";
 import { allTemplates, databaseTemplates } from "@/shared/templates/all.templates";
 import { defaultDatabaseSize } from "@/shared/templates/database-versions";
 import dataAccess from "../adapters/db.client";
+import placementService from "../runtime/placement.service";
 import { postCreateTemplateFunctions } from "../templates/template-builders";
 import appService from "./app.service";
 import { AppTemplateUtils, withVersion } from "./app-template.utils";
@@ -57,7 +58,7 @@ class AppTemplateService {
     async createDatabase(
         projectId: string,
         environmentId: string,
-        database: { appType: string; name?: string; version?: string; size?: DatabaseSizeChoice },
+        database: { appType: string; name?: string; version?: string; size?: DatabaseSizeChoice; serverName?: string },
     ): Promise<string> {
         const template = databaseTemplates.find(({ templates }) => templates[0]?.appModel.appType === database.appType);
         if (!template) throw new ServiceException(`Fastploy has no template for ${database.appType}.`);
@@ -65,7 +66,11 @@ class AppTemplateService {
         const [first] = submitted.templates;
         if (database.name && first) first.appModel.name = database.name;
         // The caller holds the size to its own bounds: fastploy.yaml to its schema, the REST API to the dashboard's.
-        const [appId] = await this.createAppFromTemplate(projectId, environmentId, submitted, { size: database.size });
+        const [appId] = await this.createAppFromTemplate(projectId, environmentId, submitted, {
+            size: database.size,
+            serverId:
+                database.serverName && (await placementService.databaseServerNamed(environmentId, database.serverName)),
+        });
         if (!appId) throw new ServiceException(`Fastploy could not create the ${template.name} database.`);
         return appId;
     }
@@ -75,7 +80,7 @@ class AppTemplateService {
         projectId: string,
         environmentId: string,
         template: AppTemplateModel,
-        options: { size?: DatabaseSizeChoice } = {},
+        options: { size?: DatabaseSizeChoice; serverId?: string } = {},
     ) {
         const canonicalTemplate = allTemplates.find((x) => x.name === template.name);
         if (!canonicalTemplate) {
@@ -94,6 +99,7 @@ class AppTemplateService {
             applySubmittedTemplate(tmpl, template.templates[index]);
 
         return await dataAccess.client.$transaction(async (tx) => {
+            if (options.serverId) await placementService.assertDatabaseServer(tx, environmentId, options.serverId);
             let databaseInfo: DatabaseTemplateInfoModel | undefined;
 
             const createdTemplates: AppExecutionModel[] = [];
@@ -104,7 +110,11 @@ class AppTemplateService {
                     environmentId,
                     tmpl,
                     tmpl.inputSettings,
-                    { iconSource: canonicalTemplate.iconName, templateName: canonicalTemplate.name },
+                    {
+                        iconSource: canonicalTemplate.iconName,
+                        templateName: canonicalTemplate.name,
+                        ...(tmpl.appModel.appType !== "APP" && { chosenServerId: options.serverId }),
+                    },
                     tx,
                 );
                 let extendedApp = await appService.getExtendedForSnapshot(createdAppId, tx);
@@ -172,7 +182,7 @@ class AppTemplateService {
         environmentId: string,
         template: AppTemplateContentModel,
         inputValues: AppTemplateInputSettingsModel[],
-        origin: { iconSource: string | null | undefined; templateName: string },
+        origin: { iconSource: string | null | undefined; templateName: string; chosenServerId?: string },
         tx: Prisma.TransactionClient,
     ) {
         const mappedApp = AppTemplateUtils.mapTemplateInputValuesToApp(template, inputValues);

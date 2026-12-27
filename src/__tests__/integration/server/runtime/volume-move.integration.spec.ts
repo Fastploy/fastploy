@@ -73,7 +73,7 @@ describe("A Volume move", () => {
         for (const [index, server] of [source, target].entries()) {
             await db().computeNode.update({
                 where: { id: server.id },
-                data: { roles: ["general"], meshAddress: `10.192.37.${index + 4}/24`, schedulable: true },
+                data: { roles: ["general", "database"], meshAddress: `10.192.37.${index + 4}/24`, schedulable: true },
             });
             await serverStorageService.recordReport(server.id, report(100 * GIB));
         }
@@ -260,8 +260,8 @@ describe("A Volume move", () => {
         const replica = (id: string, serverId: string, data: object) =>
             db().replica.create({ data: { id, appId: app.id, environmentId: app.environmentId, serverId, ...data } });
         await replica("replica-1", source.id, { phase: "RUNNING" });
-        await expect(drainService.assertMovable(source.id, "node-1")).rejects.toThrow(
-            "shop keeps its data on node-1, so it can't move to another Server.",
+        await expect(drainService.assertMovable(source.id, "node-1", { apps: true, databases: true })).rejects.toThrow(
+            "shop keeps its data on node-1. Move it to another Server first.",
         );
 
         // The Volume moved: the database runs on the target, and its stream on the source uploads what it still holds.
@@ -269,7 +269,9 @@ describe("A Volume move", () => {
         await db().appVolume.update({ where: { id: volume.id }, data: { serverId: target.id } });
         await replica("replica-2", target.id, { phase: "RUNNING" });
         await replica("stream-1", source.id, { role: "BACKUP", desiredState: "DRAIN", drainingAt: new Date() });
-        await expect(drainService.assertMovable(source.id, "node-1")).resolves.toBeUndefined();
+        await expect(
+            drainService.assertMovable(source.id, "node-1", { apps: true, databases: true }),
+        ).resolves.toBeUndefined();
 
         const longAgo = new Date(Date.now() - 60 * 60_000);
         await db().computeNode.update({

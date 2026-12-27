@@ -223,7 +223,7 @@ class ImagePullService {
                 computeId,
                 status: "ACTIVE",
                 lostAt: null,
-                roles: { has: "general" },
+                roles: { hasSome: ["general", "database"] },
                 agentSessions: { some: { closedAt: null, capabilities: { has: "runtime.streams" } } },
             },
             select: {

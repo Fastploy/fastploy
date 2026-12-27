@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { AgentNetConfig } from "@/shared/agent-protocol/v1/net";
+import { runsWorkloads } from "@/shared/model/server-info.model";
 import { ResourceNameUtils } from "@/shared/utils/resource-name.utils";
 import { poolerHostname } from "../apps/connection-pooler.utils";
 
@@ -138,9 +139,7 @@ function leaseOf({ servers, moved }: NetPlanCompute): Pick<AgentNetConfig, "serv
     return {
         servers: servers
             .flatMap(({ id, roles, meshAddress }) =>
-                roles.includes("general") && meshAddress
-                    ? [{ server: id, address: meshAddress.split("/")[0] ?? "" }]
-                    : [],
+                runsWorkloads(roles) && meshAddress ? [{ server: id, address: meshAddress.split("/")[0] ?? "" }] : [],
             )
             .toSorted((a, b) => byId(a.server, b.server)),
         moved: moved

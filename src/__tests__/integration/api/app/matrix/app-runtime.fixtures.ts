@@ -29,6 +29,8 @@ export function appRuntimeFixtures(ids: OrganizationIds) {
         listPostgresExtensions: app,
         installPostgresExtension: { ...app, body: { name: "pgcrypto" } },
         removePostgresExtension: { ...app, query: { name: "pgcrypto" } },
+        getDatabaseServer: app,
+        chooseDatabaseServer: { ...app, body: { serverId: null } },
         getDatabaseUpgrade: app,
         upgradeDatabase: { ...app, body: { version: "19" } },
         undoDatabaseUpgrade: app,

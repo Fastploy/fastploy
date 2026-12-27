@@ -38,7 +38,7 @@ describe("deleting an App with a database or Volumes", () => {
                 status: "ACTIVE",
                 identityPublicKey: `ed25519:${crypto.randomUUID()}`,
                 sealingPublicKey: `age1${crypto.randomUUID()}`,
-                roles: ["general"],
+                roles: ["general", "database"],
             },
         });
         const app = await client.app.create({

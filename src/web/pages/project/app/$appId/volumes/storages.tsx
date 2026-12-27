@@ -311,7 +311,7 @@ function VolumeActions({
                 </RestorePointsDialog>
             )}
             {!readonly && !volume.sharedVolumeId && (
-                <MoveVolumeDialog volume={volume}>
+                <MoveVolumeDialog volumeId={volume.id} name={volume.containerMountPath}>
                     <Button
                         variant="ghost"
                         size="icon"

@@ -114,7 +114,7 @@ describe("A step that waits for the Agent", () => {
         for (const [index, server] of fake.servers.entries()) {
             await db().computeNode.update({
                 where: { id: server.id },
-                data: { roles: ["general"], meshAddress: `10.192.41.${index + 4}/24`, schedulable: true },
+                data: { roles: ["general", "database"], meshAddress: `10.192.41.${index + 4}/24`, schedulable: true },
             });
             await serverStorageService.recordReport(server.id, report(100 * GIB));
             // Volume operations end at once; a copy and a task run until the spec ends them.

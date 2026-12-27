@@ -106,7 +106,7 @@ class TaskService {
         if (existing) return existing;
         const app = await dataAccess.client.app.findUniqueOrThrow({
             where: { id: input.appId },
-            select: { environmentId: true, environment: { select: { type: true, computeId: true } } },
+            select: { appType: true, environmentId: true, environment: { select: { type: true, computeId: true } } },
         });
         const spec = await workloadDesiredService.specOf(input.deploymentId);
         if (!spec) throw new ServiceException("This Deployment has nothing to run: deploy the App again.");
@@ -119,7 +119,13 @@ class TaskService {
         const server = await placementService.withPlacement(app.environment.computeId, async (_tx, state) => {
             const owner = input.cronJob?.serverId;
             const servers = owner ? state.servers.filter(({ id }) => id === owner) : state.servers;
-            return taskServers(input.appId, servers, state.replicas, sealedOn)[0];
+            return taskServers(
+                input.appId,
+                servers,
+                state.replicas,
+                sealedOn,
+                app.appType === "APP" ? "APP" : "DATABASE",
+            )[0];
         });
         if (!server) throw new ServiceException(input.cronJob ? JOB_SERVER_CLOSED : NO_SERVER);
         const id = newTaskId();
@@ -175,7 +181,7 @@ class TaskService {
                     (!pinned || id === pinned) && input.needs.every((need) => capabilities.includes(need)),
             );
             const near = input.placement === "APP" ? input.appId : "";
-            return taskServers(near, able, state.replicas, new Set(keyed.map(({ id }) => id)))[0];
+            return taskServers(near, able, state.replicas, new Set(keyed.map(({ id }) => id)), "FASTPLOY")[0];
         });
         if (!server) throw new ServiceException(pinned ? NO_VOLUME_SERVER_FOR_OWN : NO_SERVER_FOR_OWN);
         const containers = [input.main, ...input.sidecars];

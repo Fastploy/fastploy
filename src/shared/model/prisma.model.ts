@@ -12,6 +12,7 @@ export const AppModel = z.object({
     iconSource: z.string().nullish(),
     projectId: z.string(),
     environmentId: z.string(),
+    chosenServerId: z.string().nullish(),
     sourceType: z.string().default("GIT"),
     buildMethod: z.string().default("AUTOMATIC"),
     containerImageSource: z.string().nullish(),

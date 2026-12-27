@@ -13,7 +13,7 @@ import {
 } from "./volume-move.utils";
 
 const GIB = 1024 ** 3;
-const NEEDS = { imageBytes: 10 * GIB, writtenBytes: 2 * GIB };
+const NEEDS = { imageBytes: 10 * GIB, writtenBytes: 2 * GIB, appTypes: ["APP"] };
 const NOW = new Date("2026-12-08T12:00:00Z");
 
 const volume = (id: string, appId: string, patch: Partial<GroupVolume> = {}): GroupVolume => ({
@@ -111,7 +111,9 @@ describe("a target's refusal", () => {
     it("lets a connected Apps Server with room take the Volumes", () => {
         expect(targetRefusal(server(), "server-a", NEEDS)).toBeUndefined();
         // A restore on another Server does not know yet what it writes.
-        expect(targetRefusal(server({ spareBytes: 0 }), "server-a", { imageBytes: 10 * GIB })).toBeUndefined();
+        expect(
+            targetRefusal(server({ spareBytes: 0 }), "server-a", { imageBytes: 10 * GIB, appTypes: ["APP"] }),
+        ).toBeUndefined();
     });
 
     it.each([
@@ -129,6 +131,12 @@ describe("a target's refusal", () => {
     ])("refuses %s", (_case, target, refusal) => {
         expect(targetRefusal(target, "server-a", NEEDS)).toMatch(refusal);
     });
+});
+
+it("takes a database only on a Server with the Databases role", () => {
+    const needs = { ...NEEDS, appTypes: ["POSTGRES"] };
+    expect(targetRefusal(server({ roles: ["general"] }), "server-a", needs)).toMatch(/runs no databases/);
+    expect(targetRefusal(server({ roles: ["database"] }), "server-a", needs)).toBeUndefined();
 });
 
 describe("the source's refusal", () => {

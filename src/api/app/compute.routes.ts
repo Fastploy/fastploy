@@ -206,6 +206,7 @@ export const computeRoutes = [
     bind(contracts.getCompute, ({ identity, resolved: { compute } }) =>
         computePage(identity.session.organizationId, compute),
     ),
+    bind(contracts.listComputeDatabases, ({ resolved: { compute } }) => computeServerService.databasesOf(compute.id)),
     bind(contracts.setServerRoles, async ({ body: { server, roles }, resolved: { compute } }) => {
         await computeServerService.setServerRoles(compute.id, server, roles);
         // Roles are saved even when DNS cannot be written now: the entrances' minute pass writes it again.

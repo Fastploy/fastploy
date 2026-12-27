@@ -49,15 +49,26 @@ function renderPage(computes: unknown[], url = "/compute/add", steps: unknown[] 
     return api;
 }
 
+function chooseRuns(name: string) {
+    fireEvent.click(screen.getByRole("combobox", { name: "What runs here" }));
+    fireEvent.click(screen.getByRole("option", { name }));
+}
+
+beforeEach(() => {
+    // Radix Select reads both, which jsdom lacks.
+    Element.prototype.scrollIntoView = vi.fn();
+    Element.prototype.hasPointerCapture = () => false;
+});
+
 describe("Add Server", () => {
     it("says what one more Server does to each Compute, and makes the command for the roles chosen", async () => {
         const api = renderPage([summary("fsn", "Falkenstein", 3), summary("rack", "Office rack", 1)]);
         expect(await screen.findByText("3 Servers → 4 · survives losing 2 Servers")).toBeTruthy();
         expect(screen.getByText("1 Server → 2 · gains failover")).toBeTruthy();
         expect(screen.getByText("No Servers → 1 · no failover until a second Server")).toBeTruthy();
-        expect(screen.getByText("for Apps · Web traffic on Compute Falkenstein")).toBeTruthy();
+        expect(screen.getByText("for Apps · Databases · Web traffic on Compute Falkenstein")).toBeTruthy();
 
-        fireEvent.click(screen.getByRole("radio", { name: "Builds" }));
+        chooseRuns("Builds");
         fireEvent.click(screen.getByRole("switch"));
         expect(screen.getByText("Runs builds and no Apps, and serves no web traffic.")).toBeTruthy();
         const disk = screen.getByText("with Builds").parentElement as HTMLElement;
@@ -78,7 +89,8 @@ describe("Add Server", () => {
 
     it("refuses a Server with no role", async () => {
         renderPage([summary("fsn", "Falkenstein", 3)]);
-        fireEvent.click(await screen.findByRole("radio", { name: "Nothing" }));
+        await screen.findByRole("combobox", { name: "What runs here" });
+        chooseRuns("Nothing");
         fireEvent.click(screen.getByRole("switch"));
         expect(screen.getByText("Choose what runs here, Web traffic, or both.")).toBeTruthy();
         expect((screen.getByRole("button", { name: "Show command" }) as HTMLButtonElement).disabled).toBe(true);
@@ -90,7 +102,7 @@ describe("Add Server", () => {
         expect((rack as HTMLInputElement).checked).toBe(true);
     });
 
-    it("names the first Compute and starts its first Server, which joins with Apps and Web traffic", async () => {
+    it("names the first Compute and starts its first Server, which joins with every role but Builds", async () => {
         const api = renderPage([]);
         expect(await screen.findByRole("heading", { name: "Add your first Server" })).toBeTruthy();
         fireEvent.change(screen.getByLabelText("Compute name"), { target: { value: "  " } });
@@ -137,9 +149,12 @@ describe("Add Server", () => {
         expect(api.calls.filter(({ contract }) => contract === computeContracts.createCompute)).toHaveLength(1);
         const codes = api.calls.filter(({ contract }) => contract === computeContracts.createServerSetup);
         expect(codes).toHaveLength(2);
-        // Its first Server still joins with Apps and Web traffic.
+        // Its first Server still joins with every role but Builds.
         for (const code of codes)
-            expect(code).toMatchObject({ params: { computeId: "new" }, body: { roles: ["general", "ingress"] } });
+            expect(code).toMatchObject({
+                params: { computeId: "new" },
+                body: { roles: ["general", "database", "ingress"] },
+            });
     });
 
     it("names a new Compute so it doesn't collide, and refuses a name a Compute has", async () => {
@@ -153,7 +168,7 @@ describe("Add Server", () => {
 
     it("keeps a Compute that hasn't connected yet to its first Server's roles", async () => {
         renderPage([summary("fsn", "Falkenstein", 0, "CONNECTING")], "/compute/add?compute=fsn");
-        await screen.findByText("for Apps · Web traffic on Compute Falkenstein");
+        await screen.findByText("for Apps · Databases · Web traffic on Compute Falkenstein");
         expect((screen.getByRole("switch") as HTMLButtonElement).disabled).toBe(true);
     });
 

@@ -1,5 +1,4 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import type { AppVolume } from "@prisma/client";
 import React from "react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
@@ -24,10 +23,13 @@ import { useApiForm } from "@/web/lib/api/use-api-form";
  * the copy matched. A move that fails leaves everything where it was.
  */
 export function MoveVolumeDialog({
-    volume,
+    volumeId,
+    name,
     children,
 }: {
-    volume: Pick<AppVolume, "id" | "containerMountPath">;
+    volumeId: string;
+    /** What moves, as the page names it: a Volume's path or a database. */
+    name: string;
     children: React.ReactNode;
 }) {
     const [open, setOpen] = React.useState(false);
@@ -37,7 +39,7 @@ export function MoveVolumeDialog({
     });
     const move = useApiForm(appContracts.moveVolume, {
         form,
-        input: (body) => ({ params: { volumeId: volume.id }, body }),
+        input: (body) => ({ params: { volumeId }, body }),
         onSuccess: () => {
             toast.success("Volume moving", { description: "Its Apps start on the new Server once it moved." });
             setOpen(false);
@@ -56,10 +58,10 @@ export function MoveVolumeDialog({
             mutation={move}
             className="contents"
             trigger={children}
-            title={`Move ${volume.containerMountPath}`}
+            title={`Move ${name}`}
             description="Its files are copied to the other Server while its Apps are stopped. If anything goes wrong, the Volume stays where it is and the Apps start again."
         >
-            {open && <MoveVolumeBody volumeId={volume.id} form={form} onClose={close} />}
+            {open && <MoveVolumeBody volumeId={volumeId} form={form} onClose={close} />}
         </ActionFormDialog>
     );
 }

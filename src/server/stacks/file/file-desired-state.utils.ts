@@ -111,6 +111,8 @@ export type DesiredService = {
     volumes?: VolumeSpec[];
     /** In MB. */
     dataVolumeSize?: number;
+    /** The Server a new database is made on, by name. */
+    server?: string;
     cronJobs?: CronJobSpec[];
     /** Undefined leaves backups to the dashboard. */
     backup?: DesiredBackup | false;
@@ -196,6 +198,7 @@ function desiredService(
             sharedAccess: volume.shared ?? false,
         })),
         dataVolumeSize: service.volume ? megabytes(service.volume) : undefined,
+        server: service.server,
         cronJobs: cronJobSpecs(service),
         backup: backupSpec(service, engine, context),
         extensions: service.extensions && [...new Set(service.extensions)].sort(),

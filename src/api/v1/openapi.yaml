@@ -2465,7 +2465,7 @@ paths:
                 additionalProperties: false
   /api/v1/environments/{environmentId}/databases:
     post:
-      summary: Add a database to an Environment from its template, with generated credentials and default backups, on the version and size chosen (such as 8.4 for MySQL 8.4; null reserves no CPU or memory), else the recommended version and the template's size
+      summary: Add a database to an Environment from its template, with generated credentials and default backups, on the version and size chosen (such as 8.4 for MySQL 8.4; null reserves no CPU or memory), else the recommended version and the template's size; on the Server named, one of its Compute's with the Databases role, else on one Fastploy chooses
       security:
         - bearerAuth: []
       parameters:
@@ -2518,6 +2518,10 @@ paths:
                       type: integer
                       minimum: 1024
                       maximum: 16777216
+                server:
+                  type: string
+                  minLength: 1
+                  maxLength: 253
               required:
                 - engine
       responses:
@@ -2982,6 +2986,10 @@ paths:
                       type: string
                     environmentId:
                       type: string
+                    chosenServerId:
+                      type:
+                        - string
+                        - "null"
                     sourceType:
                       default: GIT
                       type: string
@@ -3953,6 +3961,10 @@ paths:
                   type: string
                 environmentId:
                   type: string
+                chosenServerId:
+                  type:
+                    - string
+                    - "null"
                 sourceType:
                   default: GIT
                   type: string
@@ -4397,6 +4409,10 @@ paths:
                     type: string
                   environmentId:
                     type: string
+                  chosenServerId:
+                    type:
+                      - string
+                      - "null"
                   sourceType:
                     default: GIT
                     type: string
@@ -5375,6 +5391,10 @@ paths:
                     type: string
                   environmentId:
                     type: string
+                  chosenServerId:
+                    type:
+                      - string
+                      - "null"
                   sourceType:
                     default: GIT
                     type: string
