@@ -99,6 +99,8 @@ func NewStore(backend Backend, options Options) (*Store, error) {
 	}, nil
 }
 
+// Put stores the stream as objects of up to partSize*maxPartsPerObject bytes and a manifest that names them, which is
+// written last: an object without its manifest was never completed.
 func (s *Store) Put(ctx context.Context, key string, source io.Reader) (PutResult, error) {
 	if err := validateKey(key); err != nil {
 		return PutResult{}, err
@@ -113,110 +115,112 @@ func (s *Store) Put(ctx context.Context, key string, source io.Reader) (PutResul
 	wholeHasher := sha256.New()
 	stream := io.TeeReader(source, wholeHasher)
 	buffer := make([]byte, s.partSize)
-	completedKeys := make([]string, 0)
-	parts := make([]manifestPart, 0)
-	var totalSize int64
-	objectIndex := 1
-	sourceEnded := false
-
-	cleanup := func(objectKey, uploadID string) {
-		cleanupCtx := context.WithoutCancel(ctx)
-		if uploadID != "" {
-			_ = s.backend.AbortMultipart(cleanupCtx, objectKey, uploadID)
+	stored := make([]string, 0)
+	completion := manifest{Version: manifestVersion}
+	fail := func(err error) (PutResult, error) {
+		if len(stored) > 0 {
+			_ = s.backend.DeleteObjects(context.WithoutCancel(ctx), stored)
 		}
-		if len(completedKeys) > 0 {
-			_ = s.backend.DeleteObjects(cleanupCtx, completedKeys)
-		}
+		return PutResult{}, err
 	}
 
-	for !sourceEnded {
-		objectKey := partObjectKey(key, objectIndex)
-		uploadID, err := s.backend.BeginMultipart(ctx, objectKey)
+	for ended := false; !ended; {
+		var part manifestPart
+		var err error
+		part, ended, err = s.putNextObject(ctx, key, len(completion.Parts)+1, stream, buffer)
 		if err != nil {
-			cleanup("", "")
-			return PutResult{}, fmt.Errorf("begin multipart object %s: %w", objectKey, err)
+			return fail(err)
 		}
-
-		completedParts := make([]CompletedPart, 0, s.maxPartsPerObject)
-		objectHasher := sha256.New()
-		var objectSize int64
-
-		for partNumber := 1; partNumber <= s.maxPartsPerObject; partNumber++ {
-			if err := ctx.Err(); err != nil {
-				cleanup(objectKey, uploadID)
-				return PutResult{}, fmt.Errorf("upload canceled: %w", err)
-			}
-
-			partLength, readErr := io.ReadFull(stream, buffer)
-			if readErr != nil && !errors.Is(readErr, io.EOF) && !errors.Is(readErr, io.ErrUnexpectedEOF) {
-				cleanup(objectKey, uploadID)
-				return PutResult{}, fmt.Errorf("read backup stream: %w", readErr)
-			}
-			if partLength == 0 && errors.Is(readErr, io.EOF) {
-				sourceEnded = true
-				break
-			}
-
-			part := buffer[:partLength]
-			etag, err := s.backend.PutPart(ctx, objectKey, uploadID, partNumber, part)
-			if err != nil {
-				cleanup(objectKey, uploadID)
-				return PutResult{}, fmt.Errorf("upload part %d of %s: %w", partNumber, objectKey, err)
-			}
-			_, _ = objectHasher.Write(part)
-			objectSize += int64(partLength)
-			completedParts = append(completedParts, CompletedPart{Number: partNumber, ETag: etag})
-
-			if errors.Is(readErr, io.EOF) || errors.Is(readErr, io.ErrUnexpectedEOF) {
-				sourceEnded = true
-				break
-			}
-		}
-
-		if len(completedParts) == 0 {
-			_ = s.backend.AbortMultipart(context.WithoutCancel(ctx), objectKey, uploadID)
-			if len(parts) == 0 {
-				if err := s.backend.PutObject(ctx, objectKey, nil, "application/octet-stream"); err != nil {
-					cleanup("", "")
-					return PutResult{}, fmt.Errorf("upload empty backup object: %w", err)
-				}
-				completedKeys = append(completedKeys, objectKey)
-				parts = append(parts, manifestPart{Key: objectKey, SHA256: hex.EncodeToString(sha256.New().Sum(nil))})
-			}
+		if part.Key == "" {
 			break
 		}
-
-		if err := s.backend.CompleteMultipart(ctx, objectKey, uploadID, completedParts); err != nil {
-			cleanup(objectKey, uploadID)
-			return PutResult{}, fmt.Errorf("complete multipart object %s: %w", objectKey, err)
-		}
-		completedKeys = append(completedKeys, objectKey)
-		parts = append(parts, manifestPart{
-			Key:    objectKey,
-			Size:   objectSize,
-			SHA256: hex.EncodeToString(objectHasher.Sum(nil)),
-		})
-		totalSize += objectSize
-		objectIndex++
+		stored = append(stored, part.Key)
+		completion.Parts = append(completion.Parts, part)
+		completion.TotalSize += part.Size
 	}
 
-	completion := manifest{
-		Version:   manifestVersion,
-		TotalSize: totalSize,
-		SHA256:    hex.EncodeToString(wholeHasher.Sum(nil)),
-		Parts:     parts,
-	}
+	completion.SHA256 = hex.EncodeToString(wholeHasher.Sum(nil))
 	body, err := json.Marshal(completion)
 	if err != nil {
-		cleanup("", "")
-		return PutResult{}, fmt.Errorf("marshal completion manifest: %w", err)
+		return fail(fmt.Errorf("marshal completion manifest: %w", err))
 	}
 	if err := s.backend.PutObject(ctx, manifestObjectKey(key), body, "application/json"); err != nil {
-		cleanup("", "")
-		return PutResult{}, fmt.Errorf("write completion manifest: %w", err)
+		return fail(fmt.Errorf("write completion manifest: %w", err))
 	}
+	return PutResult{Size: completion.TotalSize, SHA256: completion.SHA256, Parts: len(completion.Parts)}, nil
+}
 
-	return PutResult{Size: totalSize, SHA256: completion.SHA256, Parts: len(parts)}, nil
+// putNextObject stores the next object of the stream and answers whether the stream ended in it. A stream that ends
+// within the first part takes one request instead of a multipart upload's three, as storage is paid by the request.
+// An empty stream is stored as one empty object; a stream that ended with the object before stores nothing here.
+func (s *Store) putNextObject(ctx context.Context, key string, index int, stream io.Reader, buffer []byte) (manifestPart, bool, error) {
+	objectKey := partObjectKey(key, index)
+	first, ended, err := readPart(ctx, stream, buffer)
+	if err != nil {
+		return manifestPart{}, false, err
+	}
+	if !ended {
+		return s.putMultipart(ctx, objectKey, stream, buffer)
+	}
+	if len(first) == 0 && index > 1 {
+		return manifestPart{}, true, nil
+	}
+	if err := s.backend.PutObject(ctx, objectKey, first, "application/octet-stream"); err != nil {
+		return manifestPart{}, false, fmt.Errorf("upload object %s: %w", objectKey, err)
+	}
+	sum := sha256.Sum256(first)
+	return manifestPart{Key: objectKey, Size: int64(len(first)), SHA256: hex.EncodeToString(sum[:])}, true, nil
+}
+
+// putMultipart stores an object whose first part fills the buffer, up to maxPartsPerObject parts of the stream.
+func (s *Store) putMultipart(ctx context.Context, objectKey string, stream io.Reader, buffer []byte) (manifestPart, bool, error) {
+	uploadID, err := s.backend.BeginMultipart(ctx, objectKey)
+	if err != nil {
+		return manifestPart{}, false, fmt.Errorf("begin multipart object %s: %w", objectKey, err)
+	}
+	fail := func(err error) (manifestPart, bool, error) {
+		_ = s.backend.AbortMultipart(context.WithoutCancel(ctx), objectKey, uploadID)
+		return manifestPart{}, false, err
+	}
+	hasher := sha256.New()
+	stored := manifestPart{Key: objectKey}
+	completed := make([]CompletedPart, 0)
+	part, ended := buffer, false
+	for number := 1; len(part) > 0; number++ {
+		etag, err := s.backend.PutPart(ctx, objectKey, uploadID, number, part)
+		if err != nil {
+			return fail(fmt.Errorf("upload part %d of %s: %w", number, objectKey, err))
+		}
+		_, _ = hasher.Write(part)
+		stored.Size += int64(len(part))
+		completed = append(completed, CompletedPart{Number: number, ETag: etag})
+		if ended || number == s.maxPartsPerObject {
+			break
+		}
+		if part, ended, err = readPart(ctx, stream, buffer); err != nil {
+			return fail(err)
+		}
+	}
+	if err := s.backend.CompleteMultipart(ctx, objectKey, uploadID, completed); err != nil {
+		return fail(fmt.Errorf("complete multipart object %s: %w", objectKey, err))
+	}
+	stored.SHA256 = hex.EncodeToString(hasher.Sum(nil))
+	return stored, ended, nil
+}
+
+// readPart fills the buffer from the stream, and answers what it read and whether the stream ended.
+func readPart(ctx context.Context, stream io.Reader, buffer []byte) ([]byte, bool, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, false, fmt.Errorf("upload canceled: %w", err)
+	}
+	length, err := io.ReadFull(stream, buffer)
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+		return buffer[:length], true, nil
+	}
+	if err != nil {
+		return nil, false, fmt.Errorf("read backup stream: %w", err)
+	}
+	return buffer, false, nil
 }
 
 func (s *Store) Open(ctx context.Context, key string) (io.ReadCloser, error) {

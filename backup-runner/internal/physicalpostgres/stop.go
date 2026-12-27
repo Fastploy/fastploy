@@ -21,8 +21,8 @@ var ErrStopNotArchived = errors.New("the database's WAL up to where it stopped d
 const (
 	stopArchivePoll = 2 * time.Second
 	// stopArchiveStall is how long a restore waits for another segment of the stopped database's WAL to reach the
-	// archive. The WAL stream uploads the last one within walPartialInterval unless it is spooling, and a spool of
-	// gigabytes takes hours on a slow link.
+	// archive. The WAL stream uploads the last one as soon as the database stops unless it is spooling, and a spool
+	// of gigabytes takes hours on a slow link.
 	stopArchiveStall = 10 * time.Minute
 )
 

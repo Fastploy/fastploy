@@ -87,6 +87,7 @@ func TestAnArchiveIsNotConfirmedWhileTheDatabaseIsAheadOfIt(t *testing.T) {
 	partial := "000000010000000000000004.partial"
 	reached := map[string]string{partial: "0/04000200"}
 	clock, stream, end := streamedDatabase(t, "0/04000200", reached, partial)
+	stream.uploader.interval = 5 * time.Second
 	stream.pass(t)
 
 	// The database commits, and nothing of it reaches the spool.

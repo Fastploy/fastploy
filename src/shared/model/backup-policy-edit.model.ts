@@ -17,6 +17,9 @@ export const DATABASE_BACKUP_APP_TYPES: readonly string[] = Object.keys(BACKUP_E
 export const DEFAULT_VOLUME_TEST_RESTORE_SCHEDULE = "30 4 * * 0";
 
 const backupPolicyKindModel = z.enum(["DATABASE_LOGICAL", "POSTGRES_PHYSICAL", "VOLUME"]);
+/** How often continuous backups copy a database's changes, in seconds. */
+export const WAL_UPLOAD_SECONDS = { EVERY_MINUTE: 60, EVERY_5_SECONDS: 5 };
+export const walUploadModel = z.enum(["EVERY_MINUTE", "EVERY_5_SECONDS"]);
 const backupRetentionModeModel = z.enum(["COUNT", "TIME", "GFS"]);
 
 export const backupPolicyEditModel = z
@@ -30,6 +33,8 @@ export const backupPolicyEditModel = z
         schedule: z.string().trim().min(1).max(120),
         enabled: z.boolean().default(true),
         maxAttempts: z.number().int().min(1).max(10).optional(),
+        /** Only of a Continuous PostgreSQL schedule; one saved without it keeps what it has. */
+        walUpload: walUploadModel.optional(),
         verificationMode: z.enum(["MANUAL", "AFTER_BACKUP", "SCHEDULED"]).optional(),
         verificationSchedule: z.string().trim().max(120).optional(),
         retentionMode: backupRetentionModeModel.default("COUNT"),

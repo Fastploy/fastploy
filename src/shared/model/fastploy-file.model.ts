@@ -382,7 +382,7 @@ const serviceShape = {
         .union([backup, z.literal(false)])
         .optional()
         .describe(
-            "A database's backups: a UTC cron schedule, how many to keep (14) or for how long ({ days: 30 }), and a Storage Connection by name, Fastploy Backups unless named. continuous: true sets PostgreSQL's continuous schedule and leaves the daily one as it is: it streams the database's changes as they happen, so it restores to any second, and the schedule takes its base backups. Without backup, Production databases other than Redis are backed up daily to Fastploy Backups; false turns every schedule off.",
+            "A database's backups: a UTC cron schedule, how many to keep (14) or for how long ({ days: 30 }), and a Storage Connection by name, Fastploy Backups unless named. continuous: true sets PostgreSQL's continuous schedule and leaves the daily one as it is: it streams the database's changes as they happen, so it restores to any second, and the schedule takes its base backups. Without backup, Production databases other than Redis are backed up daily to Fastploy Backups. Production PostgreSQL from 17 on gets a continuous schedule by default beside any daily one; false turns every schedule off.",
         ),
     pooler: pooler
         .optional()

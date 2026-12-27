@@ -51,9 +51,8 @@ vi.mock("../adapters/db.client", () => ({
 vi.mock("../connections/fastploy-backups.service", () => ({
     default: { ensure: mocks.ensureManaged, available: mocks.available },
 }));
-vi.mock("./backup-policy.utils", () => ({
-    DEFAULT_DATABASE_BACKUP: { schedule: "0 3 * * *", retentionCount: 7 },
-    DEFAULT_VOLUME_BACKUP: { schedule: "30 3 * * *", retentionDays: 7, testRestoreSchedule: "30 4 * * 0" },
+vi.mock("./backup-policy.utils", async (importOriginal) => ({
+    ...(await importOriginal<typeof import("./backup-policy.utils")>()),
     default: {
         assertKindSupported: mocks.assertKindSupported,
         assertMayHoldStorageKey: mocks.assertMayHoldStorageKey,
@@ -210,7 +209,7 @@ describe("BackupPolicyService", () => {
         expect(mocks.updatePolicy).not.toHaveBeenCalled();
     });
 
-    it("backs a new Production database up daily to Fastploy Backups, once, PostgreSQL with no continuous schedule", async () => {
+    it("backs a new Production database up daily to Fastploy Backups, once", async () => {
         const save = vi.spyOn(backupPolicyService, "save").mockResolvedValue({} as never);
         onTestFinished(() => save.mockRestore());
         mocks.ensureManaged.mockResolvedValue({ id: "fastploy" });
@@ -273,11 +272,16 @@ describe("BackupPolicyService", () => {
         await backupPolicyService.backUpMissingDefaults();
         expect(mocks.missingApps).toHaveBeenCalledWith(
             expect.objectContaining({
-                where: expect.objectContaining({
-                    environment: { type: "PRODUCTION" },
-                    backupPolicies: { none: { kind: { not: "VOLUME" } } },
-                    stackMemberships: { none: { stack: { configurationMode: "FILE" } } },
-                }),
+                where: {
+                    OR: [
+                        expect.objectContaining({
+                            environment: { type: "PRODUCTION" },
+                            backupPolicies: { none: { kind: { not: "VOLUME" } } },
+                            stackMemberships: { none: { stack: { configurationMode: "FILE" } } },
+                        }),
+                        expect.objectContaining({ appType: "POSTGRES" }),
+                    ],
+                },
             }),
         );
         expect(byDefault).toHaveBeenCalledWith("org-1", "old-db");

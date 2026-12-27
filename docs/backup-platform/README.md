@@ -94,7 +94,7 @@ session on Amazon S3 or a bucket with a role. A bucket with neither gets its key
   itself, so no Server holds a credential that deletes a Backup.
 - One WAL stream per Continuous PostgreSQL policy, a Replica of role `BACKUP` on the
   database's Server, owns its persistent replication slot, its spool on that Server, the
-  upload of finished segments in order and then of the one in progress every 5 seconds, and its health
+  upload of finished segments in order and then of the one in progress once a minute (every 5 seconds if asked), and its health
   ([Agent protocol](../agent-protocol.md), "WAL streams"). Only that one streams: once the
   database's data is swapped, as on another Server after a Server loss, a stream of the
   generation before only uploads its spool, also on a Server that comes back, and stops after
@@ -112,8 +112,8 @@ session on Amazon S3 or a bucket with a role. A bucket with neither gets its key
 - Fastploy's scheduler owns Volume backup schedules as database ones, and the worker their retention.
 - Fastploy reconcilers own desired configuration, metadata, health, and cleanup.
 
-Continuous PostgreSQL is a schedule a person adds to a PostgreSQL 17 to 19 database, beside
-its daily logical Backups. A restore to a point in time, to the latest WAL or to a
+Continuous PostgreSQL protects PostgreSQL 17 to 19 databases beside their daily logical Backups: on
+by default in Production ([ADR 0019](../adr/0019-fastploy-backups.md)), added by a person elsewhere. A restore to a point in time, to the latest WAL or to a
 Backup writes a new Volume on the database's Server, saves the current one first, and swaps it
 in, so Undo restore brings the saved copy back. A restore to the latest WAL stops the database
 before it reads the archive, so it restores every commit until the stop. What an archive restores

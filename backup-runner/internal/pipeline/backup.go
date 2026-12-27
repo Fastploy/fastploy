@@ -110,8 +110,8 @@ func Backup(ctx context.Context, input BackupInput) (BackupResult, error) {
 
 	if err := command.Start(); err != nil {
 		_ = storageWriter.CloseWithError(err)
-		storeOutcome := <-stored
-		return BackupResult{}, errors.Join(fmt.Errorf("start backup command: %w", err), storeOutcome.err)
+		<-stored
+		return BackupResult{}, fmt.Errorf("%w: start: %w", ErrCommandFailed, err)
 	}
 
 	rawSource := io.Reader(stdout)

@@ -36,12 +36,9 @@ const (
 	// generation, each pg_receivewal's directory.
 	walQueueRoot          = "/wal/queue"
 	walUploadPollInterval = time.Second
-	// walPartialInterval is how often the segment being written is uploaded as it stands, which bounds the recovery
-	// point while the database writes less than a segment.
-	walPartialInterval = 5 * time.Second
-	walQueueHighBytes  = int64(1024 * 1024 * 1024)
-	walQueueLowBytes   = int64(256 * 1024 * 1024)
-	walMetadataVersion = 2
+	walQueueHighBytes     = int64(1024 * 1024 * 1024)
+	walQueueLowBytes      = int64(256 * 1024 * 1024)
+	walMetadataVersion    = 2
 	// walDrainingFile is the file the Agent keeps beside the credential while the stream drains.
 	walDrainingFile = "draining"
 	walDrainPoll    = time.Second
@@ -122,14 +119,14 @@ func StreamWAL(ctx context.Context, spec run.Spec, newBackend BackendFactory, to
 	}
 
 	marker := filepath.Join(filepath.Dir(spec.WAL.CredentialFile), walDrainingFile)
+	uploader := newWALUploader(spec, newWALStorage(spec, newBackend, time.Now), walQueueRoot, time.Now)
+	uploader.content = contentOf(filepath.Join(binDir, "pg_waldump"), credentialDir)
+	uploader.confirmer.position = walEndOf(filepath.Join(binDir, "psql"), pgpassPath, spec.Database, marker)
 	uploadCtx, cancelUploads := context.WithCancel(ctx)
 	var uploads sync.WaitGroup
 	uploads.Add(1)
 	go func() {
 		defer uploads.Done()
-		uploader := newWALUploader(spec, newWALStorage(spec, newBackend, time.Now), walQueueRoot, time.Now)
-		uploader.content = contentOf(filepath.Join(binDir, "pg_waldump"), credentialDir)
-		uploader.confirmer.position = walEndOf(filepath.Join(binDir, "psql"), pgpassPath, spec.Database, marker)
 		uploader.run(uploadCtx)
 	}()
 	defer func() { cancelUploads(); uploads.Wait() }()
@@ -141,7 +138,7 @@ func StreamWAL(ctx context.Context, spec run.Spec, newBackend BackendFactory, to
 		if err := ensureWALSlot(ctx, filepath.Join(binDir, "psql"), pgpassPath, spec.Database, spec.WAL.SlotName, queue); err != nil {
 			return err
 		}
-		return receiveWAL(ctx, spec, filepath.Join(binDir, "pg_receivewal"), pgpassPath, walQueueRoot, queue)
+		return receiveWAL(ctx, spec, filepath.Join(binDir, "pg_receivewal"), pgpassPath, walQueueRoot, queue, uploader.hurry)
 	})
 }
 
@@ -181,8 +178,9 @@ func untilDraining(ctx context.Context, marker string, poll time.Duration, strea
 
 // receiveWAL runs pg_receivewal until ctx ends, pausing it while the spool (root) is over its high mark and restarting
 // it after a failure, until it fails five times in a row within 15 seconds of starting, or at once when the database
-// removed WAL it had not received (ErrWALGap), which no restart brings back.
-func receiveWAL(ctx context.Context, spec run.Spec, binary, pgpassPath, root, queue string) error {
+// removed WAL it had not received (ErrWALGap), which no restart brings back. It calls ended each time the database
+// ended the stream, as when it stops.
+func receiveWAL(ctx context.Context, spec run.Spec, binary, pgpassPath, root, queue string, ended func()) error {
 	backoff := 2 * time.Second
 	rapidFailures := 0
 	for ctx.Err() == nil {
@@ -208,6 +206,7 @@ func receiveWAL(ctx context.Context, spec run.Spec, binary, pgpassPath, root, qu
 			backoff, rapidFailures = 2*time.Second, 0
 			continue
 		}
+		ended()
 		message := strings.TrimSpace(stderr.String())
 		if walRemoved(message) {
 			return fmt.Errorf("%w: %s", ErrWALGap, message)

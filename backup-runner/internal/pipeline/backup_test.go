@@ -90,11 +90,10 @@ func TestBackupReportsStorageFailureWhenUploadCancelsDatabaseCommand(t *testing.
 	}
 }
 
-func TestBackupReportsStorageFailureWhenDatabaseCommandCannotStart(t *testing.T) {
+func TestBackupReportsACommandThatCannotStart(t *testing.T) {
 	t.Parallel()
 
 	backend := blobtest.New()
-	backend.BeginErr = errors.New("storage endpoint unavailable")
 	store, err := blob.NewStore(backend, blob.Options{PartSize: 32})
 	if err != nil {
 		t.Fatalf("create store: %v", err)
@@ -107,8 +106,11 @@ func TestBackupReportsStorageFailureWhenDatabaseCommandCannotStart(t *testing.T)
 		RecoveryKey: "organization-recovery-key",
 		Store:       store,
 	})
-	if !errors.Is(err, pipeline.ErrStorageFailed) || !errors.Is(err, backend.BeginErr) {
-		t.Fatalf("error = %v, want storage failure and underlying backend error", err)
+	if !errors.Is(err, pipeline.ErrCommandFailed) || errors.Is(err, pipeline.ErrStorageFailed) {
+		t.Fatalf("error = %v, want the command's failure and not the storage's", err)
+	}
+	if keys := backend.Keys(); len(keys) != 0 {
+		t.Fatalf("a Backup that never started left objects: %v", keys)
 	}
 }
 

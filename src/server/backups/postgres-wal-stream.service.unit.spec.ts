@@ -72,6 +72,7 @@ const policy = {
     deletedAt: null,
     databaseVersion: "18",
     encryptedRecoveryKey: "recovery-key",
+    walUpload: "EVERY_5_SECONDS",
     walGeneration: 1,
     walGenerationAt: null,
 };

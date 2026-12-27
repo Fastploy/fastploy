@@ -18,7 +18,7 @@ export const walSlotName = (policyId: string) => `fp_wal_${policyId.replaceAll("
 export const walGenerationPrefix = (walPrefix: string, generation: number) => `${walPrefix}/${generation}`;
 
 /**
- * Written after each upload pass, every 5 seconds. A stream whose credential expired still writes it; it keeps its WAL
+ * Written after each upload pass, every second. A stream whose credential expired still writes it; it keeps its WAL
  * until a fresh credential arrives.
  */
 const healthCheck = (failureThreshold: number, minutes: number) => ({

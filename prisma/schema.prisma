@@ -921,6 +921,8 @@ model MaintenanceRun {
   /// The run on FP_CANARY_COMPUTE_ID, which every other Compute's run of the version waits for.
   canary          Boolean             @default(false)
   state           MaintenanceRunState @default(RUNNING)
+  /// How many times the run was tried. One that failed is tried again by itself, later each time.
+  attempts        Int                 @default(1)
   lastError       String?
   createdAt       DateTime            @default(now())
   finishedAt      DateTime?
@@ -2547,6 +2549,9 @@ model BackupPolicy {
   keepMonthly          Int?
   keepYearly           Int?
   encryptedRecoveryKey String
+  /// How often a Continuous PostgreSQL policy's WAL stream uploads the changes of a WAL segment that is not full yet.
+  /// Each upload is a request the storage charges for.
+  walUpload            String                  @default("EVERY_MINUTE") // EVERY_MINUTE | EVERY_5_SECONDS
   /// A Continuous PostgreSQL policy's WAL generation: its WAL stream uploads to `runs/wal/<generation>/`,
   /// and each swap of the database's data (a restore, a PostgreSQL upgrade or its Undo) starts the next one, whose
   /// first Backup is a full one.
@@ -3102,6 +3107,7 @@ enum AlertKind {
   COMPUTE_CREDENTIALS_EXPIRING
   STUCK_ON_LOST_SERVER
   SERVER_VOLUME_SPACE_LOW
+  FASTPLOY_UPDATE_FAILED
 }
 
 /// An Organization's setting for one usage Alert: whether it is on, the level that opens it, and how many minutes

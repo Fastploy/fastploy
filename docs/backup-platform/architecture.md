@@ -40,18 +40,20 @@ again after a minute). A rollout never waits for it.
 
 ### Continuous PostgreSQL
 
-PostgreSQL 17 to 19 Apps get native physical protection, once a person adds a continuous schedule, on Agent
-tasks. Scheduled backups create a Full Backup followed by bounded incremental chains
-(`summarize_wal`): a new Full starts after 6 incrementals, after 7 days, or with a new WAL
-generation. A WAL stream, a Replica of role `BACKUP` on the database's Server, receives WAL
-through a persistent replication slot, keeps it in a spool on that Server, and uploads finished
-segments, oldest first, and every 5 seconds, while none of those waits, the one in progress, with
-a credential that writes only the policy's WAL prefix and that the Agent renews without a
-restart; with no valid credential, the WAL waits in the spool. Every swap of the database's
-Volume (a restore, a PostgreSQL upgrade, either's Undo) starts a new WAL generation, a folder of
-its own whose first base backup the worker starts at once. An incremental Backup reads its
-parent's manifest with a read-only credential of its own. Every segment and timeline history file
-has authenticated, Organization-scoped metadata.
+PostgreSQL 17 to 19 Apps get native physical protection on Agent tasks from a continuous schedule. A
+Production database gets one by default beside its daily one, in the same storage, unless it ever
+had one or its settings don't bound the WAL it keeps (`max_slot_wal_keep_size`). Scheduled backups
+create a Full Backup followed by bounded incremental chains (`summarize_wal`): a new Full starts
+after 6 incrementals, after 7 days, or with a new WAL generation. A WAL stream, a Replica of role
+`BACKUP` on the database's Server, receives WAL through a persistent replication slot, keeps it in a
+spool on that Server, and uploads finished segments, oldest first, and, while none of those waits,
+the one in progress once a minute, or every 5 seconds when the schedule says so (`walUpload`), and
+at once when the database stops, with a credential that writes only the policy's WAL prefix and that
+the Agent renews without a restart; with no valid credential, the WAL waits in the spool. Every swap
+of the database's Volume (a restore, a PostgreSQL upgrade, either's Undo) starts a new WAL
+generation, a folder of its own whose first base backup the worker starts at once. An incremental
+Backup reads its parent's manifest with a read-only credential of its own. Every segment and
+timeline history file has authenticated, Organization-scoped metadata.
 
 The archive is only as good as its first missing segment, so **its end is its usable end**: the
 last commit before that segment. Every restore, Test restore and Server-loss decision goes by it,
@@ -96,7 +98,15 @@ what recovery targets and the commits' times are compared with, as those are the
 
 The stream uploads up to 4 segments side by side and records each once every one before it is
 recorded; at the first that fails it stops and tries again from there. So nothing ever lies
-behind a gap of its own making. What a Server loss costs is the data written since the usable
+behind a gap of its own making.
+
+Storages charge for requests, so a stream that never ends must make few. A segment that fits one 8 MiB
+part, as most do, takes three (its data, its parts list, its record), and the confirmation one more a
+minute. A database that always writes a little so takes about 173,000 requests a month, less than a
+dollar at $5 a million; every 5 seconds it takes about 1.6 million, some $8. A database that writes
+more than a segment a minute adds three requests for each.
+
+What a Server loss costs is the data written since the usable
 end, measured with the real uploader in a container with the stream's limits (1 CPU, 512 MiB), 60
 ms a request, 40 MB/s a connection, and segments that compress to half, over 60 seconds of writes
 (median, then most):

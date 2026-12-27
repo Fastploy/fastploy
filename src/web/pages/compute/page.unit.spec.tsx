@@ -113,7 +113,9 @@ describe("the Compute page", () => {
         const row = within(section).getByText("fsn-2").closest("a");
         expect(row?.getAttribute("href")).toBe("/compute/fsn?server=fsn-2");
         expect(screen.getByRole("link", { name: "Add Server" }).getAttribute("href")).toBe("/compute/add");
-        expect(screen.getByText("3 Servers · 13 Apps · 166 of 300 GB disk used", { selector: ".sub span" })).toBeTruthy();
+        expect(
+            screen.getByText("3 Servers · 13 Apps · 166 of 300 GB disk used", { selector: ".sub span" }),
+        ).toBeTruthy();
     });
 
     it("names a Server in full on hover, as a Server, so one cut short or named like its Compute reads apart", async () => {

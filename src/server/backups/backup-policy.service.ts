@@ -1,7 +1,11 @@
 import { randomBytes } from "node:crypto";
 import type { BackupPolicy, ObjectStorageConnection, Prisma } from "@prisma/client";
 import { CronExpressionParser } from "cron-parser";
-import { type BackupPolicyEditModel, DATABASE_BACKUP_APP_TYPES } from "@/shared/model/backup-policy-edit.model";
+import {
+    type BackupPolicyEditModel,
+    DATABASE_BACKUP_APP_TYPES,
+    walUploadModel,
+} from "@/shared/model/backup-policy-edit.model";
 import { ServiceException } from "@/shared/model/service.exception.model";
 import { mapConcurrent } from "@/shared/utils/concurrency.utils";
 import dataAccess from "../adapters/db.client";
@@ -12,7 +16,12 @@ import { backupSchedulesSignal } from "../signals/backup-schedules.signal";
 import { nextCronRun } from "../utils/cron.utils";
 import { CryptoUtils } from "../utils/crypto.utils";
 import { EnvVarUtils } from "../utils/env-var.utils";
-import backupPolicyUtils, { DEFAULT_DATABASE_BACKUP, DEFAULT_VOLUME_BACKUP } from "./backup-policy.utils";
+import backupPolicyUtils, {
+    CONTINUOUS_POSTGRES_MAJORS,
+    DEFAULT_CONTINUOUS_BACKUP,
+    DEFAULT_DATABASE_BACKUP,
+    DEFAULT_VOLUME_BACKUP,
+} from "./backup-policy.utils";
 import backupPolicyRemovalService from "./backup-policy-removal.service";
 import postgresWalStreamService from "./postgres-wal-stream.service";
 
@@ -26,6 +35,26 @@ const DATABASE_BACKED_UP = {
 const HAD_DATABASE_SCHEDULE = {
     appType: { in: [...DATABASE_BACKUP_APP_TYPES] },
     backupPolicies: { some: { kind: { not: "VOLUME" } } },
+} satisfies Prisma.AppWhereInput;
+
+const DAILY_CONTINUOUS_CAN_JOIN = {
+    kind: "DATABASE_LOGICAL",
+    enabled: true,
+    deletedAt: null,
+    OR: CONTINUOUS_POSTGRES_MAJORS.map((major) => ({ databaseVersion: { startsWith: String(major) } })),
+} satisfies Prisma.BackupPolicyWhereInput;
+
+/**
+ * A Production PostgreSQL database that is backed up daily and never had a continuous schedule. One whose settings
+ * don't bound the WAL it keeps for its stream gets none: while the storage is away, that WAL would fill its Volume.
+ */
+const CONTINUOUS_BY_DEFAULT = {
+    appType: "POSTGRES",
+    environment: { type: "PRODUCTION" },
+    previewSourceAppId: null,
+    deletionStatus: null,
+    AND: ["summarize_wal=on", "max_slot_wal_keep_size="].map((setting) => ({ startCommand: { contains: setting } })),
+    backupPolicies: { some: DAILY_CONTINUOUS_CAN_JOIN, none: { kind: "POSTGRES_PHYSICAL" } },
 } satisfies Prisma.AppWhereInput;
 
 /**
@@ -142,6 +171,7 @@ class BackupPolicyService {
     /** Its database Backups first, so a database they cover gets no Volume Backup. */
     async backUpByDefault(organizationId: string, appId: string): Promise<void> {
         await this.backUpDatabaseByDefault(organizationId, appId);
+        await this.backUpContinuouslyByDefault(organizationId, appId);
         await this.backUpVolumesByDefault(organizationId, appId);
     }
 
@@ -155,8 +185,7 @@ class BackupPolicyService {
 
     /**
      * A daily database Backup, unless it has or had a database Backup schedule: turning it off or deleting it was a
-     * person's choice. Continuous PostgreSQL Backups are a schedule a person adds. A fastploy.yaml sets its databases'
-     * Backups itself.
+     * person's choice. A fastploy.yaml sets its databases' daily Backups itself.
      */
     private async backUpDatabaseByDefault(organizationId: string, appId: string): Promise<void> {
         const app = await dataAccess.client.app.findFirst({
@@ -183,6 +212,43 @@ class BackupPolicyService {
             retentionMode: "COUNT",
             retentionCount: DEFAULT_DATABASE_BACKUP.retentionCount,
         });
+    }
+
+    /**
+     * Beside its daily Backups and in their storage, so a lost Server costs a minute of writes instead of a day. The
+     * worker's next pass starts its stream, as a database that was just created runs nowhere yet.
+     */
+    private async backUpContinuouslyByDefault(organizationId: string, appId: string): Promise<void> {
+        const app = await dataAccess.client.app.findFirst({
+            where: { id: appId, project: { organizationId }, ...CONTINUOUS_BY_DEFAULT },
+            select: {
+                name: true,
+                backupPolicies: {
+                    where: DAILY_CONTINUOUS_CAN_JOIN,
+                    orderBy: { createdAt: "desc" },
+                    take: 1,
+                    select: { storageConnectionId: true },
+                },
+            },
+        });
+        const daily = app?.backupPolicies[0];
+        if (!daily) return;
+        await this.save(
+            organizationId,
+            {
+                appId,
+                storageConnectionId: daily.storageConnectionId,
+                name: `${app.name} continuous backups`,
+                kind: "POSTGRES_PHYSICAL",
+                schedule: DEFAULT_CONTINUOUS_BACKUP.schedule,
+                enabled: true,
+                verificationMode: "SCHEDULED",
+                verificationSchedule: DEFAULT_CONTINUOUS_BACKUP.testRestoreSchedule,
+                retentionMode: "TIME",
+                retentionDays: DEFAULT_CONTINUOUS_BACKUP.retentionDays,
+            },
+            { startStream: false },
+        );
     }
 
     /**
@@ -274,11 +340,16 @@ class BackupPolicyService {
         );
         const apps = await dataAccess.client.app.findMany({
             where: {
-                appType: { in: [...DATABASE_BACKUP_APP_TYPES] },
-                environment: { type: "PRODUCTION" },
-                deletionStatus: null,
-                backupPolicies: { none: { kind: { not: "VOLUME" } } },
-                stackMemberships: { none: { stack: { configurationMode: "FILE" } } },
+                OR: [
+                    {
+                        appType: { in: [...DATABASE_BACKUP_APP_TYPES] },
+                        environment: { type: "PRODUCTION" },
+                        deletionStatus: null,
+                        backupPolicies: { none: { kind: { not: "VOLUME" } } },
+                        stackMemberships: { none: { stack: { configurationMode: "FILE" } } },
+                    },
+                    CONTINUOUS_BY_DEFAULT,
+                ],
             },
             select: { id: true, name: true, project: { select: { organizationId: true } } },
         });
@@ -289,7 +360,12 @@ class BackupPolicyService {
         );
     }
 
-    async save(organizationId: string, input: BackupPolicyEditModel): Promise<BackupPolicy> {
+    /** Without `startStream`, the worker's next pass starts a continuous schedule's stream. */
+    async save(
+        organizationId: string,
+        input: BackupPolicyEditModel,
+        { startStream = true } = {},
+    ): Promise<BackupPolicy> {
         this.validateSchedule(input.schedule);
         if (input.verificationMode === "SCHEDULED" && input.verificationSchedule) {
             this.validateSchedule(input.verificationSchedule);
@@ -300,8 +376,8 @@ class BackupPolicyService {
                 this.persist(client, organizationId, input, encryptedRecoveryKey),
             );
             if (saved.kind === "POSTGRES_PHYSICAL") {
-                if (saved.enabled) await this.startStreaming(saved.id);
-                else if (input.id) await this.stopStreaming(saved.id, input.appId);
+                if (saved.enabled && startStream) await this.startStreaming(saved.id);
+                else if (!saved.enabled && input.id) await this.stopStreaming(saved.id, input.appId);
             }
             if (saved.enabled && saved.kind !== "VOLUME")
                 await this.removeVolumeDefaults({ id: input.appId, ...DATABASE_BACKED_UP });
@@ -491,6 +567,7 @@ class BackupPolicyService {
             schedule: input.schedule,
             enabled: input.enabled,
             maxAttempts: input.maxAttempts ?? 3,
+            walUpload: input.walUpload ?? existing?.walUpload ?? walUploadModel.enum.EVERY_MINUTE,
             ...this.verificationData(input),
             ...this.retentionData(input),
             encryptedRecoveryKey: encryptedRecoveryKey ?? existing?.encryptedRecoveryKey ?? "",
@@ -528,6 +605,5 @@ class BackupPolicyService {
     }
 }
 
-/** 17 or newer, whose incremental Backups Continuous Backups take. */
 const backupPolicyService = new BackupPolicyService();
 export default backupPolicyService;

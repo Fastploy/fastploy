@@ -408,7 +408,8 @@ owner chose. The first four are the owner's own answers.
    under the lease and mesh failsafe above. *Why:* parity: today's CronJobs fire without the control plane.
 7. **Point-in-time recovery is part of parity, as a schedule the user adds.** Continuous PostgreSQL runs on the
    Organization's backup storage, now that the WAL stream no longer needs a bucket of its own (amends ADR 0019); a
-   database gets the daily logical Backup by default (ADR 0019, amendment of 2026-12-19). *Why:* a lost Server then
+   database gets the daily logical Backup by default (ADR 0019, amendment of 2026-12-19), and Production PostgreSQL the
+   continuous one too (amendment of 2026-12-27). *Why:* a lost Server then
    costs seconds of writes, not a day, for the databases whose owners chose it.
 8. **Every Volume gets a daily Volume Backup schedule by default,** kept 7 days, as databases already do; the user can
    change it. *(Amended 2026-12-23: a preview's Volumes get none.)* A database's Volume gets one only if the database never had a database Backup schedule, so every database is backed up by default; once an enabled one covers it, the Volume Backup made by default goes, and one a person made or changed stays. Turning a schedule off or deleting it brings no other. *Why:* without Longhorn's copies, a backup is what brings a volume App back after a Server loss.

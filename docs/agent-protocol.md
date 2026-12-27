@@ -704,8 +704,9 @@ Server, which outlives the container and any move of it, at `/wal/queue`, and wr
 its expiry. Each new credential replaces the file by a rename, and the runner reads it before every upload pass, so a
 rotation needs no restart and loses no WAL. While the credential is missing or within 30 seconds of its expiry, the
 runner keeps receiving WAL into the spool and uploads nothing until a fresh one arrives. It uploads the
-finished segments in order and, once none waits, every 5 seconds while it grows, the segment in progress, so a restore
-loses at most those seconds, and once a minute it overwrites the generation's `confirmed.json` with until when the archive
+finished segments in order and, once none waits, the segment in progress while it grows, every
+`uploadIntervalSeconds` of its spec (60, or 5 if asked) and at once when the database stops, so a restore after a Server
+loss loses at most those seconds, and once a minute it overwrites the generation's `confirmed.json` with until when the archive
 holds everything the database wrote ([Architecture](backup-platform/architecture.md)), the proof that outlives the
 Server; it writes `.health` after each segment and each pass, paused or not. While the stream's Replica is `DRAIN` (the stream left on a Server
 the database moved away from, until its handover passed), the Agent keeps an empty `/run/fastploy/storage/draining`

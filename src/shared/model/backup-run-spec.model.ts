@@ -127,6 +127,8 @@ const backupRunSpecBaseModel = z.object({
             /** WAL goes to `<objectPrefix>/<generation>/`; each restore of the database starts the next generation. */
             generation: z.number().int().min(1),
             credentialFile: z.string().regex(/^\/[^\0]+$/),
+            /** How often the segment being written is uploaded as it stands. */
+            uploadIntervalSeconds: z.number().int().min(1).max(3_600),
         })
         .optional(),
 });

@@ -6,7 +6,8 @@ starting a new one, instead of blocking the plan as the Decision describes.
 Amended by [ADR 0034](0034-fastploy-runtime.md) (2026-12-04): backups run as Agent tasks; the PostgreSQL WAL
 stream runs as a supervised task with per-prefix credentials, so Continuous PostgreSQL no longer needs a bucket of its
 own and is on by default; every Volume gets a daily Volume Backup by default. Since the amendment of 2026-12-19 (at the
-end), a new PostgreSQL database has one default schedule, the daily one, and a person adds Continuous PostgreSQL.
+end), a new database has one default schedule, the daily one; the amendment of 2026-12-27 adds Continuous PostgreSQL to
+Production again.
 
 ## Problem
 
@@ -145,6 +146,23 @@ the 7 days the sections above keep a deleted schedule's backups.
 - **A database not deployed yet is not backed up.** A schedule counts once its App has a Deployment that ran (and, for a
   Volume's, once the Volume was made on its Server): the scheduler starts nothing before, "Back up now" says there is
   nothing to back up yet, a pre-deploy backup skips it, and no failed run or overdue Alert appears.
+
+## Amendment, 2026-12-27: Production PostgreSQL is backed up continuously by default
+
+With daily backups only, losing a Server loses up to a day of writes, and the database waits for a person to restore it.
+Continuous backups lose a minute and let it move to another Server by itself. They were left off because their stream
+uploaded every 5 seconds with five requests each time, about $13 a month for one database that is always written to.
+
+- **A minute instead of 5 seconds, and three requests instead of five:** less than a dollar a month. A person picks 5
+  seconds for a database that is worth it.
+- **Every Production PostgreSQL database from 17 on gets a continuous schedule** beside its daily one, in the daily
+  one's storage, an hour later, its restores tested weekly. It restores to any second of the last 3 days; the daily ones
+  reach a week back. It replaces "one default schedule per database" above for
+  PostgreSQL. Existing databases get it too, and those of a fastploy.yaml; `backup: false` there still turns all off.
+- **Not for** a database that ever had a continuous schedule, one whose daily backups are off, or one whose settings
+  don't bound the WAL it keeps for the stream (`max_slot_wal_keep_size`), which could fill its Volume while the storage
+  is away.
+- **The daily one stays,** since a continuous backup restores only into its own database, never a new or newer one.
 
 ## Consequences
 

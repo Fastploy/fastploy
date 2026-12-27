@@ -247,6 +247,7 @@ describe("Continuous PostgreSQL Backups on the runtime", () => {
                 databaseVersion: "18",
                 schedule: "0 3 * * *",
                 maxAttempts: 1,
+                walUpload: "EVERY_5_SECONDS",
                 verificationMode: "MANUAL",
                 encryptedRecoveryKey: CryptoUtils.encrypt("recovery-key"),
             },
@@ -580,7 +581,7 @@ describe("Continuous PostgreSQL Backups on the runtime", () => {
         const spec = await runnerSpec(server, sealed);
         expect(spec).toMatchObject({
             action: "WAL_STREAM",
-            wal: { generation: 1, credentialFile: "/run/fastploy/storage/credential.json" },
+            wal: { generation: 1, credentialFile: "/run/fastploy/storage/credential.json", uploadIntervalSeconds: 5 },
         });
         expect(spec.storage).toBeUndefined();
 

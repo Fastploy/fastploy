@@ -123,9 +123,9 @@ func TestTheArchiveHoldsTheStopOnceItsSegmentHoldsTheShutdownCheckpoint(t *testi
 		t.Fatal("the archive holds a stop its segment in progress does not reach")
 	}
 
-	// The stream's next upload of it, after the database stopped, holds the shutdown checkpoint.
+	// The stream's next upload of it, as the database stopped, holds the shutdown checkpoint.
 	stream.writeSegment(t, 1, "000000010000000000000004.partial", []byte("running, stopped"))
-	clock.advance(walPartialInterval)
+	stream.uploader.hurry()
 	if err := stream.uploader.pass(context.Background()); err != nil {
 		t.Fatal(err)
 	}
