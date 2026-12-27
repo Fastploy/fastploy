@@ -134,7 +134,7 @@ jobs:
       - name: Use the test bed's Node
         run: echo /opt/fastploy-drill/node/bin >> "$GITHUB_PATH"
       - name: Create the container
-        run: node tools/drills/guest.mjs create "$GUEST" --bridge br-pub --job "$GUEST"
+        run: node tools/drills/guest.mjs create "$GUEST" --bridge br-pub --job "$GUEST" --root-size 40GiB
       - name: Run the Agent's tests in the container
         run: bash tools/drills/agent-tests.sh "$GUEST"
   # The static checks (about 13 seconds together) and the selected unit, DOM and tools specs. Tests run without

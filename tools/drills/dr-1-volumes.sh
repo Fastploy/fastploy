@@ -4,10 +4,10 @@
 #   tools/drills/dr-1-volumes.sh <runner>
 #
 # On <runner>, a test bed machine (test-bed.sh setup), it creates one Incus guest at a time for each
-# variant: roots of 40 GB, 80 GB and 500 GB (thin), the Builds role on 80 GB, an XFS root, and a named device holding
+# variant: roots of 30 GB, 80 GB and 500 GB (thin), the Builds role on 80 GB, an XFS root, and a named device holding
 # ext4. In each it runs the volume filesystem's drill test (TestDR1VolumeFilesystemOnThisServer, with the guest's
 # systemd and the real Agent as /usr/local/bin/fastploy-agent): install, a second install that changes nothing, repair,
-# a boot of fastploy-volumes.service, uninstall keeping the data, install again and uninstall with --erase-data. The 40
+# a boot of fastploy-volumes.service, uninstall keeping the data, install again and uninstall with --erase-data. The 30
 # GB root must refuse loop mode with the computed shortfall. The installer's preflight and the day of image pulls that
 # the drill also asks for run with the installer and the Agent's image collection. Each guest is destroyed
 # after its run, also on failure. Run it from a checkout with Go; the runner is reached with
@@ -57,8 +57,8 @@ variant() {
   current=""
 }
 
-log "40 GB root (37 GiB): loop mode is refused with the computed shortfall"
-variant st1-dr1-40 '{}' "short of the 20 GiB loop mode needs" --root-size 37GiB
+log "30 GB root (28 GiB): loop mode is refused with the computed shortfall"
+variant st1-dr1-30 '{}' "short of the 20 GiB loop mode needs" --root-size 28GiB
 log "80 GB root (75 GiB): loop mode"
 variant st1-dr1-80 '{}' "" --root-size 75GiB
 log "80 GB root with the Builds role"

@@ -26,10 +26,15 @@ func stagedSpace(path string) (total, free int64, mounted bool, err error) {
 const discardAtOnce = 1 << 30
 
 // allowDiscard lets the loop device pass discards on. The kernel keeps the setting with the device's number, and the
-// volume filesystem's own device has discards turned off, so a number it once had would refuse a trim.
+// volume filesystem's own device has discards turned off, so a number it once had would refuse a trim. Where sysfs is
+// read-only, as in a container, nothing turned them off either.
 func allowDiscard(device string) error {
 	path := filepath.Join("/sys/block", filepath.Base(device), "queue", "discard_max_bytes")
-	return os.WriteFile(path, fmt.Appendln(nil, discardAtOnce), 0o644)
+	err := os.WriteFile(path, fmt.Appendln(nil, discardAtOnce), 0o644)
+	if errors.Is(err, unix.EROFS) {
+		return nil
+	}
+	return err
 }
 
 // ioctlTrim is FITRIM of linux/fs.h.

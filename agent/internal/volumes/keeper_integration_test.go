@@ -23,6 +23,10 @@ import (
 // kept is a volume filesystem on a root of 80 GiB, its image store and its keeper.
 func kept(t *testing.T) (Volumes, *image.Store, *Keeper) {
 	t.Helper()
+	// These tests write several GiB: a full disk below them reads like a room the keeper did not keep.
+	if free := space(t, "/var/tmp").FreeBytes; free < 16*GiB {
+		t.Fatalf("/var/tmp has %s free, and this test needs 16 GiB", Gibs(free))
+	}
 	volumes := sizedRoot(t, "80G")
 	if _, err := volumes.Make(context.Background(), Choice{}); err != nil {
 		t.Fatal(err)
