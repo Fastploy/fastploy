@@ -98,6 +98,9 @@ export const RESTORE_RESERVE = 0.1;
 /** Below it the Agent takes no snapshot, so a restore that saves its Volume last leaves it free, and a Test restore. */
 export const SNAPSHOT_RESERVE = 0.2;
 
+export const mountedImages = (report: StorageReport | null) =>
+    report?.volumes.flatMap(({ id, mounted }) => (mounted ? [id] : [])) ?? [];
+
 export const unknownImages = (report: StorageReport, known: ReadonlySet<string>) =>
     report.volumes.map(({ id }) => id).filter((id) => !known.has(id));
 

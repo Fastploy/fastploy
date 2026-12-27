@@ -8,7 +8,7 @@ import volumeRestoreService from "@/server/backups/volume-restore.service";
 import computeStatusService from "@/server/compute/compute-status.service";
 import deploymentCancelService from "@/server/deployments/deployment-cancel.service";
 import deploymentSealingService from "@/server/deployments/deployment-sealing.service";
-import controlPlaneRestoreService from "@/server/runtime/control-plane-restore.service";
+import controlPlaneReleaseService from "@/server/runtime/control-plane-release.service";
 import cronJobPlacementService from "@/server/runtime/cron-job-placement.service";
 import drainService from "@/server/runtime/drain.service";
 import replicaSpreadService from "@/server/runtime/replica-spread.service";
@@ -58,7 +58,7 @@ class RuntimeReconcilerService {
     /** Releases the Computes a control-plane restore held once every Server reported. */
     async placeCronJobs() {
         await runSteps({
-            "[Restore] The held Computes were not checked.": () => controlPlaneRestoreService.releaseAdopted(),
+            "[Restore] The held Computes were not checked.": () => controlPlaneReleaseService.releaseAdopted(),
             "[Cron jobs] The jobs were not placed.": () => cronJobPlacementService.reconcileAll(),
         });
     }

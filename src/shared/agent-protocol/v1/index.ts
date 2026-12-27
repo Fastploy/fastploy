@@ -235,12 +235,14 @@ type SecurityOperation = z.infer<typeof securityOperationZodModel>;
 type StorageCredentials = z.infer<typeof storageCredentialsZodModel>;
 type TaskRun = z.infer<typeof taskRunZodModel>;
 type VolumeClone = z.infer<typeof volumeCloneZodModel>;
+type VolumesCopy = z.infer<typeof volumesCopyZodModel>;
 type WorkloadsDesired = z.infer<typeof workloadsDesiredZodModel>;
 
 /**
  * Its kind's, plus what its payload uses: blocking visitors needs security.blocking, blocking countries
  * security.countryRanges, a boot kernel choice kernel.choice, registry storage credentials registry, a volume or
- * snapshot binding volume.snapshots, a clone that replaces a volume volume.cloneReplaces, and a WAL stream wal.streams.
+ * snapshot binding volume.snapshots, a clone that replaces a volume volume.cloneReplaces, a copy that
+ * names its Volume volume.copyAppVolume, and a WAL stream wal.streams.
  */
 export function requiredCapabilities(item: AgentWorkItem): AgentCapability[] {
     const required: AgentCapability[] = [];
@@ -255,6 +257,7 @@ export function requiredCapabilities(item: AgentWorkItem): AgentCapability[] {
     if (item.kind === "task.run" && (item.payload as TaskRun).spec.volumes.length > 0)
         required.push("volume.snapshots");
     if (item.kind === "volume.clone" && (item.payload as VolumeClone).replaces) required.push("volume.cloneReplaces");
+    if (item.kind === "volumes.copy" && (item.payload as VolumesCopy).appVolume) required.push("volume.copyAppVolume");
     if (item.kind === "workloads.desired" && (item.payload as WorkloadsDesired).replicas.some((r) => r.walStream))
         required.push("wal.streams");
     return required;

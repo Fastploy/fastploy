@@ -14,7 +14,8 @@ import rolloutService from "./rollout.service";
 import { startAppsAgain } from "./start-apps-again.utils";
 import taskService from "./task.service";
 import volumeService from "./volume.service";
-import { imageBytes, type StorageReport } from "./volume.utils";
+import { imageBytes, mountedImages, type StorageReport } from "./volume.utils";
+import { handOver } from "./volume-hand-over.utils";
 import {
     copiesLive,
     copyProgress,
@@ -28,7 +29,6 @@ import {
     nextMoveStep,
     OPEN_MOVE,
     SCHEDULE_GRACE_MS,
-    SOURCE_KEPT_MS,
     sourceRefusal,
     targetRefusal,
 } from "./volume-move.utils";
@@ -38,6 +38,9 @@ const CONCURRENCY = 4;
 /** The longest a target downloads an image for a move. */
 const IMAGE_TIMEOUT_SECONDS = 3_600;
 const imageSource = (moveId: string, appId: string) => `volume-move-image:${moveId}:${appId}`;
+
+/** How a move ends that leaves its Volumes on the source. */
+const STAYED = new Set<string>(["FAILED", "CANCELLED"] satisfies MovePhase[]);
 
 const moveLock = (moveId: string) => `fastploy:volume-move:${moveId}`;
 
@@ -417,7 +420,7 @@ class VolumeMoveService {
             controlPlaneRestoreService.held(move.computeId),
             dataAccess.client.computeNode.findMany({
                 where: { id: { in: [move.sourceServerId, move.targetServerId] } },
-                select: { id: true, lostAt: true },
+                select: { id: true, lostAt: true, storageReport: true },
             }),
             dataAccess.client.task.findMany({
                 where: { source: { in: move.appIds.map((appId) => imageSource(move.id, appId)) } },
@@ -429,6 +432,8 @@ class VolumeMoveService {
             const server = servers.find((row) => row.id === id);
             return !server || server.lostAt !== null;
         };
+        const report = servers.find(({ id }) => id === move.targetServerId)?.storageReport as StorageReport | null;
+        const mounted = new Set(mountedImages(report ?? null));
         return {
             phase: move.phase as MovePhase,
             live: move.live,
@@ -439,6 +444,7 @@ class VolumeMoveService {
             sourceLost: lost(move.sourceServerId),
             targetLost: lost(move.targetServerId),
             running,
+            targetInUse: move.copies.some(({ targetHandle }) => mounted.has(targetHandle)),
             copies: move.copies.map(({ sentDigest, receivedDigest, error }) => ({
                 sent: sentDigest,
                 received: receivedDigest,
@@ -551,33 +557,8 @@ class VolumeMoveService {
             });
             if (claimed.count !== 1) return false;
             for (const copy of move.copies) {
-                await tx.appVolume.update({
-                    where: { id: copy.volumeId },
-                    data: {
-                        serverId: move.targetServerId,
-                        handle: copy.targetHandle,
-                        movingSince: null,
-                        state: "READY",
-                        stateError: null,
-                    },
-                });
-                await tx.volumeDeletion.create({
-                    data: {
-                        handle: copy.sourceHandle,
-                        serverId: move.sourceServerId,
-                        sizeBytes: copy.sizeBytes,
-                        notBefore: new Date(now.getTime() + SOURCE_KEPT_MS),
-                    },
-                });
-                // Snapshots stay on the source Server, so they no longer restore the Volume, nor Undo its upgrade.
-                await tx.volumeSnapshot.updateMany({
-                    where: {
-                        volumeId: copy.volumeId,
-                        serverId: move.sourceServerId,
-                        kind: { in: ["RESTORE_POINT", "PRE_RESTORE", "PRE_UPGRADE"] },
-                    },
-                    data: { volumeId: null },
-                });
+                const { sourceServerId, targetServerId } = move;
+                await handOver(tx, { ...copy, sourceServerId, targetServerId }, now);
             }
             await this.recordEvents(tx, move, "VOLUME_MOVED", "Its data moved to another Server; it starts there.");
             return true;
@@ -645,7 +626,7 @@ class VolumeMoveService {
     }
 
     private async startApps(move: Move) {
-        const serverId = move.phase === "MOVED" ? move.targetServerId : move.sourceServerId;
+        const serverId = STAYED.has(move.phase) ? move.sourceServerId : move.targetServerId;
         if (!(await startAppsAgain(serverId, move.appIds, "VolumeMove", move.endedAt ?? move.createdAt))) return;
         await dataAccess.client.volumeMove.updateMany({
             where: { id: move.id, appsStartedAt: null },

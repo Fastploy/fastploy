@@ -5,6 +5,7 @@ import {
     createTestProjectAndEnvironment,
 } from "@/__tests__/prisma-test.utils";
 import agentWorkService from "@/server/compute/agent-work.service";
+import controlPlaneReleaseService from "@/server/runtime/control-plane-release.service";
 import controlPlaneRestoreService from "@/server/runtime/control-plane-restore.service";
 import cronJobPlacementService from "@/server/runtime/cron-job-placement.service";
 import workloadDesiredService from "@/server/runtime/workload-desired.service";
@@ -140,12 +141,12 @@ describe("A restored control plane", () => {
             decision: "wait",
             reason: "RESTORED",
         });
-        expect(await controlPlaneRestoreService.releaseAdopted()).toEqual([]);
+        expect(await controlPlaneReleaseService.releaseAdopted()).toEqual([]);
 
         // B reports what it holds: the job at epoch 2, and the generation it applied.
         await heartbeat(b, { epochs: [{ workload, epoch: 2, held: true }], generation: lostGeneration });
         expect(await owner(workload)).toMatchObject({ serverId: b.id, epoch: 2, movedFrom: a.id });
-        expect(await controlPlaneRestoreService.releaseAdopted()).toEqual([fake.computeId]);
+        expect(await controlPlaneReleaseService.releaseAdopted()).toEqual([fake.computeId]);
         expect(await held(fake.computeId)).toBeNull();
 
         // The first documents after the hold keep the move, at a generation B takes; A is told the job moved.
@@ -180,13 +181,31 @@ describe("A restored control plane", () => {
             workloadsContent: null,
         });
         // A's own renewal came before the hold, so both Servers must report again.
-        expect(await controlPlaneRestoreService.releaseAdopted()).toEqual([]);
+        expect(await controlPlaneReleaseService.releaseAdopted()).toEqual([]);
         await heartbeat(a, { generation: 40 });
         expect(await held(fake.computeId)).toEqual(since);
         await heartbeat(b);
         vi.spyOn(console, "log").mockImplementation(() => undefined);
-        expect(await controlPlaneRestoreService.releaseAdopted()).toEqual([fake.computeId]);
+        expect(await controlPlaneReleaseService.releaseAdopted()).toEqual([fake.computeId]);
         expect((await workloadDesiredService.desiredFor(a.id)).document().generation).toBe(41);
+    });
+
+    it("waits for a Server to list its Volumes' images again, which may say one moved", async () => {
+        fake = await startFakeAgent({ servers: 1 });
+        const [a] = fake.servers;
+        if (!a) throw new Error("a Server");
+        await db().computeNode.update({
+            where: { id: a.id },
+            data: { storageReportedAt: new Date(Date.now() - 60_000) },
+        });
+        await db().compute.update({ where: { id: fake.computeId }, data: { restoreHeldSince: new Date() } });
+        await heartbeat(a);
+        vi.spyOn(console, "warn").mockImplementation(() => undefined);
+        vi.spyOn(console, "log").mockImplementation(() => undefined);
+        expect(await controlPlaneReleaseService.releaseAdopted()).toEqual([]);
+
+        await db().computeNode.update({ where: { id: a.id }, data: { storageReportedAt: new Date() } });
+        expect(await controlPlaneReleaseService.releaseAdopted()).toEqual([fake.computeId]);
     });
 
     it("waits for a Server that does not report until it is removed from the Compute", async () => {
@@ -196,14 +215,14 @@ describe("A restored control plane", () => {
         await db().compute.update({ where: { id: fake.computeId }, data: { restoreHeldSince: new Date() } });
         await heartbeat(a);
         const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
-        expect(await controlPlaneRestoreService.releaseAdopted()).toEqual([]);
-        expect(await controlPlaneRestoreService.releaseAdopted()).toEqual([]);
+        expect(await controlPlaneReleaseService.releaseAdopted()).toEqual([]);
+        expect(await controlPlaneReleaseService.releaseAdopted()).toEqual([]);
         // Said once, not on every pass.
         expect(warn).toHaveBeenCalledTimes(1);
         expect(warn.mock.calls[0]?.[0]).toContain("fake-server-2");
 
         await db().computeNode.update({ where: { id: b.id }, data: { status: "DECOMMISSIONING" } });
         vi.spyOn(console, "log").mockImplementation(() => undefined);
-        expect(await controlPlaneRestoreService.releaseAdopted()).toEqual([fake.computeId]);
+        expect(await controlPlaneReleaseService.releaseAdopted()).toEqual([fake.computeId]);
     });
 });

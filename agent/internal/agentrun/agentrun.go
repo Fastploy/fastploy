@@ -430,6 +430,8 @@ func Run(ctx context.Context, config Config) error {
 		once.Do(func() { close(welcomed) })
 		go confirm.until(ctx, "the session")
 		record.welcomed(welcome.SessionID)
+		// A control plane that was restored waits for a report from after its restore.
+		images.Changed()
 		runner.Wake()
 	}
 	if pending != nil {
@@ -745,8 +747,8 @@ func Capabilities(installed, hub, ingress, containers bool) []v1.Capability {
 		capabilities = append(capabilities, v1.CapabilityWorkloads, v1.CapabilityNet, v1.CapabilityStorageCredentials,
 			v1.CapabilityTasks, v1.CapabilityTasksSidecarVolumes, v1.CapabilityTasksSidecars, v1.CapabilityBuilds,
 			v1.CapabilityBuildsScoped, v1.CapabilityRegistry,
-			v1.CapabilityVolumeSnapshots, v1.CapabilityVolumeCloneReplaces, v1.CapabilityVolumeCopy, v1.CapabilityVolumeGrowth,
-			v1.CapabilityWALStreams, v1.CapabilityRuntimeCheck)
+			v1.CapabilityVolumeSnapshots, v1.CapabilityVolumeCloneReplaces, v1.CapabilityVolumeCopy,
+			v1.CapabilityVolumeCopyAppVolume, v1.CapabilityVolumeGrowth, v1.CapabilityWALStreams, v1.CapabilityRuntimeCheck)
 	}
 	return slices.Sorted(slices.Values(capabilities))
 }

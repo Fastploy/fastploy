@@ -159,7 +159,7 @@ func (i *Images) Receive(ctx context.Context, request v1.VolumesCopy) (blocks.Ta
 		if request.Stage == v1.CopyLive {
 			return nil
 		}
-		if err := received.Finish(ctx, valueOrText(i.Copies, CopyDirectory)); err != nil {
+		if err := received.Finish(ctx, valueOrText(i.Copies, CopyDirectory), request.AppVolume); err != nil {
 			return fmt.Errorf("the end of the copy: %w", err)
 		}
 		return nil

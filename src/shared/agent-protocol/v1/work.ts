@@ -209,6 +209,8 @@ export const volumesCopyZodModel = z.strictObject({
     peerAddress: ipv4EndpointZodModel,
     sealedToken: sealedZodModel,
     sizeBytes: byteCountZodModel,
+    /** The `AppVolume` that moves, which the receiver reports with the image; only for volume.copyAppVolume. */
+    appVolume: volumeNameZodModel.optional(),
 });
 export type VolumesCopy = z.infer<typeof volumesCopyZodModel>;
 /** Both sides report the same: the digest of what the stage's rounds carried, and the bytes of all and of the last. */

@@ -344,6 +344,9 @@ type VolumesCopy struct {
 	PeerAddress string `json:"peerAddress"`
 	SealedToken string `json:"sealedToken"`
 	SizeBytes   int64  `json:"sizeBytes"`
+	// AppVolume is the control plane's id of the Volume that moves, which the receiver records with the image and
+	// reports (MovedVolume). Sent only to an Agent that names volume.copyAppVolume.
+	AppVolume string `json:"appVolume,omitempty"`
 }
 
 // The directions of a volume copy.

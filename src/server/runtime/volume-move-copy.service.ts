@@ -57,7 +57,12 @@ class VolumeMoveCopyService {
             (
                 await dataAccess.client.computeNode.findMany({
                     where: { id: { in: ids } },
-                    select: { id: true, name: true, meshAddress: true },
+                    select: {
+                        id: true,
+                        name: true,
+                        meshAddress: true,
+                        agentSessions: { where: { closedAt: null }, select: { capabilities: true }, take: 1 },
+                    },
                 })
             ).map((server) => [server.id, server]),
         );
@@ -78,6 +83,9 @@ class VolumeMoveCopyService {
                     peer: source.name,
                     peerAddress: `${meshIp(source.meshAddress)}:${COPY_PORT}`,
                     sealedToken: copy.sealedForTarget,
+                    ...(target.agentSessions[0]?.capabilities.includes("volume.copyAppVolume")
+                        ? { appVolume: copy.volumeId }
+                        : {}),
                 },
             };
             const send: CopyWork = {

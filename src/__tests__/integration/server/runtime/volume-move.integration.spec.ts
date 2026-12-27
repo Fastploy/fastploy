@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { volumesCopyZodModel } from "@/shared/agent-protocol/v1/work";
 
 const mocks = vi.hoisted(() => ({ redeploy: vi.fn(), stopAll: vi.fn() }));
@@ -9,6 +10,7 @@ import { createPrismaTestContext, createTestProjectAndEnvironment } from "@/__te
 import { poolerSpec } from "@/server/apps/connection-pooler.utils";
 import agentWorkService from "@/server/compute/agent-work.service";
 import serverStorageService from "@/server/compute/server-storage.service";
+import controlPlaneReleaseService from "@/server/runtime/control-plane-release.service";
 import drainService from "@/server/runtime/drain.service";
 import rolloutService from "@/server/runtime/rollout.service";
 import volumeService from "@/server/runtime/volume.service";
@@ -695,6 +697,115 @@ describe("A Volume move", () => {
         await db().compute.update({ where: { id: setupped.computeId }, data: { restoreHeldSince: null } });
         await volumeMoveService.reconcileOpen();
         expect((await state(setupped.volume.id)).move.phase).toBe("FINISHING");
+    });
+
+    describe("that the control plane forgot in a restore", () => {
+        const MOVED = randomUUID();
+
+        type Images = { id: string; mounted?: boolean; appVolume?: string; at?: string }[];
+        const reportOf = (images: Images) => ({
+            ...report(100 * GIB),
+            volumes: images.map(({ id, mounted = false, appVolume, at = "2026-12-01T10:00:00Z" }) => ({
+                id,
+                sizeBytes: 2 * GIB,
+                allocatedBytes: GIB,
+                snapshots: 0,
+                mounted,
+                ...(appVolume ? { moved: { appVolume, at } } : {}),
+            })),
+        });
+
+        /** Held as after a restore, every Server having renewed its lease and sent its report since. */
+        async function release({ source, target, computeId }: Setup, onSource: Images, onTarget: Images) {
+            vi.spyOn(console, "log").mockImplementation(() => undefined);
+            await db().compute.update({
+                where: { id: computeId },
+                data: { restoreHeldSince: new Date(Date.now() - 60_000) },
+            });
+            for (const [server, images] of [
+                [source, onSource],
+                [target, onTarget],
+            ] as const) {
+                await db().serverLease.upsert({
+                    where: { serverId: server.id },
+                    create: {
+                        serverId: server.id,
+                        renewedAt: new Date(),
+                        watchingSince: new Date(),
+                        contacts: {},
+                        epochs: [],
+                    },
+                    update: { renewedAt: new Date() },
+                });
+                await serverStorageService.recordReport(server.id, reportOf(images));
+            }
+            return controlPlaneReleaseService.releaseAdopted();
+        }
+
+        it("goes on with the moved data, once the target let go of it, and keeps the old image a day", async () => {
+            const setupped = await setup();
+            const { source, target, volume, app, computeId } = setupped;
+            const old = { id: volume.handle };
+            const moved = { id: MOVED, appVolume: volume.id };
+            expect(await release(setupped, [old], [{ ...moved, mounted: true }])).toEqual([computeId]);
+
+            const now = await state(volume.id);
+            expect(now.volume).toMatchObject({ serverId: target.id, handle: MOVED, state: "READY" });
+            expect(now.deletions).toMatchObject([{ serverId: source.id, handle: volume.handle }]);
+            expect(now.deletions[0]?.notBefore?.getTime()).toBeGreaterThan(Date.now() + SOURCE_KEPT_MS - 60_000);
+            expect(mocks.stopAll).toHaveBeenCalledWith(app.id);
+            expect(await db().appEvent.count({ where: { appId: app.id, reason: "VOLUME_MOVED" } })).toBe(1);
+
+            // The container of the lost time still writes to it.
+            await volumeMoveService.reconcileOpen();
+            expect(mocks.redeploy).not.toHaveBeenCalled();
+            await serverStorageService.recordReport(target.id, reportOf([moved]));
+            await volumeMoveService.reconcileOpen();
+            expect(mocks.redeploy).toHaveBeenCalledTimes(1);
+            expect((await state(volume.id)).move).toMatchObject({ phase: "ADOPTED", appsStartedAt: expect.any(Date) });
+        });
+
+        it("ends a move the restored database has under way, whose copy was complete", async () => {
+            const setupped = await setup();
+            const open = await finishing(setupped);
+            const targetHandle = open.copies[0]?.targetHandle ?? "";
+            const { volume, target } = setupped;
+            await release(setupped, [{ id: volume.handle }], [{ id: targetHandle, appVolume: volume.id }]);
+
+            const now = await state(volume.id);
+            expect(now.volume).toMatchObject({ serverId: target.id, handle: targetHandle, movingSince: null });
+            expect(await db().volumeMove.findMany({ select: { phase: true } })).toEqual([{ phase: "ADOPTED" }]);
+            expect(now.deletions.map(({ handle }) => handle)).toEqual([volume.handle]);
+        });
+
+        async function expectWhereItWas({ volume, source }: Setup) {
+            const now = await db().appVolume.findUniqueOrThrow({ where: { id: volume.id } });
+            expect(now).toMatchObject({ serverId: source.id, handle: volume.handle });
+            expect(await db().volumeMove.count()).toBe(0);
+            expect(mocks.stopAll).not.toHaveBeenCalled();
+        }
+
+        it("keeps the Volume where it is while its Apps run there, or once the other image is to be deleted", async () => {
+            const setupped = await setup();
+            const { volume, target } = setupped;
+            const moved = { id: MOVED, appVolume: volume.id };
+            await release(setupped, [{ id: volume.handle, mounted: true }], [moved]);
+            await expectWhereItWas(setupped);
+
+            await db().volumeDeletion.create({ data: { handle: MOVED, serverId: target.id, sizeBytes: BigInt(1) } });
+            await release(setupped, [{ id: volume.handle }], [moved]);
+            await expectWhereItWas(setupped);
+        });
+
+        it("keeps every Volume of an App where it is when only some have a newer image", async () => {
+            const setupped = await setup();
+            const { volume, source, app } = setupped;
+            await db().appVolume.create({
+                data: { appId: app.id, containerMountPath: "/logs", size: 1024, serverId: source.id, state: "READY" },
+            });
+            await release(setupped, [{ id: volume.handle }], [{ id: MOVED, appVolume: volume.id }]);
+            await expectWhereItWas(setupped);
+        });
     });
 
     it("swaps after a restart of the control plane between the copies' results and the swap", async () => {

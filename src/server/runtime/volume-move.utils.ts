@@ -1,11 +1,13 @@
 import { formatBytes } from "@/shared/format/number";
 import { refusedForRoom } from "./volume.utils";
 
-export type MovePhase = "SCHEDULED" | "COPYING" | "STOPPING" | "FINISHING" | "MOVED" | "FAILED" | "CANCELLED";
+export type MovePhase =
+    "SCHEDULED" | "COPYING" | "STOPPING" | "FINISHING" | "MOVED" | "ADOPTED" | "FAILED" | "CANCELLED";
 
-/** The phases in which a move holds its Volumes, and among them those its Apps are stopped in. */
+/** The phases in which a move holds its Volumes. */
 export const OPEN_MOVE = ["COPYING", "STOPPING", "FINISHING"] satisfies MovePhase[];
-export const STOPPED_MOVE = ["STOPPING", "FINISHING"] satisfies MovePhase[];
+/** Those in which its Apps are stopped, for an adopted one until they started again. */
+export const STOPPED_MOVE = ["STOPPING", "FINISHING", "ADOPTED"] satisfies MovePhase[];
 
 /** The longest stop grace period, and more. */
 export const STOP_TIMEOUT_MS = 5 * 60_000;
@@ -162,6 +164,8 @@ export type MoveFacts = {
     sourceLost: boolean;
     targetLost: boolean;
     running: number;
+    /** The target reported a container on one of the new images. */
+    targetInUse: boolean;
     attempts: number;
     copies: { sent: string | null; received: string | null; error: string | null }[];
     appsStarted: boolean;
@@ -182,7 +186,9 @@ const STAYS = "so the Volume stays where it was";
  */
 export function nextMoveStep(facts: MoveFacts): MoveStep {
     if (facts.held || facts.phase === "SCHEDULED") return { kind: "wait" };
-    if (facts.phase === "MOVED" || facts.phase === "FAILED" || facts.phase === "CANCELLED")
+    // The target still runs the containers of the lost time, which must not write beside the ones that start.
+    if (facts.phase === "ADOPTED" && !facts.appsStarted && facts.targetInUse) return { kind: "wait" };
+    if (facts.phase === "ADOPTED" || facts.phase === "MOVED" || facts.phase === "FAILED" || facts.phase === "CANCELLED")
         return { kind: facts.appsStarted ? "done" : "start" };
     if (facts.sourceLost)
         return fail("The Server the Volume is on stopped responding, so the Volume stays there and was not moved.");

@@ -128,6 +128,7 @@ type VolumeUsage struct {
 	AllocatedBytes int64
 	Snapshots      int
 	Mounted        bool
+	Moved          *Moved
 }
 
 // OrphanUsage is one quarantined image.
@@ -168,8 +169,13 @@ func (s *Store) Usage(ctx context.Context) (Usage, error) {
 			return Usage{}, err
 		}
 		identity, _ := identityOf(image)
+		record, _, err := readRecord[Volume](s.files.volumeRecord(name))
+		if err != nil {
+			return Usage{}, err
+		}
 		usage.Volumes = append(usage.Volumes, VolumeUsage{Name: name, SizeBytes: info.Size(),
-			AllocatedBytes: allocated, Snapshots: snapshotsOf(snapshots, name), Mounted: mounted[identity]})
+			AllocatedBytes: allocated, Snapshots: snapshotsOf(snapshots, name), Mounted: mounted[identity],
+			Moved: record.Moved})
 	}
 	orphans, err := readRecords[Orphan](s.files.orphanRecordDirectory())
 	if err != nil {

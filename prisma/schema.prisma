@@ -2004,7 +2004,8 @@ model VolumeMove {
   sourceServerId String
   targetServerId String
   /// SCHEDULED (until startsAt; holds nothing) | COPYING (its Apps run) | STOPPING (they stop) | FINISHING (what changed
-  /// since is copied) | MOVED | FAILED (error says why) | CANCELLED
+  /// since is copied) | MOVED | ADOPTED (found done after a restore of the control plane) | FAILED (error says why) |
+  /// CANCELLED
   phase          String           @default("COPYING")
   /// False for a source too full to copy from while its Apps write: they stop first, for the whole copy.
   live           Boolean          @default(true)

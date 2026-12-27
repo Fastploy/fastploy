@@ -31,6 +31,7 @@ export const AGENT_CAPABILITIES = [
     "update",
     "volume.cloneReplaces",
     "volume.copy",
+    "volume.copyAppVolume",
     "volume.growth",
     "volume.images",
     "volume.snapshots",

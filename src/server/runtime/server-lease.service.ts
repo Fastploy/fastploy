@@ -3,6 +3,7 @@ import type { Prisma } from "@prisma/client";
 import type { AgentLeaseReport, AgentOwnershipEpoch } from "@/shared/agent-protocol/v1/runtime";
 import { runsWorkloads } from "@/shared/model/server-info.model";
 import dataAccess from "../adapters/db.client";
+import { LOST_REVISION } from "../compute/applied-documents.utils";
 import { serverConnected } from "../compute/server-connection.utils";
 import controlPlaneRestoreService from "./control-plane-restore.service";
 import {
@@ -174,7 +175,11 @@ class ServerLeaseService {
         if (generation > HIGHEST_REPORTED) return;
         const behind = await transaction.computeNode.updateMany({
             where: { id: serverId, workloadsGeneration: { lt: generation } },
-            data: { workloadsGeneration: generation, workloadsContent: null },
+            data: {
+                workloadsGeneration: generation,
+                workloadsContent: null,
+                workloadsAppliedRevision: LOST_REVISION,
+            },
         });
         if (behind.count > 0) await controlPlaneRestoreService.holdBehind(transaction, serverId);
     }

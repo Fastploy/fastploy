@@ -54,6 +54,7 @@ const facts = (patch: Partial<MoveFacts> = {}): MoveFacts => ({
     sourceLost: false,
     targetLost: false,
     running: 0,
+    targetInUse: false,
     copies: [{ sent: null, received: null, error: null }],
     appsStarted: false,
     images: [],
@@ -262,6 +263,16 @@ describe("a move's next step", () => {
         expect(nextMoveStep(facts({ phase: "MOVED", sourceLost: true }))).toEqual({ kind: "start" });
         expect(nextMoveStep(facts({ phase: "FAILED" }))).toEqual({ kind: "start" });
         expect(nextMoveStep(facts({ phase: "MOVED", appsStarted: true }))).toEqual({ kind: "done" });
+    });
+
+    it("starts the Apps of an adopted move once the target let go of the image, while a move just made waits for none", () => {
+        expect(nextMoveStep(facts({ phase: "ADOPTED", targetInUse: true }))).toEqual({ kind: "wait" });
+        expect(nextMoveStep(facts({ phase: "ADOPTED" }))).toEqual({ kind: "start" });
+        // The App it started mounts the image again.
+        expect(nextMoveStep(facts({ phase: "ADOPTED", targetInUse: true, appsStarted: true }))).toEqual({
+            kind: "done",
+        });
+        expect(nextMoveStep(facts({ phase: "MOVED", targetInUse: true }))).toEqual({ kind: "start" });
     });
 });
 

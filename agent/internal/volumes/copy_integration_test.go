@@ -51,7 +51,8 @@ func newCopyPair(t *testing.T) *copyPair {
 	pair.send = v1.VolumesCopy{Copy: copyID, Volume: "vol-source", Direction: v1.CopySend, Peer: "server-2",
 		PeerAddress: net.JoinHostPort(peer, "9850"), SealedToken: sealed("t1-token"), SizeBytes: 1 << 30}
 	pair.receive = v1.VolumesCopy{Copy: copyID, Volume: "vol-target", Direction: v1.CopyReceive, Peer: "server-1",
-		PeerAddress: net.JoinHostPort(local, "9850"), SealedToken: sealed("t1-token"), SizeBytes: 2 << 30}
+		PeerAddress: net.JoinHostPort(local, "9850"), SealedToken: sealed("t1-token"), SizeBytes: 2 << 30,
+		AppVolume: "app-volume"}
 	return pair
 }
 
@@ -110,6 +111,9 @@ func TestAVolumeMovesWhileItIsWritten(t *testing.T) {
 	if live.Rounds < 3 || live.Bytes < 100<<20 {
 		t.Fatalf("the live copy carried %+v", live)
 	}
+	if report, _ := pair.receiving.Collect(ctx); len(report.Volumes) != 1 || report.Volumes[0].Moved != nil {
+		t.Fatalf("a half-copied volume is reported as moved: %+v", report.Volumes)
+	}
 	if names := snapshotNames(t, pair.sending); len(names) != 1 {
 		t.Fatalf("the live copy left the snapshots %v", names)
 	}
@@ -132,6 +136,11 @@ func TestAVolumeMovesWhileItIsWritten(t *testing.T) {
 	t.Logf("live %+v, final %+v", live, final)
 	if final.Rounds != 1 || final.Bytes == 0 || final.Bytes > 80<<20 {
 		t.Fatalf("the final copy carried %+v", final)
+	}
+
+	report, _ := pair.receiving.Collect(ctx)
+	if len(report.Volumes) != 1 || report.Volumes[0].Moved == nil || report.Volumes[0].Moved.AppVolume != "app-volume" {
+		t.Fatalf("the report does not name the Volume that moved here: %+v", report.Volumes)
 	}
 
 	target, err := pair.receiving.Stage(ctx, "vol-target", nil)

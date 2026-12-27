@@ -330,8 +330,12 @@ func (i *Images) Collect(ctx context.Context) (report v1.StorageReport, made boo
 	}
 	report.LeftoverBytes = usage.LeftoverBytes
 	for _, volume := range usage.Volumes[:min(len(usage.Volumes), maxReportedImages)] {
-		report.Volumes = append(report.Volumes, v1.VolumeImageUsage{ID: volume.Name, SizeBytes: volume.SizeBytes,
-			AllocatedBytes: volume.AllocatedBytes, Snapshots: volume.Snapshots, Mounted: volume.Mounted})
+		reported := v1.VolumeImageUsage{ID: volume.Name, SizeBytes: volume.SizeBytes,
+			AllocatedBytes: volume.AllocatedBytes, Snapshots: volume.Snapshots, Mounted: volume.Mounted}
+		if moved := volume.Moved; moved != nil {
+			reported.Moved = &v1.MovedVolume{AppVolume: moved.AppVolume, At: moved.At}
+		}
+		report.Volumes = append(report.Volumes, reported)
 	}
 	for _, orphan := range usage.Orphans[:min(len(usage.Orphans), maxReportedImages)] {
 		report.Orphans = append(report.Orphans, v1.OrphanImage{ID: orphan.Name, SizeBytes: orphan.SizeBytes,

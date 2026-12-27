@@ -138,7 +138,7 @@ below say what the Agent does with them:
 A capability may gate an optional field rather than a kind (`requiredCapabilities` in
 `src/shared/agent-protocol/v1/index.ts`): `security.desired` needs `security.blocking` while it blocks and
 `security.countryRanges` while it blocks countries, and `security.operation` needs `kernel.choice` for
-`SET_BOOT_KERNEL`, and `volume.clone` needs `volume.cloneReplaces` for `replaces`. A route's `stopped` in `proxy.config` never holds the document back: the control plane writes it only
+`SET_BOOT_KERNEL`, and `volume.clone` needs `volume.cloneReplaces` for `replaces`, and `volumes.copy` needs `volume.copyAppVolume` for `appVolume`. A route's `stopped` in `proxy.config` never holds the document back: the control plane writes it only
 for an Agent that names `proxy.stopped` (`src/server/runtime/proxy-config.service.ts`).
 
 **Results** are `{workId, attempt, state, output, error, data}`; `state` is `RUNNING`, `SUCCEEDED`, `FAILED`,
@@ -929,11 +929,23 @@ the Compute of any Agent whose heartbeat reports a higher workloads generation t
 Compute is held, none of its Servers is sent a `workloads.desired` or `net.config` document, a renewal names no
 revision and no epochs (so no fenced workload runs again), no Cron job is placed or moved, and a lost Server's jobs do
 not move (verdict `wait`, `RESTORED`). Each heartbeat meanwhile adopts its Agent's held epochs and generation. Once
-every Server of the Compute (neither enrolling nor being removed) renewed its lease after the hold began,
-the worker releases it within 10 seconds and wakes its Servers: their first documents keep every move made in the lost
+every Server of the Compute (neither enrolling nor being removed) renewed its lease and sent its storage report after
+the hold began, the worker takes up the Volumes that moved in the lost time (below), releases the Compute within 10
+seconds (`control-plane-release.service.ts`) and wakes its Servers: their first documents keep every move made in the lost
 time at its epoch, tell the old owner the workload moved, and come at a generation the Agents take. A Server that does
 not come back keeps its Compute held, and says so in the worker's log, until it is removed from the Compute. Volume
 images the restored control plane does not know are quarantined, never deleted ("Volumes").
+
+A Volume that moved in the lost time is on another Server than the restored database says, and its Apps went on writing
+there, so starting them from the image the database names would take them back to before the move. The storage report
+names, for each image a move made, the `AppVolume` it is and when its copy was complete (`moved`). Before the release,
+`volume-adoption.service.ts` gives each Volume the newest of these images, queues the one it left for deletion a day
+later, as a move does, and deletes any move of it the database has under way. It leaves a Volume where it is when a
+container still has the image the database names mounted, when the newer image is queued for deletion (its move gave up),
+and when not every Volume of its Apps has a newer image on that Server. The move is recorded in the phase `ADOPTED`, and
+its Apps start once the target reported the image unmounted, so the containers of the lost time never write beside the
+new ones. Only moves are taken up: after a restore of a Volume or a PostgreSQL upgrade in the lost time, the image it
+made is quarantined.
 
 **The documents.** `net.config` lists `servers`, the Compute's Servers with the Apps role and their `wg0` addresses
 (every one but the Server itself is its takeover set), and `moved`, every workload moved away from a Server that has
@@ -1644,7 +1656,8 @@ it until it takes the token. What follows is in rounds, through zstd:
   (`<copy>.move-<round>`) stays on the sender. It needs 5% of the volume filesystem free, and gives up below 2%.
 - `final` waits until nothing mounts the volume (1 minute), sends the blocks that differ from that snapshot, and deletes
   it. The receiver reads what it wrote back from its disk, mounts the volume once, read-only, and only then lets it be
-  mounted: until then its record says `incoming` and everything that would mount it is refused.
+  mounted: until then its record says `incoming` and everything that would mount it is refused. Then the record names the
+  Volume (`appVolume`, capability `volume.copyAppVolume`), which the storage report repeats as `moved`.
 - `whole` is one round of every written block, for a volume whose containers are stopped throughout.
 
 The receiver writes each round out before it answers it. A frame outside the volume, a round whose SHA-256 differs, a
@@ -1671,7 +1684,7 @@ Pod's `fsGroup` does; one that holds files is left alone. Nothing copies the ima
 bind hides what the image has at that path. A Server whose Agent cannot open the volume filesystem fails every
 container that binds a volume, with the reason.
 
-**The storage report** (`POST /v1/reports/storage`, `report.storage.json`) is sent after the first welcome, every 5
+**The storage report** (`POST /v1/reports/storage`, `report.storage.json`) is sent after each welcome, every 5
 minutes, and soon after each volume operation, each time a volume is staged or unstaged and when a copy lets go of
 its volume, whether it failed or not: the volume filesystem (loop file or device, the device, size, used and
 free bytes, reflink, and a loop device's direct I/O), every image with its size, the bytes it takes, its snapshots and

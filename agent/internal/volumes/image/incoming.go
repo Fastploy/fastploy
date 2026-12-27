@@ -155,8 +155,8 @@ func (r *Received) Written() ([]Range, error) {
 func (r *Received) Close() error { return r.file.Close() }
 
 // Finish ends a copy whose last round is written: the volume's filesystem must mount, read-only below directory, before
-// anything else may mount it.
-func (r *Received) Finish(ctx context.Context, directory string) error {
+// anything else may mount it. appVolume is the control plane's id of the Volume it now holds, empty when not told.
+func (r *Received) Finish(ctx context.Context, directory, appVolume string) error {
 	s := r.store
 	if err := s.checkReceived(ctx, r.volume, filepath.Join(directory, r.volume)); err != nil {
 		return err
@@ -168,6 +168,9 @@ func (r *Received) Finish(ctx context.Context, directory string) error {
 		return err
 	}
 	record.Incoming = nil
+	if appVolume != "" {
+		record.Moved = &Moved{AppVolume: appVolume, At: time.Now().UTC()}
+	}
 	return writeRecord(s.files.volumeRecord(r.volume), record)
 }
 
