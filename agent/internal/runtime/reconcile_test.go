@@ -198,8 +198,13 @@ func TestARestartedAgentAdoptsARunningContainerWithoutRestartingIt(t *testing.T)
 	}
 	fake.adopt("r-a", map[string]string{LabelReplica: "r-a", LabelSpec: specHash(replica), LabelRestarts: "3",
 		LabelAddress: "10.42.0.9"}, TaskRunning)
+	started := time.Now().Add(-time.Hour)
+	fake.containers["r-a"].startedAt = started
 	runReconciler(t, r)
 	eventually(t, "it is watched", func() bool { return phaseOf(r, "r-a") == v1.PhaseRunning })
+	if at := statusOf(r, "r-a").StartedAt; at == nil || !at.Equal(started) {
+		t.Fatalf("it started at %v, not when its process did", at)
+	}
 	fake.passes(t, 3)
 	if fake.count("start r-a") != 0 || fake.count("create r-a") != 0 {
 		t.Fatalf("an adopted container was restarted: %v", fake.called())

@@ -95,6 +95,8 @@ type Container struct {
 	Labels map[string]string
 	Task   TaskState
 	PID    int
+	// StartedAt is when a running task's process started; zero when that is unknown.
+	StartedAt time.Time
 	// Exit is a stopped task's exit; nil otherwise.
 	Exit *Exit
 }

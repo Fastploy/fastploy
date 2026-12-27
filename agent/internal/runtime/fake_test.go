@@ -39,12 +39,13 @@ type fakeRuntime struct {
 }
 
 type fakeContainer struct {
-	create Create
-	labels map[string]string
-	task   TaskState
-	pid    int
-	exit   *Exit
-	exits  []chan Exit
+	create    Create
+	labels    map[string]string
+	task      TaskState
+	pid       int
+	exit      *Exit
+	exits     []chan Exit
+	startedAt time.Time
 }
 
 func newFakeRuntime() *fakeRuntime {
@@ -103,7 +104,8 @@ func (f *fakeRuntime) List(context.Context) ([]Container, error) {
 	var out []Container
 	for _, id := range slices.Sorted(maps.Keys(f.containers)) {
 		c := f.containers[id]
-		out = append(out, Container{ID: id, Labels: maps.Clone(c.labels), Task: c.task, PID: c.pid, Exit: c.exit})
+		out = append(out, Container{ID: id, Labels: maps.Clone(c.labels), Task: c.task, PID: c.pid, Exit: c.exit,
+			StartedAt: c.startedAt})
 	}
 	return out, nil
 }

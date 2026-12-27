@@ -292,6 +292,7 @@ func (c *Containerd) observe(ctx context.Context, container containerd.Container
 	switch status.Status {
 	case containerd.Running, containerd.Paused, containerd.Pausing:
 		observed.Task, observed.PID = TaskRunning, int(task.Pid())
+		observed.StartedAt = startOf(observed.PID)
 	case containerd.Stopped:
 		observed.Task = TaskStopped
 		observed.Exit = &Exit{Code: int(status.ExitStatus), At: status.ExitTime, OOMKilled: c.oomKilled(info.ID)}

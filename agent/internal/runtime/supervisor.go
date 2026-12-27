@@ -241,12 +241,16 @@ func (s *supervisor) adopted(ctx context.Context) (*Exit, time.Duration) {
 	case TaskRunning:
 		slog.Info("adopted a running container", "replica", container.ID, "pid", container.PID)
 		s.reopenVariables()
-		now := s.r.Now()
+		// Its counters go on from its own start, so a start at the adoption would read as a restart that used it all.
+		started := container.StartedAt
+		if started.IsZero() {
+			started = s.r.Now()
+		}
 		s.set(func(status *v1.ContainerStatus) {
-			status.StartedAt, status.Address = &now, addressOf(container.Labels[LabelAddress])
+			status.StartedAt, status.Address = &started, addressOf(container.Labels[LabelAddress])
 		})
 		exit := s.watch(ctx, container.PID)
-		return exit, s.r.Now().Sub(now)
+		return exit, s.r.Now().Sub(started)
 	case TaskStopped:
 		return container.Exit, 0
 	case TaskNone:
