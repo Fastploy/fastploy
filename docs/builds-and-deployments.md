@@ -296,7 +296,8 @@ should configure a Health Check, so they never reach a Replica that is still sta
 A database App without a configured Health Check gets its engine's own readiness command over the loopback address
 (`pg_isready`, `mysqladmin ping`, `redis-cli ping` and the like) every 5 seconds, which takes it out of rotation after
 six failed checks. It counts as deployed only once its real server answers, not the one that initializes a new data
-directory.
+directory. A database whose only copy answers too late, as on a busy Server, reads as unhealthy but stays reachable:
+taking it out of rotation would cut every client off.
 
 Each deploy also works out the engine's settings from the memory the database may use, its limit or else what is
 reserved for it (`src/server/runtime/database-settings.utils.ts`): PostgreSQL gets a quarter as `shared_buffers`, MySQL and

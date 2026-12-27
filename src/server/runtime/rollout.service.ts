@@ -3,7 +3,7 @@ import type { Prisma } from "@prisma/client";
 import { DeploymentFailedException, ServiceException } from "@/shared/model/service.exception.model";
 import { CatchUtils } from "@/shared/utils/catch.utils";
 import dataAccess from "../adapters/db.client";
-import connectionPoolerService from "../apps/connection-pooler.service";
+import databasePauseService from "../apps/database-pause.service";
 import appDeploymentService from "../deployments/app-deployment.service";
 import { dlog } from "../deployments/deployment-logs.service";
 import appDomainService from "../domains/app-domain.service";
@@ -494,7 +494,7 @@ class RolloutService {
     private async carryOut(rollout: OpenRollout, next: Step) {
         const { deploymentId, appId } = rollout;
         const computeId = rollout.app.environment.computeId;
-        if (await this.stopsServing(rollout, next)) await connectionPoolerService.holdQueries([appId]);
+        if (await this.stopsServing(rollout, next)) await databasePauseService.beforeStop([appId]);
         const touched = await placementService.withPlacement(computeId, (tx, state) =>
             this.write(tx, rollout, next, state),
         );

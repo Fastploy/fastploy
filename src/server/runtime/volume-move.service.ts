@@ -3,7 +3,7 @@ import type { Prisma } from "@prisma/client";
 import { ServiceException } from "@/shared/model/service.exception.model";
 import { mapConcurrent } from "@/shared/utils/concurrency.utils";
 import dataAccess from "../adapters/db.client";
-import connectionPoolerService from "../apps/connection-pooler.service";
+import databasePauseService from "../apps/database-pause.service";
 import { AgeSealUtils } from "../compute/age-seal.utils";
 import { signalNodeWork } from "../compute/node-work-signal.utils";
 import appDeploymentService from "../deployments/app-deployment.service";
@@ -493,7 +493,7 @@ class VolumeMoveService {
         });
         if (count !== 1) return;
         this.changed(move);
-        await connectionPoolerService.holdQueries(move.appIds);
+        await databasePauseService.beforeStop(move.appIds);
         await this.stopApps(move.appIds);
         await this.reconcileNow(move.id);
     }

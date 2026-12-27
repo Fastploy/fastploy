@@ -10,6 +10,7 @@ import { ownAddresses, withOwnAddresses } from "../compute/own-addresses.utils";
 import trafficBlockingService from "../compute/traffic-blocking.service";
 import certificateService from "../domains/certificate.service";
 import { currentCloudflareRanges } from "../utils/cloudflare-ips.utils";
+import { databaseInRotation } from "./network-plan.utils";
 import {
     type PlanCertificate,
     type PlanProtection,
@@ -28,13 +29,13 @@ type ProxyServer = DnsListing & {
     capabilities: readonly string[];
 };
 
-const inRotation = {
+const reachable = {
     desiredState: "RUN",
-    ready: true,
     address: { not: null },
     // A Server about to restart or declared lost has its Replicas out of every endpoint.
     server: { endpointsWithdrawnAt: null, lostAt: null },
 } satisfies Prisma.ReplicaWhereInput;
+const inRotation = { ...reachable, ready: true } satisfies Prisma.ReplicaWhereInput;
 
 const publicDatabaseSelect = {
     id: true,
@@ -45,8 +46,8 @@ const publicDatabaseSelect = {
     appPorts: { select: { port: true } },
     publicPorts: { select: { port: true, publicPort: true } },
     replicaRows: {
-        where: { role: { in: ["APP", "POOLER"] }, ...inRotation },
-        select: { role: true, address: true, server: { select: { name: true } } },
+        where: { role: { in: ["APP", "POOLER"] }, ...reachable },
+        select: { role: true, address: true, ready: true, servedSince: true, server: { select: { name: true } } },
     },
 } satisfies Prisma.AppSelect;
 
@@ -178,9 +179,9 @@ function planTcpRoutes(database: Prisma.AppGetPayload<{ select: typeof publicDat
     return publicDatabaseRoutes({
         ...database,
         allowedAddresses: withOwnAddresses(database.allowedAddresses, own),
-        replicas: database.replicaRows.flatMap(({ role, address, server }) =>
-            address ? [{ role, address, server: server.name }] : [],
-        ),
+        replicas: ["APP", "POOLER"]
+            .flatMap((role) => databaseInRotation(database.replicaRows.filter((replica) => replica.role === role)))
+            .flatMap(({ role, address, server }) => (address ? [{ role, address, server: server.name }] : [])),
     });
 }
 

@@ -195,8 +195,9 @@ describe("each Server's proxy document", () => {
                 appPorts: [{ port: 5432 }],
                 publicPorts: [],
                 replicaRows: [
-                    { role: "APP", address: "10.42.8.6", server: { name: "test-bed-2" } },
-                    { role: "APP", address: null, server: { name: "test-bed-1" } },
+                    { role: "APP", address: "10.42.8.6", ready: true, server: { name: "test-bed-2" } },
+                    { role: "APP", address: "10.42.8.7", ready: false, server: { name: "test-bed-1" } },
+                    { role: "APP", address: null, ready: true, server: { name: "test-bed-1" } },
                 ],
             },
         ]);

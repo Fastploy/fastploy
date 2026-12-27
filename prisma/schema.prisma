@@ -3253,6 +3253,8 @@ model Replica {
   startedAt         DateTime?
   /// Since when it is ready, on the Server's clock.
   readySince        DateTime?
+  /// First ready since the container started; kept while a check fails, null once it stopped.
+  servedSince       DateTime?
   /// How its last container ended: the exit code, the signal, whether the kernel killed it for memory, when, and the
   /// last 4 KiB of its log.
   lastExitCode      Int?

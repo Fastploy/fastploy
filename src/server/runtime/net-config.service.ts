@@ -105,7 +105,9 @@ class NetConfigService {
                     role: true,
                     address: true,
                     ready: true,
+                    servedSince: true,
                     desiredState: true,
+                    app: { select: { appType: true } },
                     server: { select: { endpointsWithdrawnAt: true, lostAt: true } },
                 },
             }),
@@ -126,12 +128,16 @@ class NetConfigService {
             apps,
             aliases.map(({ appId, serviceName, createdAt }) => ({ appId, name: serviceName, createdAt })),
             // A Server about to restart or declared lost has its Replicas out of every endpoint.
-            replicas.map(({ server, role, ...replica }) => ({
-                ...replica,
-                // A WAL stream's Replicas are no endpoints.
-                role: role === "POOLER" || role === "BACKUP" ? role : ("APP" as const),
-                ready: replica.ready && server.endpointsWithdrawnAt === null && server.lostAt === null,
-            })),
+            replicas.map(({ server, role, app, ...replica }) => {
+                const reachable = server.endpointsWithdrawnAt === null && server.lostAt === null;
+                return {
+                    ...replica,
+                    // A WAL stream's Replicas are no endpoints.
+                    role: role === "POOLER" || role === "BACKUP" ? role : ("APP" as const),
+                    ready: replica.ready && reachable,
+                    servedSince: reachable && app.appType !== "APP" ? replica.servedSince : null,
+                };
+            }),
             compute,
             [
                 ...tasks.flatMap(({ appId, address, source }) =>

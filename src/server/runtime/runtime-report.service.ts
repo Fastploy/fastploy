@@ -43,6 +43,7 @@ const OBSERVED = {
     crashes: true,
     startedAt: true,
     readySince: true,
+    servedSince: true,
     lastExitCode: true,
     lastExitSignal: true,
     lastExitOomKilled: true,

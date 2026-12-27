@@ -223,7 +223,7 @@ class DrainService {
             const stopped = [...stopOnly.map(({ id }) => id), ...plan.moves.map(({ replicaId }) => replicaId)];
             await tx.replica.updateMany({
                 where: { id: { in: stopped } },
-                data: { desiredState: "STOP", phase: "LOST", ready: false, readySince: null },
+                data: { desiredState: "STOP", phase: "LOST", ready: false, readySince: null, servedSince: null },
             });
             return {
                 replaced: started,

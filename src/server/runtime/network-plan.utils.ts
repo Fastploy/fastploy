@@ -27,6 +27,8 @@ export type NetPlanReplica = {
     appId: string;
     address: string | null;
     ready: boolean;
+    /** Of a database alone (`databaseInRotation`). */
+    servedSince?: Date | null;
     desiredState: string;
     role?: "APP" | "POOLER" | "BACKUP";
 };
@@ -86,14 +88,25 @@ export function privateNamesOf(
     return names;
 }
 
+/**
+ * A database's one copy that answers its check too late, as on a busy Server, still serves: out of rotation, every
+ * client would lose it. So while none of these Replicas is ready, those that were since they started stay.
+ */
+export function databaseInRotation<Replica extends { ready: boolean; servedSince?: Date | null }>(
+    replicas: Replica[],
+): Replica[] {
+    const ready = replicas.filter((replica) => replica.ready);
+    return ready.length > 0 ? ready : replicas.filter(({ servedSince }) => !!servedSince);
+}
+
 function endpointsOf(replicas: NetPlanReplica[]): Map<string, Set<string>> {
-    const endpoints = new Map<string, Set<string>>();
-    for (const { appId, address, ready, desiredState, role = "APP" } of replicas) {
-        if (!address || !ready || desiredState !== "RUN") continue;
-        const key = `${role}/${appId}`;
-        endpoints.set(key, (endpoints.get(key) ?? new Set()).add(address));
-    }
-    return endpoints;
+    const running = replicas.flatMap(({ address, ...replica }) =>
+        address && replica.desiredState === "RUN" ? [{ ...replica, address }] : [],
+    );
+    const byWorkload = Map.groupBy(running, ({ appId, role = "APP" }) => `${role}/${appId}`);
+    return new Map(
+        [...byWorkload].map(([key, group]) => [key, new Set(databaseInRotation(group).map(({ address }) => address))]),
+    );
 }
 
 /** A Replica meant to run comes before one being stopped, so a reused address goes to the newer container. */

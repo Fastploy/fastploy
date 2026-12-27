@@ -10,6 +10,7 @@ const pending: ObservedReplica = {
     crashes: 0,
     startedAt: null,
     readySince: null,
+    servedSince: null,
     lastExitCode: null,
     lastExitSignal: null,
     lastExitOomKilled: null,
@@ -57,6 +58,16 @@ describe("observedColumns", () => {
             ports: [80],
             address: "10.42.4.7",
         });
+    });
+
+    it("remembers that a container served while its check fails, until it starts again", () => {
+        const at = "2026-12-04T10:00:09Z";
+        const served = observedColumns(container({ ready: true, readySince: at }), pending, SUBNET);
+        const late = observedColumns(container(), served, SUBNET);
+        expect(late).toMatchObject({ ready: false, readySince: null, servedSince: new Date(at) });
+        const again = observedColumns(container({ startedAt: "2026-12-04T10:05:00Z" }), late, SUBNET);
+        expect(again.servedSince).toBeNull();
+        expect(observedColumns(null, late, SUBNET).servedSince).toBeNull();
     });
 
     it("keeps no address outside the Server's own container subnet", () => {

@@ -103,6 +103,17 @@ describe("networkPlan", () => {
         ]);
     });
 
+    it("keeps a database's one copy that answers its check too late, but none that never served or stops", () => {
+        const late = { appId: "db", ready: false, desiredState: "RUN", servedSince: at(1) };
+        const endpoints = (replicas: NetPlanReplica[]) =>
+            networkPlan(apps, [], replicas).document.addresses[0]?.endpoints;
+
+        expect(endpoints([{ ...late, address: "10.42.0.4" }])).toEqual(["10.42.0.4"]);
+        expect(endpoints([{ ...late, address: "10.42.0.4" }, ready("db", "10.42.0.5")])).toEqual(["10.42.0.5"]);
+        expect(endpoints([{ ...late, address: "10.42.0.4", servedSince: null }])).toEqual([]);
+        expect(endpoints([{ ...late, address: "10.42.0.4", desiredState: "STOP" }])).toEqual([]);
+    });
+
     it("gives the same state the same revision, and any change another", () => {
         const first = networkPlan(apps, [], [ready("web", "10.42.0.4")]);
         expect(networkPlan(apps.toReversed(), [], [ready("web", "10.42.0.4")]).revision).toBe(first.revision);
