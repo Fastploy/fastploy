@@ -1,11 +1,9 @@
 package volumes
 
 import (
-	"bufio"
 	"context"
 	"crypto/subtle"
 	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -16,27 +14,23 @@ import (
 	"sync"
 	"time"
 
-	"github.com/klauspost/compress/zstd"
-
 	v1 "github.com/fastploy/fastploy/agent/internal/proto/v1"
-	"github.com/fastploy/fastploy/agent/internal/volumes/archive"
+	"github.com/fastploy/fastploy/agent/internal/volumes/blocks"
 	"github.com/fastploy/fastploy/agent/internal/volumes/image"
 	"github.com/fastploy/fastploy/agent/internal/work"
 )
 
-// CopyDirectory is where a volume copy mounts the volume it sends or receives: outside the staging directory, whose
-// mounts no container binds the runtime unmounts.
+// CopyDirectory is where a volume copied to this Server is mounted once, to see that it does: outside the staging
+// directory, whose mounts no container binds the runtime unmounts.
 const CopyDirectory = "/run/fastploy/volume-copies"
 
 const (
 	// copyWait is how long a receiver waits for its sender, and a sender keeps trying to reach its receiver.
 	copyWait = 10 * time.Minute
-	// copyRetry is the pause between a sender's attempts.
-	copyRetry = 2 * time.Second
+	// copyRetry is the pause between a sender's attempts: an App may be stopped meanwhile.
+	copyRetry = 250 * time.Millisecond
 	// handshakeWait bounds the token's line and the receiver's acceptance of it.
 	handshakeWait = 15 * time.Second
-	// answerWait bounds the receiver's answer once the stream ended: it unmounts the volume, which writes it out.
-	answerWait = 30 * time.Minute
 	// maxCopy bounds a copy, as the control plane's wait for it.
 	maxCopy = 24 * time.Hour
 	// maxTokenLine bounds the line a sender opens with.
@@ -44,19 +38,15 @@ const (
 	accepted     = "ok"
 )
 
-// CopyMount mounts a copy's volume: the sender's read-only while nothing else mounts it, the receiver's made at least
-// sizeBytes large and mounted read-write, refused unless empty. release unmounts it.
-type CopyMount func(ctx context.Context, volume string, sizeBytes int64, receive bool) (root string,
-	release func() error, err error)
-
-// Copies runs volumes.copy: a volume's files streamed between two Servers over wg0 as tar with their manifest,
-// compressed with zstd, after a one-time token both were sealed. The receiver listens on its wg0 address at the port
-// the control plane named and takes one connection from its peer's address with the token; the sender keeps trying to
-// reach it until it does. The receiver checks every file against the manifest and writes the volume out, then answers
-// the sender with the manifest's digest; both report it, so the control plane sees one manifest on both sides. Each
-// copy hands its item over and finishes it when it ended; an Agent that stops meanwhile answers it as interrupted.
+// Copies runs volumes.copy: a volume's image sent from one Server to another over wg0 in rounds (package blocks), after
+// a one-time token both were sealed. The receiver listens on its wg0 address at the port the control plane named and
+// takes one connection from its peer's address with the token; the sender keeps trying to reach it until it does. A
+// live copy goes on while the volume's containers write, and leaves both Servers with the same earlier state; the final
+// one sends what changed since, with the containers stopped. Both sides report one digest, so the control plane sees
+// one content on both. Each copy hands its item over and finishes it when it ended; an Agent that stops meanwhile
+// answers it as interrupted.
 type Copies struct {
-	Mount CopyMount
+	Images CopyImages
 	// Open opens a value sealed to this Server.
 	Open func(sealed []byte) ([]byte, error)
 	// Address is this Server's address on wg0.
@@ -72,10 +62,18 @@ type Copies struct {
 	listeners map[string]*copyListener
 }
 
+// CopyImages are the volumes a copy reads and writes (Images on a Server).
+type CopyImages interface {
+	// Send sends the request's volume as its stage says.
+	Send(ctx context.Context, request v1.VolumesCopy, sender *blocks.Sender) (blocks.Summary, error)
+	// Receive makes the request's volume; finish ends the copy into it.
+	Receive(ctx context.Context, request v1.VolumesCopy) (target blocks.Target, finish, release func() error, err error)
+}
+
 // SystemCopies is the running Server's: its volumes on the volume filesystem, reached over wg0.
 func SystemCopies(images *Images, open func([]byte) ([]byte, error)) *Copies {
 	var dialer net.Dialer
-	return &Copies{Mount: images.CopyMount, Open: open, Address: wg0Address, Listen: net.Listen,
+	return &Copies{Images: images, Open: open, Address: wg0Address, Listen: net.Listen,
 		Dial: dialer.DialContext}
 }
 
@@ -91,11 +89,14 @@ func (c *Copies) Execute(ctx context.Context, item v1.Work, payload any) work.Ou
 	if err != nil || net.ParseIP(host).To4() == nil {
 		return work.Failed(fmt.Errorf("the peer address %q is not an IPv4 address and port", request.PeerAddress))
 	}
+	if request.Stage != v1.CopyLive && request.Stage != v1.CopyFinal && request.Stage != v1.CopyWhole {
+		return work.Failed(fmt.Errorf("the stage %q is none of live, final and whole", request.Stage))
+	}
 	run := c.send
 	switch request.Direction {
 	case v1.CopySend:
 	case v1.CopyReceive:
-		run = func(ctx context.Context, request v1.VolumesCopy, token []byte) (archive.Summary, error) {
+		run = func(ctx context.Context, request v1.VolumesCopy, token []byte) (blocks.Summary, error) {
 			return c.receive(ctx, request, token, host, port)
 		}
 	default:
@@ -120,9 +121,9 @@ func (c *Copies) Execute(ctx context.Context, item v1.Work, payload any) work.Ou
 	return work.Outcome{State: v1.ResultRunning}
 }
 
-func copyResult(summary archive.Summary) *v1.VolumesCopyResult {
-	return &v1.VolumesCopyResult{ManifestSHA256: summary.Manifest, Files: summary.Files,
-		Directories: summary.Directories, Links: summary.Links, Bytes: summary.Bytes}
+func copyResult(summary blocks.Summary) *v1.VolumesCopyResult {
+	return &v1.VolumesCopyResult{SHA256: summary.Digest, Rounds: summary.Rounds, Bytes: summary.Bytes,
+		LastBytes: summary.LastBytes}
 }
 
 func (c *Copies) token(sealed string) ([]byte, error) {
@@ -150,62 +151,24 @@ func valueOr(value, otherwise time.Duration) time.Duration {
 	return otherwise
 }
 
-// copyAnswer is the receiver's last line: the digest of the manifest it wrote, or why it did not.
-type copyAnswer struct {
-	Manifest string `json:"manifestSha256,omitempty"`
-	Error    string `json:"error,omitempty"`
-}
-
-// send streams the volume's files to the receiver once it took the token, and succeeds only when the receiver
-// answered the same manifest.
-func (c *Copies) send(ctx context.Context, request v1.VolumesCopy, token []byte) (archive.Summary, error) {
-	root, release, err := c.Mount(ctx, request.Volume, request.SizeBytes, false)
-	if err != nil {
-		return archive.Summary{}, err
-	}
-	summary, err := c.sendFrom(ctx, root, request, token)
-	return summary, errors.Join(err, release())
-}
-
-func (c *Copies) sendFrom(ctx context.Context, root string, request v1.VolumesCopy, token []byte) (archive.Summary,
-	error) {
+// send reaches the receiver and sends the volume, and succeeds only when the receiver confirmed all of it.
+func (c *Copies) send(ctx context.Context, request v1.VolumesCopy, token []byte) (blocks.Summary, error) {
 	connection, err := c.reach(ctx, request.PeerAddress, token)
 	if err != nil {
-		return archive.Summary{}, err
+		return blocks.Summary{}, err
 	}
 	defer connection.Close()
-	stop := context.AfterFunc(ctx, func() { _ = connection.Close() })
-	defer stop()
-	compressed, err := zstd.NewWriter(connection)
+	defer context.AfterFunc(ctx, func() { _ = connection.Close() })()
+	sender, err := blocks.NewSender(connection)
 	if err != nil {
-		return archive.Summary{}, err
+		return blocks.Summary{}, err
 	}
-	summary, err := archive.Write(ctx, root, compressed)
-	// After a failed write, Close returns that write's error again: it is told once.
-	if closeErr := compressed.Close(); err == nil {
-		err = closeErr
-	}
-	if err != nil {
-		return archive.Summary{}, err
-	}
-	if half, ok := connection.(interface{ CloseWrite() error }); ok {
-		if err := half.CloseWrite(); err != nil {
-			return archive.Summary{}, err
-		}
-	}
-	_ = connection.SetReadDeadline(time.Now().Add(answerWait))
-	var answer copyAnswer
-	if err := json.NewDecoder(io.LimitReader(connection, 4096)).Decode(&answer); err != nil {
-		return archive.Summary{}, fmt.Errorf("%s did not confirm the copy: %w", request.Peer, err)
-	}
-	if answer.Error != "" {
-		return archive.Summary{}, fmt.Errorf("%s refused the copy: %s", request.Peer, answer.Error)
-	}
-	if answer.Manifest != summary.Manifest {
-		return archive.Summary{}, fmt.Errorf("%s wrote manifest %s, not %s", request.Peer, answer.Manifest,
-			summary.Manifest)
-	}
-	return summary, nil
+	// The connection closes first: the compressor's own end would wait on a receiver that is gone.
+	defer func() {
+		_ = connection.Close()
+		sender.Close()
+	}()
+	return c.Images.Send(ctx, request, sender)
 }
 
 // reach connects to the receiver and has it take the token, trying again while it does not listen or does not know
@@ -268,48 +231,25 @@ func readLine(reader io.Reader) (string, error) {
 	return "", errors.New("the line is too long")
 }
 
-// receive makes and mounts the volume, waits for its sender, writes the files and checks each against the manifest,
-// unmounts the volume, which writes it out, and answers the sender.
+// receive makes the volume, waits for its sender and writes what it sends.
 func (c *Copies) receive(ctx context.Context, request v1.VolumesCopy, token []byte, peer, port string) (
-	archive.Summary, error) {
-	root, release, err := c.Mount(ctx, request.Volume, request.SizeBytes, true)
+	summary blocks.Summary, err error) {
+	target, finish, release, err := c.Images.Receive(ctx, request)
 	if err != nil {
-		return archive.Summary{}, err
+		return blocks.Summary{}, err
 	}
+	defer func() { err = errors.Join(err, release()) }()
 	address, err := c.Address()
 	if err != nil {
-		return archive.Summary{}, errors.Join(err, release())
+		return blocks.Summary{}, err
 	}
 	connection, err := c.accept(ctx, net.JoinHostPort(address, port), peer, token)
 	if err != nil {
-		return archive.Summary{}, errors.Join(err, release())
+		return blocks.Summary{}, err
 	}
 	defer connection.Close()
-	stop := context.AfterFunc(ctx, func() { _ = connection.Close() })
-	defer stop()
-	summary, err := extract(ctx, connection, root)
-	err = errors.Join(err, release())
-	answer := copyAnswer{Manifest: summary.Manifest}
-	if err != nil {
-		answer = copyAnswer{Error: err.Error()}
-	}
-	encoded, _ := json.Marshal(answer)
-	if _, writeErr := connection.Write(append(encoded, '\n')); writeErr != nil && err == nil {
-		err = fmt.Errorf("the sender did not hear the answer: %w", writeErr)
-	}
-	if err != nil {
-		return archive.Summary{}, err
-	}
-	return summary, nil
-}
-
-func extract(ctx context.Context, connection net.Conn, root string) (archive.Summary, error) {
-	decompressed, err := zstd.NewReader(bufio.NewReader(connection))
-	if err != nil {
-		return archive.Summary{}, err
-	}
-	defer decompressed.Close()
-	return archive.Extract(ctx, decompressed, root)
+	defer context.AfterFunc(ctx, func() { _ = connection.Close() })()
+	return blocks.Receive(ctx, connection, target, finish)
 }
 
 // accept waits on the listener at address for a connection from peer with the token.
@@ -443,63 +383,11 @@ func wg0Address() (string, error) {
 	return "", errors.New("wg0 has no IPv4 address")
 }
 
-// CopyMount mounts a copy's volume on the volume filesystem (Copies.Mount), below CopyDirectory: the sender's
-// read-only, refused while anything else mounts it (its App has not stopped); the receiver's made first, refused
-// unless empty, as a new volume always is.
-func (i *Images) CopyMount(ctx context.Context, volume string, sizeBytes int64, receive bool) (string, func() error,
-	error) {
-	store, err := i.Store(ctx)
-	if err != nil {
-		return "", nil, err
-	}
-	if receive {
-		_, err := store.CreateVolume(ctx, volume, image.Size{Required: sizeBytes}, image.Source{}, image.Format{})
-		i.Changed()
-		if err != nil {
-			return "", nil, err
-		}
-	}
-	directory := valueOrText(i.Copies, CopyDirectory)
-	root, err := store.MountAt(ctx, directory, volume, !receive)
-	if err != nil {
-		return "", nil, err
-	}
-	release := func() error { return i.releaseCopy(context.WithoutCancel(ctx), store, directory, volume) }
-	if receive {
-		if err := mustBeEmpty(root); err != nil {
-			return "", nil, errors.Join(err, release())
-		}
-	}
-	return root, release, nil
-}
-
-// releaseCopy unmounts a copy's volume. A storage report follows soon, since the control plane sends no delete of an
-// image the last one lists mounted: the new volume of a copy that failed goes as soon as the copy let go of it.
-func (i *Images) releaseCopy(ctx context.Context, store *image.Store, directory, volume string) error {
-	if err := store.UnmountAt(ctx, directory, volume); err != nil {
-		return err
-	}
-	i.Changed()
-	return nil
-}
-
 func valueOrText(value, otherwise string) string {
 	if value != "" {
 		return value
 	}
 	return otherwise
-}
-
-// mustBeEmpty refuses a received volume that already holds files, as one an earlier copy wrote into.
-func mustBeEmpty(root string) error {
-	entries, err := os.ReadDir(root)
-	if err != nil {
-		return err
-	}
-	if len(entries) > 0 {
-		return fmt.Errorf("the volume already holds %s", entries[0].Name())
-	}
-	return nil
 }
 
 // unmountCopies unmounts what copies left mounted when an earlier Agent stopped during them: nothing reads or writes

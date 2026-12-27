@@ -25,6 +25,7 @@ const room = (): StorageReport => ({
     error: null,
     volumes: [],
     orphans: [],
+    returned: [],
 });
 
 describe("placement under the Compute's advisory lock", () => {

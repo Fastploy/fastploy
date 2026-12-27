@@ -111,7 +111,7 @@ var kinds = map[Kind]kindSpec{
 		payload: func() any { return new(VolumeSnapshot) }, result: func() any { return new(VolumeSnapshotResult) }},
 	KindVolumeSnapshotDelete: {provisional: true, capability: CapabilityVolumeSnapshots,
 		payload: func() any { return new(VolumeSnapshotDelete) }},
-	KindVolumesCopy: {provisional: true, capability: CapabilityVolumes,
+	KindVolumesCopy: {provisional: true, capability: CapabilityVolumeCopy,
 		payload: func() any { return new(VolumesCopy) }, result: func() any { return new(VolumesCopyResult) }},
 	KindVolumesGrow: {provisional: true, capability: CapabilityVolumes,
 		payload: func() any { return new(VolumesGrow) }},

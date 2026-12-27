@@ -33,13 +33,15 @@ type Images struct {
 	// Post sends a storage report (POST /v1/reports/storage).
 	Post func(ctx context.Context, body []byte) error
 	Now  func() time.Time
-	// Copies is where a volume copy mounts its volume (CopyMount); CopyDirectory when empty.
+	// Copies is where a volume copied to this Server is mounted once; CopyDirectory when empty.
 	Copies string
 
 	mu     sync.Mutex
 	store  *image.Store
 	report chan struct{}
 	opened chan struct{}
+	// sending are the copies this Agent sends now.
+	sending map[string]bool
 }
 
 // SystemImages is the running Server's.
@@ -145,7 +147,8 @@ func (i *Images) Executors() map[v1.Kind]work.Executor {
 		v1.KindVolumeSnapshot:   i.operation(i.snapshot),
 		v1.KindVolumeSnapshotDelete: i.operation(func(ctx context.Context, store *image.Store, payload any) (any,
 			error) {
-			return nil, store.DeleteSnapshot(ctx, payload.(*v1.VolumeSnapshotDelete).Snapshot)
+			name := payload.(*v1.VolumeSnapshotDelete).Snapshot
+			return nil, errors.Join(store.DeleteSnapshot(ctx, name), store.ForgetCopy(ctx, "", name, 0))
 		}),
 		v1.KindVolumeClone: i.operation(i.clone),
 	}
@@ -317,6 +320,7 @@ func (i *Images) Collect(ctx context.Context) (report v1.StorageReport, made boo
 		return fail(err)
 	}
 	report.Filesystem = filesystem
+	i.forgetOldCopies(ctx, store)
 	usage, err := store.Usage(ctx)
 	if err != nil {
 		return fail(err)

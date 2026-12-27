@@ -21,6 +21,14 @@ type Volume struct {
 	Source string `json:"source,omitempty"`
 	// Replaces names the volume this copy takes the place of: the two share its room until that one is deleted.
 	Replaces string `json:"replaces,omitempty"`
+	// Incoming is set while the volume is still being copied here from another Server: nothing mounts it.
+	Incoming *Incoming `json:"incoming,omitempty"`
+}
+
+// Incoming is how far a copy from another Server got: its name and the last round written whole, or roundUnderWay.
+type Incoming struct {
+	Copy  string `json:"copy"`
+	Round int    `json:"round"`
 }
 
 // Snapshot is meta/s/<name>.json.

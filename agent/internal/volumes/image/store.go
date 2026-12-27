@@ -49,6 +49,8 @@ type Store struct {
 	// systemd runs systemd-run and systemctl for the thaw units.
 	systemd Command
 	mu      sync.Mutex
+	// sending are the volumes a copy reads from their image itself, which nothing may mount meanwhile.
+	sending map[string]bool
 }
 
 var (
@@ -86,7 +88,8 @@ func Open(config Config) (*Store, error) {
 	if !info.IsDir() {
 		return nil, fmt.Errorf("volume filesystem %s is not a directory", config.Root)
 	}
-	store := &Store{config: config, files: layout{root: config.Root}, log: config.Logger, systemd: run}
+	store := &Store{config: config, files: layout{root: config.Root}, log: config.Logger, systemd: run,
+		sending: map[string]bool{}}
 	if store.log == nil {
 		store.log = slog.Default()
 	}
@@ -145,7 +148,7 @@ func (s *Store) source(source Source) (imageSource, error) {
 		}
 		return imageSource{image: s.files.snapshotImage(record.Name), sizeBytes: record.SizeBytes}, nil
 	case source.Volume != "":
-		record, err := s.volume(source.Volume)
+		record, err := s.wholeVolume(source.Volume)
 		if err != nil {
 			return imageSource{}, err
 		}
@@ -165,6 +168,21 @@ func (s *Store) volume(volume string) (Volume, error) {
 	}
 	if !found {
 		return Volume{}, fmt.Errorf("volume %s %w", volume, ErrNotFound)
+	}
+	return record, nil
+}
+
+// wholeVolume is a volume that may be read or mounted: not one still being copied here, nor one a copy reads.
+func (s *Store) wholeVolume(volume string) (Volume, error) {
+	record, err := s.volume(volume)
+	if err != nil {
+		return Volume{}, err
+	}
+	if record.Incoming != nil {
+		return Volume{}, fmt.Errorf("volume %s %w: it is still being copied to this Server", volume, ErrInUse)
+	}
+	if s.sending[volume] {
+		return Volume{}, fmt.Errorf("volume %s %w: it is being copied to another Server", volume, ErrInUse)
 	}
 	return record, nil
 }

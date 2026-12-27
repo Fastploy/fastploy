@@ -87,7 +87,7 @@
         "volume.return": "volume.images",
         "volume.snapshot": "volume.snapshots",
         "volume.snapshotDelete": "volume.snapshots",
-        "volumes.copy": "volumes",
+        "volumes.copy": "volume.copy",
         "volumes.grow": "volumes",
         "workloads.desired": "workloads"
     }

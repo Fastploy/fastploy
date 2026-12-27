@@ -238,7 +238,7 @@ func (s *Store) MountAt(ctx context.Context, directory, volume string, readOnly 
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, err := s.volume(volume); err != nil {
+	if _, err := s.wholeVolume(volume); err != nil {
 		return "", err
 	}
 	target := filepath.Join(directory, volume)
@@ -263,7 +263,7 @@ func (s *Store) UnmountAt(ctx context.Context, directory, volume string) error {
 func (s *Store) stage(ctx context.Context, directory, volume string, owner *Owner) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, err := s.volume(volume); err != nil {
+	if _, err := s.wholeVolume(volume); err != nil {
 		return "", err
 	}
 	target := filepath.Join(directory, volume)

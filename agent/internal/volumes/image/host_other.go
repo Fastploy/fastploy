@@ -2,7 +2,10 @@
 
 package image
 
-import "errors"
+import (
+	"errors"
+	"os"
+)
 
 // The driver runs on Linux only; elsewhere the package builds so its pure parts are tested on a developer's machine.
 var errNotLinux = errors.New("volume images need Linux")
@@ -16,3 +19,6 @@ func thawIfFrozen(string) error                    { return errNotLinux }
 func filesystemSpace(string) (int64, int64, error) { return 0, 0, errNotLinux }
 func allocatedOf(string) (int64, error)            { return 0, errNotLinux }
 func ownerOf(string) (int, int, error)             { return 0, 0, errNotLinux }
+func extentsOf(*os.File) ([]Extent, error)         { return nil, errNotLinux }
+func punch(*os.File, int64, int64) error           { return errNotLinux }
+func forget(*os.File, int64, int64)                {}

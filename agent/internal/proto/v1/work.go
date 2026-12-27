@@ -331,12 +331,13 @@ type VolumeResult struct {
 	SizeBytes int64 `json:"sizeBytes"`
 }
 
-// VolumesCopy copies one volume's files between two Servers over wg0: the sender snapshots its volume
-// Volume and streams its files with their manifest to PeerAddress, the receiver's wg0 address and port; the receiver
-// makes its volume Volume at least SizeBytes large, listens on its own wg0 address at PeerAddress's port, takes one
-// connection from PeerAddress's address with the token, and writes the files, checking each against the manifest.
-// Both get the same one-time token, sealed to each Server's own key.
+// VolumesCopy copies one volume's image between two Servers over wg0: the sender sends its volume Volume to
+// PeerAddress, the receiver's wg0 address and port; the receiver writes its volume Volume, listens on its own wg0
+// address at PeerAddress's port and takes one connection from PeerAddress's address with the token. Both get the same
+// one-time token, sealed to each Server's own key. Copy names the move's copy on both Servers and across its stages.
 type VolumesCopy struct {
+	Copy        string `json:"copy"`
+	Stage       string `json:"stage"`
 	Volume      string `json:"volume"`
 	Direction   string `json:"direction"`
 	Peer        string `json:"peer"`
@@ -351,15 +352,22 @@ const (
 	CopyReceive = "receive"
 )
 
-// VolumesCopyResult is the data of a volumes.copy result (result.volumes.copy.json): what the copy carried, by kind,
-// and the SHA-256 of its manifest, which both sides report: the sender of the manifest it wrote, which the receiver
-// confirmed, and the receiver of the entries it wrote and checked.
+// The stages of a volume copy. CopyLive sends the volume while its containers write, again and again what changed
+// meanwhile, until little is left; CopyFinal sends what changed since, once nothing mounts the volume, after which the
+// received one can be mounted; CopyWhole is both in one, for a volume whose containers are stopped throughout.
+const (
+	CopyLive  = "live"
+	CopyFinal = "final"
+	CopyWhole = "whole"
+)
+
+// VolumesCopyResult is the data of a volumes.copy result (result.volumes.copy.json), the same on both sides: the
+// SHA-256 of what the stage's rounds carried, how many there were, and the bytes of all and of the last.
 type VolumesCopyResult struct {
-	ManifestSHA256 string `json:"manifestSha256"`
-	Files          int    `json:"files"`
-	Directories    int    `json:"directories"`
-	Links          int    `json:"links"`
-	Bytes          int64  `json:"bytes"`
+	SHA256    string `json:"sha256"`
+	Rounds    int    `json:"rounds"`
+	Bytes     int64  `json:"bytes"`
+	LastBytes int64  `json:"lastBytes"`
 }
 
 // VolumesGrow grows the volume filesystem: a loop file to SizeBytes, a named device (SizeBytes null) to the

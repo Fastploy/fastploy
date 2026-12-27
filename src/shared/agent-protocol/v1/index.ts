@@ -193,7 +193,7 @@ export const AGENT_WORK_KINDS = {
     "volumes.copy": {
         document: false,
         provisional: true,
-        capability: "volumes",
+        capability: "volume.copy",
         payload: volumesCopyZodModel,
         result: volumesCopyResultZodModel,
     },

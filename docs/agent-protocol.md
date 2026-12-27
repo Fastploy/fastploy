@@ -1603,24 +1603,32 @@ removed when the Agent starts, before each storage report and before the room fo
 still locked belongs to another process, such as `fastploy-agent repair`: it stays and counts against the filesystem at
 its full size, as does a volume or a returned copy whose record is still to be written.
 
-**Copies between Servers** (`volumes.copy`, capability `volumes`; `copy.go`) stream a volume's files from
-one Server to another over `wg0` for a move. The control plane sends both sides at once, each with the same one-time
-token sealed to its Server, and answers each item's end. The receiver makes the volume (`volume.create` at the
-payload's size; a volume that already holds files is refused), mounts it at `/run/fastploy/volume-copies/<volume>`,
-and listens on its `wg0` address at the copy port (9850, inbound `wg0` is trusted), taking one connection from the
-peer's address only whose first line is the token (compared in constant time) within 10 minutes. The sender mounts its
-volume read-only in the same directory, refused while anything else mounts it (its Apps are stopped first, and a
-running task or download is in the way), dials the receiver until it takes the token (10 minutes), and streams the
-volume as the backup runner's `VOLUME` engine archives one (`agent/internal/volumes/archive`, copied from
-`backup-runner/internal/volumearchive`): a tar of every file, directory, symlink and hard link with owners, modes,
-times and extended attributes, sparse files kept sparse, ending with a manifest that names each entry with its
-SHA-256, all through zstd. A socket, pipe or device fails the copy. The receiver writes every entry, checks each against
-the manifest, unmounts the volume (which writes it out), and answers one JSON line with the SHA-256 of the manifest it
-read, or why it failed; both sides' results (`result.volumes.copy.json`) then name the manifest's SHA-256 and the
-files, directories, links and bytes it carried, and the control plane swaps the volume only when both are the same.
-The item answers `RUNNING` at once and its end later; a copy is bounded to 24 hours. An Agent restart answers a copy
-under way `FAILED`, "interrupted", and unmounts what the copy directory holds before the image store opens; a receiver
-that failed leaves its volume for the control plane to delete.
+**Copies between Servers** (`volumes.copy`, capability `volume.copy`; `copy.go`, `copy_images.go` and the package
+`blocks`) send a volume's image from one Server to another over `wg0` for a move, block by block. The control plane
+sends both sides at once, each with the same one-time token sealed to its Server, and answers each item's end. The
+receiver listens on its `wg0` address at the copy port (9850, inbound `wg0` is trusted) and takes one connection from
+the peer's address only whose first line is the token (compared in constant time) within 10 minutes; the sender dials
+it until it takes the token. What follows is in rounds, through zstd:
+
+- `live` sends the volume while its containers keep writing. The sender writes out what is still in memory (`syncfs`),
+  takes a reflink snapshot of the image without freezing it, and sends every written block. Then it takes the next
+  snapshot and sends only the blocks the two do not share, which their extents say (`FIEMAP`: a write to a shared block
+  goes to a new one), until a round carries at most 64 MiB or hardly less than the one before, at most 12 rounds. After
+  the second round both sides read their whole image and compare a SHA-256 of it. Its last snapshot
+  (`<copy>.move-<round>`) stays on the sender. It needs 5% of the volume filesystem free, and gives up below 2%.
+- `final` waits until nothing mounts the volume (1 minute), sends the blocks that differ from that snapshot, and deletes
+  it. The receiver reads what it wrote back from its disk, mounts the volume once, read-only, and only then lets it be
+  mounted: until then its record says `incoming` and everything that would mount it is refused.
+- `whole` is one round of every written block, for a volume whose containers are stopped throughout.
+
+The receiver writes each round out before it answers it. A frame outside the volume, a round whose SHA-256 differs, a
+round that does not follow the one the image holds, and an image deleted meanwhile (its move was cancelled) end the
+copy, on both sides with the reason. Both results (`result.volumes.copy.json`) name the same SHA-256 over the rounds,
+their number, and the bytes of all and of the last; the control plane goes on only when both are the same. The item
+answers `RUNNING` at once and its end later; a copy is bounded to 24 hours, and an Agent restart answers one under way
+`FAILED`, "interrupted". A live copy that starts again starts from an empty image. `volume.snapshotDelete` with the
+copy's name deletes the snapshots of a move that ended otherwise, and the Agent deletes those older than 26 hours.
+During a copy the receiver sends a storage report every 5 seconds, which the dashboard's progress reads.
 
 **Staging.** A container's volumes (`volumes` in its runtime spec: the volume, the path in the container, read-only or
 not) are mounted once each at `/run/fastploy/volumes/<volume>`: the image attached to a loop device with `losetup

@@ -195,11 +195,14 @@ export const volumeCloneZodModel = z.strictObject({
 export const volumeResultZodModel = z.strictObject({ sizeBytes: byteCountZodModel });
 
 /**
- * The sender streams its files with their manifest to `peerAddress`; the receiver makes its volume at least
- * `sizeBytes`, listens on its own wg0 address at that port and takes one connection from `peerAddress`'s address with
- * the token.
+ * One stage of a volume's copy to another Server: `live` sends it while its containers write, and again what changed
+ * meanwhile; `final` sends what changed since, once they stopped; `whole` is both for one stopped throughout. The
+ * receiver listens on its own wg0 address at `peerAddress`'s port and takes one connection from its address with the
+ * token. `copy` is the same on both Servers and in every stage.
  */
 export const volumesCopyZodModel = z.strictObject({
+    copy: volumeNameZodModel,
+    stage: z.enum(["live", "final", "whole"]),
     volume: volumeNameZodModel,
     direction: z.enum(["send", "receive"]),
     peer: serverNameZodModel,
@@ -207,15 +210,13 @@ export const volumesCopyZodModel = z.strictObject({
     sealedToken: sealedZodModel,
     sizeBytes: byteCountZodModel,
 });
-/**
- * The sender reports the manifest it wrote and the receiver confirmed; the receiver the entries it wrote and checked.
- */
+export type VolumesCopy = z.infer<typeof volumesCopyZodModel>;
+/** Both sides report the same: the digest of what the stage's rounds carried, and the bytes of all and of the last. */
 export const volumesCopyResultZodModel = z.strictObject({
-    manifestSha256: z.string().regex(/^[0-9a-f]{64}$/),
-    files: byteCountZodModel,
-    directories: byteCountZodModel,
-    links: byteCountZodModel,
+    sha256: z.string().regex(/^[0-9a-f]{64}$/),
+    rounds: z.number().int().min(1),
     bytes: byteCountZodModel,
+    lastBytes: byteCountZodModel,
 });
 
 export const volumesGrowZodModel = z.strictObject({ sizeBytes: byteCountZodModel.nullable() });

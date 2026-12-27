@@ -3,6 +3,8 @@
     "kind": "volumes.copy",
     "revision": null,
     "payload": {
+        "copy": "5b1d7a3e-9c2f-4e8a-b6d4-3f2e1d0c9b8a",
+        "stage": "live",
         "volume": "2f6c1e9a-5d4b-4c3a-9b8e-7f6a5d4c3b2a",
         "direction": "send",
         "peer": "test-bed-1",
