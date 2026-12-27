@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.94.1](https://github.com/Fastploy/fastploy/compare/v0.94.0...v0.94.1) (2026-12-27)
+
+### Bug Fixes
+
+* **databases:** update a database on a full Server, and keep Backup tests for one that restarts ([#210](https://github.com/Fastploy/fastploy/issues/210)) ([4cda101](https://github.com/Fastploy/fastploy/commit/4cda101a99d544e08955ce6369566e7ec1188f28))
+
 ## [0.94.0](https://github.com/Fastploy/fastploy/compare/v0.93.8...v0.94.0) (2026-12-27)
 
 ### Features
