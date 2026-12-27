@@ -21,11 +21,18 @@ func TestTheNextSizeOfAVolume(t *testing.T) {
 		"a size that is no whole GB": {2*GiB + 5<<20, GiB / 4, 0, 100 * GiB, 4 * GiB},
 	} {
 		t.Run(name, func(t *testing.T) {
-			fill := image.Fill{SizeBytes: test.size, FreeBytes: test.free}
+			fill := image.Fill{SizeBytes: test.size, UsedBytes: test.size - test.free, FreeBytes: test.free}
 			if got := nextVolumeSize(fill, test.perSecond, test.limit); got != test.want {
 				t.Fatalf("%s, want %s", Gibs(got), Gibs(test.want))
 			}
 		})
+	}
+}
+
+func TestAResizeUnderWayIsNoFullVolume(t *testing.T) {
+	fill := image.Fill{SizeBytes: 30 * GiB, UsedBytes: GiB, FreeBytes: GiB}
+	if got := nextVolumeSize(fill, 0, 100*GiB); got != fill.SizeBytes {
+		t.Fatalf("grows to %s", Gibs(got))
 	}
 }
 

@@ -141,9 +141,10 @@ func grow(ctx context.Context, store *image.Store, volume string, from, size int
 }
 
 // nextVolumeSize is half as large again, at least a GiB more, once under a fifth of the volume or 512 MiB is free, or
-// it fills so fast that the rest lasts under four seconds; the size it has otherwise, and at its largest size.
+// it fills so fast that the rest lasts under four seconds; the size it has otherwise, and at its largest size. The
+// fifth is of the mounted filesystem, which a resize under way has not grown to the image's size yet.
 func nextVolumeSize(fill image.Fill, perSecond, limit int64) int64 {
-	if fill.FreeBytes >= max(fill.SizeBytes/5, smallestFree, 4*perSecond) {
+	if fill.FreeBytes >= max((fill.UsedBytes+fill.FreeBytes)/5, smallestFree, 4*perSecond) {
 		return fill.SizeBytes
 	}
 	step := max(fill.SizeBytes/2, 4*perSecond, GiB)
