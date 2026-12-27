@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.94.0](https://github.com/Fastploy/fastploy/compare/v0.93.8...v0.94.0) (2026-12-27)
+
+### Features
+
+* **databases:** update MySQL, MariaDB, MongoDB, ClickHouse and Redis from the dashboard ([#209](https://github.com/Fastploy/fastploy/issues/209)) ([b44af70](https://github.com/Fastploy/fastploy/commit/b44af7009df4da472300642e2cbfe42e8322583c))
+
 ## [0.93.8](https://github.com/Fastploy/fastploy/compare/v0.93.7...v0.93.8) (2026-12-26)
 
 ### Bug Fixes
