@@ -119,7 +119,10 @@ class ServerReachabilityService {
         return { addresses, sessionOpen: session !== null };
     }
 
-    /** A Server with no such address answers nothing, as one behind NAT cannot be reached from outside anyway. */
+    /**
+     * A Server with no such address answers nothing, as one behind NAT cannot be reached from outside anyway. Nor does
+     * one whose address a connected Server shares, as behind one router: that one may be what answers.
+     */
     async answersOutside(serverId: string): Promise<boolean> {
         const server = await dataAccess.client.computeNode.findUniqueOrThrow({
             where: { id: serverId },
@@ -132,10 +135,24 @@ class ServerReachabilityService {
         const addresses = [server.observedPublicIpv4, server.agentSessions[0]?.address ?? null].filter(
             (address): address is string => !!address && isProbeable(address, filter),
         );
-        const answers = await Promise.all(
-            [...new Set(addresses)].flatMap((address) => [accepts(address, 80), accepts(address, 443)]),
-        );
+        const own = await this.unshared(serverId, [...new Set(addresses)]);
+        const answers = await Promise.all(own.flatMap((address) => [accepts(address, 80), accepts(address, 443)]));
         return answers.some(Boolean);
+    }
+
+    /** The addresses no other connected Server comes from. */
+    private async unshared(serverId: string, addresses: string[]) {
+        if (addresses.length === 0) return [];
+        const neighbours = await dataAccess.client.agentSession.findMany({
+            where: {
+                serverId: { not: serverId },
+                closedAt: null,
+                OR: [{ address: { in: addresses } }, { server: { observedPublicIpv4: { in: addresses } } }],
+            },
+            select: { address: true, server: { select: { observedPublicIpv4: true } } },
+        });
+        const shared = new Set(neighbours.flatMap(({ address, server }) => [address, server.observedPublicIpv4]));
+        return addresses.filter((address) => !shared.has(address));
     }
 
     /** With nothing to probe it is NAT at once; an address probed in the last minute waits. */
