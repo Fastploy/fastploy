@@ -14,6 +14,7 @@ import {
     nextComponent,
     PHASE_LIMITS_MS,
     phaseTimeout,
+    retryAfterMs,
 } from "./maintenance.utils";
 import { signalNodeWork } from "./node-work-signal.utils";
 import serverAgentUpdateService from "./server-agent-update.service";
@@ -52,13 +53,14 @@ type Wait = { waiting?: string };
 
 /**
  * The canary Compute (FP_CANARY_COMPUTE_ID) takes each version first. A step that fails leaves the Server on what it
- * ran before: the Agent puts its previous binary, bundle or proxy back.
+ * ran before: the Agent puts its previous binary, bundle or proxy back, and the run is tried again later.
  */
 class MaintenanceService {
     async advance(now = new Date()) {
         const target = await serverBundleService.target();
         if (!target) return;
         await this.supersede(target, now);
+        await this.retryRuns(target, now);
         await this.startRuns(target);
         const runs = await dataAccess.client.maintenanceRun.findMany({
             where: { state: "RUNNING" },
@@ -92,6 +94,44 @@ class MaintenanceService {
                     where: { id: run.id },
                     data: { state: "SUPERSEDED", finishedAt: now },
                 });
+            },
+        );
+    }
+
+    /** From the Server that failed on; those before it have the version. */
+    private async retryRuns(target: MaintenanceTarget, now: Date) {
+        const failed = await dataAccess.client.maintenanceRun.findMany({
+            where: { state: "FAILED", bundleVersion: target.bundleVersion, compute: { status: "READY" } },
+            select: {
+                id: true,
+                attempts: true,
+                finishedAt: true,
+                platformVersion: true,
+                steps: { where: { state: { in: ["PENDING", "FAILED"] } }, select: { id: true, nodeId: true } },
+            },
+        });
+        const due = failed.filter(
+            ({ attempts, finishedAt }) => now.getTime() - (finishedAt?.getTime() ?? 0) >= retryAfterMs(attempts),
+        );
+        await eachApart(
+            due,
+            1,
+            ({ id }) => `[Maintenance] Run ${id} was not tried again.`,
+            async ({ id, platformVersion, steps }) => {
+                await serverAgentUpdateService.forgetFailed(
+                    steps.map(({ nodeId }) => nodeId),
+                    platformVersion,
+                );
+                await dataAccess.client.$transaction([
+                    dataAccess.client.maintenanceStep.updateMany({
+                        where: { id: { in: steps.map((step) => step.id) } },
+                        data: { state: "PENDING", component: null, error: null, finishedAt: null, phaseStartedAt: now },
+                    }),
+                    dataAccess.client.maintenanceRun.updateMany({
+                        where: { id, state: "FAILED" },
+                        data: { state: "RUNNING", attempts: { increment: 1 }, finishedAt: null },
+                    }),
+                ]);
             },
         );
     }

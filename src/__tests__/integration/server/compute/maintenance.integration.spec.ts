@@ -1,6 +1,7 @@
 import { type FakeServer, startFakeAgent } from "@/__tests__/fake-agent.utils";
 import { createPrismaTestContext } from "@/__tests__/prisma-test.utils";
 import { cleanSecurityReport, securityReportAsJson } from "@/__tests__/server-security-test.utils";
+import alertDetectionService from "@/server/alerts/alert-detection.service";
 import agentWorkService from "@/server/compute/agent-work.service";
 import maintenanceService from "@/server/compute/maintenance.service";
 import serverBundleService from "@/server/compute/server-bundle.service";
@@ -193,6 +194,46 @@ describe("Fastploy OS updates", { timeout: SUITE_TIMEOUT_MS }, () => {
         await maintenanceService.advance();
         await agentWorkService.deliver(second.id);
         expect(second.received.some(({ kind }) => kind === "bundle.apply")).toBe(false);
+    });
+
+    it("tries a failed run again by itself, later each time, from the Server that failed, with an Alert until it works", async () => {
+        const fake = await compute("Loads");
+        const [first, second] = fake.servers;
+        if (!first || !second) throw new Error("Two Servers expected.");
+        second.answer = (item) =>
+            item.kind === "update" ? { state: "ROLLED_BACK", error: "it did not confirm" } : { state: "SUCCEEDED" };
+        const minutesAfter = async (minutes: number) => {
+            const run = await db().maintenanceRun.findFirstOrThrow({ where: { computeId: fake.computeId } });
+            return new Date((run.finishedAt?.getTime() ?? 0) + minutes * 60_000);
+        };
+        const openAlerts = async () => {
+            await alertDetectionService.checkFastployUpdates();
+            return db().alert.findMany({
+                where: { kind: "FASTPLOY_UPDATE_FAILED", computeId: fake.computeId, resolvedAt: null },
+                select: { detail: true },
+            });
+        };
+        await runUntil(ended(fake.computeId));
+        expect(await openAlerts()).toEqual([]);
+
+        await maintenanceService.advance(await minutesAfter(29));
+        expect(await runOf(fake.computeId)).toMatchObject({ state: "FAILED", attempts: 1 });
+        await maintenanceService.advance(await minutesAfter(31));
+        expect(await runOf(fake.computeId)).toMatchObject({ state: "RUNNING", attempts: 2 });
+        await runUntil(ended(fake.computeId));
+        expect(second.operations("update")).toHaveLength(2);
+        expect(await openAlerts()).toEqual([
+            { detail: expect.stringMatching(/tries again by itself\.\n.*it did not confirm/) },
+        ]);
+
+        await maintenanceService.advance(await minutesAfter(60));
+        expect(await runOf(fake.computeId)).toMatchObject({ state: "FAILED", attempts: 2 });
+        second.answer = () => ({ state: "SUCCEEDED" });
+        await maintenanceService.advance(await minutesAfter(121));
+        await runUntil(ended(fake.computeId));
+        expect(await runOf(fake.computeId)).toMatchObject({ state: "COMPLETED", attempts: 3 });
+        expect(first.operations("update")).toHaveLength(1);
+        expect(await openAlerts()).toEqual([]);
     });
 
     it("updates the canary Compute first; the fleet follows once it completed, and never after it failed", async () => {

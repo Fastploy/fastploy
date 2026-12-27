@@ -14,6 +14,7 @@ vi.mock("@/server/adapters/db.client", () => ({
             backupRun: { groupBy: vi.fn(), findMany: vi.fn() },
             backupPolicy: { findMany: vi.fn() },
             systemUpdateRun: { groupBy: vi.fn(), findMany: vi.fn() },
+            maintenanceRun: { findMany: vi.fn() },
             appDomain: { findMany: vi.fn() },
             alert: { findMany: vi.fn() },
             organization: { findMany: vi.fn() },
@@ -225,6 +226,7 @@ describe("Backup and Fastploy OS checks", () => {
         client.appDomain.findMany.mockResolvedValue([] as never);
         client.systemUpdateRun.groupBy.mockResolvedValue([] as never);
         client.systemUpdateRun.findMany.mockResolvedValue([] as never);
+        client.maintenanceRun.findMany.mockResolvedValue([] as never);
 
         await alertDetectionService.checkRecords();
 
@@ -241,6 +243,7 @@ describe("Backup and Fastploy OS checks", () => {
                 "SERVER_OS_UNSUPPORTED",
                 "SERVER_SECURITY_RISK",
                 "SYSTEM_UPDATE_FAILED",
+                "FASTPLOY_UPDATE_FAILED",
                 "BACKUP_STUCK",
             ].sort(),
         );

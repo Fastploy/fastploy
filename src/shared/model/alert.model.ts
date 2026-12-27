@@ -19,6 +19,7 @@ export const alertKindLabels: Record<AlertKind, string> = {
     SERVER_OS_UNSUPPORTED: "Operating system losing security fixes",
     SERVER_SECURITY_RISK: "Critical security finding",
     SYSTEM_UPDATE_FAILED: "System update failed",
+    FASTPLOY_UPDATE_FAILED: "Fastploy update failed",
     SERVER_UNHEALTHY: "Server unhealthy",
     VOLUME_UNHEALTHY: "Volume at risk",
     BACKUP_STUCK: "Backup or restore stuck",

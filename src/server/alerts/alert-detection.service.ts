@@ -247,6 +247,7 @@ class AlertDetectionService {
             () => this.checkServerSecurity(),
             () => this.checkServerSignIns(),
             () => this.checkSystemUpdates(),
+            () => this.checkFastployUpdates(),
             () => this.checkStuckRuns(),
         ];
         await Promise.all(
@@ -486,6 +487,38 @@ class AlertDetectionService {
                 subjectName: computeSubjectName(compute.name),
                 path: `/compute/${computeId}`,
                 detail: `A system update step failed. Fix the cause, then start the update again.${lastError ? `\n${lastError}` : ""}`,
+                computeId,
+            })),
+        );
+    }
+
+    /** From the second try on, as a first failure is often a Server that was busy or away; open until one works. */
+    async checkFastployUpdates(): Promise<void> {
+        const failing = await dataAccess.client.maintenanceRun.findMany({
+            where: {
+                OR: [
+                    { state: "FAILED", attempts: { gte: 2 } },
+                    { state: "RUNNING", attempts: { gte: 3 } },
+                ],
+            },
+            orderBy: { createdAt: "desc" },
+            distinct: ["computeId"],
+            select: {
+                computeId: true,
+                bundleVersion: true,
+                lastError: true,
+                compute: { select: { name: true, organizationId: true } },
+            },
+        });
+        await alertService.reconcile(
+            "FASTPLOY_UPDATE_FAILED",
+            failing.map(({ computeId, bundleVersion, lastError, compute }) => ({
+                organizationId: compute.organizationId,
+                kind: "FASTPLOY_UPDATE_FAILED",
+                subjectId: computeId,
+                subjectName: computeSubjectName(compute.name),
+                path: `/compute/${computeId}`,
+                detail: `A Server could not update to Fastploy ${bundleVersion}. It keeps running the version it has, and Fastploy tries again by itself.${lastError ? `\n${lastError}` : ""}`,
                 computeId,
             })),
         );

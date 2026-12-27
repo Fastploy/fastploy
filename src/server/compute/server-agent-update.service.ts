@@ -46,6 +46,18 @@ class ServerAgentUpdateService {
         });
     }
 
+    /** A Server whose Agent did not take over is sent the update as a new one. */
+    async forgetFailed(serverIds: string[], platformVersion: string) {
+        await dataAccess.client.agentUpdateTask.deleteMany({
+            where: {
+                nodeId: { in: serverIds },
+                platformVersion,
+                component: SERVER_AGENT_COMPONENT,
+                status: { in: ["FAILED", "ROLLED_BACK"] },
+            },
+        });
+    }
+
     async platformVersionsInUse(): Promise<string[]> {
         const tasks = await dataAccess.client.agentUpdateTask.findMany({
             where: { status: "PENDING" },
