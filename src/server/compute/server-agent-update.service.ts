@@ -1,6 +1,7 @@
 import type { AgentUpdateStatus } from "@prisma/client";
 import dataAccess from "../adapters/db.client";
 import platformArtifactService from "../platform/platform-artifact.service";
+import { signalNodeWork } from "./node-work-signal.utils";
 
 const SERVER_AGENT_COMPONENT = "agent";
 const RELEASE_COMPONENT = "compute";
@@ -31,6 +32,7 @@ class ServerAgentUpdateService {
             create: { ...key, architecture, version, sha256, size },
             update: {},
         });
+        signalNodeWork(serverId);
     }
 
     taskFor(serverId: string, platformVersion: string) {

@@ -7,6 +7,7 @@ import maintenanceService from "@/server/compute/maintenance.service";
 import serverBundleService from "@/server/compute/server-bundle.service";
 import systemUpdateService from "@/server/compute/system-update.service";
 import platformArtifactService from "@/server/platform/platform-artifact.service";
+import { nodeWorkSignal } from "@/server/signals/node-work.signal";
 import { closeListenConnection } from "@/server/signals/notify";
 import type { AgentWorkItem } from "@/shared/agent-protocol/v1";
 
@@ -89,21 +90,26 @@ describe("Fastploy OS updates", { timeout: SUITE_TIMEOUT_MS }, () => {
     /**
      * Runs the worker's pass and the delivery to `servers`, by default every Server, until `done`; records, for each
      * update item a Server received, whether the Server was drained then and how many other Servers of its run were in
-     * the middle of their step.
+     * the middle of their step. With `signalled`, a Server gets its work only once it was told there is some.
      */
-    function runUntil(done: () => Promise<boolean>, servers = fakes.flatMap((fake) => fake.servers)) {
-        const loop = passes(done, servers);
+    function runUntil(
+        done: () => Promise<boolean>,
+        servers = fakes.flatMap((fake) => fake.servers),
+        { signalled }: { signalled?: Set<string> } = {},
+    ) {
+        const loop = passes(done, servers, signalled);
         loops.push(loop);
         return loop;
     }
 
-    async function passes(done: () => Promise<boolean>, servers: FakeServer[]) {
+    async function passes(done: () => Promise<boolean>, servers: FakeServer[], signalled?: Set<string>) {
         const timeline: Timeline = [];
         for (let pass = 0; pass < 40; pass++) {
             signal?.throwIfAborted();
             await maintenanceService.advance();
             for (const server of servers) {
                 signal?.throwIfAborted();
+                if (signalled && !signalled.delete(server.id)) continue;
                 const before = server.received.length;
                 await agentWorkService.deliver(server.id);
                 for (const item of server.received.slice(before)) await record(timeline, server, item);
@@ -130,6 +136,18 @@ describe("Fastploy OS updates", { timeout: SUITE_TIMEOUT_MS }, () => {
         db().maintenanceRun.findFirst({ where: { computeId }, include: { steps: true } });
     const ended = (computeId: string) => async () =>
         ["COMPLETED", "FAILED"].includes((await runOf(computeId))?.state ?? "");
+
+    it("tells a Server of each update it is to take, so none waits for its Agent's next pull", async () => {
+        const signalled = new Set<string>();
+        vi.spyOn(nodeWorkSignal, "publish").mockImplementation(async ({ nodeId }) => {
+            signalled.add(nodeId);
+        });
+        const fake = await compute("Woken");
+
+        await runUntil(ended(fake.computeId), fake.servers, { signalled });
+
+        expect((await runOf(fake.computeId))?.state).toBe("COMPLETED");
+    });
 
     it("updates one drained Server at a time: its Agent, then its runtime, then its proxy", async () => {
         const fake = await compute("Loads");
