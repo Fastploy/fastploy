@@ -750,7 +750,9 @@ the container listens on (from `/proc/<pid>/net/tcp{,6}`, so also in a distroles
 output. While a container starts, each failed startup check sets its `message` ("The startup check fails: …"), so the
 control plane can say what the check got back before the threshold; a startup check that fails its threshold stops the
 container, which then starts again as after a crash. The readiness check sets `ready`, and `message` ("The readiness
-check fails: …") once it fails its threshold.
+check fails: …") once it fails its threshold. In a container's first 30 seconds, a check that has to pass only once also
+runs every half second between its periods until it passes, so a database that answers after a second serves then; what
+fails in between counts towards no threshold.
 
 **Stop commands and image mounts.** A spec's `preStop` runs in the running container before its stop signal, for at
 most half the grace period (`reconcile.go`, `runPreStop`), whatever it answers: a PostgreSQL database's is

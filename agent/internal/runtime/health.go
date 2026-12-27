@@ -194,6 +194,34 @@ func once(ctx context.Context, probe v1.Probe, run check) error {
 	return err
 }
 
+const (
+	// startingLook and startingFor space the looks between a starting container's checks: a database that answers after
+	// a second serves then, not at the check five seconds later.
+	startingLook = 500 * time.Millisecond
+	startingFor  = 30 * time.Second
+)
+
+// awaitPeriod waits until the next check is due, and answers false when ctx ends first. While a container starts, until
+// startingUntil, it also looks in between and answers passed at the first pass, but for a check that has to pass more
+// than once. What fails in between counts for nothing, so the thresholds keep their time.
+func awaitPeriod(ctx context.Context, probe v1.Probe, run check, startingUntil time.Time) (passed, going bool) {
+	due := time.Now().Add(seconds(probe.PeriodSeconds))
+	if probe.SuccessThreshold > 1 {
+		startingUntil = time.Time{}
+	}
+	between, cancel := context.WithDeadline(ctx, due)
+	defer cancel()
+	for time.Now().Before(startingUntil) && time.Until(due) > startingLook {
+		if !sleep(between, startingLook) {
+			break
+		}
+		if once(between, probe, run) == nil {
+			return true, ctx.Err() == nil
+		}
+	}
+	return false, sleep(ctx, time.Until(due))
+}
+
 // awaitStartup runs the startup check until it passes SuccessThreshold times in a row (nil) or fails FailureThreshold
 // times in a row (the last failure), and calls failed with each failure meanwhile. It answers ctx's error when ctx ends
 // first.
@@ -202,6 +230,7 @@ func awaitStartup(ctx context.Context, probe v1.Probe, run check, failed func(er
 		return ctx.Err()
 	}
 	passes, failures := 0, 0
+	startingUntil := time.Now().Add(startingFor)
 	for {
 		err := once(ctx, probe, run)
 		if ctx.Err() != nil {
@@ -219,8 +248,10 @@ func awaitStartup(ctx context.Context, probe v1.Probe, run check, failed func(er
 			}
 			failed(err)
 		}
-		if !sleep(ctx, seconds(probe.PeriodSeconds)) {
+		if passed, going := awaitPeriod(ctx, probe, run, startingUntil); !going {
 			return ctx.Err()
+		} else if passed {
+			return nil
 		}
 	}
 }
@@ -234,6 +265,7 @@ func watchReadiness(ctx context.Context, probe v1.Probe, run check, set func(rea
 		return
 	}
 	ready, passes, failures, reported := false, 0, 0, ""
+	startingUntil := time.Now().Add(startingFor)
 	for {
 		err := once(ctx, probe, run)
 		if ctx.Err() != nil {
@@ -242,7 +274,7 @@ func watchReadiness(ctx context.Context, probe v1.Probe, run check, set func(rea
 		if err == nil {
 			failures = 0
 			if passes++; passes >= probe.SuccessThreshold && !ready {
-				ready = true
+				ready, startingUntil = true, time.Time{}
 				set(true, nil)
 			}
 		} else {
@@ -254,8 +286,13 @@ func watchReadiness(ctx context.Context, probe v1.Probe, run check, set func(rea
 				set(false, err)
 			}
 		}
-		if !sleep(ctx, seconds(probe.PeriodSeconds)) {
+		passed, going := awaitPeriod(ctx, probe, run, startingUntil)
+		if !going {
 			return
+		}
+		if passed {
+			ready, failures, startingUntil = true, 0, time.Time{}
+			set(true, nil)
 		}
 	}
 }
