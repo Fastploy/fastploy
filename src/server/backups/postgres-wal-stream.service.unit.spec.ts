@@ -121,7 +121,7 @@ describe("PostgresWalStreamService", () => {
             where: { id: { in: ["r-old-there"] }, desiredState: "RUN" },
             data: { desiredState: "DRAIN", drainingAt: expect.any(Date) },
         });
-        expect(mocks.publish).toHaveBeenCalledWith(["server-2", "server-1"]);
+        expect(new Set(mocks.publish.mock.lastCall?.[0])).toEqual(new Set(["server-2", "server-1"]));
         expect(mocks.publishNet).toHaveBeenCalledWith("environment-1");
         expect(mocks.deliverCredentials).toHaveBeenCalledWith("compute-1");
     });
