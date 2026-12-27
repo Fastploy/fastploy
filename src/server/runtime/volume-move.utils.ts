@@ -14,7 +14,7 @@ export const COPY_TIMEOUT_MS = 24 * 3_600_000 + 15 * 60_000;
 /** Its Apps wait for the last copy, so one that hangs gives up and they start where they were. */
 export const FINISH_TIMEOUT_MS = 30 * 60_000;
 /** One that breaks off, as with an Agent's restart, costs its Apps nothing. */
-export const COPY_ATTEMPTS = 3;
+const COPY_ATTEMPTS = 3;
 /** How long a move whose time came waits for a deployment or a full Server. */
 export const SCHEDULE_GRACE_MS = 3_600_000;
 export const SOURCE_KEPT_MS = 24 * 3_600_000;

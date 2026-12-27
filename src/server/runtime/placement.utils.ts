@@ -420,7 +420,7 @@ export function place(
     );
 }
 
-export type DatabaseServerChoice = {
+type DatabaseServerChoice = {
     id: string;
     name: string;
     /** Databases have it to themselves. */

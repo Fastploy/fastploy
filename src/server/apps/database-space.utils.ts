@@ -1,4 +1,4 @@
-export type DatabaseSpace = { dataBytes: number; logBytes: number };
+type DatabaseSpace = { dataBytes: number; logBytes: number };
 
 type Layout = {
     /** How deep below the Volume the parts lie, and whether some are files rather than folders. */
