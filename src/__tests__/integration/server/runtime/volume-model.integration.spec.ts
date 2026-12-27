@@ -401,7 +401,7 @@ describe("the volume model", () => {
             },
         );
         expect(await volumeService.waitOf(app.id)).toEqual({
-            detail: "Server only has no room for the App's Volume at /data. Delete Volumes on only or choose a smaller size, then deploy again.\n3221225472 bytes does not fit: the volumes already take 3221225472 of 4294967296",
+            detail: "Server only has no room for the App's Volume at /data. Move a Volume to another Server, delete Volumes there, or choose a smaller size, then deploy again.\n3221225472 bytes does not fit: the volumes already take 3221225472 of 4294967296",
             terminal: true,
         });
     });

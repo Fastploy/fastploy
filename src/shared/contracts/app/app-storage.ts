@@ -33,7 +33,7 @@ type Sent = { params?: Record<string, string> };
 /** A snapshot someone took on its Server, or one a restore saved first. */
 export const restorePointZodModel = z.object({
     id: z.string(),
-    kind: z.enum(["RESTORE_POINT", "PRE_RESTORE"]),
+    kind: z.enum(["RESTORE_POINT", "PRE_RESTORE", "PRE_UPGRADE"]),
     label: z.string().nullable(),
     state: z.enum(["PENDING", "READY", "FAILED"]),
     sizeBytes: z.number().nullable(),

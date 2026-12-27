@@ -106,11 +106,12 @@ class VolumeSnapshotService {
         return snapshotRefusal((volume?.server?.storageReport ?? null) as StorageReport | null);
     }
 
+    /** With what an upgrade saved, which takes space until its Undo is no longer possible. */
     async listForVolume(organizationId: string, volumeId: string) {
         return dataAccess.client.volumeSnapshot.findMany({
             where: {
                 volumeId,
-                kind: { in: RECLAIMABLE },
+                kind: { in: [...RECLAIMABLE, "PRE_UPGRADE"] },
                 state: { not: "DELETING" },
                 volume: { app: { project: { organizationId } } },
             },

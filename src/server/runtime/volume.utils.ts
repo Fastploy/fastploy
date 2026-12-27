@@ -27,7 +27,7 @@ export const refusedForRoom = (error: string | null) => error?.includes(NO_ROOM)
  */
 export function volumeFailureDetail(action: "make" | "grow", error: string) {
     const plain = refusedForRoom(error)
-        ? `Its Server has no room to ${action} this Volume. Delete Volumes on that Server or choose a smaller size, then deploy again.`
+        ? `Its Server has no room to ${action} this Volume. Move a Volume to another Server, delete Volumes there, or choose a smaller size, then deploy again.`
         : `Its Server couldn't ${action} this Volume. Deploy the App to try again.`;
     return `${plain}\n${error}`;
 }
@@ -144,7 +144,7 @@ export function volumeWaitWords(wait: VolumeWait, volume: { path: string; server
         return { detail: words[wait], terminal: false };
     }
     const plain = refusedForRoom(error)
-        ? `Server ${server} has no room for the App's Volume at ${path}. Delete Volumes on ${server} or choose a smaller size, then deploy again.`
+        ? `Server ${server} has no room for the App's Volume at ${path}. Move a Volume to another Server, delete Volumes there, or choose a smaller size, then deploy again.`
         : `Server ${server} could not make the App's Volume at ${path}. Deploy again to try once more.`;
     const technical = error && agentWords(error);
     return { detail: technical ? `${plain}\n${technical}` : plain, terminal: true };

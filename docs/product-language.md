@@ -163,7 +163,8 @@ storage and Remove Compute.
   restore held every write, which for an idle database is later than its last one. Deleting a schedule, or the
   database or App it backs up, deletes its Backups.
 - A PostgreSQL database's major changes with "Upgrade to PostgreSQL 19" in its Version settings; the copy Fastploy
-  saves first is never shown as a restore point, and "Undo upgrade" brings it back for 7 days. Its steps read
+  saves first is listed with the restore points as "Saved before upgrade", without actions of its own, and "Undo
+  upgrade" brings it back for 7 days. Its steps read
   "Stopping the database", "Saving the database for Undo", "Copying the database" and "Upgrading the data". Any
   other database updates to a release: "Update available: MySQL 9.7.4.1.", "Update to MySQL 9.7.4.1" and "Undo
   update", with "Starting the database" as its last step.

@@ -95,6 +95,14 @@ func (e Entry) stateKey() string { return strconv.Itoa(e.Attempt) + ":" + e.Stat
 // acknowledged says the control plane accepted the entry's current state.
 func (e Entry) acknowledged() bool { return e.Acknowledged == e.stateKey() }
 
+// settle drops the payload of an item that ended and whose result the control plane has: a second delivery is answered
+// with the result, and a week of documents would otherwise stay in the Agent's memory.
+func (e *Entry) settle() {
+	if e.Final() && e.acknowledged() {
+		e.Work.Payload = nil
+	}
+}
+
 // Journal is the directory of entries, one file per work ID, each replaced whole and synced to disk before the
 // Agent acts on it or answers for it.
 type Journal struct {
@@ -138,6 +146,7 @@ func OpenJournal(directory string) (*Journal, error) {
 			setAside(directory, id, err)
 			continue
 		}
+		entry.settle()
 		journal.entries[id] = entry
 	}
 	return journal, nil
@@ -226,6 +235,7 @@ func (j *Journal) write(entry Entry) error {
 	if !workID.MatchString(entry.Work.ID) {
 		return fmt.Errorf("work ID %q is not a UUID", entry.Work.ID)
 	}
+	entry.settle()
 	data, err := json.Marshal(entry)
 	if err != nil {
 		return err
