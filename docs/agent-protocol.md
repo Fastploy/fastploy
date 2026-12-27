@@ -1583,10 +1583,11 @@ mounted as it must be; before install step 6, or when boot could not mount it, e
   already deleted.
 - `volume.clone` makes a new volume from a snapshot of this Server, as `volume.create` would, at least the snapshot's
   size: a restore's new image from a restore point or from the copy a restore saved first, or a database update's.
-  With `replaces` (capability `volume.cloneReplaces`) it takes that volume's place, which nothing writes to while both
-  are there: the volume's size is not counted beside the clone's, so an update needs no second room. The clone shares
-  the snapshot's blocks until it writes them, so it is refused when what the snapshot holds could not be written once
-  more in the filesystem's free space. The two count in full for every other volume until one is deleted.
+  With `replaces` (capability `volume.cloneReplaces`) it takes that volume's place, and only one of the two is written
+  at a time: they count as the larger of the two until one is deleted, so an update or its Undo needs no second room. A
+  volume shares its room with one clone, and a clone that shares it with none of its own. The clone shares the
+  snapshot's blocks until it writes them, so it is refused when what the snapshot holds could not be written once more
+  in the filesystem's free space, even where the room promised to the Volumes would allow it.
 
 A task binds a snapshot read-only (`snapshot` on the task spec's volume): it is mounted `ro` at
 `/run/fastploy/volumes/<snapshot>` and never changes. `GET /v1/runtime/volumes/{volume}/archive?path=` serves a

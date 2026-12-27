@@ -222,6 +222,33 @@ describe("BackupVerificationService", () => {
             });
         });
 
+        it("waits for a Server that restarts when the others lack the room, for a day at most", async () => {
+            const state = {
+                servers: [server("server-a"), { ...server("server-b"), connected: false, schedulable: false }],
+                replicas: [],
+            };
+            servers({ "server-a": { room: 3 }, "server-b": { room: 100 } });
+            mocks.state.mockReturnValue(state);
+            const wait = expect.stringMatching(/^Waiting for a Server that is closed or not connected now/);
+
+            mocks.findWaiting.mockResolvedValue(waiting({ trigger: "AFTER_BACKUP" }));
+            await expect(backupVerificationService.place("verification-1")).resolves.toBeUndefined();
+            expect(mocks.fail).not.toHaveBeenCalled();
+            expect(mocks.updateVerification).toHaveBeenCalledWith({
+                where: { id: "verification-1", status: "PENDING", taskId: null },
+                data: { errorMessage: wait },
+            });
+
+            const said = mocks.updateVerification.mock.calls[0][0].data.errorMessage;
+            mocks.findWaiting.mockResolvedValue(
+                waiting({ trigger: "AFTER_BACKUP", errorMessage: said, updatedAt: new Date(0) }),
+            );
+            await expect(backupVerificationService.place("verification-1")).resolves.toMatch(/server-a has 3/);
+
+            mocks.findWaiting.mockResolvedValue(waiting());
+            await expect(backupVerificationService.place("verification-1")).resolves.toMatch(/server-a has 3/);
+        });
+
         it("fails once other Test restores took the room for a day", async () => {
             servers({ "server-a": { room: 3, testing: 20 } });
             const errorMessage = "Waiting for other test restores on server-a to give their disk space back.";

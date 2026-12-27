@@ -47,6 +47,12 @@ export const noRoomToUpgradeWords = (
 ) =>
     `${server} has room for ${formatBytes(roomBytes)} more of Volumes, and the upgrade runs on a copy of the database's, which needs ${formatBytes(neededBytes)}. Delete Volumes on that Server, then try again.`;
 
+export const noSpaceToUpgradeWords = (
+    server: string,
+    { roomBytes, neededBytes }: Record<"roomBytes" | "neededBytes", number>,
+) =>
+    `${server} has ${formatBytes(roomBytes)} of Volume space free, and the upgrade may write the database's data once more, which takes ${formatBytes(neededBytes)}. Delete Volumes or restore points on that Server, then try again.`;
+
 /** Why the Deployment that starts the other version did not run it, by its first line: the rest is raw output. */
 export function startFailureReason(deployment: { status: string; errorMessage: string | null }) {
     const [said] = (deployment.errorMessage ?? "").split("\n");

@@ -646,7 +646,7 @@ the database runs its own release again on its own image. Undo clones the saved 
 - **On a copy, not on the Volume itself.** Going back is then a change of image, not a restore, and needs
   no room of its own. The copy shares its blocks with the original, so it is made in seconds, and it takes the
   original's place, so the pair is promised its room once: a Server whose Volumes are all promised still updates its
-  databases, as long as the data could be written once more in its free space.
+  databases. It is refused only where the data could not be written once more in the Server's free space.
 - **Offered by the template, one step at a time.** First the newest release of the database's own series, then a series
   whose template entry names it in `updatesFrom`, which `tools/verify/verify-database-updates.sh` proves with both
   images. Never an older release, and nothing for an image that is not the template's.

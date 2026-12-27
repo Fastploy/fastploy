@@ -87,6 +87,10 @@ const deletionSource = (handle: string, inUseAt: Date | null) =>
 const heldBytes = ({ size, imageSize }: { size: number; imageSize: number | null }) =>
     imageBytes(Math.max(size, imageSize ?? 0));
 
+/** Whether a Server's Agent counts a Volume and the copy that takes its place once. */
+export const countsCopyOnce = ({ capabilities }: { capabilities: string[] }) =>
+    capabilities.includes("volume.cloneReplaces");
+
 /**
  * An image Fastploy does not know is quarantined, never deleted. A Volume attached from another App (`sharedVolumeId`)
  * has no image of its own.
@@ -731,7 +735,14 @@ class VolumeService {
                 select: {
                     replacementHandle: true,
                     previousHandle: true,
-                    volume: { select: { serverId: true, size: true, imageSize: true } },
+                    volume: {
+                        select: {
+                            serverId: true,
+                            size: true,
+                            imageSize: true,
+                            server: { select: { capabilities: true } },
+                        },
+                    },
                 },
             }),
             this.testImagesOn(client, serverIds),
@@ -747,11 +758,11 @@ class VolumeService {
                 handle: targetHandle,
                 bytes: Number(sizeBytes),
             })),
-            // Once the Volume took the copy, its own image is the one no Volume names.
+            // Once the Volume took the copy, its own image is the one no Volume names. The two share the Volume's room.
             ...upgrades.map(({ replacementHandle, previousHandle, volume }) => ({
                 serverId: volume.serverId,
                 handle: previousHandle ?? replacementHandle,
-                bytes: heldBytes(volume),
+                bytes: volume.server && countsCopyOnce(volume.server) ? 0 : heldBytes(volume),
             })),
             ...testRestores,
         ];

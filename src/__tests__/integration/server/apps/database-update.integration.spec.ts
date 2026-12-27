@@ -319,11 +319,13 @@ describe("database updates", { timeout: 90_000 }, () => {
         };
         await reports(GIB / 2);
         await expect(databaseUpgradeService.start(appId, "9.7.4.1", null)).rejects.toThrow(
-            "has room for 512 MB more of Volumes, and the upgrade runs on a copy of the database's, which needs 1 GB",
+            "has 512 MB of Volume space free, and the upgrade may write the database's data once more, which takes 1 GB",
         );
         expect(await runs(appId, server)).toHaveLength(1);
 
         await reports(GIB * 1.2);
+        const room = async () => (await volumeService.roomsOn(db(), [server.id])).get(server.id);
+        const before = await room();
         const { id } = await databaseUpgradeService.start(appId, "9.7.4.1", null);
         await agentApplies(server);
         await databaseUpgradeService.reconcile(id);
@@ -331,10 +333,25 @@ describe("database updates", { timeout: 90_000 }, () => {
         await succeed(server, await next(server, "volume.snapshot", seen), { sizeBytes: GIB, blockedMicroseconds: 9 });
         const clone = await next(server, "volume.clone", seen);
         expect(clone.payload).toMatchObject({ replaces: volume.handle });
+        expect(await room()).toBe(before);
         await succeed(server, clone);
+        expect(await room()).toBe(before);
         await settle(appId, server);
         await databaseUpgradeService.reconcileOpen();
         expect(await upgradeOf(id)).toMatchObject({ status: "COMPLETED" });
+
+        await db().volumeDeletion.deleteMany({ where: { serverId: server.id } });
+        const { handle } = await volumeOf(volume.id);
+        await db().computeNode.update({
+            where: { id: server.id },
+            data: { storageReport: storageReport([handle], GIB * 1.2) },
+        });
+        const undo = await databaseUpgradeService.undo(appId, null);
+        const back = await next(server, "volume.clone", seen);
+        expect(back.payload).toMatchObject({ volume: undo.replacementHandle, replaces: handle });
+        await succeed(server, back);
+        await settle(appId, server);
+        expect(await upgradeOf(undo.id)).toMatchObject({ kind: "UNDO", status: "COMPLETED" });
     });
 
     it("refuses a stopped database, which would end its update without ever starting the release", async () => {

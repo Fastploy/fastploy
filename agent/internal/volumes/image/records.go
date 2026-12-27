@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -18,6 +19,8 @@ type Volume struct {
 	Created   time.Time `json:"created"`
 	// Source names the snapshot or volume this one was cloned from (Source.String), empty for a new volume.
 	Source string `json:"source,omitempty"`
+	// Replaces names the volume this copy takes the place of: the two share its room until that one is deleted.
+	Replaces string `json:"replaces,omitempty"`
 }
 
 // Snapshot is meta/s/<name>.json.
@@ -105,11 +108,27 @@ func readRecords[T any](directory string) ([]T, error) {
 	return records, nil
 }
 
-// allocatedBytes is the sum of the volumes' sizes, the space promised on the filesystem.
+// allocatedBytes is the space promised to the volumes: the sum of their sizes, where a copy and the volume it replaces
+// count as the larger of the two. A volume shares its room with its oldest copy only, and a copy that shares its
+// volume's room gives none to a copy of its own, so deleting any of them never raises the sum.
 func allocatedBytes(volumes []Volume) int64 {
+	unshared := make(map[string]int64, len(volumes))
 	var sum int64
 	for _, volume := range volumes {
+		unshared[volume.Name] = volume.SizeBytes
 		sum += volume.SizeBytes
+	}
+	copies := slices.DeleteFunc(slices.Clone(volumes), func(volume Volume) bool {
+		_, there := unshared[volume.Replaces]
+		return !there
+	})
+	for _, copy := range copies {
+		delete(unshared, copy.Name)
+	}
+	slices.SortStableFunc(copies, func(a, b Volume) int { return a.Created.Compare(b.Created) })
+	for _, copy := range copies {
+		sum -= min(copy.SizeBytes, unshared[copy.Replaces])
+		delete(unshared, copy.Replaces)
 	}
 	return sum
 }

@@ -171,28 +171,30 @@ func TestACopyThatReplacesAVolumeTakesItsRoom(t *testing.T) {
 	if _, err := store.CreateVolume(ctx, "vol-larger", Size{Required: 9 * gib}, inPlace, Format{}); !errors.Is(err, ErrNoRoom) {
 		t.Fatalf("made a copy larger than the filesystem: %v", err)
 	}
-	for _, name := range []string{"vol-updated", "vol-second"} {
-		if _, err := store.CreateVolume(ctx, name, Size{}, inPlace, Format{}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := store.DeleteVolume(ctx, "vol-second"); err != nil {
+	before, err := store.Available()
+	if err != nil {
 		t.Fatal(err)
+	}
+	if _, err := store.CreateVolume(ctx, "vol-updated", Size{}, inPlace, Format{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.CreateVolume(ctx, "vol-second", Size{}, inPlace, Format{}); !errors.Is(err, ErrNoRoom) {
+		t.Fatalf("made a second copy in one volume's room: %v", err)
 	}
 	copied, unmountCopy := mountVolume(t, store, "vol-updated")
 	if got := checksum(t, filepath.Join(copied, "data")); got != want {
 		t.Error("the copy does not hold the volume's data")
 	}
 	unmountCopy()
-	// Both count until one is deleted, so nothing else is promised that room.
-	if available, err := store.Available(); err != nil || available != 0 {
-		t.Errorf("available %d, %v", available, err)
+	// What the other volumes are promised is the same before, during and after.
+	if available, err := store.Available(); err != nil || available != before {
+		t.Errorf("available %d beside the copy, %v; want %d", available, err, before)
 	}
 	if err := store.DeleteVolume(ctx, "vol-database"); err != nil {
 		t.Fatal(err)
 	}
-	if available, err := store.Available(); err != nil || available <= 0 {
-		t.Errorf("available once the volume is gone %d, %v", available, err)
+	if available, err := store.Available(); err != nil || available != before {
+		t.Errorf("available %d once the volume is gone, %v; want %d", available, err, before)
 	}
 	// Its volume gone, the copy asks for its own room.
 	if _, err := store.CreateVolume(ctx, "vol-late", Size{}, inPlace, Format{}); !errors.Is(err, ErrNoRoom) {

@@ -108,8 +108,8 @@ func Open(config Config) (*Store, error) {
 type Source struct {
 	Snapshot string
 	Volume   string
-	// Replaces is the volume the copy takes the place of, which nothing writes to while both are there: the pair is
-	// promised its room once.
+	// Replaces is the volume the copy takes the place of. Only one of the two is written at a time, so they are
+	// promised that room once.
 	Replaces string
 }
 
@@ -202,17 +202,15 @@ func (s *Store) CreateVolume(ctx context.Context, volume string, size Size, from
 	if err != nil {
 		return Volume{}, err
 	}
-	replaced, err := s.replaced(from.Replaces, source.image)
+	record := Volume{Name: volume, SizeBytes: sizeBytes, Created: time.Now().UTC(), Source: from.String(),
+		Replaces: from.Replaces}
+	shared, err := s.shared(record, source.image)
 	if err != nil {
 		return Volume{}, err
 	}
-	// A copy no larger than the volume it replaces takes no room, even while another copy beside its own volume does.
-	if sizeBytes > replaced {
-		if err := s.reserve(sizeBytes, unrecorded+replaced); err != nil {
-			return Volume{}, err
-		}
+	if err := s.reserve(sizeBytes, unrecorded+shared); err != nil {
+		return Volume{}, err
 	}
-	record := Volume{Name: volume, SizeBytes: sizeBytes, Created: time.Now().UTC(), Source: from.String()}
 	return record, s.writeImage(image, func(temporary string) error {
 		if source.image == "" {
 			return s.makeImage(ctx, temporary, sizeBytes, format)
@@ -227,18 +225,19 @@ func (s *Store) CreateVolume(ctx context.Context, volume string, size Size, from
 	}, func() error { return writeRecord(s.files.volumeRecord(volume), record) })
 }
 
-// replaced is the size promised to the volume a copy of image takes the place of; none when it is gone. The copy shares
+// shared is the room a copy of image takes over from the volume it replaces; none when that one is gone. The copy shares
 // its blocks until they are written, and may write each again beside the original's, so that much must be free.
-func (s *Store) replaced(volume, image string) (int64, error) {
-	if volume == "" {
+func (s *Store) shared(copy Volume, image string) (int64, error) {
+	if copy.Replaces == "" {
 		return 0, nil
 	}
-	record, err := s.volume(volume)
-	if errors.Is(err, ErrNotFound) {
-		return 0, nil
-	}
+	volumes, err := readRecords[Volume](s.files.volumeRecordDirectory())
 	if err != nil {
 		return 0, err
+	}
+	shared := allocatedBytes(volumes) + copy.SizeBytes - allocatedBytes(append(volumes, copy))
+	if shared == 0 {
+		return 0, nil
 	}
 	written, err := allocatedOf(image)
 	if err != nil {
@@ -251,7 +250,7 @@ func (s *Store) replaced(volume, image string) (int64, error) {
 	if free < written {
 		return 0, noRoomToRewrite(written, free, total)
 	}
-	return record.SizeBytes, nil
+	return shared, nil
 }
 
 // writeImage makes image through a temporary file, so a failure or a crash never leaves a partial image under its
@@ -277,7 +276,8 @@ func (s *Store) writeImage(image string, write func(temporary string) error, rec
 }
 
 // reserve refuses a volume that would take the sum of volume sizes past the filesystem; size is the new size and
-// current the bytes already promised to it: what the volume holds, for a growth, or the volume a copy replaces.
+// current the bytes already promised to it: what the volume holds, for a growth, or what a copy shares with the volume
+// it replaces.
 func (s *Store) reserve(size, current int64) error {
 	total, _, err := filesystemSpace(s.files.root)
 	if err != nil {
@@ -293,8 +293,8 @@ func (s *Store) reserve(size, current int64) error {
 	return nil
 }
 
-// allocated is the space promised on the filesystem: the full size of every volume, every quarantined image and every
-// returned copy, of those whose record is still to be written, and of what clearLeftovers cannot remove yet.
+// allocated is the space promised on the filesystem: the size of every volume (allocatedBytes), every quarantined image
+// and every returned copy, of those whose record is still to be written, and of what clearLeftovers cannot remove yet.
 func (s *Store) allocated() (int64, error) {
 	sum, err := s.clearLeftovers()
 	if err != nil {

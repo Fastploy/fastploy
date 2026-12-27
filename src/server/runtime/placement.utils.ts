@@ -122,6 +122,12 @@ function closedReason(server: PlacementServer): ServerReason | undefined {
     return undefined;
 }
 
+/** A Server for Apps that takes nothing now and may again, as while it restarts. */
+export function isClosedForNow(server: PlacementServer): boolean {
+    const reason = closedReason(server);
+    return reason === "UNREACHABLE" || reason === "CLOSED" || reason === "NOT_READY";
+}
+
 function eligible(request: ReplicaRequest, server: PlacementServer): ServerReason | undefined {
     const closed = closedReason(server);
     if (closed) return closed;
