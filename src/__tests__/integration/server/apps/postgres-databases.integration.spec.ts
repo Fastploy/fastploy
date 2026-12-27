@@ -423,7 +423,7 @@ describe("PostgreSQL databases on the runtime", () => {
             status: "ERROR",
             failedStage: "IMAGE",
             errorMessage:
-                "Your Compute's image storage was still freeing space after 30 minutes, so the PostgreSQL image was not copied. Deploy again once it is done.",
+                "Your Compute's image storage was not ready after 30 minutes, so the PostgreSQL image was not copied. Deploy again to retry.",
         });
     });
 
@@ -436,7 +436,7 @@ describe("PostgreSQL databases on the runtime", () => {
         await db().compute.update({ where: { id: computeId }, data: { registryCollectRequestedAt: new Date() } });
         offered.add("vector");
         await expect(postgresExtensionService.install(appId, "vector")).rejects.toThrow(
-            "The Compute's image storage is freeing space, which takes a few minutes. Try again then.",
+            "The Compute's image storage is starting or freeing space, which takes a few minutes. Try again then.",
         );
         expect(statements).not.toContain('CREATE EXTENSION IF NOT EXISTS "vector" CASCADE');
     });

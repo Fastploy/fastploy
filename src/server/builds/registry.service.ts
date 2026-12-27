@@ -3,7 +3,7 @@ import { mapConcurrent } from "@/shared/utils/concurrency.utils";
 import { COMPUTE_REGISTRY, COMPUTE_REGISTRY_SHARED, resolveImageReference } from "@/shared/utils/registry-host.utils";
 import containerRegistryAdapter from "../adapters/container-registry.adapter";
 import dataAccess from "../adapters/db.client";
-import { RegistryApiAdapter } from "../adapters/registry-api.adapter";
+import { RegistryApiAdapter, RegistryNotReadyError } from "../adapters/registry-api.adapter";
 import { POSTGRES_REGISTRY_REPOSITORY, postgresImages } from "../apps/postgres-images";
 import computeRegistryService from "../compute/compute-registry.service";
 import { gatewayKey } from "../compute/gateway-key.utils";
@@ -12,10 +12,10 @@ import { KeyedQueue } from "../utils/keyed-queue.utils";
 import { adminAuthorization, pullCredential } from "../utils/registry-credentials.utils";
 import { copyImageInto, copyTag } from "./image-copy.utils";
 
-/** No copy runs while the registry collects garbage, which takes a few minutes; one that waits tries again. */
+/** No copy runs while the registry starts or collects garbage, which takes a few minutes; one that waits tries again. */
 export class ImageStorageBusyException extends ServiceException {
     constructor() {
-        super("The Compute's image storage is freeing space, which takes a few minutes. Try again then.");
+        super("The Compute's image storage is starting or freeing space, which takes a few minutes. Try again then.");
         this.name = ImageStorageBusyException.name;
     }
 }
@@ -326,6 +326,12 @@ class RegistryService {
     async mirror(computeId: string, images: string[], repository: string) {
         if (!repository.startsWith(`${COMPUTE_REGISTRY_SHARED}/`))
             throw new Error(`${repository} is not a shared repository.`);
+        await this.mirrorOnce(computeId, images, repository).catch((error: unknown) => {
+            throw error instanceof RegistryNotReadyError ? new ImageStorageBusyException() : error;
+        });
+    }
+
+    private async mirrorOnce(computeId: string, images: string[], repository: string) {
         await computeRegistryService.whileCopying(computeId, async (lost) => {
             if (await computeRegistryService.collecting(computeId)) {
                 if (await this.holds(computeId, images, repository)) return;

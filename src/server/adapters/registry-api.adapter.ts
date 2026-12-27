@@ -103,6 +103,14 @@ function watchStalls(content: ReadableStream<Uint8Array>, ms: number) {
  */
 type RegistryEndpoint = { url: string; gatewayKey: string; adminAuthorization: string };
 
+/** The Agent answers 503 while the registry starts or has lost its storage; the same request works later. */
+export class RegistryNotReadyError extends Error {
+    constructor() {
+        super("The registry is not ready.");
+        this.name = RegistryNotReadyError.name;
+    }
+}
+
 export class RegistryApiAdapter {
     constructor(private readonly endpoint: RegistryEndpoint) {}
 
@@ -114,7 +122,7 @@ export class RegistryApiAdapter {
         body?: ArrayBuffer | Buffer | ReadableStream<Uint8Array>;
         signal?: AbortSignal;
     }) {
-        return fetch(`${this.endpoint.url}${input.path}`, {
+        const response = await fetch(`${this.endpoint.url}${input.path}`, {
             method: input.method ?? "GET",
             redirect: "error",
             signal: input.signal ?? AbortSignal.timeout(REQUEST_TIMEOUT_MS),
@@ -127,6 +135,8 @@ export class RegistryApiAdapter {
                 ...(input.contentType ? { "content-type": input.contentType } : {}),
             },
         } as RequestInit);
+        if (response.status === 503) throw new RegistryNotReadyError();
+        return response;
     }
 
     private async request(input: Parameters<RegistryApiAdapter["send"]>[0]) {

@@ -114,7 +114,7 @@ it("sweeps every minute for copies a stopped worker left", () => {
     expect(mocks.scheduleJob).toHaveBeenCalledWith("deployment-image-copies", "* * * * *", expect.any(Function));
 });
 
-describe("while the Compute's image storage frees space", () => {
+describe("while the Compute's image storage starts or frees space", () => {
     const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000);
 
     it("waits, saying so once, and copies nothing", async () => {
@@ -142,7 +142,7 @@ describe("while the Compute's image storage frees space", () => {
         expect(mocks.endImageCopy).toHaveBeenCalledWith(
             "app-1",
             "d-1",
-            "Your Compute's image storage was still freeing space after 30 minutes, so the PostgreSQL image was not copied. Deploy again once it is done.",
+            "Your Compute's image storage was not ready after 30 minutes, so the PostgreSQL image was not copied. Deploy again to retry.",
         );
         expect(mocks.buildAndDeploy).not.toHaveBeenCalled();
     });
@@ -161,5 +161,14 @@ describe("while the Compute's image storage frees space", () => {
         expect(mocks.imageStorageBusy).toHaveBeenCalledWith("app-1", "d-1", expect.any(Date));
         expect(mocks.endImageCopy).not.toHaveBeenCalled();
         expect(mocks.buildAndDeploy).not.toHaveBeenCalled();
+    });
+
+    it("counts from its first wait when the storage is still away as the copy begins again", async () => {
+        const since = minutesAgo(31);
+        mocks.findUnique.mockResolvedValue(waiting("app-1", "PENDING", since));
+        mocks.ensure.mockRejectedValue(new ImageStorageBusyException());
+        await deploymentImageCopyService.copy("app-1", "d-1");
+        expect(mocks.imageStorageBusy).toHaveBeenLastCalledWith("app-1", "d-1", since);
+        expect(mocks.endImageCopy).toHaveBeenCalledWith("app-1", "d-1", expect.stringContaining("was not ready"));
     });
 });

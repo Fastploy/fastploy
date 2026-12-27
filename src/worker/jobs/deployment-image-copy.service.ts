@@ -70,8 +70,12 @@ class DeploymentImageCopyService {
         try {
             await postgresImageMirrorService.ensure(computeId, await deploymentService.postgresImagesOf(app));
         } catch (error) {
-            // Its collection started after the check above.
-            if (error instanceof ImageStorageBusyException) return this.waitForStorage(appId, deploymentId, null);
+            if (error instanceof ImageStorageBusyException) {
+                // Counts on from the first wait, so storage that never answers fails the Deployment in the end.
+                const since = request.imageStorageBusySince;
+                if (since) await appDeploymentService.imageStorageBusy(appId, deploymentId, since);
+                return this.waitForStorage(appId, deploymentId, since);
+            }
             const reason = recordedErrorMessage(error).replace(/\.?$/, ".");
             const failure = `The PostgreSQL image could not be copied to your Compute: ${reason} Deploy again to retry.`;
             await dlog(deploymentId, failure);
@@ -89,12 +93,12 @@ class DeploymentImageCopyService {
             await appDeploymentService.imageStorageBusy(appId, deploymentId, new Date());
             await dlog(
                 deploymentId,
-                "Waiting for your Compute's image storage, which is freeing space. The PostgreSQL image is copied once it is done, usually within a few minutes.",
+                "Waiting for your Compute's image storage, which is starting or freeing space. The PostgreSQL image is copied once it is done, usually within a few minutes.",
             );
             return false;
         }
         if (Date.now() - since.getTime() < STORAGE_WAIT_MINUTES * 60_000) return false;
-        const failure = `Your Compute's image storage was still freeing space after ${STORAGE_WAIT_MINUTES} minutes, so the PostgreSQL image was not copied. Deploy again once it is done.`;
+        const failure = `Your Compute's image storage was not ready after ${STORAGE_WAIT_MINUTES} minutes, so the PostgreSQL image was not copied. Deploy again to retry.`;
         await dlog(deploymentId, failure);
         await appDeploymentService.endImageCopy(appId, deploymentId, failure);
         return false;
