@@ -3,6 +3,7 @@ import type { Prisma } from "@prisma/client";
 import { DeploymentFailedException, ServiceException } from "@/shared/model/service.exception.model";
 import { CatchUtils } from "@/shared/utils/catch.utils";
 import dataAccess from "../adapters/db.client";
+import connectionPoolerService from "../apps/connection-pooler.service";
 import appDeploymentService from "../deployments/app-deployment.service";
 import { dlog } from "../deployments/deployment-logs.service";
 import appDomainService from "../domains/app-domain.service";
@@ -493,6 +494,7 @@ class RolloutService {
     private async carryOut(rollout: OpenRollout, next: Step) {
         const { deploymentId, appId } = rollout;
         const computeId = rollout.app.environment.computeId;
+        if (await this.stopsServing(rollout, next)) await connectionPoolerService.holdQueries([appId]);
         const touched = await placementService.withPlacement(computeId, (tx, state) =>
             this.write(tx, rollout, next, state),
         );
@@ -531,6 +533,15 @@ class RolloutService {
                 "[App domains] Not checked as the App went live",
             );
         return rolledBack;
+    }
+
+    /** The version that runs stops before the next one starts. */
+    private async stopsServing({ strategy }: OpenRollout, { stop, drain, fail }: Step) {
+        if (strategy !== "RECREATE" || fail) return false;
+        const serving = await dataAccess.client.replica.count({
+            where: { id: { in: [...stop, ...drain] }, desiredState: "RUN", ready: true },
+        });
+        return serving > 0;
     }
 
     private async write(tx: Transaction, rollout: OpenRollout, next: Step, state: PlacementStateLike) {

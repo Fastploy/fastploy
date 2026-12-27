@@ -3,6 +3,7 @@ import type { Prisma } from "@prisma/client";
 import { ServiceException } from "@/shared/model/service.exception.model";
 import { mapConcurrent } from "@/shared/utils/concurrency.utils";
 import dataAccess from "../adapters/db.client";
+import connectionPoolerService from "../apps/connection-pooler.service";
 import { AgeSealUtils } from "../compute/age-seal.utils";
 import { signalNodeWork } from "../compute/node-work-signal.utils";
 import appDeploymentService from "../deployments/app-deployment.service";
@@ -11,6 +12,7 @@ import { tryWithSessionLock, withSessionLock } from "../utils/pg-lock.utils";
 import controlPlaneRestoreService from "./control-plane-restore.service";
 import rolloutService from "./rollout.service";
 import { startAppsAgain } from "./start-apps-again.utils";
+import taskService from "./task.service";
 import volumeService from "./volume.service";
 import { imageBytes, type StorageReport } from "./volume.utils";
 import {
@@ -32,6 +34,10 @@ import {
 } from "./volume-move.utils";
 
 const CONCURRENCY = 4;
+
+/** The longest a target downloads an image for a move. */
+const IMAGE_TIMEOUT_SECONDS = 3_600;
+const imageSource = (moveId: string, appId: string) => `volume-move-image:${moveId}:${appId}`;
 
 const moveLock = (moveId: string) => `fastploy:volume-move:${moveId}`;
 
@@ -395,8 +401,10 @@ class VolumeMoveService {
         });
         if (!move) return;
         const step = nextMoveStep(await this.facts(move));
-        if (step.kind === "copy") await this.startCopies(move, "COPYING");
-        else if (step.kind === "stop") await this.beginStopping(move);
+        if (step.kind === "copy") {
+            await this.startCopies(move, "COPYING");
+            await this.pullImages(move);
+        } else if (step.kind === "stop") await this.beginStopping(move);
         else if (step.kind === "await-stop") await this.stopApps(move.appIds);
         else if (step.kind === "finish") await this.startCopies(move, "FINISHING");
         else if (step.kind === "swap") await this.swap(move);
@@ -405,11 +413,15 @@ class VolumeMoveService {
     }
 
     private async facts(move: Move): Promise<MoveFacts> {
-        const [held, servers, running] = await Promise.all([
+        const [held, servers, images, running] = await Promise.all([
             controlPlaneRestoreService.held(move.computeId),
             dataAccess.client.computeNode.findMany({
                 where: { id: { in: [move.sourceServerId, move.targetServerId] } },
                 select: { id: true, lostAt: true },
+            }),
+            dataAccess.client.task.findMany({
+                where: { source: { in: move.appIds.map((appId) => imageSource(move.id, appId)) } },
+                select: { finishedAt: true, error: true },
             }),
             move.phase === "STOPPING" ? rolloutService.runningContainers(move.appIds) : Promise.resolve(0),
         ]);
@@ -433,7 +445,44 @@ class VolumeMoveService {
                 error,
             })),
             appsStarted: move.appsStartedAt !== null,
+            images: images.map(({ finishedAt, error }) => ({ finished: finishedAt !== null, error })),
         };
+    }
+
+    /** On the target while the Apps still run, so the download adds nothing to their stop. */
+    private async pullImages(move: Move) {
+        const apps = await dataAccess.client.app.findMany({
+            where: { id: { in: move.appIds }, desiredState: { not: "STOPPED" } },
+            select: {
+                id: true,
+                deployments: {
+                    where: { status: "APPLIED" },
+                    orderBy: { createdAt: "desc" },
+                    select: { id: true },
+                    take: 1,
+                },
+            },
+        });
+        for (const { id: appId, deployments } of apps) {
+            const [last] = deployments;
+            if (!last) continue;
+            await taskService
+                .start({
+                    appId,
+                    deploymentId: last.id,
+                    source: imageSource(move.id, appId),
+                    command: "true",
+                    timeoutSeconds: IMAGE_TIMEOUT_SECONDS,
+                    serverId: move.targetServerId,
+                })
+                .catch((error: unknown) =>
+                    console.warn("[VolumeMove] The target downloads an App's image only as it starts there.", {
+                        moveId: move.id,
+                        appId,
+                        error,
+                    }),
+                );
+        }
     }
 
     /** Copied but for what its Apps wrote since, which they stop for. */
@@ -444,6 +493,7 @@ class VolumeMoveService {
         });
         if (count !== 1) return;
         this.changed(move);
+        await connectionPoolerService.holdQueries(move.appIds);
         await this.stopApps(move.appIds);
         await this.reconcileNow(move.id);
     }

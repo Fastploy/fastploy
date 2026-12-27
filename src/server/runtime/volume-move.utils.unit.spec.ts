@@ -56,6 +56,7 @@ const facts = (patch: Partial<MoveFacts> = {}): MoveFacts => ({
     running: 0,
     copies: [{ sent: null, received: null, error: null }],
     appsStarted: false,
+    images: [],
     ...patch,
 });
 
@@ -204,6 +205,21 @@ describe("a move's next step", () => {
         ];
         expect(nextMoveStep(facts({ copies: done }))).toEqual({ kind: "stop" });
         expect(nextMoveStep(facts({ copies: done, phase: "FINISHING" }))).toEqual({ kind: "swap" });
+    });
+
+    it("stops the Apps once the target has their images, and not at all for one it cannot download", () => {
+        const copies = [{ sent: "m1", received: "m1", error: null }];
+        const downloaded = { finished: true, error: null };
+        const move = (images: MoveFacts["images"]) => nextMoveStep(facts({ copies, images }));
+        expect(move([downloaded, { finished: false, error: null }])).toEqual({ kind: "wait" });
+        expect(move([downloaded, downloaded])).toEqual({ kind: "stop" });
+        // Without a shell, the image has nothing to run there, and is on the target all the same.
+        expect(move([{ finished: true, error: 'exec: "sh": executable file not found' }])).toEqual({ kind: "stop" });
+        const refused = "the image shop@sha256:1 could not be pulled: 403";
+        expect(move([downloaded, { finished: true, error: refused }])).toEqual({
+            kind: "fail",
+            error: `The other Server could not download an App's image, so the Volume stays where it was. Move it again.\n${refused}`,
+        });
     });
 
     it("fails back to the source on a copy that failed, copies that differ, or a copy past its time", () => {

@@ -6,6 +6,7 @@ vi.mock("@/server/deployments/redeploy-as-last-ran.utils", () => ({ redeployAsLa
 
 import { type FakeServer, startFakeAgent } from "@/__tests__/fake-agent.utils";
 import { createPrismaTestContext, createTestProjectAndEnvironment } from "@/__tests__/prisma-test.utils";
+import { poolerSpec } from "@/server/apps/connection-pooler.utils";
 import agentWorkService from "@/server/compute/agent-work.service";
 import serverStorageService from "@/server/compute/server-storage.service";
 import drainService from "@/server/runtime/drain.service";
@@ -15,6 +16,7 @@ import type { StorageReport } from "@/server/runtime/volume.utils";
 import volumeMoveService from "@/server/runtime/volume-move.service";
 import { SOURCE_KEPT_MS } from "@/server/runtime/volume-move.utils";
 import volumeSnapshotService from "@/server/runtime/volume-snapshot.service";
+import workloadDesiredService from "@/server/runtime/workload-desired.service";
 
 const GIB = 1024 * 1024 * 1024;
 const SENT = "a".repeat(64);
@@ -123,6 +125,28 @@ describe("A Volume move", () => {
         seen.add(item.id);
         return item;
     }
+
+    it("downloads the App's image on the target before the App stops", async () => {
+        const setupped = await setup();
+        const { source, target, app, volume } = setupped;
+        const deployment = await db().appDeployment.create({
+            data: { id: "deployed", appId: app.id, status: "APPLIED", forceBuild: false, trigger: "deploy" },
+        });
+        vi.spyOn(workloadDesiredService, "specOf").mockResolvedValue(poolerSpec());
+        await db().sealedArtifact.create({
+            data: { hash: SENT, serverId: target.id, deploymentId: deployment.id, sealed: new Uint8Array([1]) },
+        });
+        const move = await startCopying(setupped);
+        const task = await db().task.findFirstOrThrow({ where: { appId: app.id } });
+        expect(task).toMatchObject({ serverId: target.id, payload: { spec: { volumes: [], sealed: SENT } } });
+
+        await ended(target, await delivered(target, "receive"), SENT);
+        await ended(source, await delivered(source, "send"), SENT);
+        expect(await state(volume.id)).toMatchObject({ move: { id: move.id, phase: "COPYING" } });
+        await db().task.update({ where: { id: task.id }, data: { finishedAt: new Date(), state: "SUCCEEDED" } });
+        await volumeMoveService.reconcileOpen();
+        expect((await state(volume.id)).move.phase).toBe("FINISHING");
+    });
 
     /** The copy its Apps run beside is done, and none of their containers runs: the last copy goes out. */
     async function finishing(setupped: Setup) {

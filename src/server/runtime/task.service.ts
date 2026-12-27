@@ -49,6 +49,8 @@ type TaskInput = {
     timeoutSeconds: number;
     /** It runs on the job's Server, which refuses it while a Run of it goes on. */
     cronJob?: { id: string; serverId: string };
+    /** The only Server it can run on. */
+    serverId?: string;
 };
 
 type OwnContainer<Spec> = { spec: Omit<Spec, "sealed">; bundle: SealedBundle };
@@ -117,7 +119,7 @@ class TaskService {
         const bundles = new Map(sealed.map(({ serverId, hash }) => [serverId, hash]));
         const sealedOn = new Set(bundles.keys());
         const server = await placementService.withPlacement(app.environment.computeId, async (_tx, state) => {
-            const owner = input.cronJob?.serverId;
+            const owner = input.cronJob?.serverId ?? input.serverId;
             const servers = owner ? state.servers.filter(({ id }) => id === owner) : state.servers;
             return taskServers(
                 input.appId,

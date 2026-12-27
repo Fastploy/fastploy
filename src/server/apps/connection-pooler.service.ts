@@ -2,6 +2,7 @@ import type { AppExecutionModel } from "@/shared/model/app-extended.model";
 import { ServiceException } from "@/shared/model/service.exception.model";
 import dataAccess from "../adapters/db.client";
 import netConfigService from "../runtime/net-config.service";
+import runtimeClient from "../runtime/runtime-client";
 import { runtimeSpecHash } from "../runtime/runtime-spec.utils";
 import sealedArtifactService from "../runtime/sealed-artifact.service";
 import workloadDesiredService from "../runtime/workload-desired.service";
@@ -10,6 +11,7 @@ import { KeyedQueue } from "../utils/keyed-queue.utils";
 import { eachApart } from "../utils/pass.utils";
 import { AppTemplateUtils } from "./app-template.utils";
 import {
+    HOLD_COMMAND,
     pgbouncerFiles,
     poolerBundle,
     poolerConfigHash,
@@ -21,6 +23,8 @@ import postgresExecService from "./postgres-exec.service";
 
 /** A replaced pooler is out of its private address this long before it stops: new connections reach the new one. */
 export const POOLER_DRAIN_MS = 5_000;
+
+const HOLD_TIMEOUT_SECONDS = 5;
 
 const turns = new KeyedQueue("fastploy:pooler");
 
@@ -65,6 +69,31 @@ class ConnectionPoolerService {
             return poolers.map(({ serverId }) => serverId);
         });
         await this.publish(touched, environmentId);
+    }
+
+    /**
+     * Before a pooled database restarts or moves, its queries wait at the pooler instead of failing (`HOLD_COMMAND`).
+     * One that cannot hold them must not keep the database from it.
+     */
+    async holdQueries(appIds: string[]): Promise<void> {
+        const poolers = await dataAccess.client.replica.findMany({
+            where: { appId: { in: appIds }, ...POOLER, desiredState: "RUN", ready: true },
+            select: { id: true, appId: true, environmentId: true, serverId: true },
+        });
+        await Promise.all(
+            poolers.map(async ({ id, ...pooler }) => {
+                try {
+                    const held = await runtimeClient.runInContainer(
+                        { ...pooler, replicaId: id },
+                        HOLD_COMMAND,
+                        HOLD_TIMEOUT_SECONDS,
+                    );
+                    if (held.failed) throw new Error(held.stderr || (held.exit.error ?? "The command failed."));
+                } catch (error) {
+                    console.warn(`[Pooler] App ${pooler.appId}'s pooler does not hold its queries.`, error);
+                }
+            }),
+        );
     }
 
     async settle(appId: string, now = new Date()): Promise<void> {

@@ -165,6 +165,8 @@ export type MoveFacts = {
     attempts: number;
     copies: { sent: string | null; received: string | null; error: string | null }[];
     appsStarted: boolean;
+    /** The target's downloads of the Apps' images, while they still run: one that ended with an error says it. */
+    images: { finished: boolean; error: string | null }[];
 };
 
 type MoveStep =
@@ -201,7 +203,20 @@ function copyingStep(facts: MoveFacts, elapsed: number): MoveStep {
     const error = facts.copies.find((copy) => copy.error)?.error;
     if (facts.attempts === 0) return { kind: "copy" };
     if (error && facts.attempts < COPY_ATTEMPTS && !refusedForRoom(error)) return { kind: "copy" };
-    return error ? copyFailed(error) : copiedStep(facts, elapsed, { kind: "stop" }, COPY_TIMEOUT_MS, "24 hours");
+    if (error) return copyFailed(error);
+    const step = copiedStep(facts, elapsed, { kind: "stop" }, COPY_TIMEOUT_MS, "24 hours");
+    return step.kind === "stop" ? imagesStep(facts) : step;
+}
+
+/** What the Agent says of an image it could not download (agent/internal/runtime/tasks.go). */
+const NOT_PULLED = "could not be pulled";
+
+/** The Apps stop once the target can start them at once. An image with nothing to run there was downloaded too. */
+function imagesStep({ images }: MoveFacts): MoveStep {
+    const failed = images.find(({ error }) => error?.includes(NOT_PULLED));
+    if (failed)
+        return fail(`The other Server could not download an App's image, ${STAYS}. Move it again.\n${failed.error}`);
+    return { kind: images.every(({ finished }) => finished) ? "stop" : "wait" };
 }
 
 function finishingStep(facts: MoveFacts, elapsed: number): MoveStep {
