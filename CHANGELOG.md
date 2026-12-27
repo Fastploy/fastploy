@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.95.0](https://github.com/Fastploy/fastploy/compare/v0.94.1...v0.95.0) (2026-12-27)
+
+### ⚠ BREAKING CHANGES
+
+* choose and move database Servers, disks that take only what is used, and Volumes that grow ([#211](https://github.com/Fastploy/fastploy/issues/211)) ([18e70d5](https://github.com/Fastploy/fastploy/commit/18e70d5eece8df15edc70066e24956357d846c35))
+
+### Features
+
+* choose and move database Servers, disks that take only what is used, and Volumes that grow ([#211](https://github.com/Fastploy/fastploy/issues/211)) ([18e70d5](https://github.com/Fastploy/fastploy/commit/18e70d5eece8df15edc70066e24956357d846c35))
+
 ## [0.94.1](https://github.com/Fastploy/fastploy/compare/v0.94.0...v0.94.1) (2026-12-27)
 
 ### Bug Fixes
