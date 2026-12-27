@@ -238,39 +238,25 @@ type VolumeClone = z.infer<typeof volumeCloneZodModel>;
 type VolumesCopy = z.infer<typeof volumesCopyZodModel>;
 type WorkloadsDesired = z.infer<typeof workloadsDesiredZodModel>;
 
-/**
- * Its kind's, plus what its payload uses: blocking visitors needs security.blocking, blocking countries
- * security.countryRanges, a boot kernel choice kernel.choice, registry storage credentials registry, a volume or
- * snapshot binding volume.snapshots, a clone that replaces a volume volume.cloneReplaces, a copy that
- * names its Volume volume.copyAppVolume, and a WAL stream wal.streams.
- */
-export function requiredCapabilities(item: AgentWorkItem): AgentCapability[] {
-    const capability: AgentCapability | null = AGENT_WORK_KINDS[item.kind].capability;
-    return [...(capability ? [capability] : []), ...payloadCapabilities(item)];
-}
-
-function payloadCapabilities({ kind, payload }: AgentWorkItem): AgentCapability[] {
-    switch (kind) {
-        case "security.desired":
-            return blockingCapabilities(payload as SecurityDesired);
-        case "security.operation":
-            return (payload as SecurityOperation).action === "SET_BOOT_KERNEL" ? ["kernel.choice"] : [];
-        case "storage.credentials":
-            return (payload as StorageCredentials).registry ? ["registry"] : [];
-        case "task.run":
-            return (payload as TaskRun).spec.volumes.length > 0 ? ["volume.snapshots"] : [];
-        case "volume.clone":
-            return (payload as VolumeClone).replaces ? ["volume.cloneReplaces"] : [];
-        case "volumes.copy":
-            return (payload as VolumesCopy).appVolume ? ["volume.copyAppVolume"] : [];
-        case "workloads.desired":
-            return (payload as WorkloadsDesired).replicas.some((r) => r.walStream) ? ["wal.streams"] : [];
-        default:
-            return [];
-    }
-}
-
 function blockingCapabilities({ blocking }: SecurityDesired): AgentCapability[] {
     if (!blocking) return [];
     return blocking.countries.length > 0 ? ["security.blocking", "security.countryRanges"] : ["security.blocking"];
+}
+
+/** What a payload uses beyond its kind. */
+const PAYLOAD_CAPABILITIES: { [Kind in AgentWorkKind]?: (payload: unknown) => AgentCapability[] } = {
+    "security.desired": (payload) => blockingCapabilities(payload as SecurityDesired),
+    "security.operation": (payload) =>
+        (payload as SecurityOperation).action === "SET_BOOT_KERNEL" ? ["kernel.choice"] : [],
+    "storage.credentials": (payload) => ((payload as StorageCredentials).registry ? ["registry"] : []),
+    "task.run": (payload) => ((payload as TaskRun).spec.volumes.length > 0 ? ["volume.snapshots"] : []),
+    "volume.clone": (payload) => ((payload as VolumeClone).replaces ? ["volume.cloneReplaces"] : []),
+    "volumes.copy": (payload) => ((payload as VolumesCopy).appVolume ? ["volume.copyAppVolume"] : []),
+    "workloads.desired": (payload) =>
+        (payload as WorkloadsDesired).replicas.some((replica) => replica.walStream) ? ["wal.streams"] : [],
+};
+
+export function requiredCapabilities({ kind, payload }: AgentWorkItem): AgentCapability[] {
+    const capability: AgentCapability | null = AGENT_WORK_KINDS[kind].capability;
+    return [...(capability ? [capability] : []), ...(PAYLOAD_CAPABILITIES[kind]?.(payload) ?? [])];
 }
