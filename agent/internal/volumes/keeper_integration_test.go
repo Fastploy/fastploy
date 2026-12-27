@@ -226,12 +226,17 @@ func TestTheKeeperNeverLetsAWriteFindTheRootFull(t *testing.T) {
 		store.DeleteVolume(context.Background(), "busy")); err != nil {
 		t.Fatal(err)
 	}
-	settled(t, volumes, keeper)
+	// XFS frees a deleted file's blocks in the background, and counts them as used until then.
+	for deadline := time.After(30 * time.Second); taken(t, volumes) > 9*GiB; {
+		select {
+		case <-deadline:
+			t.Fatalf("a deleted Volume's room stays taken: %s", Gibs(taken(t, volumes)))
+		case <-time.After(250 * time.Millisecond):
+		}
+		settled(t, volumes, keeper)
+	}
 	checkBacked(t, volumes)
 	quiet.check(t)
-	if taken(t, volumes) > 9*GiB {
-		t.Fatalf("a deleted Volume's room stays taken: %s", Gibs(taken(t, volumes)))
-	}
 }
 
 // The customer grows the Server's disk while a Volume is written.
