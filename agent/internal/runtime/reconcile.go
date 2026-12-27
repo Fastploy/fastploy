@@ -64,6 +64,9 @@ type Reconciler struct {
 	// OnChange is told each time a Replica's container changes, or its supervisor comes or goes: the event journal's
 	// Recorder.Changed. It must not block.
 	OnChange func(replica string)
+	// Known is what was last reported of a Replica (Journal.Known), which a running container a previous Agent left goes
+	// on from; nil knows nothing.
+	Known func(replica string) (v1.ContainerStatus, bool)
 	// OnRevision is told that a document of another revision was applied: a rollout waits for the report that names it,
 	// and a document that changes no container makes no event. It must not block.
 	OnRevision func()
@@ -398,6 +401,7 @@ func (r *Reconciler) supervise(ctx context.Context, replica v1.Replica, fence st
 	}
 	next.status.Address = leavingAddress(current, adopt, next.runs)
 	next.fence = fence
+	next.goOn()
 	r.supervisors[replica.ID] = next
 	r.changed(replica.ID)
 	go next.run(ctx)

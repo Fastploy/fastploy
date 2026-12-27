@@ -220,7 +220,8 @@ func Run(ctx context.Context, config Config) error {
 	initBinary := filepath.Join(fpruntime.SystemInstallPaths().Binaries, fpruntime.InitBinary)
 	reconciler := &fpruntime.Reconciler{Runtime: config.Runtime, Store: valueOr(config.Workloads, fpruntime.SystemStore),
 		Logs: valueOr(config.Logs, fpruntime.SystemLogs), Artifacts: &artifacts,
-		Secrets: valueOr(config.Secrets, fpruntime.SystemSecrets), Init: initBinary, Volumes: images}
+		Secrets: valueOr(config.Secrets, fpruntime.SystemSecrets), Init: initBinary, Volumes: images,
+		Known: events.Known}
 	tasks := &fpruntime.Tasks{Reconciler: reconciler}
 	reconciler.KeepSealed = tasks.Sealed
 	builds := &fpruntime.Builds{Reconciler: reconciler, Directory: config.Builds, Open: id.Open}

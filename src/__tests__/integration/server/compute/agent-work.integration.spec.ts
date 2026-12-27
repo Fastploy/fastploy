@@ -8,6 +8,7 @@ import { sourceOf } from "@/server/compute/agent-work-sources";
 import securityPolicyService from "@/server/compute/security-policy.service";
 import serverBundleService from "@/server/compute/server-bundle.service";
 import serverEnrollmentService from "@/server/compute/server-enrollment.service";
+import { nodeWorkSignal } from "@/server/signals/node-work.signal";
 import { required } from "@/shared/utils/required.utils";
 
 // The control plane's own address, which the lockdown exempts, comes from the network; here it is fixed.
@@ -130,6 +131,7 @@ describe("Agent work", () => {
         });
     }
 
+    const isLockdown = ({ kind }: { kind: string }) => kind === "security.desired";
     const kinds = (items: { kind: string }[]) => items.map(({ kind }) => kind).sort();
     const result = (workId: string, state: string, data: unknown = null, attempt = 1) =>
         ({ workId, attempt, state, output: null, error: null, data }) as Parameters<typeof agentWorkService.record>[1];
@@ -308,6 +310,45 @@ describe("Agent work", () => {
         expect(await db().agentWork.findUniqueOrThrow({ where: { id: back.id } })).toMatchObject({
             source: `${standard.revision}#1`,
         });
+    });
+
+    it("sends the revision a Server applied again when the one sent since was replaced before its answer", async () => {
+        const server = await enrolledServer();
+        const lockdown = async () => (await agentWorkService.pending(server.id)).filter(isLockdown);
+        const standard = required((await lockdown())[0]);
+        await agentWorkService.record(server.id, result(standard.id, "SUCCEEDED", { sshPasswordKept: false }));
+        expect(await lockdown()).toEqual([]);
+
+        // The Agent takes the strict one, and before it answers the lockdown goes back.
+        await securityPolicyService.setLockdown(server.computeId, "STRICT");
+        const strict = required((await lockdown())[0]);
+        await agentWorkService.record(server.id, result(strict.id, "RUNNING"));
+        await securityPolicyService.setLockdown(server.computeId, "STANDARD");
+        const [back] = await lockdown();
+        expect(back?.revision).toBe(standard.revision);
+        expect((await db().computeNode.findUniqueOrThrow({ where: { id: server.id } })).securityAppliedRevision).toBe(
+            "lost",
+        );
+
+        // Its late answer changes nothing, and the document stays wanted until the Server answers for it.
+        await agentWorkService.record(server.id, result(strict.id, "SUCCEEDED", { sshPasswordKept: false }));
+        expect((await lockdown()).map(({ id }) => id)).toEqual([back?.id]);
+        await agentWorkService.record(server.id, result(back?.id ?? "", "SUCCEEDED", { sshPasswordKept: false }));
+        expect(await lockdown()).toEqual([]);
+        expect((await db().computeNode.findUniqueOrThrow({ where: { id: server.id } })).securityAppliedRevision).toBe(
+            standard.revision,
+        );
+    });
+
+    it("looks again at what a Server should hold once it answered for a document", async () => {
+        const server = await enrolledServer();
+        const signalled = vi.spyOn(nodeWorkSignal, "publish").mockResolvedValue();
+        onTestFinished(() => signalled.mockRestore());
+        const item = required((await agentWorkService.pending(server.id)).find(isLockdown));
+        await agentWorkService.record(server.id, result(item.id, "RUNNING"));
+        expect(signalled).not.toHaveBeenCalled();
+        await agentWorkService.record(server.id, result(item.id, "SUCCEEDED", { sshPasswordKept: false }));
+        expect(signalled).toHaveBeenCalledWith({ nodeId: server.id });
     });
 
     it("sends a Server bundle again ten minutes after the Server could not install it, or lost it", async () => {

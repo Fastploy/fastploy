@@ -171,7 +171,7 @@ func TestAStartingContainerIsReadyAsSoonAsItAnswers(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	var changes []string
-	watchReadiness(ctx, probe, run, func(ready bool, err error) {
+	watchReadiness(ctx, probe, run, false, func(ready bool, err error) {
 		changes = append(changes, fmt.Sprint(ready, " ", err))
 		if ready {
 			cancel()
@@ -202,7 +202,7 @@ func TestReadinessReportsEachChange(t *testing.T) {
 		return results[n]
 	}
 	var changes []string
-	watchReadiness(ctx, probe, run, func(ready bool, err error) {
+	watchReadiness(ctx, probe, run, false, func(ready bool, err error) {
 		changes = append(changes, fmt.Sprint(ready, err))
 	})
 	if got := strings.Join(changes, ","); got != "true <nil>,false down,true <nil>" {
@@ -227,7 +227,7 @@ func TestReadinessReportsANewReasonWhileNotReady(t *testing.T) {
 		return results[n]
 	}
 	var changes []string
-	watchReadiness(ctx, probe, run, func(ready bool, err error) {
+	watchReadiness(ctx, probe, run, false, func(ready bool, err error) {
 		changes = append(changes, fmt.Sprint(ready, " ", err))
 	})
 	want := "false listens on no TCP port,false listens on 8080,true <nil>"

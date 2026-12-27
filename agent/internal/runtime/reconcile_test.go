@@ -216,6 +216,62 @@ func TestARestartedAgentAdoptsARunningContainerWithoutRestartingIt(t *testing.T)
 	eventually(t, "a crash after adoption restarts it", func() bool { return fake.count("start r-a") == 1 })
 }
 
+// An Agent that restarts, as for its update, reports nothing new of a container that served all along: said to be not
+// ready until its next check, it would leave its private address.
+func TestAnAdoptedContainerGoesOnFromItsLastReportedStatus(t *testing.T) {
+	started := time.Now().Add(-time.Hour)
+	readySince := started.Add(time.Second)
+	for name, test := range map[string]struct {
+		processStart time.Time
+		restarts     int
+		ready        bool
+	}{
+		"the same start":                  {started.Add(-20 * time.Millisecond), 3, true},
+		"a start the Agent did not see":   {started.Add(time.Minute), 3, false},
+		"a restart since the last report": {started, 2, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fake := newFakeRuntime()
+			r := newTestReconciler(t, fake)
+			var answers atomic.Bool
+			r.Check = func(string, int, v1.Probe) check {
+				return func(ctx context.Context) error {
+					if answers.Load() {
+						return errors.New("nothing answers")
+					}
+					<-ctx.Done()
+					return ctx.Err()
+				}
+			}
+			replica := testReplica("r-a")
+			replica.Spec.Readiness = &v1.Probe{TCP: &v1.TCPProbe{Port: 80}, PeriodSeconds: 1, TimeoutSeconds: 1,
+				FailureThreshold: 2, SuccessThreshold: 1}
+			r.Known = func(string) (v1.ContainerStatus, bool) {
+				return v1.ContainerStatus{ID: "r-a", Phase: v1.PhaseRunning, Ready: true, Restarts: test.restarts,
+					StartedAt: &started, ReadySince: &readySince, Ports: []int{80}}, true
+			}
+			_ = r.Store.Save(Applied{Revision: "4", Document: v1.WorkloadsDesired{Replicas: []v1.Replica{replica}}})
+			fake.adopt("r-a", map[string]string{LabelReplica: "r-a", LabelSpec: specHash(replica), LabelRestarts: "3",
+				LabelAddress: "10.42.0.9"}, TaskRunning)
+			fake.containers["r-a"].startedAt = test.processStart
+			runReconciler(t, r)
+			eventually(t, "it is watched", func() bool { return phaseOf(r, "r-a") == v1.PhaseRunning })
+			status := statusOf(r, "r-a")
+			if status.Ready != test.ready || status.App != "app-r-a" || status.Address == nil {
+				t.Fatalf("%+v", status)
+			}
+			if test.ready && (!status.StartedAt.Equal(started) || !status.ReadySince.Equal(readySince)) {
+				t.Fatalf("started %v, ready since %v", status.StartedAt, status.ReadySince)
+			}
+			answers.Store(true)
+			eventually(t, "failing checks still take it out", func() bool {
+				status := statusOf(r, "r-a")
+				return !status.Ready && status.Message != nil
+			})
+		})
+	}
+}
+
 func TestAContainerThatStoppedWhileTheAgentWasAwayStartsAgain(t *testing.T) {
 	fake := newFakeRuntime()
 	r := newTestReconciler(t, fake)

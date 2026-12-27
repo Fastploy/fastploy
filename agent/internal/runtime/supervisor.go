@@ -224,6 +224,29 @@ func (s *supervisor) stopped(ctx context.Context) {
 	})
 }
 
+// sameStart is how far apart the two times of one start may be: when the Agent saw it start, and when the kernel says
+// its process did.
+const sameStart = 5 * time.Second
+
+// goOn has a running container a previous Agent left go on from its last reported status: an Agent that restarts, as
+// for its update, changes nothing about it, and one said not to be ready until its next check would leave its private
+// address meanwhile.
+func (s *supervisor) goOn() {
+	container := s.adopt
+	if !s.runs || s.r.Known == nil || container == nil || container.Task != TaskRunning ||
+		container.Labels[LabelSpec] != s.hash {
+		return
+	}
+	known, ok := s.r.Known(s.id)
+	if !ok || known.StartedAt == nil || known.Restarts != s.status.Restarts ||
+		known.StartedAt.Sub(container.StartedAt).Abs() > sameStart {
+		return
+	}
+	known.App, known.Environment = s.status.App, s.status.Environment
+	known.Address = addressOf(container.Labels[LabelAddress])
+	s.status, s.pid = known, container.PID
+}
+
 // adopted takes over the container a previous Agent left: a running one is watched without a restart, a stopped one
 // counts as an exit, and one made from another spec is removed. It answers the exit to handle, if any.
 func (s *supervisor) adopted(ctx context.Context) (*Exit, time.Duration) {
@@ -247,7 +270,10 @@ func (s *supervisor) adopted(ctx context.Context) (*Exit, time.Duration) {
 			started = s.r.Now()
 		}
 		s.set(func(status *v1.ContainerStatus) {
-			status.StartedAt, status.Address = &started, addressOf(container.Labels[LabelAddress])
+			if status.StartedAt == nil {
+				status.StartedAt = &started
+			}
+			status.Address = addressOf(container.Labels[LabelAddress])
 		})
 		exit := s.watch(ctx, container.PID)
 		return exit, s.r.Now().Sub(started)
@@ -376,10 +402,20 @@ func (s *supervisor) watch(ctx context.Context, pid int) *Exit {
 }
 
 // check runs the startup check, then the readiness check. A startup check that fails stops the container, which is
-// then started again like a crash.
+// then started again like a crash. A container that was ready as the Agent took it over (goOn) stays so until its
+// readiness check fails.
 func (s *supervisor) check(ctx context.Context, pid int) {
 	spec := s.spec()
 	id := s.id
+	s.mu.Lock()
+	ready := s.status.Ready
+	s.mu.Unlock()
+	if ready {
+		if spec.Readiness != nil {
+			watchReadiness(ctx, *spec.Readiness, s.r.Check(id, pid, *spec.Readiness), true, s.ready)
+		}
+		return
+	}
 	s.set(func(status *v1.ContainerStatus) {
 		status.Phase, status.Message, status.Ready, status.ReadySince = v1.PhaseStarting, nil, false, nil
 	})
@@ -401,7 +437,7 @@ func (s *supervisor) check(ctx context.Context, pid int) {
 		s.ready(true, nil)
 		return
 	}
-	watchReadiness(ctx, *spec.Readiness, s.r.Check(id, pid, *spec.Readiness), s.ready)
+	watchReadiness(ctx, *spec.Readiness, s.r.Check(id, pid, *spec.Readiness), false, s.ready)
 }
 
 func (s *supervisor) ready(ready bool, err error) {

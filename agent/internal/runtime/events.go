@@ -361,6 +361,14 @@ func (j *Journal) Acknowledge(sequence int64) error {
 	return j.acknowledged(sequence, drop)
 }
 
+// Known is a Replica's container as last recorded.
+func (j *Journal) Known(replica string) (v1.ContainerStatus, bool) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	status, ok := j.state[replica]
+	return status, ok
+}
+
 // AcknowledgeSnapshot forgets the events up to the snapshot's sequence, whose state the control plane now holds.
 func (j *Journal) AcknowledgeSnapshot(snapshot Snapshot) error {
 	j.mu.Lock()

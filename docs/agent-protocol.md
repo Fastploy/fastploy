@@ -471,7 +471,12 @@ document the Server's revision is kept of: `security.desired`, `mesh.config`, `n
 
 A desired state the Compute
 returns to (a revision applied before, a step's phase entered again) is a new item, `<source>#<n>`; an item its source
-no longer wants (a newer revision, a removal that expired) is retired, and still takes a late result.
+no longer wants (a newer revision, a removal that expired) is retired, and a late result of it is acknowledged and
+changes nothing. The Agent may have applied such a document all the same, so once one that was sent is retired without
+an answer, its Server counts as holding none (the applied revision `lost`) until it answers for the next: a document
+that changes and changes back within a moment, as when a check fails once, is sent again rather than taken for the one
+the Server holds. Each document answered for has the Server's work made again, for a change back that came before the
+answer.
 
 **A document the Server lost.** The Agent keeps each of those documents on disk, written to a temporary file, synced and
 renamed, with the folder synced after it (`agent/internal/statefile`). When a disk error damages one all the same, the
@@ -736,7 +741,9 @@ count says the kernel killed it for memory, and the last 4 KiB of its log. A pul
 backoff and its reason. A new spec replaces the container; a Replica that leaves the document is stopped with its stop
 signal, killed after its grace period, and removed, its logs kept ("Logs"); a container labelled as a Replica's that no
 Replica owns is removed the same way. The Agent stopping stops no container: the shims outlive it, and the next Agent adopts each container
-by its labels, watching a running one without restarting it and starting one that ended while it was away. Each
+by its labels, watching a running one without restarting it and starting one that ended while it was away. A running
+one goes on from the status the event journal holds of it, ready included, so an Agent that restarts for its update
+reports nothing new and takes no container out of its private address; its checks then judge it as before. Each
 status counts `restarts`, every restart since the Replica was made, and `crashes`, the runs in a row that ended in an
 exit or a failed start as of the last one, back to the start after 10 minutes of running. After the Server restarts,
 each container is there without its task (containerd's state is on `/run`): the Agent starts it again, which is no
