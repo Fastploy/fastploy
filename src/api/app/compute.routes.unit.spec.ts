@@ -24,7 +24,7 @@ const mocks = vi.hoisted(() => ({
         forgetNode: vi.fn(),
     },
     setting: { getString: vi.fn(), getNumber: vi.fn(), save: vi.fn(), delete: vi.fn() },
-    deliverCredentials: vi.fn(),
+    deliverCredentials: vi.fn(async () => undefined),
     registryCredential: vi.fn(),
     storage: vi.fn(),
     updates: { getView: vi.fn(), saveSettings: vi.fn(), start: vi.fn() },
@@ -39,6 +39,7 @@ vi.mock("@/server/adapters/db.client", () => ({
         client: {
             activityEvent: { create: vi.fn() },
             appVolume: { aggregate: mocks.volumes },
+            compute: { update: vi.fn() },
             computeCredential: { findFirst: mocks.registryCredential },
             computeNode: { findFirst: mocks.namedServer },
         },

@@ -15,7 +15,7 @@ const mocks = vi.hoisted(() => ({
     reconcileUpgrade: vi.fn(),
     copyWorkFor: vi.fn(),
     recordCopy: vi.fn(),
-    goOnWithMove: vi.fn(),
+    goOnWithMove: vi.fn(async () => undefined),
     findVolume: vi.fn(),
     backUpVolume: vi.fn(),
     returnWorkFor: vi.fn(),
