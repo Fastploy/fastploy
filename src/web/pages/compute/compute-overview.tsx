@@ -618,7 +618,7 @@ function FirstRun() {
                     Ubuntu 24.04 or 26.04 on amd64 or arm64, root access
                 </span>
                 <span>
-                    <ProductIcon.cpu aria-hidden="true" />2 CPUs, 4 GB memory, 40 GiB free disk
+                    <ProductIcon.cpu aria-hidden="true" />2 CPUs, 4 GB memory, 30 GiB free disk
                 </span>
                 <Link className="link" href="/compute/add">
                     All requirements

@@ -49,6 +49,11 @@ describe("Server requirements", () => {
         expect(dialog).toContain("more on a larger disk");
     });
 
+    it("sums the requirements up for someone without a Server", () => {
+        const summary = `${cpus} CPUs, ${memoryGB} GB memory, ${volumeGiB + reserveGiB} GiB free disk`;
+        expect(read("src/web/pages/compute/compute-overview.tsx")).toContain(summary);
+    });
+
     it.each(PLACES)("%s names only the Ubuntu releases the preflight accepts", (file) => {
         // Markdown wraps a sentence anywhere, so line breaks count as spaces.
         const text = read(file).replaceAll(/\s+/g, " ");
