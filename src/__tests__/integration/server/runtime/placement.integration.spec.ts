@@ -4,10 +4,29 @@ import {
     createTestProjectAndEnvironment,
 } from "@/__tests__/prisma-test.utils";
 import appService from "@/server/apps/app.service";
+import serverStorageService from "@/server/compute/server-storage.service";
 import placementService from "@/server/runtime/placement.service";
 import { place } from "@/server/runtime/placement.utils";
+import type { StorageReport } from "@/server/runtime/volume.utils";
 
 const GB = 1_000_000_000;
+/** 100 GiB of free Volume space. */
+const room = (): StorageReport => ({
+    collectedAt: new Date().toISOString(),
+    filesystem: {
+        kind: "loop",
+        device: "/dev/loop0",
+        sizeBytes: 100 * 1024 ** 3,
+        usedBytes: 0,
+        freeBytes: 100 * 1024 ** 3,
+        reflink: true,
+        directIo: true,
+    },
+    error: null,
+    volumes: [],
+    orphans: [],
+    returned: [],
+});
 
 describe("placement under the Compute's advisory lock", () => {
     const context = createPrismaTestContext("placement");
@@ -116,15 +135,48 @@ describe("placement under the Compute's advisory lock", () => {
             spread: "REQUIRE_SPREADING",
             priority: "PRODUCTION",
             volumeServerId: ids.b,
+            database: true,
+            chosenServerId: null,
             entrance: false,
             newVolumeBytes: 0,
+            running: true,
         });
+    });
+
+    it("places a new database on the Server chosen for it, else on a Database Server, and never on one without the role", async () => {
+        const { computeId, environment, project, ids } = await compute([
+            { name: "apps" },
+            { name: "both", roles: ["general", "database"] },
+            { name: "data", roles: ["database"] },
+        ]);
+        const database = (name: string) =>
+            db().app.create({
+                data: { name, projectId: project.id, environmentId: environment.id, appType: "POSTGRES" },
+            });
+        const [automatic, chosen] = [await database("automatic"), await database("chosen")];
+
+        for (const id of Object.values(ids)) await serverStorageService.recordReport(id, room());
+        const { automaticId, servers } = await placementService.databaseServers(computeId, {
+            cpuReservation: null,
+            memoryReservation: null,
+            volumeSize: 1024,
+        });
+        expect(automaticId).toBe(ids.data);
+        expect(servers.map(({ name }) => name)).toEqual(["data", "both"]);
+
+        await expect(placementService.chooseDatabaseServer(chosen.id, ids.apps as string)).rejects.toThrow(
+            "apps runs no databases. Give it the Databases role first.",
+        );
+        await placementService.chooseDatabaseServer(chosen.id, ids.both as string);
+        expect((await placementService.databaseServerOf(chosen.id)).chosenServerId).toBe(ids.both);
+        expect(await placeOne(computeId, automatic.id, environment.id)).toBe(ids.data);
+        expect(await placeOne(computeId, chosen.id, environment.id)).toBe(ids.both);
     });
 
     it("places an App whose public port keeps the client's address only on a Web traffic Server", async () => {
         const { computeId, environment, project, ids } = await compute([
-            { name: "a", roles: ["general"] },
-            { name: "b", roles: ["general", "ingress"] },
+            { name: "a", roles: ["general", "database"] },
+            { name: "b", roles: ["general", "database", "ingress"] },
         ]);
         const relay = await db().app.create({
             data: { name: "relay", projectId: project.id, environmentId: environment.id, memoryReservation: 1000 },
@@ -148,7 +200,7 @@ describe("placement under the Compute's advisory lock", () => {
 
     it("refuses a port that keeps the client's address where no Server could answer on it, and saves it otherwise", async () => {
         const { computeId, environment, project, ids } = await compute([
-            { name: "a", roles: ["general"] },
+            { name: "a", roles: ["general", "database"] },
             { name: "edge", roles: ["ingress"] },
         ]);
         const relay = await db().app.create({
@@ -163,7 +215,10 @@ describe("placement under the Compute's advisory lock", () => {
         // One that does not keep the address answers on edge, forwarded to a's Replica.
         await expect(appService.savePublicPort({ ...kept, keepClientAddress: false }, db())).resolves.toBeDefined();
 
-        await db().computeNode.update({ where: { id: ids.a as string }, data: { roles: ["general", "ingress"] } });
+        await db().computeNode.update({
+            where: { id: ids.a as string },
+            data: { roles: ["general", "database", "ingress"] },
+        });
         const database = await db().app.create({
             data: { name: "db", projectId: project.id, environmentId: environment.id, appType: "POSTGRES" },
         });
@@ -174,7 +229,7 @@ describe("placement under the Compute's advisory lock", () => {
                 status: "ACTIVE",
                 identityPublicKey: `ed25519:${crypto.randomUUID()}`,
                 sealingPublicKey: `age1${crypto.randomUUID()}`,
-                roles: ["general"],
+                roles: ["general", "database"],
             },
         });
         const b = await db().computeNode.findFirstOrThrow({ where: { computeId, name: "b" } });

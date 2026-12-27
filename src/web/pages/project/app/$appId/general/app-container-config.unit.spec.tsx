@@ -5,6 +5,7 @@ import { FoldedSettings, settingRoute, settingsWrapper } from "@/__tests__/app-s
 import { createTestApp } from "@/__tests__/app-test.utils";
 import { renderManaged } from "@/__tests__/managed-file-test.utils";
 import { appContracts } from "@/shared/contracts/app";
+import { getPostgresAppTemplate } from "@/shared/templates/databases/postgres.template";
 import GeneralAppContainerConfig from "./app-container-config";
 import PreDeployStep from "./pre-deploy-step";
 
@@ -86,6 +87,27 @@ it.each([
     renderCard(<GeneralAppContainerConfig app={createTestApp({ appType })} readonly={false} />);
     fireEvent.focus(screen.getAllByRole("button", { name: "More information" })[0]);
     expect((await screen.findAllByText(hint)).length).toBeGreaterThan(0);
+});
+
+it("offers an older PostgreSQL database the settings a new one gets, and saves them", async () => {
+    saveGeneralAppContainerConfig.mockResolvedValue({ status: "success" });
+    const current = getPostgresAppTemplate().appModel.startCommand ?? "";
+    const older = current.replace("wal_keep_size=128MB", "wal_keep_size=1GB");
+    renderCard(
+        <GeneralAppContainerConfig
+            app={createTestApp({ appType: "POSTGRES", startCommand: older })}
+            readonly={false}
+        />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Use them" }));
+    expect(screen.queryByRole("button", { name: "Use them" })).toBeNull();
+    fireEvent.click(await screen.findByRole("button", { name: "Save changes" }));
+    await waitFor(() =>
+        expect(saveGeneralAppContainerConfig).toHaveBeenCalledWith(
+            expect.objectContaining({ startCommand: current }),
+            "demo-app",
+        ),
+    );
 });
 
 it("refuses a start command with an open quote", async () => {

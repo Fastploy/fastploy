@@ -63,7 +63,7 @@ const app = {
     UNKNOWN: entry("Unknown", "neutral", "Fastploy can't reach its Servers to tell, or they were lost.", undefined),
     UPGRADING: entry("Upgrading", "info", "Fastploy stopped it to upgrade the database; it starts again after.", true),
     RESTORING: entry("Restoring", "info", "Fastploy stopped it to restore its Volume; it starts again after.", true),
-    MOVING: entry("Moving", "info", "Fastploy stopped it to move its Volume; it starts again after.", true),
+    MOVING: entry("Moving", "info", "Fastploy stopped it to move it to another Server; it starts again after.", true),
 } satisfies Entries<AppStatus>;
 
 /** A Build: build-job's status. */

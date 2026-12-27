@@ -69,6 +69,8 @@ function pgbouncerConfig(database: Database, mode: PoolMode, poolSize: number) {
         "max_prepared_statements = 200",
         // JDBC sends it on every connection; PostgreSQL would refuse the pooled session without this.
         "ignore_startup_parameters = extra_float_digits",
+        // A database that just started is tried again after a second, not after 15.
+        "server_login_retry = 1",
         "",
     ].join("\n");
 }
@@ -99,17 +101,39 @@ export function pooledConnectionUrls(appId: string, database: Database) {
 export const POOLER_CLAIM = { cpuMillis: 20, memoryBytes: 32 * MiB };
 
 /**
+ * On SIGUSR1, the transaction pool lets no new query through until the database answers again: it finishes the running
+ * transactions, waits for the database to go away, then for it to come back. Its clients wait too, for less than the
+ * 120 seconds after which PgBouncer refuses them. A session keeps its server, so the session pool cannot hold.
+ */
+const HOLD = [
+    'answers() { timeout 1 /bin/bash -c "exec 3<>/dev/tcp/$database" 2>/dev/null; }',
+    "hold() {",
+    "  kill -USR1 $transaction",
+    "  end=$((SECONDS + 110)); gone=$((SECONDS + 20))",
+    "  while [ $SECONDS -lt $gone ] && answers; do sleep 0.2; done",
+    "  while [ $SECONDS -lt $end ] && ! answers; do sleep 0.2; done",
+    "  kill -USR2 $transaction",
+    "}",
+];
+/** What makes a running pooler hold its queries, run in its container. */
+export const HOLD_COMMAND = ["/bin/bash", "-c", "kill -USR1 1"];
+
+/**
  * Either process ending ends the container, which the Agent starts again. On the stop signal, the transaction pool
  * waits for its transactions (SIGINT) and the session pool for its clients to disconnect (SIGTERM), as a session holds
  * its server for as long as it lasts, until the grace period ends.
  */
 const POOLER_SCRIPT = [
+    `database=$(sed -n 's|^\\* = host=\\(.*\\) port=\\(.*\\)$|\\1/\\2|p' ${CONFIG_DIR}/transaction.ini)`,
+    ...HOLD,
     "trap 'stopping=1; kill -INT $transaction 2>/dev/null; kill -TERM $session 2>/dev/null' TERM INT",
     `pgbouncer ${CONFIG_DIR}/transaction.ini & transaction=$!`,
     `pgbouncer ${CONFIG_DIR}/session.ini & session=$!`,
-    "wait -n $transaction $session; code=$?",
+    "trap 'holding=1; hold &' USR1",
+    // A trapped signal ends the wait too, and only that of a hold goes on waiting.
+    'while :; do holding=; wait -n $transaction $session; code=$?; [ -n "$holding" ] || break; done',
     '[ -n "$stopping" ] || kill -INT $transaction $session 2>/dev/null',
-    "while kill -0 $transaction 2>/dev/null || kill -0 $session 2>/dev/null; do wait; done",
+    "while kill -0 $transaction 2>/dev/null || kill -0 $session 2>/dev/null; do wait $transaction $session; done",
     '[ -n "$stopping" ] && exit 0',
     "exit $(( code == 0 ? 1 : code ))",
 ].join("\n");

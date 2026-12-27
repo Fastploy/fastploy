@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { volumesCopyZodModel } from "@/shared/agent-protocol/v1/work";
 
 const mocks = vi.hoisted(() => ({ redeploy: vi.fn(), stopAll: vi.fn() }));
@@ -6,14 +7,18 @@ vi.mock("@/server/deployments/redeploy-as-last-ran.utils", () => ({ redeployAsLa
 
 import { type FakeServer, startFakeAgent } from "@/__tests__/fake-agent.utils";
 import { createPrismaTestContext, createTestProjectAndEnvironment } from "@/__tests__/prisma-test.utils";
+import { poolerSpec } from "@/server/apps/connection-pooler.utils";
 import agentWorkService from "@/server/compute/agent-work.service";
 import serverStorageService from "@/server/compute/server-storage.service";
+import controlPlaneReleaseService from "@/server/runtime/control-plane-release.service";
 import drainService from "@/server/runtime/drain.service";
 import rolloutService from "@/server/runtime/rollout.service";
 import volumeService from "@/server/runtime/volume.service";
 import type { StorageReport } from "@/server/runtime/volume.utils";
 import volumeMoveService from "@/server/runtime/volume-move.service";
 import { SOURCE_KEPT_MS } from "@/server/runtime/volume-move.utils";
+import volumeSnapshotService from "@/server/runtime/volume-snapshot.service";
+import workloadDesiredService from "@/server/runtime/workload-desired.service";
 
 const GIB = 1024 * 1024 * 1024;
 const SENT = "a".repeat(64);
@@ -48,6 +53,8 @@ describe("A Volume move", () => {
     const ctx = createPrismaTestContext("volume-move");
     const db = () => ctx.getDataAccess().client;
     let fake: Awaited<ReturnType<typeof startFakeAgent>> | undefined;
+    /** The items a test took from its Servers. */
+    const seen = new Set<string>();
 
     beforeEach(() => {
         vi.stubEnv("BETTER_AUTH_SECRET", "volume-move-integration-secret");
@@ -59,6 +66,7 @@ describe("A Volume move", () => {
     });
     afterEach(async () => {
         await fake?.close();
+        seen.clear();
         vi.unstubAllEnvs();
         vi.restoreAllMocks();
         mocks.redeploy.mockReset();
@@ -73,7 +81,7 @@ describe("A Volume move", () => {
         for (const [index, server] of [source, target].entries()) {
             await db().computeNode.update({
                 where: { id: server.id },
-                data: { roles: ["general"], meshAddress: `10.192.37.${index + 4}/24`, schedulable: true },
+                data: { roles: ["general", "database"], meshAddress: `10.192.37.${index + 4}/24`, schedulable: true },
             });
             await serverStorageService.recordReport(server.id, report(100 * GIB));
         }
@@ -113,23 +121,65 @@ describe("A Volume move", () => {
         const items = server
             .operations("volumes.copy")
             .map((item) => ({ ...item, payload: volumesCopyZodModel.parse(item.payload) }))
-            .filter((item) => item.payload.direction === direction);
+            .filter((item) => item.payload.direction === direction && !seen.has(item.id));
         expect(items).toHaveLength(1);
-        return items[0] as (typeof items)[number];
+        const item = items[0] as (typeof items)[number];
+        seen.add(item.id);
+        return item;
     }
 
-    /** The Agent's copy ended: with the manifest it carried, or failed. */
-    async function ended(server: FakeServer, item: { id: string }, manifest: string | { error: string }) {
-        const failed = typeof manifest !== "string";
+    it("downloads the App's image on the target before the App stops", async () => {
+        const setupped = await setup();
+        const { source, target, app, volume } = setupped;
+        const deployment = await db().appDeployment.create({
+            data: { id: "deployed", appId: app.id, status: "APPLIED", forceBuild: false, trigger: "deploy" },
+        });
+        vi.spyOn(workloadDesiredService, "specOf").mockResolvedValue(poolerSpec());
+        await db().sealedArtifact.create({
+            data: { hash: SENT, serverId: target.id, deploymentId: deployment.id, sealed: new Uint8Array([1]) },
+        });
+        const move = await startCopying(setupped);
+        const task = await db().task.findFirstOrThrow({ where: { appId: app.id } });
+        expect(task).toMatchObject({ serverId: target.id, payload: { spec: { volumes: [], sealed: SENT } } });
+
+        await ended(target, await delivered(target, "receive"), SENT);
+        await ended(source, await delivered(source, "send"), SENT);
+        expect(await state(volume.id)).toMatchObject({ move: { id: move.id, phase: "COPYING" } });
+        await db().task.update({ where: { id: task.id }, data: { finishedAt: new Date(), state: "SUCCEEDED" } });
+        await volumeMoveService.reconcileOpen();
+        expect((await state(volume.id)).move.phase).toBe("FINISHING");
+    });
+
+    /** The copy its Apps run beside is done, and none of their containers runs: the last copy goes out. */
+    async function finishing(setupped: Setup) {
+        const move = await startCopying(setupped);
+        const { source, target } = setupped;
+        const [send, receive] = [await delivered(source, "send"), await delivered(target, "receive")];
+        expect([send.payload.stage, receive.payload.stage]).toEqual(["live", "live"]);
+        await ended(target, receive, SENT);
+        await ended(source, send, SENT);
+        expect((await state(setupped.volume.id)).move.phase).toBe("FINISHING");
+        return move;
+    }
+
+    /**
+     * The Agent's copy ended: with the digest of what it carried, or failed. The answer comes before the move's next
+     * step, which this waits for.
+     */
+    async function ended(server: FakeServer, item: { id: string }, digest: string | { error: string }) {
+        const failed = typeof digest !== "string";
+        const next = vi.spyOn(volumeMoveService, "reconcile");
         const answer = await server.sendResult({
             workId: item.id,
             attempt: 1,
             state: failed ? "FAILED" : "SUCCEEDED",
             output: null,
-            error: failed ? manifest.error : null,
-            data: failed ? null : { manifestSha256: manifest, files: 3, directories: 2, links: 1, bytes: 4096 },
+            error: failed ? digest.error : null,
+            data: failed ? null : { sha256: digest, rounds: 3, bytes: 4096, lastBytes: 512 },
         });
         expect(answer.status).toBe(200);
+        await Promise.allSettled(next.mock.results.map(({ value }) => value));
+        next.mockRestore();
     }
 
     async function state(volumeId: string) {
@@ -152,7 +202,7 @@ describe("A Volume move", () => {
         return now;
     }
 
-    it("copies the Volume over wg0 with a token sealed to both Servers, swaps it once the manifests match, and keeps the old image a day", async () => {
+    it("copies the Volume while its App runs and once more after it stopped, swaps it once both sides match, and keeps the old image a day", async () => {
         const setupped = await setup();
         const { source, target, volume, app } = setupped;
         const move = await startCopying(setupped);
@@ -164,12 +214,16 @@ describe("A Volume move", () => {
         const send = await delivered(source, "send");
         const receive = await delivered(target, "receive");
         expect(send.payload).toMatchObject({
+            copy: copy.id,
+            stage: "live",
             volume: volume.handle,
             peer: "fake-server-2",
             peerAddress: "10.192.37.5:9850",
             sizeBytes: GIB,
         });
         expect(receive.payload).toMatchObject({
+            copy: copy.id,
+            stage: "live",
             volume: copy.targetHandle,
             peer: "fake-server-1",
             peerAddress: "10.192.37.4:9850",
@@ -186,11 +240,35 @@ describe("A Volume move", () => {
 
         await ended(target, receive, SENT);
         expect((await state(volume.id)).move.phase).toBe("COPYING");
+        expect(mocks.stopAll).not.toHaveBeenCalled();
+        await db().replica.create({
+            data: {
+                id: "replica-1",
+                appId: app.id,
+                environmentId: app.environmentId,
+                serverId: source.id,
+                phase: "RUNNING",
+            },
+        });
         await ended(source, send, SENT);
+        expect((await state(volume.id)).move).toMatchObject({ phase: "STOPPING", stoppedAt: expect.any(Date) });
+        expect(mocks.stopAll).toHaveBeenCalledWith(app.id);
+        await agentWorkService.deliver(source.id);
+        expect(source.operations("volumes.copy")).toHaveLength(1);
+
+        await db().replica.update({ where: { id: "replica-1" }, data: { phase: "STOPPED" } });
+        await volumeMoveService.appsStopped([app.id]);
+        const last = { send: await delivered(source, "send"), receive: await delivered(target, "receive") };
+        expect(last.send.payload).toMatchObject({ copy: copy.id, stage: "final", volume: volume.handle });
+        expect(last.receive.payload).toMatchObject({ copy: copy.id, stage: "final", volume: copy.targetHandle });
+        // A token opens one connection.
+        expect(last.send.payload.sealedToken).not.toBe(send.payload.sealedToken);
+        await ended(target, last.receive, OTHER);
+        await ended(source, last.send, OTHER);
 
         const now = await state(volume.id);
         expect(now.move).toMatchObject({ phase: "MOVED", error: null });
-        expect(now.move.copies[0]).toMatchObject({ sentManifest: SENT, receivedManifest: SENT });
+        expect(now.move.copies[0]).toMatchObject({ sentDigest: OTHER, receivedDigest: OTHER });
         expect(now.volume).toMatchObject({ serverId: target.id, handle: copy.targetHandle, movingSince: null });
         const [kept] = now.deletions;
         expect(now.deletions).toHaveLength(1);
@@ -260,8 +338,8 @@ describe("A Volume move", () => {
         const replica = (id: string, serverId: string, data: object) =>
             db().replica.create({ data: { id, appId: app.id, environmentId: app.environmentId, serverId, ...data } });
         await replica("replica-1", source.id, { phase: "RUNNING" });
-        await expect(drainService.assertMovable(source.id, "node-1")).rejects.toThrow(
-            "shop keeps its data on node-1, so it can't move to another Server.",
+        await expect(drainService.assertMovable(source.id, "node-1", { apps: true, databases: true })).rejects.toThrow(
+            "shop keeps its data on node-1. Move it to another Server first.",
         );
 
         // The Volume moved: the database runs on the target, and its stream on the source uploads what it still holds.
@@ -269,7 +347,9 @@ describe("A Volume move", () => {
         await db().appVolume.update({ where: { id: volume.id }, data: { serverId: target.id } });
         await replica("replica-2", target.id, { phase: "RUNNING" });
         await replica("stream-1", source.id, { role: "BACKUP", desiredState: "DRAIN", drainingAt: new Date() });
-        await expect(drainService.assertMovable(source.id, "node-1")).resolves.toBeUndefined();
+        await expect(
+            drainService.assertMovable(source.id, "node-1", { apps: true, databases: true }),
+        ).resolves.toBeUndefined();
 
         const longAgo = new Date(Date.now() - 60 * 60_000);
         await db().computeNode.update({
@@ -293,7 +373,7 @@ describe("A Volume move", () => {
         ).rejects.toThrow("This Volume is already moving.");
         const { default: appDeploymentService } = await import("@/server/deployments/app-deployment.service");
         await expect(appDeploymentService.assertNotHeld(setupped.app.id)).rejects.toThrow(
-            "A Volume of this App is moving to another Server",
+            "This App is moving to another Server. Change it once the move ended, or cancel the move.",
         );
     });
 
@@ -345,7 +425,7 @@ describe("A Volume move", () => {
         expect((await volumeService.sparesOn(db(), [target.id])).get(target.id)).toBe(GIB / 16);
     });
 
-    it("stops the Apps first, goes on after a restart of the control plane, and fails back if they never stop", async () => {
+    it("stops the Apps for the whole copy on a nearly full Server, goes on after a restart of the control plane, and fails back if they never stop", async () => {
         const setupped = await setup();
         const { app, source, volume, organizationId, target } = setupped;
         await db().replica.create({
@@ -357,6 +437,10 @@ describe("A Volume move", () => {
                 phase: "RUNNING",
             },
         });
+        const full = report(100 * GIB);
+        if (full.filesystem) full.filesystem.freeBytes = 4 * GIB;
+        await serverStorageService.recordReport(source.id, full);
+        expect(await volumeMoveService.optionsFor(organizationId, volume.id)).toMatchObject({ live: false });
         await volumeMoveService.start(organizationId, volume.id, target.id);
         expect(mocks.stopAll).toHaveBeenCalledWith(app.id);
         // A restart of the control plane: the next tick finds the move where it was, and stops the App again.
@@ -367,18 +451,19 @@ describe("A Volume move", () => {
         await agentWorkService.deliver(source.id);
         expect(source.operations("volumes.copy")).toEqual([]);
 
-        await db().volumeMove.updateMany({ data: { createdAt: new Date(Date.now() - 6 * 60_000) } });
+        await db().volumeMove.updateMany({ data: { phaseStartedAt: new Date(Date.now() - 6 * 60_000) } });
         await volumeMoveService.reconcileOpen();
 
-        const now = await expectOnSource(setupped, /did not stop within 5 minutes/);
-        expect(now.deletions).toEqual([]);
+        await expectOnSource(setupped, /did not stop within 5 minutes/);
+        // Nothing was copied, so there is no snapshot to delete.
+        expect(await db().volumeSnapshot.count()).toBe(0);
         expect(mocks.redeploy).toHaveBeenCalledExactlyOnceWith([app.id], "VolumeMove", expect.any(Date));
     });
 
     it("starts the Apps again once the source's Agent is back, when it was away as the move failed", async () => {
         const setupped = await setup();
         const { source } = setupped;
-        await startCopying(setupped);
+        await finishing(setupped);
         await delivered(source, "send");
         const receive = await delivered(setupped.target, "receive");
         // The sending Agent is killed: its session closes, and the receiver's copy ends early.
@@ -388,7 +473,7 @@ describe("A Volume move", () => {
         });
         expect(closed.count).toBeGreaterThan(0);
 
-        await ended(setupped.target, receive, { error: "the archive ended early" });
+        await ended(setupped.target, receive, { error: "the sender went away" });
         await volumeMoveService.reconcileOpen();
 
         const failed = await state(setupped.volume.id);
@@ -405,12 +490,12 @@ describe("A Volume move", () => {
     it("starts the Apps again only once the removal that moved their Volume ended, since a leaving Server takes none", async () => {
         const setupped = await setup();
         const { source, target, app, volume } = setupped;
-        await startCopying(setupped);
+        await finishing(setupped);
         const receive = await delivered(target, "receive");
         // Connected throughout, as a Server being removed is.
         await db().computeNode.update({ where: { id: source.id }, data: { status: "DECOMMISSIONING" } });
 
-        await ended(target, receive, { error: "the archive ended early" });
+        await ended(target, receive, { error: "the sender went away" });
         await volumeMoveService.reconcileOpen();
 
         expect((await state(volume.id)).move).toMatchObject({ phase: "FAILED", appsStartedAt: null });
@@ -424,42 +509,145 @@ describe("A Volume move", () => {
         expect((await state(volume.id)).move.appsStartedAt).toBeInstanceOf(Date);
     });
 
-    it("fails back to the source when the receiving Agent restarts during the copy", async () => {
+    it("starts the copy again when an Agent restarts during it, and gives up after three, its App running throughout", async () => {
         const setupped = await setup();
-        await startCopying(setupped);
-        const send = await delivered(setupped.source, "send");
-        const receive = await delivered(setupped.target, "receive");
+        const { source, target, volume } = setupped;
+        const move = await startCopying(setupped);
+        const send = await delivered(source, "send");
+        await ended(target, await delivered(target, "receive"), { error: "interrupted" });
+        expect((await state(volume.id)).move).toMatchObject({ phase: "COPYING", copyAttempts: 2 });
+        // What the first attempt still says counts for nothing in the second.
+        await ended(source, send, { error: "the receiver went away" });
+        const again = await delivered(target, "receive");
+        expect(again.payload.sealedToken).not.toBe(move.copies[0]?.sealedForTarget);
+        await ended(target, again, { error: "interrupted" });
+        await ended(target, await delivered(target, "receive"), { error: "interrupted" });
 
-        await ended(setupped.target, receive, { error: "interrupted" });
-
-        await expectOnSource(
+        const now = await expectOnSource(
             setupped,
             /^The copy failed, so the Volume stays where it was\. Move it again\.\ninterrupted$/,
         );
-        // The sender's late success changes nothing, and no copy is sent again.
-        await ended(setupped.source, send, SENT);
-        expect((await state(setupped.volume.id)).volume.serverId).toBe(setupped.source.id);
-        expect(
-            (await volumeService.workFor(setupped.target.id)).map(({ kind, payload }) => [kind, payload.volume]),
-        ).toEqual([["volume.delete", (await state(setupped.volume.id)).move.copies[0]?.targetHandle]]);
-        await agentWorkService.deliver(setupped.source.id);
-        expect(setupped.source.operations("volumes.copy")).toHaveLength(1);
+        expect(mocks.stopAll).not.toHaveBeenCalled();
+        expect(mocks.redeploy).not.toHaveBeenCalled();
+        const copy = now.move.copies[0];
+        // Nothing of the copy stays on either Server.
+        expect((await volumeService.workFor(target.id)).map(({ kind, payload }) => [kind, payload.volume])).toEqual([
+            ["volume.delete", copy?.targetHandle],
+        ]);
+        expect(await volumeSnapshotService.workFor(source.id)).toEqual([
+            expect.objectContaining({ kind: "volume.snapshotDelete", payload: { snapshot: copy?.id } }),
+        ]);
     });
 
-    it("fails back to the source when the sending Agent fails", async () => {
+    it("starts the Apps on the source again when the last copy fails", async () => {
         const setupped = await setup();
-        await startCopying(setupped);
+        await finishing(setupped);
         const send = await delivered(setupped.source, "send");
         await ended(setupped.source, send, { error: "The Volume is in use, so it cannot be copied now." });
         await expectOnSource(setupped, /in use/);
+        expect(mocks.redeploy).toHaveBeenCalledExactlyOnceWith([setupped.app.id], "VolumeMove", expect.any(Date));
     });
 
-    it("fails back to the source when the manifests differ", async () => {
+    it("fails back to the source when the two copies differ", async () => {
         const setupped = await setup();
         await startCopying(setupped);
         await ended(setupped.target, await delivered(setupped.target, "receive"), OTHER);
         await ended(setupped.source, await delivered(setupped.source, "send"), SENT);
-        await expectOnSource(setupped, /files differ/);
+        await expectOnSource(setupped, /differs from the Volume/);
+    });
+
+    it("cancels a move while it copies, the App running on, and refuses to cancel one that ended", async () => {
+        const setupped = await setup();
+        const { organizationId, volume, source } = setupped;
+        await startCopying(setupped);
+        await serverStorageService.recordReport(source.id, {
+            ...report(100 * GIB),
+            volumes: [{ id: volume.handle, sizeBytes: GIB, allocatedBytes: GIB / 2, snapshots: 1, mounted: true }],
+        });
+        expect((await volumeMoveService.optionsFor(organizationId, volume.id)).move).toEqual({
+            phase: "COPYING",
+            live: true,
+            targetName: "fake-server-2",
+            startsAt: null,
+            copiedBytes: 0,
+            totalBytes: GIB / 2,
+        });
+        await expect(volumeMoveService.cancel("elsewhere", volume.id)).rejects.toThrow("Volume not found.");
+        await volumeMoveService.cancel(organizationId, volume.id);
+
+        const now = await state(volume.id);
+        expect(now.volume).toMatchObject({ serverId: source.id, handle: volume.handle, movingSince: null });
+        expect(now.move).toMatchObject({ phase: "CANCELLED", error: null, appsStartedAt: expect.any(Date) });
+        expect(now.deletions).toHaveLength(1);
+        expect(mocks.stopAll).not.toHaveBeenCalled();
+        expect(mocks.redeploy).not.toHaveBeenCalled();
+        expect((await volumeMoveService.optionsFor(organizationId, volume.id)).move).toBeNull();
+        await expect(volumeMoveService.cancel(organizationId, volume.id)).rejects.toThrow("not moving any more");
+    });
+
+    it("cancels a move whose Apps stopped, and starts them where they were", async () => {
+        const setupped = await setup();
+        await finishing(setupped);
+        await volumeMoveService.cancel(setupped.organizationId, setupped.volume.id);
+        expect((await state(setupped.volume.id)).volume.serverId).toBe(setupped.source.id);
+        expect(mocks.redeploy).toHaveBeenCalledExactlyOnceWith([setupped.app.id], "VolumeMove", expect.any(Date));
+    });
+
+    it("moves a Volume at its time, holding nothing until then, and waits an hour for what refuses it", async () => {
+        const setupped = await setup();
+        const { organizationId, volume, target, app } = setupped;
+        const at = (minutes: number) => new Date(Date.now() + minutes * 60_000);
+        await volumeMoveService.start(organizationId, volume.id, target.id, at(60));
+        // The last time asked for counts.
+        await volumeMoveService.start(organizationId, volume.id, target.id, at(30));
+        await volumeMoveService.reconcileOpen();
+        const scheduled = await db().volumeMove.findMany();
+        expect(scheduled).toMatchObject([{ phase: "SCHEDULED", appIds: [app.id] }]);
+        const { default: appDeploymentService } = await import("@/server/deployments/app-deployment.service");
+        await expect(appDeploymentService.assertNotHeld(app.id)).resolves.toBeUndefined();
+        expect((await volumeMoveService.optionsFor(organizationId, volume.id)).move).toMatchObject({
+            phase: "SCHEDULED",
+            startsAt: scheduled[0]?.startsAt,
+        });
+
+        // Its time came while the App deploys.
+        const deployment = await db().appDeployment.create({
+            data: {
+                id: crypto.randomUUID(),
+                appId: app.id,
+                encryptedApp: "unused",
+                forceBuild: false,
+                trigger: "deploy",
+                status: "BUILDING",
+            },
+        });
+        await db().volumeMove.updateMany({ data: { startsAt: at(-5) } });
+        await volumeMoveService.reconcileOpen();
+        expect(await db().volumeMove.findMany()).toMatchObject([{ phase: "SCHEDULED" }]);
+        await db().appDeployment.update({ where: { id: deployment.id }, data: { status: "SUCCEEDED" } });
+        await volumeMoveService.reconcileOpen();
+        expect(await db().volumeMove.findMany()).toMatchObject([{ phase: "COPYING", startsAt: null }]);
+    });
+
+    it("gives up on a move whose time passed an hour ago, saying why, and cancels one that waits", async () => {
+        const setupped = await setup();
+        const { organizationId, volume, target } = setupped;
+        const soon = new Date(Date.now() + 60_000);
+        await volumeMoveService.start(organizationId, volume.id, target.id, soon);
+        await db().volumeMove.updateMany({ data: { startsAt: new Date(Date.now() - 61 * 60_000) } });
+        await db().computeNode.update({ where: { id: target.id }, data: { schedulable: false } });
+        await volumeMoveService.reconcileOpen();
+        expect((await state(volume.id)).move).toMatchObject({
+            phase: "FAILED",
+            error: expect.stringMatching(/takes no new Apps now/),
+        });
+        expect(mocks.redeploy).not.toHaveBeenCalled();
+
+        await db().computeNode.update({ where: { id: target.id }, data: { schedulable: true } });
+        await volumeMoveService.start(organizationId, volume.id, target.id, soon);
+        await volumeMoveService.cancel(organizationId, volume.id);
+        expect(await db().volumeMove.count({ where: { phase: "SCHEDULED" } })).toBe(0);
+        expect(await db().volumeMove.count({ where: { phase: "CANCELLED" } })).toBe(1);
     });
 
     it("fails back to the source when the target Server is lost", async () => {
@@ -472,7 +660,7 @@ describe("A Volume move", () => {
 
     it("fails back to the source when the source Server is lost, and starts the Apps there once it is back", async () => {
         const setupped = await setup();
-        await startCopying(setupped);
+        await finishing(setupped);
         await db().computeNode.update({ where: { id: setupped.source.id }, data: { lostAt: new Date() } });
         await volumeMoveService.reconcileOpen();
         // The Apps run only where their Volume is.
@@ -487,34 +675,144 @@ describe("A Volume move", () => {
     it("fails back to the source when the copy outlasts its day", async () => {
         const setupped = await setup();
         await startCopying(setupped);
-        await db().volumeMove.updateMany({ data: { copyStartedAt: new Date(Date.now() - 25 * 3_600_000) } });
+        await db().volumeMove.updateMany({ data: { phaseStartedAt: new Date(Date.now() - 25 * 3_600_000) } });
         await volumeMoveService.reconcileOpen();
         await expectOnSource(setupped, /within 24 hours/);
     });
 
     it("moves nothing on while its Compute is held after a restore of the control plane, and goes on once released", async () => {
         const setupped = await setup();
-        await volumeMoveService.start(setupped.organizationId, setupped.volume.id, setupped.target.id);
+        await startCopying(setupped);
+        await db().volumeMoveCopy.updateMany({ data: { sentDigest: SENT, receivedDigest: SENT } });
         await db().compute.update({ where: { id: setupped.computeId }, data: { restoreHeldSince: new Date() } });
 
         await volumeMoveService.reconcileOpen();
-        expect((await state(setupped.volume.id)).move.phase).toBe("STOPPING");
+        expect((await state(setupped.volume.id)).move.phase).toBe("COPYING");
         // Even a lost Server ends nothing while held: the Agents' state is not known yet.
         await db().computeNode.update({ where: { id: setupped.target.id }, data: { lostAt: new Date() } });
         await volumeMoveService.reconcileOpen();
-        expect((await state(setupped.volume.id)).move.phase).toBe("STOPPING");
+        expect((await state(setupped.volume.id)).move.phase).toBe("COPYING");
 
         await db().computeNode.update({ where: { id: setupped.target.id }, data: { lostAt: null } });
         await db().compute.update({ where: { id: setupped.computeId }, data: { restoreHeldSince: null } });
         await volumeMoveService.reconcileOpen();
-        expect((await state(setupped.volume.id)).move.phase).toBe("COPYING");
+        expect((await state(setupped.volume.id)).move.phase).toBe("FINISHING");
+    });
+
+    describe("that the control plane forgot in a restore", () => {
+        const MOVED = randomUUID();
+
+        type Images = { id: string; mounted?: boolean; appVolume?: string; at?: string }[];
+        const reportOf = (images: Images) => ({
+            ...report(100 * GIB),
+            volumes: images.map(({ id, mounted = false, appVolume, at = "2026-12-01T10:00:00Z" }) => ({
+                id,
+                sizeBytes: 2 * GIB,
+                allocatedBytes: GIB,
+                snapshots: 0,
+                mounted,
+                ...(appVolume ? { moved: { appVolume, at } } : {}),
+            })),
+        });
+
+        /** Held as after a restore, every Server having renewed its lease and sent its report since. */
+        async function release({ source, target, computeId }: Setup, onSource: Images, onTarget: Images) {
+            vi.spyOn(console, "log").mockImplementation(() => undefined);
+            await db().compute.update({
+                where: { id: computeId },
+                data: { restoreHeldSince: new Date(Date.now() - 60_000) },
+            });
+            for (const [server, images] of [
+                [source, onSource],
+                [target, onTarget],
+            ] as const) {
+                await db().serverLease.upsert({
+                    where: { serverId: server.id },
+                    create: {
+                        serverId: server.id,
+                        renewedAt: new Date(),
+                        watchingSince: new Date(),
+                        contacts: {},
+                        epochs: [],
+                    },
+                    update: { renewedAt: new Date() },
+                });
+                await serverStorageService.recordReport(server.id, reportOf(images));
+            }
+            return controlPlaneReleaseService.releaseAdopted();
+        }
+
+        it("goes on with the moved data, once the target let go of it, and keeps the old image a day", async () => {
+            const setupped = await setup();
+            const { source, target, volume, app, computeId } = setupped;
+            const old = { id: volume.handle };
+            const moved = { id: MOVED, appVolume: volume.id };
+            expect(await release(setupped, [old], [{ ...moved, mounted: true }])).toEqual([computeId]);
+
+            const now = await state(volume.id);
+            expect(now.volume).toMatchObject({ serverId: target.id, handle: MOVED, state: "READY" });
+            expect(now.deletions).toMatchObject([{ serverId: source.id, handle: volume.handle }]);
+            expect(now.deletions[0]?.notBefore?.getTime()).toBeGreaterThan(Date.now() + SOURCE_KEPT_MS - 60_000);
+            expect(mocks.stopAll).toHaveBeenCalledWith(app.id);
+            expect(await db().appEvent.count({ where: { appId: app.id, reason: "VOLUME_MOVED" } })).toBe(1);
+
+            // The container of the lost time still writes to it.
+            await volumeMoveService.reconcileOpen();
+            expect(mocks.redeploy).not.toHaveBeenCalled();
+            await serverStorageService.recordReport(target.id, reportOf([moved]));
+            await volumeMoveService.reconcileOpen();
+            expect(mocks.redeploy).toHaveBeenCalledTimes(1);
+            expect((await state(volume.id)).move).toMatchObject({ phase: "ADOPTED", appsStartedAt: expect.any(Date) });
+        });
+
+        it("ends a move the restored database has under way, whose copy was complete", async () => {
+            const setupped = await setup();
+            const open = await finishing(setupped);
+            const targetHandle = open.copies[0]?.targetHandle ?? "";
+            const { volume, target } = setupped;
+            await release(setupped, [{ id: volume.handle }], [{ id: targetHandle, appVolume: volume.id }]);
+
+            const now = await state(volume.id);
+            expect(now.volume).toMatchObject({ serverId: target.id, handle: targetHandle, movingSince: null });
+            expect(await db().volumeMove.findMany({ select: { phase: true } })).toEqual([{ phase: "ADOPTED" }]);
+            expect(now.deletions.map(({ handle }) => handle)).toEqual([volume.handle]);
+        });
+
+        async function expectWhereItWas({ volume, source }: Setup) {
+            const now = await db().appVolume.findUniqueOrThrow({ where: { id: volume.id } });
+            expect(now).toMatchObject({ serverId: source.id, handle: volume.handle });
+            expect(await db().volumeMove.count()).toBe(0);
+            expect(mocks.stopAll).not.toHaveBeenCalled();
+        }
+
+        it("keeps the Volume where it is while its Apps run there, or once the other image is to be deleted", async () => {
+            const setupped = await setup();
+            const { volume, target } = setupped;
+            const moved = { id: MOVED, appVolume: volume.id };
+            await release(setupped, [{ id: volume.handle, mounted: true }], [moved]);
+            await expectWhereItWas(setupped);
+
+            await db().volumeDeletion.create({ data: { handle: MOVED, serverId: target.id, sizeBytes: BigInt(1) } });
+            await release(setupped, [{ id: volume.handle }], [moved]);
+            await expectWhereItWas(setupped);
+        });
+
+        it("keeps every Volume of an App where it is when only some have a newer image", async () => {
+            const setupped = await setup();
+            const { volume, source, app } = setupped;
+            await db().appVolume.create({
+                data: { appId: app.id, containerMountPath: "/logs", size: 1024, serverId: source.id, state: "READY" },
+            });
+            await release(setupped, [{ id: volume.handle }], [{ id: MOVED, appVolume: volume.id }]);
+            await expectWhereItWas(setupped);
+        });
     });
 
     it("swaps after a restart of the control plane between the copies' results and the swap", async () => {
         const setupped = await setup();
-        const move = await startCopying(setupped);
+        const move = await finishing(setupped);
         // Both results were recorded, then the process stopped before it swapped.
-        await db().volumeMoveCopy.updateMany({ data: { sentManifest: SENT, receivedManifest: SENT } });
+        await db().volumeMoveCopy.updateMany({ data: { sentDigest: SENT, receivedDigest: SENT } });
         expect((await state(setupped.volume.id)).volume.serverId).toBe(setupped.source.id);
 
         await volumeMoveService.reconcileOpen();
@@ -529,8 +827,8 @@ describe("A Volume move", () => {
 
     it("starts the Apps after a restart of the control plane between the swap and their start, once", async () => {
         const setupped = await setup();
-        await startCopying(setupped);
-        await db().volumeMoveCopy.updateMany({ data: { sentManifest: SENT, receivedManifest: SENT } });
+        await finishing(setupped);
+        await db().volumeMoveCopy.updateMany({ data: { sentDigest: SENT, receivedDigest: SENT } });
         // The swap committed, then the process stopped before it started the Apps.
         mocks.redeploy.mockRejectedValueOnce(new Error("The process stopped."));
         vi.spyOn(console, "error").mockImplementation(() => undefined);

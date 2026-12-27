@@ -29,7 +29,6 @@
         "volume.snapshot",
         "volume.snapshotDelete",
         "volumes.copy",
-        "volumes.grow",
         "workloads.desired"
     ],
     "provisional": [
@@ -55,7 +54,6 @@
         "volume.snapshot",
         "volume.snapshotDelete",
         "volumes.copy",
-        "volumes.grow",
         "workloads.desired"
     ],
     "capabilities": {
@@ -87,8 +85,7 @@
         "volume.return": "volume.images",
         "volume.snapshot": "volume.snapshots",
         "volume.snapshotDelete": "volume.snapshots",
-        "volumes.copy": "volumes",
-        "volumes.grow": "volumes",
+        "volumes.copy": "volume.copy",
         "workloads.desired": "workloads"
     }
 }

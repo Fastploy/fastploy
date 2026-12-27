@@ -77,7 +77,7 @@ describe("The room of a restore", () => {
         for (const [index, server] of fake.servers.entries()) {
             await db().computeNode.update({
                 where: { id: server.id },
-                data: { roles: ["general"], schedulable: true },
+                data: { roles: ["general", "database"], schedulable: true },
             });
             await serverStorageService.recordReport(server.id, report(freeGib[index] ?? 0));
         }

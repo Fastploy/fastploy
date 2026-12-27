@@ -28,6 +28,19 @@ const computeSummary = z.object({
     appCount: z.number(),
 });
 
+const computeDatabase = z.object({
+    id: z.string(),
+    name: z.string(),
+    projectId: z.string(),
+    projectName: z.string(),
+    environmentId: z.string(),
+    environmentName: z.string(),
+    serverName: z.string(),
+    volumeId: z.string(),
+    moving: z.boolean(),
+});
+export type ComputeDatabase = z.infer<typeof computeDatabase>;
+
 const serverSetup = z.object({ computeId: z.string(), installerCommand: z.string(), setupCode: z.string() });
 
 const lifecycleNode = z.object({
@@ -60,6 +73,8 @@ const computePage = z.object({
     }),
     /** Null while the Compute cannot answer. */
     servers: z.array(serverInfoZodModel.extend({ resources: serverResourceZodModel.optional() })).nullable(),
+    /** The Server whose loss would leave Apps without room on the others, and those Apps. */
+    shortestRoom: z.object({ server: z.string(), apps: z.array(z.string()) }).nullable(),
     lifecycleNodes: z.array(lifecycleNode),
     environmentCount: z.number(),
     appCount: z.number(),
@@ -177,11 +192,20 @@ export const computeContracts = {
         response: computePage,
         access: computeRead,
     }),
+    listComputeDatabases: defineContract({
+        surface: "app",
+        method: "GET",
+        path: "/computes/:computeId/databases",
+        summary: "The databases on the Compute's Servers, each with its Server and the Volume that moves it",
+        params: computeParams,
+        response: z.array(computeDatabase),
+        access: computeRead,
+    }),
     setServerRoles: defineContract({
         surface: "app",
         method: "POST",
         path: "/computes/:computeId/servers/roles",
-        summary: "Give one of the Compute's Servers its roles: Apps or Builds, and Web traffic",
+        summary: "Give one of the Compute's Servers its roles: Apps, Databases or both, or Builds, and Web traffic",
         params: computeParams,
         body: z.object({ server: serverName, roles: serverRolesZodModel }),
         response: z.undefined(),

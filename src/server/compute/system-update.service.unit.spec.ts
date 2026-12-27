@@ -21,6 +21,7 @@ const mocks = vi.hoisted(() => ({
     authorize: vi.fn(),
     getServerInfo: vi.fn(),
     withdrawEndpoints: vi.fn(),
+    setNodeStatus: vi.fn(),
     restoreEndpoints: vi.fn(),
     failedFindMany: vi.fn(),
     computeFailedFindMany: vi.fn(),
@@ -71,6 +72,7 @@ vi.mock("./compute-server.service", () => ({
     default: {
         getServerInfo: mocks.getServerInfo,
         withdrawEndpoints: mocks.withdrawEndpoints,
+        setNodeStatus: mocks.setNodeStatus,
         restoreEndpoints: mocks.restoreEndpoints,
     },
 }));
@@ -353,7 +355,7 @@ describe("advancing a run", () => {
         expect(mocks.signalNodeWork).toHaveBeenCalledWith("app");
     });
 
-    it("drains a restarting Server first, then takes what stayed out of every endpoint", async () => {
+    it("drains a restarting Server first, then takes what stayed out of every endpoint as it restarts", async () => {
         const restart = () =>
             step({ action: "RESTART_IF_NEEDED" }, { securityReport: { facts: report({ restart: true }) } });
         mocks.getServerInfo.mockResolvedValueOnce([
@@ -379,7 +381,9 @@ describe("advancing a run", () => {
         mocks.mayLeave.mockResolvedValueOnce(false);
         mocks.stepFindFirst.mockResolvedValueOnce(restart());
         await systemUpdateService.advanceRuns(now);
-        expect(mocks.withdrawEndpoints).toHaveBeenCalledWith("compute-1", "test-bed-2");
+        // Its databases stay reachable while resolvers forget the Server.
+        expect(mocks.setNodeStatus).toHaveBeenCalledWith("compute-1", "test-bed-2", false);
+        expect(mocks.withdrawEndpoints).not.toHaveBeenCalled();
         expect(mocks.publishEntrances).toHaveBeenCalledWith("compute-1");
         expect(mocks.stepUpdate).toHaveBeenLastCalledWith({ where: { id: "step-1" }, data: { drained: true } });
 
@@ -390,7 +394,7 @@ describe("advancing a run", () => {
         mocks.stepFindFirst.mockResolvedValueOnce(drained);
         await systemUpdateService.advanceRuns(now);
         expect(mocks.mayLeave).toHaveBeenLastCalledWith("app", now);
-        expect(mocks.withdrawEndpoints).toHaveBeenCalledOnce();
+        expect(mocks.withdrawEndpoints).toHaveBeenCalledExactlyOnceWith("compute-1", "test-bed-2");
         expect(mocks.stepUpdate).toHaveBeenLastCalledWith({
             where: { id: "step-1" },
             data: expect.objectContaining({ state: "RUNNING", drained: true, bootIdBefore: "boot-1" }),

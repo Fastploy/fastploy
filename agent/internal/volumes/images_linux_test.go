@@ -3,6 +3,7 @@ package volumes
 import (
 	"testing"
 
+	v1 "github.com/fastploy/fastploy/agent/internal/proto/v1"
 	"github.com/fastploy/fastploy/agent/internal/volumes/image"
 )
 
@@ -20,19 +21,22 @@ func TestUnstagingAVolumeAsksForAStorageReport(t *testing.T) {
 	assertReportAskedFor(t, images)
 }
 
-// So does the end of a copy, failed or not: its new volume was made, and reported mounted, when the copy started.
-func TestReleasingACopysVolumeAsksForAStorageReport(t *testing.T) {
+// So does the end of a copy, failed or not: its new volume was made, and may be reported mounted, before.
+func TestTheEndOfACopyAsksForAStorageReport(t *testing.T) {
 	server := newLoopServer()
 	if _, err := server.volumes().Install(ctx, Choice{}); err != nil {
 		t.Fatal(err)
 	}
 	images := testImages(server, nil)
 	images.Config = image.Config{Root: t.TempDir(), Staging: t.TempDir()}
-	store, err := images.Store(ctx)
+	_, _, release, err := images.Receive(ctx, v1.VolumesCopy{Copy: "copy-1", Stage: v1.CopyLive, Volume: "vol-1",
+		SizeBytes: 1 << 30})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := images.releaseCopy(ctx, store, t.TempDir(), "vol-1"); err != nil {
+	images.Changed()
+	<-images.report
+	if err := release(); err != nil {
 		t.Fatal(err)
 	}
 	assertReportAskedFor(t, images)

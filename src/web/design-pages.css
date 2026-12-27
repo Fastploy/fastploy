@@ -3805,7 +3805,7 @@ button.stat[aria-selected="true"] .stat-label {
     white-space: nowrap;
 }
 /* A narrow card gives the roles their own line, every card alike, rather than only where they don't fit */
-@container (max-width: 300px) {
+@container (max-width: 380px) {
     .compute .cp-srv-meta .specs {
         flex-basis: 100%;
     }

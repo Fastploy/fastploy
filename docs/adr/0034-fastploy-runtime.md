@@ -121,8 +121,8 @@ place.
   reports the revision it applied, and a rollout never acts on a revision a Server has not applied.
 - **Operations** in the same ledger, each journalled so a re-delivery runs once: `task.run` and `task.cancel`
   (pre-deploy steps, commands, scheduled job runs, backups, restores, imports), `build.run` and `build.cancel`,
-  `volume.create`, `volume.resize`, `volume.snapshot`, `volume.clone`, `volume.delete`, the existing `volumes.copy`
-  and `volumes.grow`, `image.prune` and `registry.gc`.
+  `volume.create`, `volume.resize`, `volume.snapshot`, `volume.clone`, `volume.delete`, the existing `volumes.copy`,
+  `image.prune` and `registry.gc`.
 - **One report, `report.runtime`**, pushed by the Agent as signed HTTPS. It carries an epoch and a sequence number
   from a journal on disk: container, task, image-pull and Server events, coalesced per container within 250 ms. The
   API applies a batch only when its first sequence follows the stored one; a gap or an unknown epoch answers 409 and
@@ -408,7 +408,8 @@ owner chose. The first four are the owner's own answers.
    under the lease and mesh failsafe above. *Why:* parity: today's CronJobs fire without the control plane.
 7. **Point-in-time recovery is part of parity, as a schedule the user adds.** Continuous PostgreSQL runs on the
    Organization's backup storage, now that the WAL stream no longer needs a bucket of its own (amends ADR 0019); a
-   database gets the daily logical Backup by default (ADR 0019, amendment of 2026-12-19). *Why:* a lost Server then
+   database gets the daily logical Backup by default (ADR 0019, amendment of 2026-12-19), and Production PostgreSQL the
+   continuous one too (amendment of 2026-12-27). *Why:* a lost Server then
    costs seconds of writes, not a day, for the databases whose owners chose it.
 8. **Every Volume gets a daily Volume Backup schedule by default,** kept 7 days, as databases already do; the user can
    change it. *(Amended 2026-12-23: a preview's Volumes get none.)* A database's Volume gets one only if the database never had a database Backup schedule, so every database is backed up by default; once an enabled one covers it, the Volume Backup made by default goes, and one a person made or changed stays. Turning a schedule off or deleting it brings no other. *Why:* without Longhorn's copies, a backup is what brings a volume App back after a Server loss.
@@ -654,6 +655,43 @@ the database runs its own release again on its own image. Undo clones the saved 
   engines rewrite system tables or files as they start, so their owner picks the moment.
 - **No roll back across it.** A Deployment from before a database's version changed is refused: its release would start
   on data another one wrote.
+
+## Amendment, 2026-12-27: a Volume moves while its Apps run, and databases get Servers of their own
+
+A move used to stop the Volume's Apps for the whole copy, which for a large database is hours. Its Server now copies a
+snapshot while they run, then what changed since, round after round, until little is left. Only then do they stop, for
+the last changes and the start on the other Server.
+
+- **Blocks, not files.** A Volume is one image file, so the copy is that file's blocks and works the same for every
+  engine and any files. Two snapshots of one image differ in the extents they no longer share, which the filesystem
+  lists without reading the data.
+- **Checked by both sides.** Each round carries a digest of what was sent, and after the first round the target
+  compares the blocks it has with the source's, so a round that breaks off is repeated without starting again. The
+  Volume changes Servers only when both digests of the finished image are equal.
+- **The source stays whole until then.** A copy that fails, a cancelled move and a lost target all end with the Apps on
+  the source, and the old image is kept for a day after a move that worked.
+- **Stopped when there is no room.** The snapshots keep every block the Apps write over during the copy. A Server with
+  less than 6% free copies with the Apps stopped, and the dialog says so before the move.
+- **A database's Server can be chosen, and a Server can be for databases.** The Databases role takes databases, beside
+  Apps or alone. A Server with only that role is a Database Server: new databases go there first, and no App takes
+  memory from them.
+
+## Amendment, 2026-12-27: disks take what is used, and Volumes grow by themselves
+
+The volume filesystem's loop file used to be allocated whole when a Server joined, three quarters of the disk, so a
+Server looked full with almost nothing on it, and a Volume held the size someone guessed on the day it was made.
+
+- **The loop file is sparse and never overcommitted.** The Agent keeps a few GiB of allocated room ahead of the Volumes'
+  writes and holds the rest out of use, so a write never meets a full root: that would reach a database as an I/O
+  error, which is why the file was allocated whole before. A crash can leave a block allocated twice, never missing.
+- **The root keeps 10%,** between 10 and 50 GiB, twice that with the Builds role, instead of a quarter or 40%. The
+  Agent watches it every second rather than leaving it to one calculation at the install.
+- **A Volume starts small and grows before it is full,** while its containers write, up to a largest size a person sets
+  (100 GB unless they do). Room is still promised by size, so growth is refused where the Server has none, and an Alert
+  says so.
+- **What is deleted comes back** to the Server within the hour. A Volume's size itself never shrinks: XFS cannot.
+- Not chosen: thin provisioning with LVM (needs a device of its own, and a full pool fails every Volume at once), and
+  quotas on one shared filesystem (no snapshot of a single Volume, and a move would copy files, not blocks).
 
 ## Consequences
 

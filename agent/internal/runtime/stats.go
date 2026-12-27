@@ -158,6 +158,8 @@ func serverDisk(paths volumes.Paths) (int64, int64) {
 	}
 	var volumeFS *space
 	if mounted, ok := statSpace(paths.Mount); ok && mounted.device != root.device {
+		held, _ := volumes.Volumes{Host: volumes.SystemHost(), Paths: paths}.HeldBytes()
+		mounted.used = max(mounted.used-held, 0)
 		volumeFS = &mounted
 	}
 	var loopFile *int64
@@ -169,8 +171,8 @@ func serverDisk(paths volumes.Paths) (int64, int64) {
 	return diskOf(root, volumeFS, loopFile)
 }
 
-// diskOf is the Server's disk: the root's, and the volume filesystem's when mounted. On a loop file, which the root
-// counts as used whole from the start, the volumes count by what they hold; on a device of its own, both add up.
+// diskOf is the Server's disk: the root's, and the volume filesystem's when mounted. A loop file takes more of the root
+// than the Volumes hold, so they count by what they hold; on a device of its own, both add up.
 func diskOf(root space, volumeFS *space, loopFile *int64) (int64, int64) {
 	switch {
 	case volumeFS == nil:

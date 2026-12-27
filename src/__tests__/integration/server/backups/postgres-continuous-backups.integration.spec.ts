@@ -247,6 +247,7 @@ describe("Continuous PostgreSQL Backups on the runtime", () => {
                 databaseVersion: "18",
                 schedule: "0 3 * * *",
                 maxAttempts: 1,
+                walUpload: "EVERY_5_SECONDS",
                 verificationMode: "MANUAL",
                 encryptedRecoveryKey: CryptoUtils.encrypt("recovery-key"),
             },
@@ -580,7 +581,7 @@ describe("Continuous PostgreSQL Backups on the runtime", () => {
         const spec = await runnerSpec(server, sealed);
         expect(spec).toMatchObject({
             action: "WAL_STREAM",
-            wal: { generation: 1, credentialFile: "/run/fastploy/storage/credential.json" },
+            wal: { generation: 1, credentialFile: "/run/fastploy/storage/credential.json", uploadIntervalSeconds: 5 },
         });
         expect(spec.storage).toBeUndefined();
 
@@ -809,7 +810,7 @@ describe("Continuous PostgreSQL Backups on the runtime", () => {
         for (const [index, server] of [lost, target].entries()) {
             await db().computeNode.update({
                 where: { id: server.id },
-                data: { roles: ["general"], meshAddress: `10.192.38.${index + 4}/24`, schedulable: true },
+                data: { roles: ["general", "database"], meshAddress: `10.192.38.${index + 4}/24`, schedulable: true },
             });
             await serverStorageService.recordReport(server.id, roomyStorage());
         }

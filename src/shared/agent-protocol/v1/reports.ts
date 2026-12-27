@@ -44,6 +44,8 @@ export const agentStorageReportZodModel = z.strictObject({
                 allocatedBytes: byteCountZodModel,
                 snapshots: z.number().int().min(0),
                 mounted: z.boolean(),
+                /** Of an image a move made: the `AppVolume` it is, and when its copy was complete. */
+                moved: z.strictObject({ appVolume: volumeNameZodModel, at: timestampZodModel }).optional(),
             }),
         )
         .max(10_000),

@@ -6,13 +6,14 @@ import (
 	"encoding/base64"
 	"net"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	v1 "github.com/fastploy/fastploy/agent/internal/proto/v1"
+	"github.com/fastploy/fastploy/agent/internal/volumes/blocks"
+	"github.com/fastploy/fastploy/agent/internal/volumes/image"
 	"github.com/fastploy/fastploy/agent/internal/work"
 )
 
@@ -21,27 +22,19 @@ const (
 	receiveWorkID = "0a1b2c3d-0050-4000-8000-000000000052"
 )
 
-// copyServer is one side of a copy over loopback: its volumes are directories, its sealed values plain base64.
+// copyServer is one side of a copy over loopback: its volumes are bytes in memory, its sealed values plain base64.
 type copyServer struct {
 	copies   *Copies
-	volumes  string
+	volumes  map[string][]byte
 	outcomes chan work.Outcome
 }
 
 func newCopyServer(t *testing.T) *copyServer {
 	t.Helper()
-	server := &copyServer{volumes: t.TempDir(), outcomes: make(chan work.Outcome, 4)}
+	server := &copyServer{volumes: map[string][]byte{}, outcomes: make(chan work.Outcome, 4)}
 	var dialer net.Dialer
 	server.copies = &Copies{
-		Mount: func(_ context.Context, volume string, _ int64, receive bool) (string, func() error, error) {
-			root := filepath.Join(server.volumes, volume)
-			if receive {
-				if err := os.Mkdir(root, 0o755); err != nil {
-					return "", nil, err
-				}
-			}
-			return root, func() error { return nil }, nil
-		},
+		Images:  server,
 		Open:    func(sealed []byte) ([]byte, error) { return sealed, nil },
 		Address: func() (string, error) { return "127.0.0.1", nil },
 		Listen:  net.Listen,
@@ -54,6 +47,38 @@ func newCopyServer(t *testing.T) *copyServer {
 	}
 	return server
 }
+
+func (s *copyServer) Send(ctx context.Context, request v1.VolumesCopy, sender *blocks.Sender) (blocks.Summary, error) {
+	content := s.volumes[request.Volume]
+	if err := sender.Round(ctx, 0, bytes.NewReader(content), int64(len(content)),
+		[]image.Range{{Offset: 0, Length: int64(len(content))}}, true); err != nil {
+		return blocks.Summary{}, err
+	}
+	return sender.End(ctx)
+}
+
+func (s *copyServer) Receive(_ context.Context, request v1.VolumesCopy) (blocks.Target, func() error, func() error,
+	error) {
+	target := &memoryVolume{content: make([]byte, 1<<20)}
+	done := func() error { return nil }
+	return target, func() error { s.volumes[request.Volume] = target.content; return nil }, done, nil
+}
+
+// memoryVolume is a received volume in memory.
+type memoryVolume struct{ content []byte }
+
+func (m *memoryVolume) ReadAt(data []byte, offset int64) (int, error) {
+	return copy(data, m.content[offset:]), nil
+}
+func (m *memoryVolume) WriteAt(data []byte, offset int64) (int, error) {
+	return copy(m.content[offset:], data), nil
+}
+func (m *memoryVolume) Written() ([]image.Range, error) { return nil, nil }
+func (m *memoryVolume) Punch(int64, int64) error        { return nil }
+func (m *memoryVolume) Sync() error                     { return nil }
+func (m *memoryVolume) Begin(int, int64) error          { return nil }
+func (m *memoryVolume) Confirm(int) error               { return nil }
+func (m *memoryVolume) Wanted() error                   { return nil }
 
 func (s *copyServer) start(t *testing.T, id string, request v1.VolumesCopy) {
 	t.Helper()
@@ -88,19 +113,15 @@ func freePort(t *testing.T) string {
 }
 
 func copyRequests(port, sendToken, receiveToken string) (send, receive v1.VolumesCopy) {
-	send = v1.VolumesCopy{Volume: "vol-source", Direction: v1.CopySend, Peer: "server-2",
+	send = v1.VolumesCopy{Copy: "copy-1", Stage: v1.CopyWhole, Volume: "vol-source", Direction: v1.CopySend, Peer: "server-2",
 		PeerAddress: "127.0.0.1:" + port, SealedToken: sealed(sendToken), SizeBytes: 1 << 30}
-	receive = v1.VolumesCopy{Volume: "vol-target", Direction: v1.CopyReceive, Peer: "server-1",
+	receive = v1.VolumesCopy{Copy: "copy-1", Stage: v1.CopyWhole, Volume: "vol-target", Direction: v1.CopyReceive, Peer: "server-1",
 		PeerAddress: "127.0.0.1:" + port, SealedToken: sealed(receiveToken), SizeBytes: 1 << 30}
 	return send, receive
 }
 
-func sourceVolume(t *testing.T, server *copyServer) {
-	t.Helper()
-	root := filepath.Join(server.volumes, "vol-source")
-	must(t, os.MkdirAll(filepath.Join(root, "db"), 0o750))
-	must(t, os.WriteFile(filepath.Join(root, "db", "app.sqlite"), bytes.Repeat([]byte("row|"), 50_000), 0o640))
-	must(t, os.Symlink("db/app.sqlite", filepath.Join(root, "current")))
+func sourceVolume(server *copyServer) {
+	server.volumes["vol-source"] = bytes.Repeat([]byte("row|"), 50_000)
 }
 
 func must(t *testing.T, err error) {
@@ -110,12 +131,12 @@ func must(t *testing.T, err error) {
 	}
 }
 
-// A copy over loopback, the receiver started first or last: both sides end SUCCEEDED with one manifest, and the
-// receiver's volume holds the sender's files.
-func TestAVolumeCopiesWithOneManifestOnBothSides(t *testing.T) {
+// A copy over loopback, the receiver started first or last: both sides end SUCCEEDED with one digest, and the
+// receiver's volume holds the sender's bytes.
+func TestAVolumeCopiesWithOneDigestOnBothSides(t *testing.T) {
 	for _, receiverFirst := range []bool{true, false} {
 		sender, receiver := newCopyServer(t), newCopyServer(t)
-		sourceVolume(t, sender)
+		sourceVolume(sender)
 		send, receive := copyRequests(freePort(t), "one-time-token", "one-time-token")
 		if receiverFirst {
 			receiver.start(t, receiveWorkID, receive)
@@ -129,13 +150,12 @@ func TestAVolumeCopiesWithOneManifestOnBothSides(t *testing.T) {
 			t.Fatalf("sent %+v, received %+v", sent, received)
 		}
 		sentData, receivedData := sent.Data.(*v1.VolumesCopyResult), received.Data.(*v1.VolumesCopyResult)
-		if *sentData != *receivedData || len(sentData.ManifestSHA256) != 64 || sentData.Files != 1 ||
-			sentData.Directories != 2 || sentData.Links != 1 || sentData.Bytes != 200_000 {
+		if *sentData != *receivedData || len(sentData.SHA256) != 64 || sentData.Rounds != 1 ||
+			sentData.Bytes != 200_000 {
 			t.Fatalf("sent %+v, received %+v", sentData, receivedData)
 		}
-		copied, err := os.ReadFile(filepath.Join(receiver.volumes, "vol-target", "db", "app.sqlite"))
-		if err != nil || len(copied) != 200_000 {
-			t.Fatalf("the copy holds %d bytes, %v", len(copied), err)
+		if !bytes.HasPrefix(receiver.volumes["vol-target"], sender.volumes["vol-source"]) {
+			t.Fatal("the copy holds other bytes")
 		}
 	}
 }
@@ -144,7 +164,7 @@ func TestAVolumeCopiesWithOneManifestOnBothSides(t *testing.T) {
 // Neither wrote anything.
 func TestACopyNeedsTheTokenBothWereSealed(t *testing.T) {
 	sender, receiver := newCopyServer(t), newCopyServer(t)
-	sourceVolume(t, sender)
+	sourceVolume(sender)
 	receiver.copies.Wait, sender.copies.Wait = 500*time.Millisecond, 300*time.Millisecond
 	send, receive := copyRequests(freePort(t), "a-guessed-token", "one-time-token")
 	receiver.start(t, receiveWorkID, receive)
@@ -156,8 +176,8 @@ func TestACopyNeedsTheTokenBothWereSealed(t *testing.T) {
 	if received.State != v1.ResultFailed || !strings.Contains(received.Error, "no sender reached") {
 		t.Fatalf("received %+v", received)
 	}
-	if entries, _ := os.ReadDir(filepath.Join(receiver.volumes, "vol-target")); len(entries) != 0 {
-		t.Fatalf("the receiver wrote %v", entries)
+	if len(receiver.volumes) != 0 {
+		t.Fatal("the receiver wrote a volume")
 	}
 }
 
@@ -206,6 +226,7 @@ func TestACopyItemThatCannotRunFailsAtOnce(t *testing.T) {
 		"not base64":        func(r *v1.VolumesCopy) { r.SealedToken = "%%" },
 		"not one line":      func(r *v1.VolumesCopy) { r.SealedToken = sealed("two\nlines") },
 		"not an IPv4":       func(r *v1.VolumesCopy) { r.PeerAddress = "[::1]:9850" },
+		"none of live":      func(r *v1.VolumesCopy) { r.Stage = "sooner or later" },
 		"neither send nor ": func(r *v1.VolumesCopy) { r.Direction = "sideways" },
 	}
 	for want, change := range cases {
@@ -222,13 +243,11 @@ func TestACopyItemThatCannotRunFailsAtOnce(t *testing.T) {
 // not again for the compressor it closes after the failed write.
 func TestASenderWhoseReceiverWentAwaySaysWhyOnce(t *testing.T) {
 	sender := newCopyServer(t)
-	root := filepath.Join(sender.volumes, "vol-source")
-	must(t, os.MkdirAll(root, 0o750))
 	noise := make([]byte, 32<<20)
 	for i := range noise {
 		noise[i] = byte(i*7919 ^ i>>8)
 	}
-	must(t, os.WriteFile(filepath.Join(root, "big"), noise, 0o640))
+	sender.volumes["vol-source"] = noise
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	must(t, err)
 	defer listener.Close()
@@ -250,5 +269,24 @@ func TestASenderWhoseReceiverWentAwaySaysWhyOnce(t *testing.T) {
 	outcome := sender.outcome(t)
 	if outcome.State != v1.ResultFailed || strings.Contains(outcome.Error, "\n") {
 		t.Fatalf("the sender ended %s: %q", outcome.State, outcome.Error)
+	}
+}
+
+func TestALiveCopyEndsOnceAnotherRoundWouldLeaveNoLess(t *testing.T) {
+	for _, test := range []struct {
+		name           string
+		number         int
+		previous, last int64
+		ends           bool
+	}{
+		{"little left", 3, 1 << 30, smallRound, true},
+		{"much left after the comparing", 3, 10 << 20, 1 << 30, false},
+		{"shrinking", 4, 1 << 30, 500 << 20, false},
+		{"written as fast as it is sent", 5, 1 << 30, 1 << 30, true},
+		{"still shrinking, but long enough", maxLiveRounds, 1 << 30, 500 << 20, true},
+	} {
+		if got := lastLiveRound(test.number, test.previous, test.last); got != test.ends {
+			t.Errorf("%s: ends=%v", test.name, got)
+		}
 	}
 }

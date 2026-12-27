@@ -362,6 +362,7 @@ describe("the App page", () => {
             schedule: "0 2 * * *",
             enabled: true,
             maxAttempts: 3,
+            walUpload: "EVERY_MINUTE",
             verificationMode: "AFTER_BACKUP",
             verificationSchedule: null,
             retentionMode: "COUNT",

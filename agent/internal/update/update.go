@@ -41,6 +41,11 @@ const UnitPath = "/etc/systemd/system/fastploy-agent-update@.service"
 // ConfirmWithin is how long a new Agent has to confirm before the supervisor restores the previous one.
 const ConfirmWithin = 90 * time.Second
 
+// CrashesBeforeRollback is how often a new Agent may crash before the supervisor restores the previous one at once.
+// systemd starts it again after 5 seconds, so the previous one runs before the control plane, which declares a Server
+// lost after 45 seconds of silence, takes its databases out of the private network.
+const CrashesBeforeRollback = 4
+
 // The phases of an update, in update.json.
 const (
 	// PhaseStaged: the new binary is next to the live one, and the supervisor was started.

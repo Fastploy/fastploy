@@ -33,7 +33,9 @@ type Config struct {
 	Staging string
 	// Host runs mount, umount and xfs_growfs in the host's mount namespace, where containerd sees what they mount
 	// (the sandboxed Agent has its own); run when nil.
-	Host   Command
+	Host Command
+	// Space is what Volumes may fill and how much of that is free; the filesystem's own when nil.
+	Space  func() (totalBytes, freeBytes int64, err error)
 	Logger *slog.Logger
 }
 
@@ -49,6 +51,8 @@ type Store struct {
 	// systemd runs systemd-run and systemctl for the thaw units.
 	systemd Command
 	mu      sync.Mutex
+	// sending are the volumes a copy reads from their image itself, which nothing may mount meanwhile.
+	sending map[string]bool
 }
 
 var (
@@ -86,12 +90,16 @@ func Open(config Config) (*Store, error) {
 	if !info.IsDir() {
 		return nil, fmt.Errorf("volume filesystem %s is not a directory", config.Root)
 	}
-	store := &Store{config: config, files: layout{root: config.Root}, log: config.Logger, systemd: run}
+	store := &Store{config: config, files: layout{root: config.Root}, log: config.Logger, systemd: run,
+		sending: map[string]bool{}}
 	if store.log == nil {
 		store.log = slog.Default()
 	}
 	if store.config.Host == nil {
 		store.config.Host = run
+	}
+	if store.config.Space == nil {
+		store.config.Space = func() (int64, int64, error) { return filesystemSpace(config.Root) }
 	}
 	for _, directory := range store.files.directories() {
 		if err := os.MkdirAll(directory, 0o700); err != nil {
@@ -145,7 +153,7 @@ func (s *Store) source(source Source) (imageSource, error) {
 		}
 		return imageSource{image: s.files.snapshotImage(record.Name), sizeBytes: record.SizeBytes}, nil
 	case source.Volume != "":
-		record, err := s.volume(source.Volume)
+		record, err := s.wholeVolume(source.Volume)
 		if err != nil {
 			return imageSource{}, err
 		}
@@ -165,6 +173,21 @@ func (s *Store) volume(volume string) (Volume, error) {
 	}
 	if !found {
 		return Volume{}, fmt.Errorf("volume %s %w", volume, ErrNotFound)
+	}
+	return record, nil
+}
+
+// wholeVolume is a volume that may be read or mounted: not one still being copied here, nor one a copy reads.
+func (s *Store) wholeVolume(volume string) (Volume, error) {
+	record, err := s.volume(volume)
+	if err != nil {
+		return Volume{}, err
+	}
+	if record.Incoming != nil {
+		return Volume{}, fmt.Errorf("volume %s %w: it is still being copied to this Server", volume, ErrInUse)
+	}
+	if s.sending[volume] {
+		return Volume{}, fmt.Errorf("volume %s %w: it is being copied to another Server", volume, ErrInUse)
 	}
 	return record, nil
 }
@@ -243,7 +266,7 @@ func (s *Store) shared(copy Volume, image string) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	total, free, err := filesystemSpace(s.files.root)
+	total, free, err := s.config.Space()
 	if err != nil {
 		return 0, err
 	}
@@ -279,7 +302,7 @@ func (s *Store) writeImage(image string, write func(temporary string) error, rec
 // current the bytes already promised to it: what the volume holds, for a growth, or what a copy shares with the volume
 // it replaces.
 func (s *Store) reserve(size, current int64) error {
-	total, _, err := filesystemSpace(s.files.root)
+	total, _, err := s.config.Space()
 	if err != nil {
 		return err
 	}
@@ -347,6 +370,25 @@ func (s *Store) GrowVolume(volume string, required int64) (Volume, error) {
 	}
 	record.SizeBytes = size
 	return record, writeRecord(s.files.volumeRecord(record.Name), record)
+}
+
+// LargestSize is the size a volume could grow to: its own and what the filesystem has not promised to another.
+func (s *Store) LargestSize(volume string) (int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	record, err := s.volume(volume)
+	if err != nil {
+		return 0, err
+	}
+	total, _, err := s.config.Space()
+	if err != nil {
+		return 0, err
+	}
+	allocated, err := s.allocated()
+	if err != nil {
+		return 0, err
+	}
+	return max(availableBytes(total, allocated-record.SizeBytes)/sizeStep*sizeStep, record.SizeBytes), nil
 }
 
 // DeleteVolume removes a volume's image and record, or its returned copy once the control plane stopped
@@ -436,7 +478,7 @@ func (s *Store) snapshotAllowed(volume string) error {
 		return fmt.Errorf("a snapshot %w: volume %s already has %d snapshots", ErrNoRoom, volume,
 			maxSnapshotsPerVolume)
 	}
-	total, free, err := filesystemSpace(s.files.root)
+	total, free, err := s.config.Space()
 	if err != nil {
 		return err
 	}
@@ -495,7 +537,7 @@ func (s *Store) Snapshots(volume string) ([]Snapshot, error) {
 func (s *Store) Available() (int64, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	total, _, err := filesystemSpace(s.files.root)
+	total, _, err := s.config.Space()
 	if err != nil {
 		return 0, err
 	}

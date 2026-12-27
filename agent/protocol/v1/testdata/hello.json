@@ -21,7 +21,6 @@
         "update",
         "mesh",
         "mesh.hub",
-        "volumes",
         "reboot"
     ],
     "facts": {

@@ -12,7 +12,7 @@
    - `ctr -a /run/fastploy/containerd.sock -n fastploy images ls -q | wc -l`;
    - the size of the registry's prefix in the Compute's registry storage location (list the bucket).
 2. **Registry over a day.** Deploy every App 10 more times across a day: a cron or loop on the operator's machine. Pass: the registry's prefix stops growing once cleanups run, and every App keeps the images of its 5 newest live Deployments (`/v2/APP/tags/list`).
-3. **Image garbage on Servers.** Pass: the Servers' image store (`ctr ... images ls`) stays bounded: once the root filesystem's free space falls under a quarter of its reserve, the Agent's housekeeping (every 5 minutes) removes the images no container and no Replica uses, oldest first.
+3. **Image garbage on Servers.** Pass: the Servers' image store (`ctr ... images ls`) stays bounded: once the root filesystem's free space falls under one and a half times its reserve, the Agent's housekeeping (every 5 minutes) removes the images no container and no Replica uses, oldest first.
 4. **Logs.** Let the lab api print 50 lines a second for an hour. Pass:
    - the Server's disk use from container logs stays bounded: each container's log rotates at 10 MiB and keeps 3 files (`/var/lib/fastploy/logs`);
    - `fastploy logs api --since 10m` answers in under 5 seconds.

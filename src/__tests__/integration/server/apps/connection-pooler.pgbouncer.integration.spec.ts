@@ -14,6 +14,7 @@ import {
 } from "@/__tests__/prisma-test.utils";
 import { testContainerOwnerLabels } from "@/__tests__/testcontainers-owner.utils";
 import {
+    HOLD_COMMAND,
     POOLER_PORTS,
     pgbouncerFiles,
     poolerBundle,
@@ -142,7 +143,7 @@ describe("a pooler's PgBouncer", () => {
                 status: "ACTIVE",
                 identityPublicKey: "ed25519:test",
                 sealingPublicKey: "age1test",
-                roles: ["general"],
+                roles: ["general", "database"],
             },
         });
         await db.app.create({
@@ -291,6 +292,27 @@ describe("a pooler's PgBouncer", () => {
         expect(await sql("SELECT to_regclass('written_later') IS NULL")).toBe("f");
         await repaired();
     }, 180_000);
+
+    it("holds the transaction pool's queries while the database restarts, and fails none", async () => {
+        const holding = await startPooler();
+        onTestFinished(() => holding.stop().then(() => undefined));
+        const client = connect(holding.getMappedPort(POOLER_PORTS.transaction), database.password, holding);
+        await client.connect();
+        onTestFinished(() => client.end());
+        const startedAt = async () => {
+            const { rows } = await client.query("SELECT pg_postmaster_start_time() AS at");
+            return (rows[0].at as Date).getTime();
+        };
+        // Every restart of the database holds, not only the first.
+        for (const _restart of ["first", "second"]) {
+            const before = await startedAt();
+            const held = await holding.exec(HOLD_COMMAND, { user: String(spec.user?.uid) });
+            expect(held.exitCode).toBe(0);
+            // Asked while the database still runs, and answered by the one that started after it.
+            const [answered] = await Promise.all([startedAt(), postgres.restart()]);
+            expect(answered).toBeGreaterThan(before);
+        }
+    }, 90_000);
 
     it("refuses a wrong password", async () => {
         const client = connect(pooler.getMappedPort(POOLER_PORTS.transaction), "not-the-password", pooler);

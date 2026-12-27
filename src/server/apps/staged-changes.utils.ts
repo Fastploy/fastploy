@@ -237,16 +237,16 @@ const volumeText = ({ containerMountPath, size, readOnly, sharedAccess }: Volume
     [containerMountPath, megabytes(size), sharedAccess && "Shared", readOnly && "Read-only"]
         .filter(Boolean)
         .join(" · ");
-const volumeShape = ({ containerMountPath, size, readOnly, sharedAccess, sharedVolumeId }: Volume) => ({
+/** Without its size, which applies when saved. */
+const volumeShape = ({ containerMountPath, readOnly, sharedAccess, sharedVolumeId }: Volume) => ({
     containerMountPath,
-    size,
     readOnly,
     sharedAccess,
     sharedVolumeId,
 });
 
 /**
- * A Volume removed or resized since cannot be put back from here: its data is the running Deployment's until the next
+ * A Volume removed since cannot be put back from here: its data is the running Deployment's until the next
  * deploy.
  */
 function volumeChanges(current: App, previous: App): StagedEntry[] {

@@ -14,9 +14,11 @@ vi.mock("@/server/adapters/db.client", () => ({
             backupRun: { groupBy: vi.fn(), findMany: vi.fn() },
             backupPolicy: { findMany: vi.fn() },
             systemUpdateRun: { groupBy: vi.fn(), findMany: vi.fn() },
+            maintenanceRun: { findMany: vi.fn() },
             appDomain: { findMany: vi.fn() },
             alert: { findMany: vi.fn() },
             organization: { findMany: vi.fn() },
+            compute: { findMany: vi.fn(async () => []) },
             appVolume: { findMany: vi.fn() },
             computeNode: { findMany: vi.fn() },
             restoreRun: { findMany: vi.fn() },
@@ -31,6 +33,7 @@ vi.mock("./runtime-alerts.service", () => ({
     default: { checkServers: mocks.checkServers, checkReplicas: mocks.checkReplicas },
 }));
 vi.mock("../backups/backup-run-reconciler.service", () => ({ default: { findStuckRuns: mocks.stuckBackups } }));
+vi.mock("../metrics/usage-sampler.service", () => ({ default: { volumeUsed: async () => new Map() } }));
 vi.mock("../runtime/volume.service", () => ({ default: { usageOfOrganization: mocks.volumeUsage } }));
 vi.mock("../compute/server-security.service", () => ({
     default: { findingsForActiveServers: mocks.securityFindings },
@@ -223,6 +226,7 @@ describe("Backup and Fastploy OS checks", () => {
         client.appDomain.findMany.mockResolvedValue([] as never);
         client.systemUpdateRun.groupBy.mockResolvedValue([] as never);
         client.systemUpdateRun.findMany.mockResolvedValue([] as never);
+        client.maintenanceRun.findMany.mockResolvedValue([] as never);
 
         await alertDetectionService.checkRecords();
 
@@ -239,6 +243,7 @@ describe("Backup and Fastploy OS checks", () => {
                 "SERVER_OS_UNSUPPORTED",
                 "SERVER_SECURITY_RISK",
                 "SYSTEM_UPDATE_FAILED",
+                "FASTPLOY_UPDATE_FAILED",
                 "BACKUP_STUCK",
             ].sort(),
         );
@@ -389,6 +394,7 @@ describe("Volume checks", () => {
         mountPath: `/data/${volumeId}`,
         usedBytes,
         capacityBytes: 100,
+        maxBytes: 100,
         isBaseVolume: true,
         ...overrides,
     });
@@ -400,6 +406,7 @@ describe("Volume checks", () => {
             if (organizationId === "org-2") throw new Error("database down");
             return [
                 usage("full", 86),
+                usage("kept-small", 90, { maxBytes: 1000 }),
                 usage("fine", 85),
                 usage("shared", 99, { isBaseVolume: false }),
                 usage("unknown", 99, { capacityBytes: 0 }),
@@ -427,10 +434,14 @@ describe("Volume checks", () => {
                 subjectId: "full",
                 subjectName: "/data/full of db (Shop · Production)",
                 path: "/p-1/env-1/app-1/storage",
-                detail: "86% of its 100 B is used. Free up space or give it more storage before writes fail.",
+                detail: "86% of its 100 B is used, and it is at its largest size. Raise that on the App's Storage tab, or free up space, before writes fail.",
                 appId: "app-1",
                 computeId: "c-1",
             },
+            expect.objectContaining({
+                subjectId: "kept-small",
+                detail: "90% of its 100 B is used, and its Server has no room to let it grow. Move it to another Server, or delete Volumes there, before writes fail.",
+            }),
         ]);
         expect(covers?.({ subjectId: "old", computeId: "c-1" })).toBe(true);
         expect(covers?.({ subjectId: "gone", computeId: "c-2" })).toBe(true);
@@ -512,7 +523,7 @@ describe("Volume checks", () => {
                 subjectId: "s-1",
                 subjectName: "Server s-1 on Compute Production",
                 path: "/compute/c-1?server=s-1",
-                detail: "8% of this Server's Volume space is free (8 GB of 100 GB). Below 20%, Volume Backups and restore points of its Volumes cannot be taken; below 10%, Fastploy deletes its restore points, oldest first, and below that its Volumes' writes may fail. Delete Volumes or restore points it no longer needs, or move a Volume to another Server.",
+                detail: "8% of this Server's Volume space is free (8 GB of 100 GB). Below 20%, Volume Backups and restore points of its Volumes cannot be taken; below 10%, no new database or Volume is placed there, and Fastploy deletes its restore points, oldest first. Move a database or Volume to another Server, add a Server, or delete Volumes and restore points it no longer needs.",
                 computeId: "c-1",
             },
         ]);

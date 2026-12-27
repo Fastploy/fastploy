@@ -1,5 +1,5 @@
 import * as z from "zod";
-import { agentCapabilityZodModel } from "./capabilities";
+import { AGENT_CAPABILITIES, type AgentCapability } from "./capabilities";
 import {
     byteCountZodModel,
     cidrZodModel,
@@ -67,6 +67,9 @@ export const AGENT_KEPT_DOCUMENTS = [
     "storage.credentials",
 ] as const;
 
+const isCapability = (name: string): name is AgentCapability =>
+    (AGENT_CAPABILITIES as readonly string[]).includes(name);
+
 /** Sent base64url-encoded in `X-Fastploy-Hello`, at most 16 KiB. */
 export const agentHelloZodModel = z.strictObject({
     protocol: z.number().int().min(1),
@@ -77,7 +80,11 @@ export const agentHelloZodModel = z.strictObject({
         bundle: versionZodModel.nullable(),
     }),
     server: z.strictObject({ id: idZodModel, identityKey: identityKeyZodModel, sealingKey: sealingKeyZodModel }),
-    capabilities: z.array(agentCapabilityZodModel).max(64),
+    /** One this control plane does not know is left out: Agents update after it, so one may still name one it lost. */
+    capabilities: z
+        .array(z.string().max(64))
+        .max(64)
+        .transform((named) => named.filter(isCapability)),
     facts: agentFactsZodModel,
     /**
      * The documents the Server applied and can no longer read, such as after a disk error. An Agent that waits for its

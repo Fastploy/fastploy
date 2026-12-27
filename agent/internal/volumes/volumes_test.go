@@ -29,7 +29,7 @@ func formats(ran []string) int {
 	return count
 }
 
-// Loop mode on an 80 GB root with 72 GB free: a preallocated loop file of the free space less 20 GiB, rounded down
+// Loop mode on an 80 GB root with 72 GB free: a preallocated loop file of the free space less 10 GiB, rounded down
 // to a GiB, attached with direct I/O and 4,096-byte sectors, formatted without discard, mounted.
 func TestLoopModeMakesAPreallocatedLoopFileSizedByThePlan(t *testing.T) {
 	server := newLoopServer()
@@ -38,7 +38,7 @@ func TestLoopModeMakesAPreallocatedLoopFileSizedByThePlan(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := PlanLoop(80e9, 72e9, false).LoopBytes
-	if want != 47*GiB || server.sizes[server.paths.LoopFile] != want || server.allocated[server.paths.LoopFile] != want {
+	if want != 57*GiB || server.sizes[server.paths.LoopFile] != want || server.allocated[server.paths.LoopFile] != want {
 		t.Fatalf("loop file %d bytes, %d allocated, want %d", server.sizes[server.paths.LoopFile],
 			server.allocated[server.paths.LoopFile], want)
 	}
@@ -57,7 +57,7 @@ func TestLoopModeMakesAPreallocatedLoopFileSizedByThePlan(t *testing.T) {
 	if server.mounts[server.paths.Mount] != "7:3" || server.files[server.paths.State] != "{\n  \"builds\": false,\n  \"phase\": \"made\"\n}\n" {
 		t.Fatalf("mounts %v, state %q", server.mounts, server.files[server.paths.State])
 	}
-	if !strings.Contains(detail, "a loop file, 47.0 GiB, is made") || !strings.Contains(detail, "20.1 GiB free on the root") {
+	if !strings.Contains(detail, "a loop file, 57.0 GiB, is made") || !strings.Contains(detail, "10.1 GiB free on the root") {
 		t.Fatalf("detail %q", detail)
 	}
 	// The unit is the only file step 6 writes beside the record: no other unit's configuration.
@@ -71,7 +71,7 @@ func TestTheBuildsRoleKeepsALargerReserve(t *testing.T) {
 	if _, err := server.volumes().Install(ctx, Choice{Builds: true}); err != nil {
 		t.Fatal(err)
 	}
-	if got := server.sizes[server.paths.LoopFile]; got != 27*GiB {
+	if got := server.sizes[server.paths.LoopFile]; got != 47*GiB {
 		t.Fatalf("loop file %s", Gibs(got))
 	}
 }
@@ -82,18 +82,18 @@ func TestRootSpaceIsTheRootsFreeSpaceAndItsReserve(t *testing.T) {
 	server := newLoopServer()
 	server.root = Space{SizeBytes: 200 * GiB, FreeBytes: 120 * GiB}
 	volumes := server.volumes()
-	if free, reserve, err := volumes.RootSpace(); err != nil || free != 120*GiB || reserve != 50*GiB {
+	if free, reserve, err := volumes.RootSpace(); err != nil || free != 120*GiB || reserve != 20*GiB {
 		t.Fatalf("before step 6: free %s, reserve %s, %v", Gibs(free), Gibs(reserve), err)
 	}
 	if _, err := volumes.Install(ctx, Choice{Builds: true}); err != nil {
 		t.Fatal(err)
 	}
 	server.root.FreeBytes = 85 * GiB
-	if free, reserve, err := volumes.RootSpace(); err != nil || free != 85*GiB || reserve != 80*GiB {
+	if free, reserve, err := volumes.RootSpace(); err != nil || free != 85*GiB || reserve != 40*GiB {
 		t.Fatalf("with the Builds role: free %s, reserve %s, %v", Gibs(free), Gibs(reserve), err)
 	}
 	server.files[server.paths.State] = "{"
-	if _, reserve, err := volumes.RootSpace(); err != nil || reserve != 50*GiB {
+	if _, reserve, err := volumes.RootSpace(); err != nil || reserve != 20*GiB {
 		t.Fatalf("with an unreadable record: reserve %s, %v", Gibs(reserve), err)
 	}
 }
@@ -103,8 +103,8 @@ func TestLoopModeOnASmallRootIsRefusedWithTheFigures(t *testing.T) {
 	server := newLoopServer()
 	server.root = Space{SizeBytes: 40e9, FreeBytes: 32e9}
 	_, err := server.volumes().Install(ctx, Choice{})
-	if err == nil || !strings.Contains(err.Error(), "root 37.3 GiB, 29.8 GiB free, reserve 20.0 GiB, loop file 9.0 GiB, "+
-		"11.0 GiB short of the 20 GiB loop mode needs") {
+	if err == nil || !strings.Contains(err.Error(), "root 37.3 GiB, 29.8 GiB free, reserve 10.0 GiB, loop file 19.0 GiB, "+
+		"1.0 GiB short of the 20 GiB loop mode needs") {
 		t.Fatalf("error %v", err)
 	}
 	if len(server.sizes) != 0 || len(server.loops) != 0 || formats(server.mutations()) != 0 {
@@ -249,7 +249,7 @@ func TestRepairRefusesALoopFileThatIsGone(t *testing.T) {
 func TestAnInterruptedInstallFinishesOnItsOwnEmptyLoopFile(t *testing.T) {
 	server := newLoopServer()
 	server.directories["/var/lib/fastploy"] = true
-	if err := server.Allocate(server.paths.LoopFile, 30*GiB); err != nil {
+	if err := server.Extend(server.paths.LoopFile, 30*GiB); err != nil {
 		t.Fatal(err)
 	}
 	server.mutations()
@@ -264,7 +264,7 @@ func TestAnInterruptedInstallFinishesOnItsOwnEmptyLoopFile(t *testing.T) {
 func TestALoopFileHoldingAnotherFilesystemIsRefused(t *testing.T) {
 	server := newLoopServer()
 	server.directories["/var/lib/fastploy"] = true
-	_ = server.Allocate(server.paths.LoopFile, 30*GiB)
+	_ = server.Extend(server.paths.LoopFile, 30*GiB)
 	server.signatures[server.paths.LoopFile] = []Signature{{Type: "ext4"}}
 	_, err := server.volumes().Install(ctx, Choice{WipeDevice: true})
 	if err == nil || !strings.Contains(err.Error(), "a loop file holds ext4") || formats(server.mutations()) != 0 {
@@ -284,25 +284,21 @@ func TestMovingTheFilesystemToAnotherDeviceNeedsAnErase(t *testing.T) {
 	}
 }
 
-// fastploy-volumes.service at boot: the loop file attached again, with any hole a trim punched in it filled first,
-// and the filesystem mounted; it never formats.
-func TestBootAttachesRefillsAndMounts(t *testing.T) {
+// fastploy-volumes.service at boot: the loop file attached again and the filesystem mounted; it never formats.
+func TestBootAttachesAndMounts(t *testing.T) {
 	server := newLoopServer()
 	volumes := server.volumes()
 	if _, err := volumes.Install(ctx, Choice{}); err != nil {
 		t.Fatal(err)
 	}
-	// A reboot: no loop device, nothing mounted; and a trim that punched 5 GiB out of the loop file.
+	// A reboot: no loop device, nothing mounted.
 	server.loops, server.mounts = map[string]*fakeLoop{}, map[string]string{}
-	server.allocated[server.paths.LoopFile] -= 5 * GiB
-	server.root.FreeBytes += 5 * GiB
 	server.mutations()
 	if err := volumes.Boot(ctx); err != nil {
 		t.Fatal(err)
 	}
 	ran := server.mutations()
-	if server.allocated[server.paths.LoopFile] != server.sizes[server.paths.LoopFile] || formats(ran) != 0 ||
-		server.mounts[server.paths.Mount] == "" {
+	if formats(ran) != 0 || server.mounts[server.paths.Mount] == "" {
 		t.Fatalf("ran %v", ran)
 	}
 	server.signatures[server.paths.LoopFile] = nil

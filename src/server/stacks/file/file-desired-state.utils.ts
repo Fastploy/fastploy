@@ -76,7 +76,8 @@ export type PortSpec = { port: number; protocol: "TCP" | "UDP" };
 export type DomainSpec = { hostname: string; pathPrefix: string; port: number };
 /** Without `publicPort` the file leaves the number to Fastploy. */
 export type ExposureSpec = { port: number; publicPort?: number; protocol: "TCP" | "UDP"; keepClientAddress: boolean };
-export type VolumeSpec = { containerMountPath: string; size: number; sharedAccess: boolean };
+/** In MB. Without `maxSize` the file leaves what it may grow to by itself alone. */
+export type VolumeSpec = { containerMountPath: string; size: number; maxSize?: number; sharedAccess: boolean };
 export type CronJobSpec = { name: string; schedule: string; command: string; timeoutMinutes: number; enabled: boolean };
 export type BackupSpec = {
     schedule: string;
@@ -111,6 +112,10 @@ export type DesiredService = {
     volumes?: VolumeSpec[];
     /** In MB. */
     dataVolumeSize?: number;
+    /** In MB: what it may grow to by itself. */
+    dataVolumeMax?: number;
+    /** The Server a new database is made on, by name. */
+    server?: string;
     cronJobs?: CronJobSpec[];
     /** Undefined leaves backups to the dashboard. */
     backup?: DesiredBackup | false;
@@ -193,9 +198,12 @@ function desiredService(
         volumes: service.volumes?.map((volume) => ({
             containerMountPath: volume.path,
             size: megabytes(volume.size),
+            ...(volume.max ? { maxSize: megabytes(volume.max) } : {}),
             sharedAccess: volume.shared ?? false,
         })),
         dataVolumeSize: service.volume ? megabytes(service.volume) : undefined,
+        dataVolumeMax: service.volumeMax ? megabytes(service.volumeMax) : undefined,
+        server: service.server,
         cronJobs: cronJobSpecs(service),
         backup: backupSpec(service, engine, context),
         extensions: service.extensions && [...new Set(service.extensions)].sort(),

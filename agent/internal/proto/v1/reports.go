@@ -43,6 +43,15 @@ type VolumeImageUsage struct {
 	AllocatedBytes int64  `json:"allocatedBytes"`
 	Snapshots      int    `json:"snapshots"`
 	Mounted        bool   `json:"mounted"`
+	// Moved is set for an image a move made here.
+	Moved *MovedVolume `json:"moved,omitempty"`
+}
+
+// MovedVolume is the control plane's id of the Volume a move brought here, and when its copy was complete: a control
+// plane restored to before the move finds the Volume's newest image by it.
+type MovedVolume struct {
+	AppVolume string    `json:"appVolume"`
+	At        time.Time `json:"at"`
 }
 
 // OrphanImage is an image the control plane did not know, kept in orphan/ since QuarantinedAt.

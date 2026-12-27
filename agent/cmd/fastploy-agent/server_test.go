@@ -13,11 +13,6 @@ func TestServerModesAreNamedByAllTheirWords(t *testing.T) {
 			t.Errorf("%q is not a mode", args)
 		}
 	}
-	for _, args := range [][]string{{"volumes", "grow"}, {"volumes", "grow", "--size", "53687091200"}} {
-		if _, ok := serverMode(args); !ok {
-			t.Errorf("%q is not a mode", args)
-		}
-	}
 	for _, args := range [][]string{{"install", "--builds"}, {"repair"}, {"uninstall", "--erase-data"}, {"preflight"}} {
 		if _, ok := serverMode(args); !ok {
 			t.Errorf("%q is not a mode", args)
@@ -45,9 +40,8 @@ func TestTheSetupCodeComesFromTheEnvironmentAndLeavesIt(t *testing.T) {
 }
 
 // Without root the preflight cannot read ports, load modules or build loop devices, so it would report a Server it
-// cannot see, and growth cannot attach loop devices or grow the filesystem: every subcommand that changes
-// the Server refuses to run as another user.
-func TestTheInstallerAndVolumesGrowRunOnlyAsRoot(t *testing.T) {
+// cannot see: every subcommand that changes the Server refuses to run as another user.
+func TestTheInstallerRunsOnlyAsRoot(t *testing.T) {
 	if err := requireRoot(1000); err == nil || err.Error() != "run this as root" {
 		t.Fatalf("error %v", err)
 	}

@@ -64,6 +64,12 @@ type Reconciler struct {
 	// OnChange is told each time a Replica's container changes, or its supervisor comes or goes: the event journal's
 	// Recorder.Changed. It must not block.
 	OnChange func(replica string)
+	// Known is what was last reported of a Replica (Journal.Known), which a running container a previous Agent left goes
+	// on from; nil knows nothing.
+	Known func(replica string) (v1.ContainerStatus, bool)
+	// OnRevision is told that a document of another revision was applied: a rollout waits for the report that names it,
+	// and a document that changes no container makes no event. It must not block.
+	OnRevision func()
 	// Released is told each document once it is kept, before the document is acknowledged, and returns once every Run
 	// of a Cron job the document no longer gives this Server ended (Cron.Released): a job moves to another Server only
 	// after this one acknowledged a document without it. Nil when the Agent fires no Cron jobs.
@@ -258,8 +264,12 @@ func (r *Reconciler) Apply(applied Applied) error {
 		return fmt.Errorf("the workloads document was not kept: %w", err)
 	}
 	r.mu.Lock()
+	revised := r.applied == nil || r.applied.Revision != applied.Revision
 	r.applied = &applied
 	r.mu.Unlock()
+	if revised && r.OnRevision != nil {
+		r.OnRevision()
+	}
 	select {
 	case r.kick <- struct{}{}:
 	default:
@@ -391,6 +401,7 @@ func (r *Reconciler) supervise(ctx context.Context, replica v1.Replica, fence st
 	}
 	next.status.Address = leavingAddress(current, adopt, next.runs)
 	next.fence = fence
+	next.goOn()
 	r.supervisors[replica.ID] = next
 	r.changed(replica.ID)
 	go next.run(ctx)
@@ -631,6 +642,17 @@ func (r *Reconciler) Desired() ([]v1.Replica, bool) {
 		return nil, false
 	}
 	return slices.Clone(r.applied.Document.Replicas), true
+}
+
+// VolumeLimits are the applied document's volumes that grow by themselves.
+func (r *Reconciler) VolumeLimits() []v1.VolumeLimit {
+	r.init()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.applied == nil {
+		return nil
+	}
+	return slices.Clone(r.applied.Document.Volumes)
 }
 
 // Replica is the Replica of the applied document with the ID, if any.

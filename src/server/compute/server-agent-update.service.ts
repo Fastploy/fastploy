@@ -1,6 +1,7 @@
 import type { AgentUpdateStatus } from "@prisma/client";
 import dataAccess from "../adapters/db.client";
 import platformArtifactService from "../platform/platform-artifact.service";
+import { signalNodeWork } from "./node-work-signal.utils";
 
 const SERVER_AGENT_COMPONENT = "agent";
 const RELEASE_COMPONENT = "compute";
@@ -31,6 +32,7 @@ class ServerAgentUpdateService {
             create: { ...key, architecture, version, sha256, size },
             update: {},
         });
+        signalNodeWork(serverId);
     }
 
     taskFor(serverId: string, platformVersion: string) {
@@ -43,6 +45,18 @@ class ServerAgentUpdateService {
                 },
             },
             select: { status: true, version: true, lastError: true },
+        });
+    }
+
+    /** A Server whose Agent did not take over is sent the update as a new one. */
+    async forgetFailed(serverIds: string[], platformVersion: string) {
+        await dataAccess.client.agentUpdateTask.deleteMany({
+            where: {
+                nodeId: { in: serverIds },
+                platformVersion,
+                component: SERVER_AGENT_COMPONENT,
+                status: { in: ["FAILED", "ROLLED_BACK"] },
+            },
         });
     }
 

@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
     nodeUpdate: vi.fn(),
     nodeUpdateMany: vi.fn(),
     session: vi.fn(),
+    neighbours: vi.fn(),
     claim: vi.fn(),
     probeCreateMany: vi.fn(),
     probeUpdateMany: vi.fn(),
@@ -28,7 +29,7 @@ vi.mock("../adapters/db.client", () => ({
                 update: mocks.nodeUpdate,
                 updateMany: mocks.nodeUpdateMany,
             },
-            agentSession: { findFirst: mocks.session },
+            agentSession: { findFirst: mocks.session, findMany: mocks.neighbours },
             agentWork: { findFirst: mocks.work },
             serverReachabilityProbe: {
                 createMany: mocks.probeCreateMany,
@@ -333,5 +334,29 @@ describe("judging rounds", () => {
             expect.objectContaining({ data: expect.objectContaining({ reachability: "NAT", reachabilityMisses: 1 }) }),
         );
         expect(mocks.replan).toHaveBeenCalledWith("compute-1", NOW);
+    });
+});
+
+describe("the outside probe of a lost Server", () => {
+    beforeEach(() => {
+        mocks.nodeFindUniqueOrThrow.mockResolvedValue({
+            observedPublicIpv4: "51.83.12.7",
+            agentSessions: [{ address: "51.83.12.8" }],
+        });
+    });
+
+    it("answers when something at one of its own addresses does", async () => {
+        mocks.neighbours.mockResolvedValue([]);
+        expect(await serverReachabilityService.answersOutside("server-1")).toBe(true);
+        expect(mocks.connects).toHaveLength(4);
+    });
+
+    it("asks nothing of an address a connected Server shares, which may be what answers", async () => {
+        mocks.neighbours.mockResolvedValue([
+            { address: "51.83.12.8", server: { observedPublicIpv4: null } },
+            { address: null, server: { observedPublicIpv4: "51.83.12.7" } },
+        ]);
+        expect(await serverReachabilityService.answersOutside("server-1")).toBe(false);
+        expect(mocks.connects).toEqual([]);
     });
 });

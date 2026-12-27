@@ -9,7 +9,7 @@ function rolesOf(key: string) {
     return SERVER_ROLE_CHOICES.find((roles) => keyOf(roles) === key);
 }
 
-/** The roles of a Server as one choice: Apps or Builds, with or without Web traffic, or Web traffic alone. */
+/** The roles of a Server as one choice: Apps, databases or both, or Builds, with or without Web traffic, or Web traffic alone. */
 export function ServerRolesSelect({
     id,
     value,

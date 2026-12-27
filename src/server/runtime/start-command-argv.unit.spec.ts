@@ -168,7 +168,7 @@ const OLD_TEMPLATES: [string, AppTemplateModel, OldCommand][] = [
         postgreAppTemplate,
         {
             containerArgs:
-                '["-c","hba_file=/etc/fastploy/pg_hba.conf","-c","wal_level=replica","-c","summarize_wal=on","-c","max_wal_senders=10","-c","max_replication_slots=10","-c","wal_keep_size=512MB","-c","max_slot_wal_keep_size=2048MB"]',
+                '["-c","hba_file=/etc/fastploy/pg_hba.conf","-c","wal_level=replica","-c","summarize_wal=on","-c","max_wal_senders=10","-c","max_replication_slots=10","-c","wal_keep_size=128MB","-c","max_slot_wal_keep_size=2048MB"]',
         },
     ],
     [
@@ -180,7 +180,7 @@ const OLD_TEMPLATES: [string, AppTemplateModel, OldCommand][] = [
         },
     ],
     ["MariaDB", mariadbAppTemplate, {}],
-    ["MySQL", mysqlAppTemplate, {}],
+    ["MySQL", mysqlAppTemplate, { containerArgs: '["--skip-log-bin"]' }],
     ["MongoDB", mongodbAppTemplate, {}],
     ["ClickHouse", clickhouseAppTemplate, {}],
 ];

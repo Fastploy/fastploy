@@ -32,7 +32,9 @@ type Updater struct {
 	Download func(ctx context.Context, target string, limit int64) ([]byte, error)
 	// Systemctl runs systemctl with args.
 	Systemctl func(ctx context.Context, args ...string) error
-	Now       func() time.Time
+	// Crashes is how often systemd started the Agent again since its last restart; nil counts none.
+	Crashes func(ctx context.Context) int
+	Now     func() time.Time
 	// Pause is the wait between two downloads and between two looks for a confirmation.
 	Pause time.Duration
 	// Within is how long a new Agent has to confirm; ConfirmWithin when zero.

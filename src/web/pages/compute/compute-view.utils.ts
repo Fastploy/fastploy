@@ -1,7 +1,7 @@
 import { formatBytes, formatBytesOf, formatCores, formatCoresOf } from "@/shared/format/number";
 import type { ComputeServerModel } from "@/shared/model/compute-management.model";
 import { type ServerRole, serverRolesOf } from "@/shared/model/server-info.model";
-import { computeResilience } from "@/shared/utils/compute-resilience.utils";
+import { computeResilience, type ShortestRoom } from "@/shared/utils/compute-resilience.utils";
 import { diskUsage } from "@/shared/utils/disk-usage.utils";
 import { USAGE_LEVELS } from "@/web/lib/utils/usage-tone.utils";
 
@@ -73,6 +73,12 @@ export function serverView(server: ComputeServerModel): ServerView {
         // A Server that isn't connected reports nothing, so what it said last may no longer hold.
         problems: server.connected ? healthProblems(server) : [],
     };
+}
+
+/** "26 of 289 GB disk used" over every Server that reports its disk. */
+export function diskLine(servers: ComputeServerModel[]) {
+    const { used, capacity } = diskUsage(...servers.flatMap(({ resources }) => resources ?? []));
+    return capacity > 0 ? `${formatBytesOf(used, capacity)} disk used` : undefined;
 }
 
 /** "11.2 of 32 GB" or "0.43 of 8 CPU" beside a measure, from what the Server reports. */
@@ -173,10 +179,13 @@ export const serversWord = (count: number) => `${count} ${count === 1 ? "Server"
 
 /**
  * What losing a Server would do, in the design's words: "Survives losing 1 Server", "No failover: 1 Server", or
- * "Failover used up until fsn-2 is back". The count is `computeResilience`'s, which the Overview says too. With no
+ * "Failover used up until fsn-2 is back". The words are `computeResilience`'s, which the Overview says too. With no
  * Server up, nothing is left to fail over to, and that comes first.
  */
-export function failover(servers: Pick<ComputeServerModel, "name" | "connected">[]): {
+export function failover(
+    servers: Pick<ComputeServerModel, "name" | "connected">[],
+    shortestRoom: ShortestRoom = null,
+): {
     tone: "ok" | "warn" | "danger" | "muted";
     text: string;
     detail: string;
@@ -204,20 +213,16 @@ export function failover(servers: Pick<ComputeServerModel, "name" | "connected">
             detail: computeResilience(servers).detail,
         };
     }
-    const { title, detail } = computeResilience(servers);
-    return { tone: "ok", text: title, detail };
+    const { title, detail, tone } = computeResilience(servers, shortestRoom);
+    return { tone: tone === "warning" ? "warn" : "ok", text: title, detail };
 }
 
-/** "3 Servers → 4 · still survives losing 1 Server": what adding one more Server does to a Compute. */
+/** "3 Servers → 4 · more room when a Server is lost": what adding one more Server does to a Compute. */
 export function addOutcome(count: number) {
     const after = `${count === 0 ? "No Servers" : serversWord(count)} → ${count + 1}`;
     if (count === 0) return `${after} · no failover until a second Server`;
     if (count === 1) return `${after} · gains failover`;
-    const before = Math.floor(count / 2);
-    const next = Math.floor((count + 1) / 2);
-    return next > before
-        ? `${after} · survives losing ${serversWord(next)}`
-        : `${after} · still survives losing ${serversWord(next)}`;
+    return `${after} · more room when a Server is lost`;
 }
 
 /**

@@ -58,7 +58,7 @@ describe("the volume model", () => {
                     status: "ACTIVE",
                     identityPublicKey: `ed25519:${crypto.randomUUID()}`,
                     sealingPublicKey: `age1${crypto.randomUUID()}`,
-                    roles: ["general"],
+                    roles: ["general", "database"],
                     cpuMillis: 4000,
                     memoryBytes: BigInt(4 * GIB),
                     storageReport: report(volumeBytes),
@@ -193,7 +193,7 @@ describe("the volume model", () => {
         expect((await db().appVolume.findFirstOrThrow({ where: { appId: app.id } })).state).toBe("PENDING");
     });
 
-    it("refuses a size that would overcommit the Volume's Server, and grows a smaller one at the next deploy", async () => {
+    it("refuses a size that would overcommit the Volume's Server, and grows a smaller one while its App runs", async () => {
         const setup = await compute({ only: 4 * GIB });
         const app = await appWithVolume(setup, 1024);
         const only = setup.ids.only as string;
@@ -206,12 +206,12 @@ describe("the volume model", () => {
         );
 
         await expect(volumeService.assertRoom(db(), app.id, { size: 8 * 1024 }, volume)).rejects.toThrow(
-            "only has room for 3 GB more of Volumes, and this needs 7 GB. Choose a smaller size, or delete Volumes on that Server.",
+            "only has room for 3 GB more of Volumes, and this needs 7 GB. Choose a smaller size, move a Volume to another Server, or delete Volumes there.",
         );
         await expect(volumeService.assertRoom(db(), app.id, { size: 3 * 1024 }, volume)).resolves.toBeUndefined();
 
         await db().appVolume.update({ where: { id: volume.id }, data: { size: 3 * 1024 } });
-        await volumeService.prepareDeploy(app.id);
+        await volumeService.applySizes(app.id);
         expect((await db().appVolume.findUniqueOrThrow({ where: { id: volume.id } })).state).toBe("RESIZING");
         const [resize] = await volumeService.workFor(only);
         expect(resize).toEqual({
@@ -219,7 +219,6 @@ describe("the volume model", () => {
             source: `resize:${volume.handle}:${3 * 1024}`,
             payload: { volume: volume.handle, sizeBytes: 3 * GIB },
         });
-        // A growing Volume stays mountable: the App only stops while its Recreate rollout swaps the Replica.
         expect(await volumeService.mountableOn(only)).toContain(volume.handle);
 
         await volumeService.recordResult(only, resize as NonNullable<typeof resize>, {
@@ -232,6 +231,35 @@ describe("the volume model", () => {
             imageSize: 3 * 1024,
         });
         expect(await volumeService.roomOn(db(), only)).toBe(1 * GIB);
+    });
+
+    it("tells an Agent what each Volume may grow to, and keeps the size one grew to", async () => {
+        const setup = await compute({ only: 40 * GIB });
+        const app = await appWithVolume(setup, 2 * 1024);
+        const only = setup.ids.only as string;
+        await placeOne(setup.computeId, app.id, setup.environment.id);
+        const { handle, id } = await db().appVolume.findFirstOrThrow({ where: { appId: app.id } });
+        const made = { kind: "volume.create", payload: { volume: handle } };
+        await volumeService.recordResult(only, made, { state: "SUCCEEDED", error: null });
+        const limits = () => volumeService.growthLimitsOn(only);
+        expect(await limits()).toEqual([]);
+        await db().computeNode.update({ where: { id: only }, data: { capabilities: ["volume.growth"] } });
+        expect(await limits()).toEqual([{ volume: handle, maxBytes: 100 * GIB }]);
+
+        const grown = report(40 * GIB, [{ id: handle, sizeBytes: 3 * GIB }]);
+        await serverStorageService.recordReport(only, grown);
+        await serverStorageService.recordReport(only, grown);
+        expect(await db().appVolume.findUniqueOrThrow({ where: { id } })).toMatchObject({
+            size: 2 * 1024,
+            imageSize: 3 * 1024,
+        });
+        expect(await db().appEvent.findMany({ where: { appId: app.id, reason: "VOLUME_GREW" } })).toMatchObject([
+            { message: "The Volume at /data was nearly full, so it grew from 2 GB to 3 GB." },
+        ]);
+        expect(await volumeService.roomOn(db(), only)).toBe(37 * GIB);
+
+        await db().appVolume.update({ where: { id }, data: { maxSize: 3 * 1024 } });
+        expect(await limits()).toEqual([]);
     });
 
     it("keeps a deleted Volume's image until its Server deletes it, also when its App goes, but not its room", async () => {
@@ -373,7 +401,7 @@ describe("the volume model", () => {
             },
         );
         expect(await volumeService.waitOf(app.id)).toEqual({
-            detail: "Server only has no room for the App's Volume at /data. Delete Volumes on only or choose a smaller size, then deploy again.\n3221225472 bytes does not fit: the volumes already take 3221225472 of 4294967296",
+            detail: "Server only has no room for the App's Volume at /data. Move a Volume to another Server, delete Volumes there, or choose a smaller size, then deploy again.\n3221225472 bytes does not fit: the volumes already take 3221225472 of 4294967296",
             terminal: true,
         });
     });

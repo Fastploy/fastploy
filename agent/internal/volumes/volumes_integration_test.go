@@ -7,16 +7,13 @@
 package volumes
 
 import (
-	"bytes"
 	"context"
-	"crypto/sha256"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 )
@@ -49,14 +46,14 @@ func sizedRoot(t *testing.T, size string) Volumes {
 	if err := os.MkdirAll(filepath.Dir(paths.LoopFile), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	volumes := Volumes{Host: SystemHost(), Paths: paths}
 	t.Cleanup(func() {
 		_ = exec.Command("umount", paths.Mount).Run()
-		_ = exec.Command("sh", "-c", "losetup --associated "+paths.LoopFile+" --list --noheadings --output NAME | "+
-			"xargs -r -n1 losetup --detach").Run()
+		_ = volumes.detachLoops(context.Background())
 		_ = exec.Command("umount", "--detach-loop", root).Run()
 		_ = os.RemoveAll(directory)
 	})
-	return Volumes{Host: SystemHost(), Paths: paths}
+	return volumes
 }
 
 func space(t *testing.T, path string) Space {
@@ -186,8 +183,8 @@ func TestStepSixWithSystemd(t *testing.T) {
 	}
 }
 
-// After a reboot nothing is attached or mounted: boot attaches and mounts again, and fills what a trim punched out
-// of the loop file, so it never stays sparse. Uninstall without erase keeps the data for the next install, and
+// After a reboot nothing is attached or mounted: boot attaches and mounts again, and the keeper fills what a trim
+// punched out of the loop file. Uninstall without erase keeps the data for the next install, and
 // with erase deletes the loop file.
 func TestBootAfterATrimAndUninstallKeepingTheData(t *testing.T) {
 	volumes := sizedRoot(t, "80G")
@@ -212,10 +209,9 @@ func TestBootAfterATrimAndUninstallKeepingTheData(t *testing.T) {
 	if err := volumes.Boot(ctx); err != nil {
 		t.Fatal(err)
 	}
-	allocated, _ := SystemHost().AllocatedBytes(volumes.Paths.LoopFile)
-	if allocated < info.Size() {
-		t.Fatalf("boot left the loop file sparse: %d of %d bytes", allocated, info.Size())
-	}
+	keeper := &Keeper{Volumes: volumes, Grow: volumes.Host.Run, Now: time.Now}
+	settled(t, volumes, keeper)
+	checkBacked(t, volumes)
 	if got := sh(t, "sha256sum < "+marker); got != sum {
 		t.Fatal("the data changed across the reboot")
 	}
@@ -236,113 +232,6 @@ func TestBootAfterATrimAndUninstallKeepingTheData(t *testing.T) {
 	}
 	if _, err := os.Stat(volumes.Paths.LoopFile); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("erase kept the loop file: %v", err)
-	}
-}
-
-// Growth works online under load: writers keep writing and fsyncing through the loop file's growth,
-// none sees an error, every block reads back as written, and the filesystem has the new size.
-func TestGrowthUnderLoad(t *testing.T) {
-	volumes := sizedRoot(t, "100G")
-	ctx := context.Background()
-	if _, err := volumes.Make(ctx, Choice{}); err != nil {
-		t.Fatal(err)
-	}
-	// The customer grows the root's disk and its filesystem: the loop file grows into that space.
-	backing := filepath.Join(filepath.Dir(volumes.Paths.Root), "root.img")
-	rootDevice := sh(t, "findmnt --noheadings --output SOURCE "+volumes.Paths.Root)
-	sh(t, "truncate -s +12G "+backing+" && losetup --set-capacity "+rootDevice+" && resize2fs "+rootDevice)
-	before := space(t, volumes.Paths.Mount)
-	info, _ := os.Stat(volumes.Paths.LoopFile)
-	target := info.Size() + 8*GiB
-
-	stop := make(chan struct{})
-	// synced gets one value for each block a writer wrote and synced, so the growth runs while they write.
-	synced := make(chan struct{}, 1<<16)
-	var wg sync.WaitGroup
-	errs := make(chan error, 4)
-	sums := make([]map[int][32]byte, 4)
-	for writer := range 4 {
-		sums[writer] = map[int][32]byte{}
-		wg.Go(func() {
-			path := filepath.Join(volumes.Paths.Mount, fmt.Sprintf("writer-%d", writer))
-			file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
-			if err != nil {
-				errs <- err
-				return
-			}
-			defer file.Close()
-			block := make([]byte, 1<<20)
-			for i := 0; ; i++ {
-				select {
-				case <-stop:
-					return
-				default:
-				}
-				for j := range block {
-					block[j] = byte(i*7 + j + writer)
-				}
-				if _, err := file.WriteAt(block, int64(i%256)<<20); err != nil {
-					errs <- err
-					return
-				}
-				if err := file.Sync(); err != nil {
-					errs <- err
-					return
-				}
-				sums[writer][i%256] = sha256.Sum256(block)
-				select {
-				case synced <- struct{}{}:
-				default:
-				}
-			}
-		})
-	}
-	// Enough synced blocks before and after to show the writers run through the growth. Each is a MiB written and fsynced
-	// through the loop file, which a busy shared disk can take seconds over, so 16 suffice.
-	waitForBlocks(t, synced, 16)
-	detail, growErr := volumes.Grow(ctx, &target)
-	waitForBlocks(t, synced, 16)
-	close(stop)
-	wg.Wait()
-	close(errs)
-	if growErr != nil {
-		t.Fatal(growErr)
-	}
-	for err := range errs {
-		t.Fatalf("a writer failed during growth: %v", err)
-	}
-	sh(t, "sync && echo 3 > /proc/sys/vm/drop_caches || true")
-	for writer, written := range sums {
-		data, err := os.ReadFile(filepath.Join(volumes.Paths.Mount, fmt.Sprintf("writer-%d", writer)))
-		if err != nil {
-			t.Fatal(err)
-		}
-		for offset, sum := range written {
-			if got := sha256.Sum256(data[offset<<20 : (offset+1)<<20]); !bytes.Equal(got[:], sum[:]) {
-				t.Fatalf("writer %d's block %d reads back differently", writer, offset)
-			}
-		}
-	}
-	after := space(t, volumes.Paths.Mount)
-	if after.SizeBytes < before.SizeBytes+7*GiB {
-		t.Fatalf("the filesystem is %s, was %s (%s)", Gibs(after.SizeBytes), Gibs(before.SizeBytes), detail)
-	}
-	if allocated, _ := SystemHost().AllocatedBytes(volumes.Paths.LoopFile); allocated < target {
-		t.Fatalf("the grown loop file is sparse: %d of %d bytes", allocated, target)
-	}
-	t.Log(detail)
-}
-
-// waitForBlocks waits until the writers synced count more blocks.
-func waitForBlocks(t *testing.T, synced <-chan struct{}, count int) {
-	t.Helper()
-	deadline := time.After(time.Minute)
-	for range count {
-		select {
-		case <-synced:
-		case <-deadline:
-			t.Fatalf("the writers synced fewer than %d blocks in a minute", count)
-		}
 	}
 }
 

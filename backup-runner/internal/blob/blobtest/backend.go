@@ -23,7 +23,9 @@ type Backend struct {
 	// CancelAfterFirstPart, when set, is called once after the first part upload.
 	CancelAfterFirstPart context.CancelFunc
 
-	mu      sync.Mutex
+	mu sync.Mutex
+	// writes counts the requests that store something, which storages charge for.
+	writes  int
 	objects map[string][]byte
 	uploads map[string]map[int][]byte
 }
@@ -35,6 +37,7 @@ func New() *Backend {
 func (b *Backend) PutObject(_ context.Context, key string, data []byte, _ string) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	b.writes++
 	b.objects[key] = bytes.Clone(data)
 	return nil
 }
@@ -42,6 +45,7 @@ func (b *Backend) PutObject(_ context.Context, key string, data []byte, _ string
 func (b *Backend) BeginMultipart(_ context.Context, key string) (string, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	b.writes++
 	if b.BeginErr != nil {
 		return "", b.BeginErr
 	}
@@ -53,6 +57,7 @@ func (b *Backend) BeginMultipart(_ context.Context, key string) (string, error) 
 func (b *Backend) PutPart(_ context.Context, _ string, uploadID string, number int, data []byte) (string, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	b.writes++
 	b.uploads[uploadID][number] = bytes.Clone(data)
 	if b.CancelAfterFirstPart != nil {
 		b.CancelAfterFirstPart()
@@ -64,6 +69,7 @@ func (b *Backend) PutPart(_ context.Context, _ string, uploadID string, number i
 func (b *Backend) CompleteMultipart(_ context.Context, key, uploadID string, parts []blob.CompletedPart) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	b.writes++
 	sorted := slices.SortedFunc(slices.Values(parts), func(x, y blob.CompletedPart) int { return x.Number - y.Number })
 	var body []byte
 	for _, part := range sorted {
@@ -128,6 +134,13 @@ func (b *Backend) Object(key string) ([]byte, bool) {
 	defer b.mu.Unlock()
 	body, ok := b.objects[key]
 	return bytes.Clone(body), ok
+}
+
+// Writes is how many requests stored something so far.
+func (b *Backend) Writes() int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.writes
 }
 
 // PendingUploads reports multipart uploads that were neither completed nor aborted.

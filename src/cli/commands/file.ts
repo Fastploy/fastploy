@@ -115,9 +115,9 @@ function starterFile({ folder, dependencies, port, prismaMigrations }: Detected)
         "    healthcheck: { path: / }",
         ...(prismaMigrations ? ["    predeploy: npx prisma migrate deploy"] : []),
         ...(env.length ? ["    env:", ...env] : []),
-        ...(database ? ["", "  db:", `    database: ${database[0]}`, "    volume: 10GB"] : []),
+        ...(database ? ["", "  db:", `    database: ${database[0]}`, "    volume: 2GB"] : []),
         ...(redis ? ["", "  cache:", "    database: redis"] : []),
-        ...(clickhouse ? ["", "  clickhouse:", "    database: clickhouse", "    volume: 10GB"] : []),
+        ...(clickhouse ? ["", "  clickhouse:", "    database: clickhouse", "    volume: 2GB"] : []),
         "",
     ].join("\n");
 }

@@ -1,7 +1,9 @@
 import { performance } from "node:perf_hooks";
 import type { Prisma } from "@prisma/client";
 import type { AgentLeaseReport, AgentOwnershipEpoch } from "@/shared/agent-protocol/v1/runtime";
+import { runsWorkloads } from "@/shared/model/server-info.model";
 import dataAccess from "../adapters/db.client";
+import { LOST_REVISION } from "../compute/applied-documents.utils";
 import { serverConnected } from "../compute/server-connection.utils";
 import controlPlaneRestoreService from "./control-plane-restore.service";
 import {
@@ -139,7 +141,7 @@ class ServerLeaseService {
         const t0 = lost.lease?.renewedAt ?? context.observingSince;
         const memberIds = new Set([
             ...lost.netTakeover,
-            ...servers.filter((server) => server.roles.includes("general")).map(({ id }) => id),
+            ...servers.filter((server) => runsWorkloads(server.roles)).map(({ id }) => id),
         ]);
         memberIds.delete(lostServerId);
         const rows = new Map(servers.map((server) => [server.id, server]));
@@ -173,7 +175,11 @@ class ServerLeaseService {
         if (generation > HIGHEST_REPORTED) return;
         const behind = await transaction.computeNode.updateMany({
             where: { id: serverId, workloadsGeneration: { lt: generation } },
-            data: { workloadsGeneration: generation, workloadsContent: null },
+            data: {
+                workloadsGeneration: generation,
+                workloadsContent: null,
+                workloadsAppliedRevision: LOST_REVISION,
+            },
         });
         if (behind.count > 0) await controlPlaneRestoreService.holdBehind(transaction, serverId);
     }

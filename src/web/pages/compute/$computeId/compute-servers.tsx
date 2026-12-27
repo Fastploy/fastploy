@@ -38,6 +38,7 @@ import {
 import { installBadges } from "../server-install-steps";
 import { ServerRolesSelect } from "../server-roles-select";
 import { UnfinishedInstall } from "../unfinished-install";
+import { ServerDatabases } from "./server-databases";
 import { ServerUsage } from "./server-usage";
 
 const MEASURES: Measure[] = ["cpu", "memory", "disk"];
@@ -388,6 +389,7 @@ function roleChangeDescription(from: readonly ServerRole[], to: readonly ServerR
     return [
         serverRolesDescription(to),
         lost("general") && "Its Apps start on other Apps Servers first, then stop here.",
+        lost("database") && "Move its databases to other Servers first.",
         lost("ingress") && "It leaves the Compute's DNS first, so visitors go to the other Web traffic Servers.",
     ]
         .filter(Boolean)
@@ -423,7 +425,7 @@ function ServerRoleField({ computeId, server }: { computeId: string; server: Com
                         </button>
                     </TooltipTrigger>
                     <TooltipContent>
-                        A Server runs Apps or Builds, not both
+                        A Server runs Apps, databases or both, or only Builds
                         <span className="tip-sub">Web traffic goes with either, or alone.</span>
                     </TooltipContent>
                 </Tooltip>
@@ -643,6 +645,7 @@ function ServerDetails({
                     <ServerUsage computeId={computeId} server={server} view={view} />
                 </div>
                 <ServerRoleField computeId={computeId} server={server} />
+                <ServerDatabases computeId={computeId} server={server} />
                 <dl className="facts">
                     {serverFacts(server, view).map(([label, value]) => (
                         <Fragment key={label}>

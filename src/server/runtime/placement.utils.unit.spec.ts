@@ -1,7 +1,7 @@
 import * as fc from "fast-check";
 import {
-    capacityPool,
     claimOf,
+    databaseServerChoices,
     isOverbooked,
     MEMORY_FLOOR_BYTES,
     NO_VOLUME_SERVER,
@@ -13,12 +13,18 @@ import {
     type ReplicaRequest,
     rebalanceMove,
     relocations,
+    type TaskOwner,
     taskServers,
+    withoutRoom,
 } from "./placement.utils";
 
 const GB = 1_000_000_000;
 
-const server = (id: string, overrides: Partial<PlacementServer> = {}): PlacementServer => ({
+/** `memoryBytes` is what Apps can use: the Server has more, for its own software. */
+const server = (
+    id: string,
+    { memoryBytes = 8 * GB, ...overrides }: Partial<PlacementServer> = {},
+): PlacementServer => ({
     id,
     name: id,
     roles: ["general"],
@@ -27,7 +33,7 @@ const server = (id: string, overrides: Partial<PlacementServer> = {}): Placement
     schedulable: true,
     capabilities: ["workloads", "proxy"],
     cpuMillis: 4000,
-    memoryBytes: 8 * GB,
+    memoryBytes: memoryBytes && Math.ceil((memoryBytes + 400_000_000) / 0.95),
     volumeRoomBytes: 100 * GB,
     ...overrides,
 });
@@ -87,7 +93,7 @@ describe("place", () => {
         expect(placement).toEqual({
             refused: {
                 reasons: { BUILD_SERVER: 1, NO_APPS_ROLE: 1, LEAVING: 1, UNREACHABLE: 1, CLOSED: 1, NOT_READY: 2 },
-                detail: "No Server can take a new Replica of this App: Server build is a Build Server, which runs only builds; Server closed is closed to Apps (cordoned); Servers no-facts and old-agent are not ready; Server offline can't be reached; Server leaving is being removed from the Compute; Server ingress is a Build or Web traffic Server, which runs no Apps. A cordoned Server takes Replicas again once its update or restart is done. Check the Compute's Servers. Choose Keep Server on the Compute's page to stop the removal, or add a Server. Give a Server the Apps role, or add one.",
+                detail: "No Server can take a new Replica of this App: Server build is a Build Server, which runs only builds; Server closed is closed to Apps (cordoned); Servers no-facts and old-agent are not ready; Server offline can't be reached; Server leaving is being removed from the Compute; Server ingress runs no Apps. A cordoned Server takes Replicas again once its update or restart is done. Check the Compute's Servers. Choose Keep Server on the Compute's page to stop the removal, or add a Server. Give a Server the Apps role, or add one.",
                 waits: true,
             },
         });
@@ -345,21 +351,28 @@ describe("placeAll", () => {
     });
 });
 
-describe("capacityPool", () => {
-    it("sums the Servers that take Apps now, and finds the largest free slot on one Server", () => {
-        const servers = [
-            server("a"),
-            server("b", { memoryBytes: 4 * GB, cpuMillis: 2000 }),
-            server("build", { roles: ["build"] }),
-        ];
-        const running = [replica("x", "a", { claim: { cpuMillis: 1000, memoryBytes: 6 * GB } }), replica("y", "b")];
-        expect(capacityPool(servers, running)).toEqual({
-            total: { cpuMillis: 6000, memoryBytes: 12 * GB },
-            used: { cpuMillis: 1500, memoryBytes: 7 * GB },
-            free: { cpuMillis: 4500, memoryBytes: 5 * GB },
-            largestFreeSlot: { cpuMillis: 1500, memoryBytes: 3 * GB },
+describe("memory in use", () => {
+    it("counts what a Replica uses past its reservation, and keeps memory for the Server's own software", () => {
+        const servers = [server("a"), server("b")];
+        const hungry = replica("r1", "a", { memoryUsedBytes: 6 * GB });
+        const modest = replica("r2", "b", { claim: { cpuMillis: 500, memoryBytes: 3 * GB }, memoryUsedBytes: GB });
+        expect(serverOf(place(request({ spread: "STANDARD" }), servers, [hungry, modest]))).toBe("b");
+        expect(place(request({ claim: { cpuMillis: 0, memoryBytes: 3 * GB } }), [server("a")], [hungry])).toMatchObject(
+            { refused: { reasons: { MEMORY: 1 } } },
+        );
+        // 8 GB with nothing on it still runs Linux and Fastploy OS.
+        const bare = { ...server("bare"), memoryBytes: 8 * GB };
+        expect(place(request({ claim: { cpuMillis: 0, memoryBytes: 8 * GB } }), [bare], [])).toMatchObject({
+            refused: { reasons: { MEMORY_SIZE: 1 } },
         });
-        expect(capacityPool([], []).largestFreeSlot).toEqual({ cpuMillis: 0, memoryBytes: 0 });
+    });
+
+    it("never refuses a running App for what others use, while its own reservation fits", () => {
+        const servers = [server("a")];
+        const others = [replica("r1", "a", { memoryUsedBytes: 8 * GB })];
+        const again = request({ running: true, memoryUsedBytes: 2 * GB });
+        expect(place(again, servers, others)).toEqual({ serverId: "a", moves: [], stops: [] });
+        expect(place(request(), servers, others)).toHaveProperty("refused");
     });
 });
 
@@ -402,6 +415,27 @@ describe("rebalanceMove", () => {
         expect(isOverbooked("a", [server("a")], [large("one")])).toBe(false);
         expect(isOverbooked("a", [server("a")], [large("one"), large("two")])).toBe(true);
         expect(isOverbooked("gone", [server("a")], [large("one"), large("two")])).toBe(false);
+    });
+
+    it("shares Apps of one Replica with a Server that joined, and stops once neither is much fuller", () => {
+        const servers = [server("a"), server("b")];
+        let replicas = Array.from({ length: 6 }, (_, index) => replica(`r${index}`, "a", { appId: `app-${index}` }));
+        const moves = [];
+        for (let move = rebalanceMove(servers, replicas); move; move = rebalanceMove(servers, replicas)) {
+            const { replicaId, to } = move;
+            moves.push(move);
+            replicas = replicas.map((each) => (each.id === replicaId ? { ...each, serverId: to } : each));
+            expect(moves.length).toBeLessThan(10);
+        }
+        expect(moves.map(({ from, to }) => [from, to])).toEqual([
+            ["a", "b"],
+            ["a", "b"],
+        ]);
+        // One that keeps data, or asked for no spreading, stays.
+        const still = [replica("db", "a", { movable: false, claim: { cpuMillis: 3000, memoryBytes: 6 * GB } })];
+        expect(rebalanceMove(servers, still)).toBeUndefined();
+        const standard = still.map((each) => ({ ...each, movable: true, spread: "STANDARD" as const }));
+        expect(rebalanceMove(servers, standard)).toBeUndefined();
     });
 });
 
@@ -515,9 +549,9 @@ describe("taskServers", () => {
             replica("r5", "c"),
         ];
         const all = new Set(["a", "b", "c"]);
-        expect(taskServers("web", servers, replicas, all)[0]?.id).toBe("c");
-        expect(taskServers("api", servers, replicas, all)[0]?.id).toBe("b");
-        expect(taskServers("api", [tasks("b"), tasks("a")], [], all)[0]?.id).toBe("a");
+        expect(taskServers("web", servers, replicas, all, "APP")[0]?.id).toBe("c");
+        expect(taskServers("api", servers, replicas, all, "APP")[0]?.id).toBe("b");
+        expect(taskServers("api", [tasks("b"), tasks("a")], [], all, "APP")[0]?.id).toBe("a");
     });
 
     it("takes only an open Server that runs tasks and holds the Deployment's sealed bundle", () => {
@@ -529,8 +563,17 @@ describe("taskServers", () => {
             tasks("ok"),
         ];
         const sealed = new Set(["closed", "away", "old", "ok"]);
-        expect(taskServers("web", servers, [], sealed)[0]?.id).toBe("ok");
-        expect(taskServers("web", servers.slice(0, 4), [], sealed)).toEqual([]);
+        expect(taskServers("web", servers, [], sealed, "APP")[0]?.id).toBe("ok");
+        expect(taskServers("web", servers.slice(0, 4), [], sealed, "APP")).toEqual([]);
+    });
+
+    it("runs a database's task on a Server for databases, an App's on one for Apps and Fastploy's on either", () => {
+        const servers = [tasks("apps", { roles: ["general"] }), tasks("data", { roles: ["database"] })];
+        const all = new Set(["apps", "data"]);
+        const ids = (owner: TaskOwner) => taskServers("web", servers, [], all, owner).map(({ id }) => id);
+        expect(ids("APP")).toEqual(["apps"]);
+        expect(ids("DATABASE")).toEqual(["data"]);
+        expect(ids("FASTPLOY").sort()).toEqual(["apps", "data"]);
     });
 });
 
@@ -593,9 +636,102 @@ describe("relocations", () => {
         const { moves, stuck } = relocations(replicas, { ...none, all: new Set(["a"]) }, servers, new Set());
         expect(moves).toEqual([]);
         expect(stuck.map(({ replicaId, pinned }) => [replicaId, pinned])).toEqual([
-            ["db", true],
             ["big", false],
+            ["db", true],
         ]);
-        expect(stuck[1]?.detail).toContain("have less memory than the App asks for");
+        expect(stuck[0]?.detail).toContain("have less memory than the App asks for");
+    });
+
+    it("makes room for production on the Servers left: smaller Replicas move, then previews stop", () => {
+        const servers = [server("lost"), server("b"), server("c", { memoryBytes: 2 * GB })];
+        const lost = replica("web", "lost", { claim: { cpuMillis: 0, memoryBytes: 7 * GB } });
+        const leaving = { ...none, all: new Set(["lost"]) };
+        const small = replica("small", "b", { claim: { cpuMillis: 0, memoryBytes: 2 * GB } });
+        expect(relocations([lost, small], leaving, servers, new Set())).toEqual({
+            moves: [{ replicaId: "web", from: "lost", to: "b" }],
+            room: { moves: [{ replicaId: "small", from: "b", to: "c" }], stops: [] },
+            stuck: [],
+        });
+        const preview = { ...small, movable: false, priority: "PREVIEW" as const };
+        expect(relocations([lost, preview], leaving, servers, new Set())).toMatchObject({
+            moves: [{ replicaId: "web", to: "b" }],
+            room: { moves: [], stops: ["small"] },
+        });
+    });
+
+    it("places production before previews when not all fit", () => {
+        const servers = [server("lost"), server("b", { memoryBytes: 2 * GB })];
+        const claim = { cpuMillis: 0, memoryBytes: 2 * GB };
+        const replicas = [
+            replica("a-preview", "lost", { claim, priority: "PREVIEW" }),
+            replica("web", "lost", { claim }),
+        ];
+        const { moves, stuck } = relocations(replicas, { ...none, all: new Set(["lost"]) }, servers, new Set());
+        expect(moves.map(({ replicaId }) => replicaId)).toEqual(["web"]);
+        expect(stuck.map(({ replicaId }) => replicaId)).toEqual(["a-preview"]);
+    });
+});
+
+describe("a database's Server", () => {
+    const apps = server("apps", { roles: ["general"] });
+    const both = server("both", { roles: ["general", "database"] });
+    const data = server("data", { roles: ["database"] });
+    const database = (overrides: Partial<ReplicaRequest> = {}) => request({ database: true, ...overrides });
+
+    it("is one with the Databases role, a Database Server before one that runs Apps too", () => {
+        expect(place(database(), [apps, both], [])).toMatchObject({ serverId: "both" });
+        expect(place(database(), [apps, both, data], [])).toMatchObject({ serverId: "data" });
+        expect(place(database(), [apps], [])).toMatchObject({
+            refused: { detail: expect.stringMatching(/runs no databases/) },
+        });
+        expect(place(request(), [data], [])).toMatchObject({
+            refused: { detail: expect.stringMatching(/runs no Apps/) },
+        });
+    });
+
+    it("is the one chosen, or none", () => {
+        expect(place(database({ chosenServerId: "both" }), [both, data], [])).toMatchObject({ serverId: "both" });
+        const closed = { ...both, schedulable: false };
+        expect(place(database({ chosenServerId: "both" }), [closed, data], [])).toHaveProperty("refused");
+    });
+
+    it("is listed with what it has free, Database Servers first, and why it can't take one", () => {
+        const { automaticId, servers } = databaseServerChoices(
+            database(),
+            [apps, both, data, server("away", { roles: ["database"], connected: false })],
+            [],
+        );
+        expect(automaticId).toBe("data");
+        expect(servers.map(({ id, dedicated }) => [id, dedicated])).toEqual([
+            ["away", true],
+            ["data", true],
+            ["both", false],
+        ]);
+        expect(servers.map(({ refusal }) => refusal === null)).toEqual([false, true, true]);
+        expect(servers[1]?.freeMemoryBytes).toBeGreaterThan(0);
+    });
+});
+
+describe("withoutRoom", () => {
+    const apps = server("apps", { roles: ["general"] });
+
+    it("names the Apps that fit nowhere else, and none of those that keep a Replica", () => {
+        const servers = [apps, server("small", { roles: ["general"], memoryBytes: 2 * GB })];
+        const large = { cpuMillis: 100, memoryBytes: 4 * GB };
+        const replicas = [
+            replica("large", "apps", { claim: large }),
+            replica("web-1", "apps", { appId: "web", claim: large }),
+            replica("web-2", "small", { appId: "web" }),
+            replica("tiny", "apps"),
+        ];
+        expect(withoutRoom("apps", servers, replicas)).toEqual(["app-of-large"]);
+        expect(withoutRoom("small", servers, replicas)).toEqual([]);
+    });
+
+    it("counts a database's data as restored, and needs a Server that runs databases", () => {
+        const database = replica("db", "data", { movable: false, database: true });
+        const data = server("data", { roles: ["database"] });
+        expect(withoutRoom("data", [data, apps], [database])).toEqual(["app-of-db"]);
+        expect(withoutRoom("data", [data, server("both", { roles: ["general", "database"] })], [database])).toEqual([]);
     });
 });

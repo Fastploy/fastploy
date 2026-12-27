@@ -17,6 +17,17 @@
             "allocatedBytes": 2147483648,
             "snapshots": 2,
             "mounted": true
+        },
+        {
+            "id": "3a7d2f0b-6e5c-4d4b-8c9f-8a7b6e5d4c3b",
+            "sizeBytes": 21474836480,
+            "allocatedBytes": 4294967296,
+            "snapshots": 0,
+            "mounted": true,
+            "moved": {
+                "appVolume": "7e1b9c4d-2a3f-4b6e-8d5c-1f0e9d8c7b6a",
+                "at": "2026-12-01T09:45:00Z"
+            }
         }
     ],
     "orphans": [

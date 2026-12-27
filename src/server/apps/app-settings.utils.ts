@@ -83,15 +83,15 @@ type VolumeSettings = { size?: number; sharedAccess?: boolean; shareWithOtherApp
 type StoredVolume = Required<Pick<VolumeSettings, "size" | "sharedAccess">> & { imageSize?: number | null };
 
 /**
- * An existing Volume never gets smaller than the image its Server made, and keeps whether all replicas share it. The
- * image is the floor, not the saved size, so a growth the Server refused can be set back to a size that fits.
+ * An existing Volume never gets smaller, and keeps whether all replicas share it. The floor is the saved size, which one
+ * that grew by itself keeps, or the image when that is smaller: a growth the Server refused can be set back.
  */
 export function assertVolumeSettings(
     volume: VolumeSettings,
     previous: StoredVolume | undefined,
     app: AppSettings,
 ): boolean {
-    const floor = previous && (previous.imageSize ?? previous.size);
+    const floor = previous && Math.min(previous.imageSize ?? previous.size, previous.size);
     if (floor !== undefined && volume.size !== undefined && volume.size < floor)
         throw new ServiceException(
             `A Volume can't shrink, and this one has ${formatMegabytes(floor)} on its Server. Choose that size or more.`,

@@ -1,7 +1,6 @@
 import dataAccess from "../adapters/db.client";
 import { ACTIVE_RESTORE_STATUSES } from "../backups/backup-artifact-fence.utils";
-
-const OPEN_MOVE_PHASES = ["STOPPING", "COPYING"];
+import { STOPPED_MOVE } from "./volume-move.utils";
 
 /** Work on a Volume that stops the Apps using it and starts them again once it ended. */
 export type HoldingWork = "UPGRADING" | "RESTORING" | "MOVING";
@@ -23,7 +22,7 @@ export async function volumeWorkHolds(appIds: string[]): Promise<Map<string, Hol
             select: { appIds: true },
         }),
         dataAccess.client.volumeMove.findMany({
-            where: { appIds: { hasSome: appIds }, appsStartedAt: null, phase: { in: OPEN_MOVE_PHASES } },
+            where: { appIds: { hasSome: appIds }, appsStartedAt: null, phase: { in: STOPPED_MOVE } },
             select: { appIds: true },
         }),
     ]);

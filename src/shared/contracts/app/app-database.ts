@@ -4,7 +4,7 @@ import { databaseTemplateInfoZodModel } from "@/shared/model/database-template-i
 import { databaseUpgradeStatusZodModel } from "@/shared/model/database-upgrade.model";
 import { connectionPoolingZodModel, postgresExtensionNameZodModel } from "@/shared/model/postgres-database.model";
 import { appParams, writeApp } from "../app-resource";
-import { projectsKey } from "./projects";
+import { databaseServersZodModel, projectsKey } from "./projects";
 
 const appChanged = ({ params }: { params?: Record<string, string> }) => [["app", "apps", params?.appId], projectsKey()];
 const extensionsChanged = ({ params }: { params?: Record<string, string> }) => [
@@ -42,6 +42,36 @@ export const appDatabaseContracts = {
         }),
         // The password and URLs come from the App's variables, so only people who can change it get them.
         access: writeApp,
+    }),
+    getDatabaseServer: defineContract({
+        surface: "app",
+        method: "GET",
+        path: "/apps/:appId/database/server",
+        summary:
+            "The Server a database is on and the Volume that moves it, or the Servers to choose from before it has one",
+        params: appParams,
+        response: z.object({
+            server: z.object({ id: z.string(), name: z.string() }).nullable(),
+            /** Null until its Volume is made on a Server. */
+            volumeId: z.string().nullable(),
+            moving: z.boolean(),
+            /** Null for Automatic. */
+            chosenServerId: z.string().nullable(),
+            /** Null once it is on a Server. */
+            choices: databaseServersZodModel.nullable(),
+        }),
+        access: { kind: "resource", resource: "app", param: "appId", level: "read" },
+    }),
+    chooseDatabaseServer: defineContract({
+        surface: "app",
+        method: "POST",
+        path: "/apps/:appId/database/server",
+        summary: "Choose the Server a database's first deploy makes it on, or null for Automatic",
+        params: appParams,
+        body: z.object({ serverId: z.string().min(1).nullable() }),
+        response: z.undefined(),
+        access: writeApp,
+        invalidates: appChanged,
     }),
     saveConnectionPooling: defineContract({
         surface: "app",

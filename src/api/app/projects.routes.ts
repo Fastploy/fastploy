@@ -21,6 +21,7 @@ import projectConnectionsService from "@/server/projects/project-connections.ser
 import { projectDeletionProgress, projectHoldsData } from "@/server/projects/project-deletion.utils";
 import type { AppConnection } from "@/server/projects/project-network-dependencies.utils";
 import { exposedPort, looksLikeWebService } from "@/server/projects/quick-source.utils";
+import placementService from "@/server/runtime/placement.service";
 import stackService from "@/server/stacks/stack.service";
 import {
     ensureCreateAppInProject,
@@ -35,6 +36,7 @@ import type { ProjectExtendedModel } from "@/shared/model/project-extended.model
 import { ServiceException } from "@/shared/model/service.exception.model";
 import type { UserSession } from "@/shared/model/sim-session.model";
 import { allTemplates, templateOptions } from "@/shared/templates/all.templates";
+import { defaultDatabaseSize } from "@/shared/templates/database-versions";
 import { mapConcurrent } from "@/shared/utils/concurrency.utils";
 import { imageName } from "@/shared/utils/image-reference.utils";
 import { UserGroupUtils } from "@/shared/utils/role.utils";
@@ -285,6 +287,14 @@ export const projectsRoutes = [
         });
         return { id };
     }),
+    bind(projectsContracts.listDatabaseServers, async ({ identity: { session }, params, query }) => {
+        const environments = await environmentService.getAllForProject(session.organizationId, params.projectId);
+        const environment = environments.find(({ id }) => id === query.environmentId);
+        if (!environment) throw new ServiceException("Environment not found.");
+        const template = allTemplates.find(({ name }) => name === query.templateName);
+        if (!template) throw new ServiceException("That template no longer exists.");
+        return placementService.databaseServers(environment.computeId, defaultDatabaseSize(template));
+    }),
     bind(projectsContracts.createAppsFromTemplate, async ({ identity: { session }, params, body }) => {
         await requireEnvironmentInProject(session.organizationId, params.projectId, body.environmentId);
         const template = allTemplates.find(({ name }) => name === body.templateName);
@@ -293,7 +303,7 @@ export const projectsRoutes = [
             params.projectId,
             body.environmentId,
             withVersion(structuredClone(template), body.version),
-            { size: body.size && checkDatabaseSize(template, body.size) },
+            { size: body.size && checkDatabaseSize(template, body.size), serverId: body.serverId },
         );
         await backupPolicyService.backUpNewApps(session.organizationId, appIds);
         // Only the last App, the one people open, gets a public address: the ones before it are what it needs.

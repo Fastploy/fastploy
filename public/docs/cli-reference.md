@@ -585,6 +585,7 @@ fastploy db create <postgres|mysql|mariadb|mongodb|clickhouse|redis> [options]
 | `--cpu <value>` | CPU reserved on its Server, in cores such as 0.5, or none (the template's when left out) |
 | `--memory <value>` | Memory reserved on its Server, such as 512MB or 1GB, or none (the template's when left out) |
 | `--volume <value>` | The size of its data Volume, such as 20GB (the template's when left out) |
+| `--server <value>` | The Server it is made on, by name, one with the Databases role (Fastploy chooses when left out) |
 
 ## fastploy skill install
 

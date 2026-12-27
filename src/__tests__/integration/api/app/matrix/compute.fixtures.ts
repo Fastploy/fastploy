@@ -10,6 +10,7 @@ export function computeFixtures(ids: OrganizationIds) {
         createServerSetup: { ...compute, body: { roles: ["general", "ingress"] } },
         getServerInstall: { ...compute, body: { setupCode: "FP-CODE" } },
         getCompute: compute,
+        listComputeDatabases: compute,
         setServerRoles: { ...compute, body: { ...server, roles: ["general", "ingress"] } },
         getComputeRemoval: compute,
         getComputeDecommission: compute,

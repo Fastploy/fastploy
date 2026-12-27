@@ -151,6 +151,18 @@ export default function VolumeBackupEditDialog({
                     values={storageConnections.map((target) => [target.id, target.name])}
                 />
                 <ScheduleFormField control={form.control} name="schedule" label="Schedule" />
+                {kind === "POSTGRES_PHYSICAL" && (
+                    <SelectFormField
+                        form={form}
+                        name="walUpload"
+                        label="Copy changes"
+                        formDescription="Losing a Server loses at most the writes since the last copy. Every 5 seconds sends about 12 times the requests, which most storage charges for."
+                        values={[
+                            ["EVERY_MINUTE", "Every minute"],
+                            ["EVERY_5_SECONDS", "Every 5 seconds"],
+                        ]}
+                    />
+                )}
                 <AdvancedFields form={form} database={databaseBackupKinds.has(kind)} retentionMode={retentionMode} />
                 {state.message && <p className="text-danger text-sm">{state.message}</p>}
             </DialogBody>
@@ -354,7 +366,7 @@ function getBackupKindChoices(
     if (
         databaseBackups &&
         app.appType === "POSTGRES" &&
-        /(?:^|:)1[78](?:-|\.|$)/.test(app.containerImageSource ?? "postgres:18")
+        /(?:^|:)1[789](?:-|\.|@|$)/.test(app.containerImageSource ?? "postgres:18")
     ) {
         choices.push(["POSTGRES_PHYSICAL", BACKUP_KIND_LABELS.POSTGRES_PHYSICAL]);
     }

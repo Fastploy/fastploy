@@ -48,7 +48,7 @@ import { installationSettingsUrl } from "@/web/lib/utils/github-installation.uti
 import { Toast } from "@/web/lib/utils/toast.utils";
 import { cn } from "@/web/lib/utils/utils";
 import { type ConnectRegistry, ContainerImagePage, type QuickCreate, useConnectRegistry } from "./container-image-page";
-import { DatabaseVersionPage } from "./database-version-page";
+import { DatabaseVersionPage, type NewDatabase } from "./database-version-page";
 import { branchBusyKey, useNewMenuLink, useRegisterNewMenu } from "./new-menu";
 import { type AddFromBranch, type PickedRepository, RepositoryBranchPage } from "./repository-branch-page";
 import { templateDetail } from "./template-detail.utils";
@@ -269,13 +269,13 @@ function useAdders(run: Run, place: Place, picked?: PickedRepository) {
             return created && appPath({ ...place, appId: created.appId, tab: ADDED_TAB[source.kind] });
         });
 
-    const addDatabase = (template: TemplateOption, version: string | undefined) =>
+    const addDatabase = (template: TemplateOption, choice: NewDatabase) =>
         run(`template:${template.name}`, async () => {
             const created = await Toast.fromMutation(
                 () =>
                     fromTemplate.mutateAsync({
                         params: { projectId },
-                        body: { environmentId, templateName: template.name, version },
+                        body: { environmentId, templateName: template.name, ...choice },
                     }),
                 ({ message }) => message,
                 `Adding ${template.name}…`,
@@ -418,10 +418,12 @@ export default function CreateProjectActions({
                         database && (
                             <DatabaseVersionPage
                                 key={database.name}
+                                projectId={place.projectId}
+                                environmentId={place.environmentId}
                                 template={database}
                                 busy={busy === `template:${database.name}`}
                                 back={back}
-                                add={(version) => void addDatabase(database, version)}
+                                add={(choice) => void addDatabase(database, choice)}
                             />
                         )
                     ) : (

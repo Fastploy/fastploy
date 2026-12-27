@@ -184,11 +184,13 @@ class AppService {
 
     /**
      * A database whose images its Compute's registry lacks, as after a PostgreSQL release, waits queued while the
-     * worker copies them, which takes minutes; the request that deployed it answers at once.
+     * worker copies them, which takes minutes; the request that deployed it answers at once. One that starts again on
+     * the images it runs, as after a move, asks no registry: one that is away would keep it down.
      */
     private async awaitsImageCopy(deploymentId: string, app: AppExecutionModel) {
         if (!isManagedPostgresImage(app.containerImageSource)) return false;
         const images = await deploymentService.postgresImagesOf(app);
+        if (await registryService.liveDeploymentRuns(app.id, images)) return false;
         if (await postgresImageMirrorService.copied(app.environment.computeId, images)) return false;
         await appDeploymentService.awaitImageCopy(deploymentId);
         return true;
@@ -812,11 +814,14 @@ class AppService {
         if (sharedId !== undefined && sharedId !== null && typeof sharedId !== "string")
             throw new ServiceException("Shared Volume must use an explicit ID.");
         const owners = await this.getSharedVolumeOwners(sharedId ? [sharedId] : [], tx);
-        return appDeploymentService.withMutableApps(
+        const saved = await appDeploymentService.withMutableApps(
             [appId, ...owners],
             () => this.saveVolumeUnlocked(volumeToBeSaved, tx),
             tx,
         );
+        // Within a transaction the App is being made, and its Volumes have no image yet.
+        if (!tx) await volumeService.applySizes(appId);
+        return saved;
     }
 
     private async getSharedVolumeOwners(ids: string[], tx?: Prisma.TransactionClient): Promise<string[]> {

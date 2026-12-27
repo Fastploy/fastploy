@@ -1,5 +1,6 @@
 import { LEAVING_SERVER_STATUSES } from "@/shared/model/compute-management.model";
-import { type ServerReasonKey, serverReasonWords } from "./replica-words.utils";
+import { isDatabaseServer, runsWorkloads } from "@/shared/model/server-info.model";
+import { type ServerReasonKey, serverReasonSays, serverReasonWords } from "./replica-words.utils";
 
 /**
  * One that fits nowhere gets room by moving smaller stateless Replicas elsewhere, and only then by stopping Replicas of
@@ -20,7 +21,7 @@ type Claim = { cpuMillis: number; memoryBytes: number };
 export interface PlacementServer {
     id: string;
     name: string;
-    /** `ComputeNode.roles`: Apps run on Servers with "general". */
+    /** `ComputeNode.roles`: Apps run on Servers with "general", databases on those with "database". */
     roles: readonly string[];
     /** `ComputeNode.status`: only ACTIVE Servers take Replicas. */
     status: string;
@@ -43,6 +44,8 @@ export interface PlacedReplica {
     appId: string;
     serverId: string;
     claim: Claim;
+    /** What it used lately; unset before its first minute, and for a sidecar. */
+    memoryUsedBytes?: number;
     priority: Priority;
     movable: boolean;
     /** Its App keeps the client's address on a public port, so it moves only to another entrance. */
@@ -50,18 +53,28 @@ export interface PlacedReplica {
     sealed?: Sealed;
     /** Its App's setting; unset spreads, as the default does. */
     spread?: Spread;
+    /** It needs a Server with the Databases role. */
+    database?: boolean;
 }
 
 export interface ReplicaRequest {
     appId: string;
     claim: Claim;
+    /** What each Replica of its App used lately; unset for an App that never ran. */
+    memoryUsedBytes?: number;
     spread: Spread;
     priority: Priority;
     /** The Server its Volumes live on: a volume App runs only there. `NO_VOLUME_SERVER` when that Server is gone. */
     volumeServerId?: string | null;
     /** Only an entrance running a Replica answers on a port that keeps the client's address. */
     entrance?: boolean;
+    /** Runs on Servers with the Databases role, those without Apps first; an App on those with the Apps role. */
+    database?: boolean;
+    /** The Server a person chose for a new database, null for Automatic. */
+    chosenServerId?: string | null;
     newVolumeBytes?: number;
+    /** Its App runs already, so a Server short of memory in use still takes it while its reservation fits. */
+    running?: boolean;
     /** Unset before its Deployment is sealed, when any Server will do. */
     sealed?: Sealed;
 }
@@ -77,6 +90,8 @@ type ServerReason = Extract<
     ServerReasonKey,
     | "BUILD_SERVER"
     | "NO_APPS_ROLE"
+    | "NO_DATABASES_ROLE"
+    | "NOT_CHOSEN"
     | "UNREACHABLE"
     | "LEAVING"
     | "CLOSED"
@@ -112,8 +127,18 @@ export function claimOf(app: {
     return { cpuMillis: app.cpuReservation ?? app.cpuLimit ?? 0, memoryBytes: memory };
 }
 
-function closedReason(server: PlacementServer): ServerReason | undefined {
-    if (!server.roles.includes("general")) return server.roles.includes("build") ? "BUILD_SERVER" : "NO_APPS_ROLE";
+function roleReason({ roles }: PlacementServer, database: boolean): ServerReason | undefined {
+    if (roles.includes(database ? "database" : "general")) return undefined;
+    if (roles.includes("build")) return "BUILD_SERVER";
+    return database ? "NO_DATABASES_ROLE" : "NO_APPS_ROLE";
+}
+
+function closedReason(server: PlacementServer, database = false): ServerReason | undefined {
+    return roleReason(server, database) ?? unavailableReason(server);
+}
+
+/** Whatever it runs. */
+function unavailableReason(server: PlacementServer): ServerReason | undefined {
     if (LEAVING_SERVER_STATUSES.includes(server.status)) return "LEAVING";
     if (server.status !== "ACTIVE" || !server.connected) return "UNREACHABLE";
     if (!server.schedulable) return "CLOSED";
@@ -122,16 +147,17 @@ function closedReason(server: PlacementServer): ServerReason | undefined {
     return undefined;
 }
 
-/** A Server for Apps that takes nothing now and may again, as while it restarts. */
+/** A Server for Apps or databases that takes nothing now and may again, as while it restarts. */
 export function isClosedForNow(server: PlacementServer): boolean {
-    const reason = closedReason(server);
+    const reason = runsWorkloads(server.roles) ? unavailableReason(server) : undefined;
     return reason === "UNREACHABLE" || reason === "CLOSED" || reason === "NOT_READY";
 }
 
 function eligible(request: ReplicaRequest, server: PlacementServer): ServerReason | undefined {
-    const closed = closedReason(server);
-    if (closed) return closed;
     const pinned = request.volumeServerId ?? null;
+    if (pinned === null && request.chosenServerId && request.chosenServerId !== server.id) return "NOT_CHOSEN";
+    const closed = closedReason(server, request.database);
+    if (closed) return closed;
     if (pinned !== null && pinned !== server.id) return "VOLUME_ELSEWHERE";
     if (request.sealed && !request.sealed.servers.has(server.id)) return "UNSEALED";
     const needs = request.newVolumeBytes ?? 0;
@@ -144,23 +170,46 @@ export function pinnedTo(request: ReplicaRequest, serverId: string): ReplicaRequ
     return request.newVolumeBytes ? { ...request, volumeServerId: serverId, newVolumeBytes: 0 } : request;
 }
 
-function usage(replicas: readonly PlacedReplica[]) {
-    const used = new Map<string, Claim>();
-    for (const { serverId, claim } of replicas) {
-        const before = used.get(serverId) ?? { cpuMillis: 0, memoryBytes: 0 };
-        used.set(serverId, {
+/**
+ * REAL holds what a Replica uses past its reservation and keeps memory for the Server's own software: what a new App is
+ * placed by. RESERVED is what the Apps asked for: an App that runs is never refused for what others use past theirs.
+ */
+type Basis = "REAL" | "RESERVED";
+
+/** Linux, Tailscale and Fastploy OS (its Agent, containerd and proxy) use 0.5 to 0.8 GB on Servers of 8 and 16 GB. */
+const SYSTEM_MEMORY_BYTES = 400 * MEGABYTE;
+const SYSTEM_MEMORY_SHARE = 0.05;
+
+function memoryOf({ memoryBytes }: PlacementServer, basis: Basis) {
+    if (memoryBytes === null || basis === "RESERVED") return memoryBytes ?? 0;
+    return Math.max(memoryBytes * (1 - SYSTEM_MEMORY_SHARE) - SYSTEM_MEMORY_BYTES, 0);
+}
+
+const heldBy = ({ claim, memoryUsedBytes = 0 }: Pick<PlacedReplica, "claim" | "memoryUsedBytes">): Claim => ({
+    ...claim,
+    memoryBytes: Math.max(claim.memoryBytes, memoryUsedBytes),
+});
+
+type Usage = { basis: Basis; claims: Map<string, Claim> };
+
+function usage(replicas: readonly PlacedReplica[], basis: Basis): Usage {
+    const claims = new Map<string, Claim>();
+    for (const replica of replicas) {
+        const claim = basis === "REAL" ? heldBy(replica) : replica.claim;
+        const before = claims.get(replica.serverId) ?? { cpuMillis: 0, memoryBytes: 0 };
+        claims.set(replica.serverId, {
             cpuMillis: before.cpuMillis + claim.cpuMillis,
             memoryBytes: before.memoryBytes + claim.memoryBytes,
         });
     }
-    return used;
+    return { basis, claims };
 }
 
-function freeOn(server: PlacementServer, used: Map<string, Claim>): Claim {
-    const claimed = used.get(server.id) ?? { cpuMillis: 0, memoryBytes: 0 };
+function freeOn(server: PlacementServer, { basis, claims }: Usage): Claim {
+    const claimed = claims.get(server.id) ?? { cpuMillis: 0, memoryBytes: 0 };
     return {
         cpuMillis: (server.cpuMillis ?? 0) - claimed.cpuMillis,
-        memoryBytes: (server.memoryBytes ?? 0) - claimed.memoryBytes,
+        memoryBytes: memoryOf(server, basis) - claimed.memoryBytes,
     };
 }
 
@@ -171,8 +220,8 @@ function shortOf(claim: Claim, free: Claim): ServerReason | undefined {
 }
 
 /** Past a Server's whole size no move or stop makes room there; only a smaller reservation or Server does. */
-function roomReason(claim: Claim, server: PlacementServer, free: Claim): ServerReason | undefined {
-    if (claim.memoryBytes > (server.memoryBytes ?? 0)) return "MEMORY_SIZE";
+function roomReason(claim: Claim, server: PlacementServer, free: Claim, basis: Basis): ServerReason | undefined {
+    if (claim.memoryBytes > memoryOf(server, basis)) return "MEMORY_SIZE";
     if (claim.cpuMillis > (server.cpuMillis ?? 0)) return "CPU_SIZE";
     return shortOf(claim, free);
 }
@@ -192,19 +241,26 @@ function freeScore(server: PlacementServer, free: Claim, claim: Claim) {
     return (cpu + memory) / 2;
 }
 
-type Candidate = { server: PlacementServer; count: number; score: number };
+type Candidate = { server: PlacementServer; count: number; score: number; dedicated: boolean };
 
 /** By name and ID last, so the order never changes. */
 function byPreference(spread: Spread) {
     return (a: Candidate, b: Candidate) =>
         (spread === "STANDARD" ? 0 : a.count - b.count) ||
+        Number(b.dedicated) - Number(a.dedicated) ||
         b.score - a.score ||
         a.server.name.localeCompare(b.server.name) ||
         a.server.id.localeCompare(b.server.id);
 }
 
-function bestFit(request: ReplicaRequest, servers: readonly PlacementServer[], replicas: readonly PlacedReplica[]) {
-    const used = usage(replicas);
+function bestFit(
+    request: ReplicaRequest,
+    servers: readonly PlacementServer[],
+    replicas: readonly PlacedReplica[],
+    basis: Basis,
+) {
+    const claim = basis === "REAL" ? heldBy(request) : request.claim;
+    const used = usage(replicas, basis);
     const counts = countsOf(request.appId, replicas);
     const open = servers.filter((server) => !eligible(request, server));
     // REQUIRE_SPREADING allows a skew of 1: no Server runs more than one Replica above the emptiest open one.
@@ -217,19 +273,24 @@ function bestFit(request: ReplicaRequest, servers: readonly PlacementServer[], r
         const reason =
             eligible(request, server) ??
             (request.spread === "REQUIRE_SPREADING" && count > fewest ? "SPREAD" : undefined) ??
-            roomReason(request.claim, server, free);
+            roomReason(claim, server, free, basis);
         if (reason) reasons.set(server.id, reason);
-        else candidates.push({ server, count, score: freeScore(server, free, request.claim) });
+        else {
+            const dedicated = !!request.database && isDatabaseServer(server.roles);
+            candidates.push({ server, count, score: freeScore(server, free, claim), dedicated });
+        }
     }
     return { best: candidates.sort(byPreference(request.spread))[0]?.server, reasons };
 }
 
-/** Each move is placed as an App without a spread setting would be. */
+type Fit = { reasons: Map<string, ServerReason>; basis: Basis };
+
+/** Each move is placed as an App without a spread setting would be, only where its memory in use fits. */
 function roomByMoving(
     request: ReplicaRequest,
     servers: readonly PlacementServer[],
     replicas: readonly PlacedReplica[],
-    reasons: Map<string, ServerReason>,
+    { reasons, basis }: Fit,
 ) {
     const short = servers.filter((server) => ["MEMORY", "CPU"].includes(reasons.get(server.id) ?? ""));
     for (const target of short) {
@@ -237,7 +298,7 @@ function roomByMoving(
             .filter((replica) => replica.serverId === target.id && replica.movable && replica.appId !== request.appId)
             .filter((replica) => isSmaller(replica.claim, request.claim))
             .sort((a, b) => b.claim.memoryBytes - a.claim.memoryBytes || a.id.localeCompare(b.id));
-        const moves = movesFor(request, target, servers, replicas, smaller);
+        const moves = movesFor(request, target, servers, replicas, smaller, basis);
         if (moves) return { serverId: target.id, moves, stops: [] };
     }
     return undefined;
@@ -252,28 +313,31 @@ function movesFor(
     servers: readonly PlacementServer[],
     replicas: readonly PlacedReplica[],
     candidates: readonly PlacedReplica[],
+    basis: Basis,
 ) {
     let state = [...replicas];
     const moves: Move[] = [];
     const others = servers.filter((server) => server.id !== target.id);
     for (const replica of candidates) {
-        if (!shortOf(request.claim, freeOn(target, usage(state)))) break;
+        if (!shortOf(request.claim, freeOn(target, usage(state, basis)))) break;
         const rest = state.filter(({ id }) => id !== replica.id);
-        const { best } = bestFit({ ...movedRequest(replica) }, others, rest);
+        const { best } = bestFit(movedRequest(replica), others, rest, "REAL");
         if (!best) continue;
         moves.push({ replicaId: replica.id, from: target.id, to: best.id });
         state = [...rest, { ...replica, serverId: best.id }];
     }
-    return shortOf(request.claim, freeOn(target, usage(state))) ? undefined : moves;
+    return shortOf(request.claim, freeOn(target, usage(state, basis))) ? undefined : moves;
 }
 
 const movedRequest = (replica: PlacedReplica): ReplicaRequest => ({
     appId: replica.appId,
     claim: replica.claim,
+    memoryUsedBytes: replica.memoryUsedBytes,
     spread: "STANDARD",
     priority: replica.priority,
     entrance: replica.entrance,
     sealed: replica.sealed,
+    database: replica.database,
 });
 
 /** The lowest class and the largest first, on the Server where the fewest stop. They come back once capacity frees. */
@@ -281,7 +345,7 @@ function roomByStopping(
     request: ReplicaRequest,
     servers: readonly PlacementServer[],
     replicas: readonly PlacedReplica[],
-    reasons: Map<string, ServerReason>,
+    { reasons, basis }: Fit,
 ) {
     const rank = (priority: Priority) => PRIORITIES.indexOf(priority);
     const options = servers
@@ -290,7 +354,7 @@ function roomByStopping(
             const lower = replicas
                 .filter((replica) => replica.serverId === server.id && rank(replica.priority) > rank(request.priority))
                 .sort((a, b) => rank(b.priority) - rank(a.priority) || b.claim.memoryBytes - a.claim.memoryBytes);
-            const stops = stopsFor(request, server, replicas, lower);
+            const stops = stopsFor(request, server, replicas, lower, basis);
             return stops ? [{ serverId: server.id, moves: [], stops }] : [];
         });
     return options.sort((a, b) => a.stops.length - b.stops.length)[0];
@@ -301,11 +365,18 @@ function stopsFor(
     server: PlacementServer,
     replicas: readonly PlacedReplica[],
     lower: readonly PlacedReplica[],
+    basis: Basis,
 ) {
     const stopped = new Set<string>();
     for (const replica of [undefined, ...lower]) {
         if (replica) stopped.add(replica.id);
-        const free = freeOn(server, usage(replicas.filter(({ id }) => !stopped.has(id))));
+        const free = freeOn(
+            server,
+            usage(
+                replicas.filter(({ id }) => !stopped.has(id)),
+                basis,
+            ),
+        );
         if (!shortOf(request.claim, free)) return [...stopped];
     }
     return undefined;
@@ -335,13 +406,62 @@ export function place(
 ): Placement {
     // Making room tries Servers in turn, so they are taken by name and ID for the same answer in any order.
     const ordered = [...servers].sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
-    const { best, reasons } = bestFit(request, ordered, replicas);
+    const fits = (request.running ? (["REAL", "RESERVED"] as const) : (["REAL"] as const)).map((basis) => ({
+        basis,
+        ...bestFit(request, ordered, replicas, basis),
+    }));
+    const best = fits.find((fit) => fit.best)?.best;
     if (best) return { serverId: best.id, moves: [], stops: [] };
+    const fit = fits.at(-1) as Fit;
     return (
-        roomByMoving(request, ordered, replicas, reasons) ??
-        roomByStopping(request, ordered, replicas, reasons) ??
-        refusal(request, reasons, ordered)
+        roomByMoving(request, ordered, replicas, fit) ??
+        roomByStopping(request, ordered, replicas, fit) ??
+        refusal(request, fit.reasons, ordered)
     );
+}
+
+type DatabaseServerChoice = {
+    id: string;
+    name: string;
+    /** Databases have it to themselves. */
+    dedicated: boolean;
+    freeCpuMillis: number;
+    freeMemoryBytes: number;
+    freeVolumeBytes: number;
+    /** Why it cannot take the database now, null when it can. */
+    refusal: string | null;
+};
+
+/** The Servers a new database may be placed on, and the one Automatic takes now. Others run no databases. */
+export function databaseServerChoices(
+    request: ReplicaRequest,
+    servers: readonly PlacementServer[],
+    replicas: readonly PlacedReplica[],
+): { automaticId: string | null; servers: DatabaseServerChoice[] } {
+    const { best, reasons } = bestFit({ ...request, database: true, chosenServerId: null }, servers, replicas, "REAL");
+    const used = usage(replicas, "REAL");
+    const choices = servers
+        .filter(({ roles }) => roles.includes("database"))
+        .map((server) => {
+            const free = freeOn(server, used);
+            const reason = reasons.get(server.id);
+            return {
+                id: server.id,
+                name: server.name,
+                dedicated: isDatabaseServer(server.roles),
+                freeCpuMillis: Math.max(free.cpuMillis, 0),
+                freeMemoryBytes: Math.max(free.memoryBytes, 0),
+                freeVolumeBytes: Math.max(server.volumeRoomBytes ?? 0, 0),
+                refusal: reason ? serverReasonSays(server.name, reason) : null,
+            };
+        });
+    return {
+        automaticId: best?.id ?? null,
+        servers: choices.sort(
+            (a, b) =>
+                Number(b.dedicated) - Number(a.dedicated) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id),
+        ),
+    };
 }
 
 /** A deploy whose Replicas do not all fit is refused before it starts. */
@@ -382,28 +502,6 @@ function applied(replicas: readonly PlacedReplica[], { moves, stops }: { moves: 
         .map((replica) => ({ ...replica, serverId: to.get(replica.id) ?? replica.serverId }));
 }
 
-export function capacityPool(servers: readonly PlacementServer[], replicas: readonly PlacedReplica[]) {
-    const used = usage(replicas);
-    const open = servers.filter((server) => !closedReason(server));
-    const sum = (pick: (server: PlacementServer) => Claim) =>
-        open.reduce(
-            (total, server) => ({
-                cpuMillis: total.cpuMillis + pick(server).cpuMillis,
-                memoryBytes: total.memoryBytes + pick(server).memoryBytes,
-            }),
-            { cpuMillis: 0, memoryBytes: 0 },
-        );
-    const total = sum((server) => ({ cpuMillis: server.cpuMillis ?? 0, memoryBytes: server.memoryBytes ?? 0 }));
-    const free = sum((server) => freeOn(server, used));
-    const slots = open.map((server) => freeOn(server, used)).sort((a, b) => b.memoryBytes - a.memoryBytes);
-    return {
-        total,
-        used: { cpuMillis: total.cpuMillis - free.cpuMillis, memoryBytes: total.memoryBytes - free.memoryBytes },
-        free,
-        largestFreeSlot: slots[0] ?? { cpuMillis: 0, memoryBytes: 0 },
-    };
-}
-
 /** The Replicas on it reserve more than it has, as while one of them moves away to make room. */
 export function isOverbooked(
     serverId: string,
@@ -411,7 +509,7 @@ export function isOverbooked(
     replicas: readonly PlacedReplica[],
 ): boolean {
     const server = servers.find(({ id }) => id === serverId);
-    return !!server && !!shortOf({ cpuMillis: 0, memoryBytes: 0 }, freeOn(server, usage(replicas)));
+    return !!server && !!shortOf({ cpuMillis: 0, memoryBytes: 0 }, freeOn(server, usage(replicas, "RESERVED")));
 }
 
 /**
@@ -431,6 +529,39 @@ export function rebalanceMove(
         const move = evenOut(appId, own, servers, replicas);
         if (move) return move;
     }
+    return evenLoad(
+        [...apps.values()].flatMap((own) => (own.length === 1 ? own : [])),
+        servers,
+        replicas,
+    );
+}
+
+/** Two Servers this far apart in what they have free are uneven; closer, moving an App is not worth its restart. */
+const UNEVEN_SHARE = 0.25;
+const NOTHING: Claim = { cpuMillis: 0, memoryBytes: 0 };
+
+/**
+ * The largest App of one Replica that brings the fullest Server and another closer, so a Server added later takes its
+ * share. It ends with the Server it went to still the freer one, so no App ever moves back.
+ */
+function evenLoad(
+    singles: readonly PlacedReplica[],
+    servers: readonly PlacementServer[],
+    replicas: readonly PlacedReplica[],
+): Move | undefined {
+    const free = (server: PlacementServer, placed: readonly PlacedReplica[]) =>
+        freeScore(server, freeOn(server, usage(placed, "REAL")), NOTHING);
+    const open = servers.filter((server) => !closedReason(server));
+    const fullest = open.toSorted((a, b) => free(a, replicas) - free(b, replicas) || a.id.localeCompare(b.id))[0];
+    if (!fullest) return undefined;
+    for (const replica of singles.toSorted(byImportance)) {
+        if (replica.serverId !== fullest.id) continue;
+        const rest = replicas.filter(({ id }) => id !== replica.id);
+        const { best } = bestFit(movedRequest(replica), servers, rest, "REAL");
+        if (!best || free(best, replicas) - free(fullest, replicas) < UNEVEN_SHARE) continue;
+        if (free(best, [...rest, { ...replica, serverId: best.id }]) < free(fullest, rest)) continue;
+        return { replicaId: replica.id, from: fullest.id, to: best.id };
+    }
     return undefined;
 }
 
@@ -445,9 +576,17 @@ function evenOut(
     const replica = own.find(({ serverId }) => serverId === fullest?.[0]);
     if (!fullest || !replica) return undefined;
     const rest = replicas.filter(({ id }) => id !== replica.id);
-    const { best } = bestFit({ ...movedRequest(replica), spread: "PREFER_SPREADING" }, servers, rest);
+    const { best } = bestFit({ ...movedRequest(replica), spread: "PREFER_SPREADING" }, servers, rest, "REAL");
     if (!best || (counts.get(best.id) ?? 0) > fullest[1] - 2) return undefined;
     return { replicaId: replica.id, from: fullest[0], to: best.id };
+}
+
+/** Whose task it is: a person's command runs where its App or database may, Fastploy's own work on either's Servers. */
+export type TaskOwner = "APP" | "DATABASE" | "FASTPLOY";
+
+function takesTasksOf(owner: TaskOwner, { roles }: PlacementServer) {
+    if (owner === "FASTPLOY") return runsWorkloads(roles);
+    return roles.includes(owner === "DATABASE" ? "database" : "general");
 }
 
 /** The Servers that can run a task, the best first. A task reserves nothing: it runs within the Server's slack. */
@@ -456,9 +595,14 @@ export function taskServers(
     servers: readonly PlacementServer[],
     replicas: readonly PlacedReplica[],
     sealedOn: ReadonlySet<string>,
+    owner: TaskOwner,
 ): PlacementServer[] {
     const open = servers.filter(
-        (server) => !closedReason(server) && server.capabilities.includes("tasks") && sealedOn.has(server.id),
+        (server) =>
+            takesTasksOf(owner, server) &&
+            !unavailableReason(server) &&
+            server.capabilities.includes("tasks") &&
+            sealedOn.has(server.id),
     );
     const runsApp = (server: PlacementServer) =>
         replicas.some((replica) => replica.serverId === server.id && replica.appId === appId) ? 0 : 1;
@@ -473,33 +617,74 @@ export type Stuck = { replicaId: string; appId: string; pinned: boolean; detail:
 const mustLeave = (replica: PlacedReplica, leaving: Leaving) =>
     leaving.all.has(replica.serverId) || (!!replica.entrance && leaving.entrance.has(replica.serverId));
 
-/** A volume App or a database keeps its data where it runs, so it is stuck there. */
+/** Production first, then the largest, so what is left to stop or to wait is what matters least. */
+const byImportance = (a: PlacedReplica, b: PlacedReplica) =>
+    PRIORITIES.indexOf(a.priority) - PRIORITIES.indexOf(b.priority) ||
+    heldBy(b).memoryBytes - heldBy(a).memoryBytes ||
+    a.id.localeCompare(b.id);
+
+/**
+ * Each leaving Replica goes where it fits, else where moving smaller Replicas or stopping lower ones makes room: `room`
+ * holds those. A volume App or a database keeps its data where it runs, so it is stuck there.
+ */
 export function relocations(
     replicas: readonly PlacedReplica[],
     leaving: Leaving,
     servers: readonly PlacementServer[],
     replaced: ReadonlySet<string>,
 ) {
-    let state = [...replicas];
+    // One that leaves, or is on its way already, is not moved a second time to make room.
+    const settles = (replica: PlacedReplica) => replaced.has(replica.id) || mustLeave(replica, leaving);
+    let state = replicas.map((replica) => (settles(replica) ? { ...replica, movable: false } : replica));
     const moves: Move[] = [];
+    const room: { moves: Move[]; stops: string[] } = { moves: [], stops: [] };
     const stuck: Stuck[] = [];
-    for (const replica of replicas) {
-        if (replaced.has(replica.id) || !mustLeave(replica, leaving)) continue;
+    for (const replica of replicas.toSorted(byImportance)) {
+        if (replaced.has(replica.id) || room.stops.includes(replica.id) || !mustLeave(replica, leaving)) continue;
         if (!replica.movable) {
             stuck.push({ replicaId: replica.id, appId: replica.appId, pinned: true, detail: "" });
             continue;
         }
-        const request = movedRequest(replica);
-        const rest = state.filter(({ id }) => id !== replica.id);
         const others = servers.filter(({ id }) => id !== replica.serverId);
-        const { best, reasons } = bestFit(request, others, rest);
-        if (!best) {
-            const { detail } = refusal(request, reasons, others).refused;
-            stuck.push({ replicaId: replica.id, appId: replica.appId, pinned: false, detail });
+        const rest = state.filter(({ id }) => id !== replica.id);
+        const placement = place({ ...movedRequest(replica), running: true }, others, rest);
+        if ("refused" in placement) {
+            stuck.push({
+                replicaId: replica.id,
+                appId: replica.appId,
+                pinned: false,
+                detail: placement.refused.detail,
+            });
             continue;
         }
-        moves.push({ replicaId: replica.id, from: replica.serverId, to: best.id });
-        state = [...rest, replica, { ...replica, id: `${replica.id}:moved`, serverId: best.id }];
+        moves.push({ replicaId: replica.id, from: replica.serverId, to: placement.serverId });
+        room.moves.push(...placement.moves);
+        room.stops.push(...placement.stops);
+        const moved = { ...replica, id: `${replica.id}:moved`, serverId: placement.serverId, movable: false };
+        // Neither it nor one that made room for it moves again to make room for the next.
+        const settled = new Set(placement.moves.map(({ replicaId }) => replicaId));
+        const after = applied(rest, placement).map((each) =>
+            settled.has(each.id) ? { ...each, movable: false } : each,
+        );
+        state = [...after, { ...replica, movable: false }, moved];
     }
-    return { moves, stuck };
+    return { moves, room, stuck };
+}
+
+/**
+ * The Apps that would stop with a Server and find no room on the others, their data back from a Backup or not needed.
+ * One that also runs elsewhere keeps serving.
+ */
+export function withoutRoom(
+    serverId: string,
+    servers: readonly PlacementServer[],
+    replicas: readonly PlacedReplica[],
+): string[] {
+    const lost = replicas.map((replica) => (replica.serverId === serverId ? { ...replica, movable: true } : replica));
+    const others = servers.filter(({ id }) => id !== serverId);
+    const { stuck } = relocations(lost, { all: new Set([serverId]), entrance: new Set() }, others, new Set());
+    const elsewhere = new Set(
+        replicas.filter((replica) => replica.serverId !== serverId).map((replica) => replica.appId),
+    );
+    return [...new Set(stuck.map(({ appId }) => appId))].filter((appId) => !elsewhere.has(appId));
 }

@@ -20,6 +20,7 @@ import {
     serverRolesLabel,
 } from "@/shared/model/server-info.model";
 import BreadcrumbSetter from "@/web/components/breadcrumbs-setter";
+import { ChoiceSelect } from "@/web/components/custom/choice-select";
 import { CopyButton } from "@/web/components/custom/copy-button";
 import { ErrorBlock } from "@/web/components/custom/error-block";
 import { ProductIcon } from "@/web/components/custom/product-icons";
@@ -27,7 +28,7 @@ import { StatePage } from "@/web/components/custom/state-page";
 import { Button } from "@/web/components/ui/button";
 import { Input } from "@/web/components/ui/input";
 import { Link } from "@/web/components/ui/link";
-import { SegmentedControl, SegmentedControlItem } from "@/web/components/ui/segmented-control";
+
 import { Skeleton } from "@/web/components/ui/skeleton";
 import { Spinner } from "@/web/components/ui/spinner";
 import { Switch } from "@/web/components/ui/switch";
@@ -49,14 +50,26 @@ const NEW = "+new";
 /** A setup code installs one Server within this long of being made. */
 const CODE_LIFETIME_MS = 60 * 60 * 1000;
 
-type Runs = "general" | "build" | "";
+const RUNS = [
+    { value: "both", label: "Apps and databases", roles: ["general", "database"] },
+    { value: "apps", label: "Apps", roles: ["general"] },
+    { value: "databases", label: "Databases", roles: ["database"] },
+    { value: "builds", label: "Builds", roles: ["build"] },
+    { value: "nothing", label: "Nothing", roles: [] },
+] as const satisfies { value: string; label: string; roles: ServerRole[] }[];
+type Runs = (typeof RUNS)[number]["value"];
 
 /** The roles a choice of what runs here and whether it takes web traffic makes. */
 function rolesOf(runs: Runs, web: boolean): ServerRole[] {
-    return [...(runs ? [runs] : []), ...(web ? (["ingress"] as const) : [])];
+    return [...(RUNS.find(({ value }) => value === runs)?.roles ?? []), ...(web ? (["ingress"] as const) : [])];
 }
 
-const ROLE_NAMES: Record<ServerRole, string> = { general: "Apps", build: "Builds", ingress: "Web traffic" };
+const ROLE_NAMES: Record<ServerRole, string> = {
+    general: "Apps",
+    database: "Databases",
+    build: "Builds",
+    ingress: "Web traffic",
+};
 
 export default function AddServerPage() {
     const { permissions } = usePermissions();
@@ -158,7 +171,7 @@ function useIssueSetup(onCreated: (created: Created) => void) {
 function useChoice(computes: ComputeOption[], taken: readonly string[], created?: Created, asked?: string) {
     const [chosen, setChosen] = useState<string>();
     const [name, setName] = useState(() => freeComputeName(taken));
-    const [runs, setRuns] = useState<Runs>("general");
+    const [runs, setRuns] = useState<Runs>("both");
     const [web, setWeb] = useState(true);
     const first = computes.length === 0 && !created;
     const pick = chosen ?? asked ?? computes[0]?.id ?? NEW;
@@ -451,7 +464,7 @@ function HelpDot({ label, title, sub }: { label: string; title: string; sub: str
     );
 }
 
-/** What runs here (Apps, Builds or nothing) and whether it takes web traffic; the line under says the role. */
+/** What runs here (Apps, databases, both, Builds or nothing) and whether it takes web traffic; the line under says the role. */
 function RolesField({
     runs,
     web,
@@ -473,7 +486,7 @@ function RolesField({
                 Roles
                 <HelpDot
                     label="About roles"
-                    title="A Server runs Apps or Builds, not both"
+                    title="A Server runs Apps, databases or both, or only Builds"
                     sub="Web traffic goes with either, or alone. You can change roles later on the Compute's page."
                 />
             </span>
@@ -481,23 +494,15 @@ function RolesField({
                 <div className="row runs">
                     <div className="stack-2">
                         <span id="runs-label">What runs here</span>
-                        <span>Apps or builds, not both</span>
+                        <span>Builds need a Server of their own</span>
                     </div>
-                    <SegmentedControl
-                        aria-labelledby="runs-label"
-                        value={locked ? "general" : runs}
+                    <ChoiceSelect
+                        value={locked ? "both" : runs}
                         onValueChange={(value) => onRuns(value as Runs)}
-                    >
-                        <SegmentedControlItem value="general" disabled={locked}>
-                            Apps
-                        </SegmentedControlItem>
-                        <SegmentedControlItem value="build" disabled={locked}>
-                            Builds
-                        </SegmentedControlItem>
-                        <SegmentedControlItem value="" disabled={locked}>
-                            Nothing
-                        </SegmentedControlItem>
-                    </SegmentedControl>
+                        disabled={locked}
+                        triggerProps={{ "aria-labelledby": "runs-label", className: "ml-auto w-44" }}
+                        options={RUNS}
+                    />
                 </div>
                 <label className="row" htmlFor="web-traffic">
                     <div className="stack-2">
@@ -520,7 +525,7 @@ function RolesField({
                         ))}
                         <span className="says">
                             {locked
-                                ? "A new Compute's first Server runs Apps and serves its domains. Change its roles once it joins."
+                                ? "A new Compute's first Server runs Apps and databases, and serves its domains. Change its roles once it joins."
                                 : serverRolesDescription(roles)}
                         </span>
                     </>

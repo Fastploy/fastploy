@@ -206,7 +206,7 @@ describe("the template catalog", () => {
             expect(option.size.memoryReservation, option.name).toBeGreaterThan(0);
             expect(option.size.volumeSize, option.name).toBeGreaterThanOrEqual(option.minimumVolumeSize);
         }
-        expect(templateOptions.find(({ name }) => name === "PostgreSQL")?.minimumVolumeSize).toBe(4 * 1_024);
+        expect(templateOptions.find(({ name }) => name === "PostgreSQL")?.minimumVolumeSize).toBe(2 * 1_024);
     });
 });
 
@@ -219,7 +219,7 @@ describe("database Volumes", () => {
             ]),
         );
         expect(sizes).toEqual({
-            POSTGRES: 10 * 1024,
+            POSTGRES: 2 * 1024,
             MONGODB: 2048,
             MARIADB: 2048,
             MYSQL: 2048,

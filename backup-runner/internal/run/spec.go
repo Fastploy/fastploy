@@ -100,11 +100,14 @@ type PhysicalRestore struct {
 // WAL is a WAL stream's configuration: its replication slot, the policy's WAL root
 // ("<policy>/runs/wal"), the generation it streams into (a restore of the database starts the next one), and the file
 // its storage credential is read from, which the Agent writes and replaces when the credential rotates.
+// UploadIntervalSeconds is how often the segment being written is uploaded as it stands.
 type WAL struct {
 	SlotName       string `json:"slotName"`
 	ObjectPrefix   string `json:"objectPrefix"`
 	Generation     int    `json:"generation"`
 	CredentialFile string `json:"credentialFile"`
+
+	UploadIntervalSeconds int `json:"uploadIntervalSeconds"`
 }
 
 type PhysicalRestoreArtifact struct {
@@ -343,6 +346,9 @@ func (s Spec) validatePhysical() error {
 		}
 		if !filepath.IsAbs(s.WAL.CredentialFile) || filepath.Clean(s.WAL.CredentialFile) != s.WAL.CredentialFile {
 			return errors.New("WAL credential file must be an absolute path")
+		}
+		if s.WAL.UploadIntervalSeconds < 1 || s.WAL.UploadIntervalSeconds > 3600 {
+			return errors.New("WAL upload interval must be 1 second to 1 hour")
 		}
 		return nil
 	}

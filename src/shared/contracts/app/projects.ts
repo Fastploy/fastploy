@@ -204,6 +204,25 @@ const getProjectCanvas = defineContract({
 
 const projectChanged = () => [projectsKey()];
 
+export const databaseServersZodModel = z.object({
+    /** What Automatic takes now, null when no Server has room. */
+    automaticId: z.string().nullable(),
+    servers: z.array(
+        z.object({
+            id: z.string(),
+            name: z.string(),
+            /** It runs databases and no Apps. */
+            dedicated: z.boolean(),
+            freeCpuMillis: z.number(),
+            freeMemoryBytes: z.number(),
+            freeVolumeBytes: z.number(),
+            /** Why it cannot take the database now, null when it can. */
+            refusal: z.string().nullable(),
+        }),
+    ),
+});
+export type DatabaseServers = z.infer<typeof databaseServersZodModel>;
+
 export const githubRepositorySelection = z.object({
     githubAppInstallationId: z.string().uuid(),
     githubRepositoryId: z.string().min(1),
@@ -251,6 +270,17 @@ export const projectsContracts = {
         access: createApps,
         invalidates: projectChanged,
     }),
+    listDatabaseServers: defineContract({
+        surface: "app",
+        method: "GET",
+        path: "/projects/:projectId/database-servers",
+        summary:
+            "The Servers a new database can be made on, Database Servers first, with what each has free, and the one Fastploy would choose now",
+        params: projectParams,
+        query: z.object({ environmentId: z.string().min(1), templateName: z.string().min(1) }),
+        response: databaseServersZodModel,
+        access: createApps,
+    }),
     createAppsFromTemplate: defineContract({
         surface: "app",
         method: "POST",
@@ -265,6 +295,8 @@ export const projectsContracts = {
             version: z.string().trim().min(1).max(32).optional(),
             /** Without it, the template's own size. */
             size: databaseSizeZodModel.optional(),
+            /** The Server a new database is made on; without it, Fastploy chooses one when it first deploys. */
+            serverId: z.string().min(1).optional(),
         }),
         response: z.object({ appIds: z.array(z.string()), message: z.string() }),
         access: createApps,

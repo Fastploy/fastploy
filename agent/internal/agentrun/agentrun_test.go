@@ -52,7 +52,7 @@ func TestTheHelloIsProtocolOnesWithTheCapabilitiesOfTheWorkThisAgentRuns(t *test
 	want := []v1.Capability{v1.CapabilityBundle, v1.CapabilityCleanup, v1.CapabilityKernelChoice, v1.CapabilityMesh,
 		v1.CapabilityMeshProbe, v1.CapabilityReboot, v1.CapabilitySecurityBlocking,
 		v1.CapabilitySecurityCountryRanges, v1.CapabilitySecurityKeyRemoval, v1.CapabilitySecurityReport,
-		v1.CapabilityUpdate, v1.CapabilityVolumeImages, v1.CapabilityVolumes}
+		v1.CapabilityUpdate, v1.CapabilityVolumeImages}
 	if !slices.Equal(hello.Capabilities, want) {
 		t.Fatalf("capabilities %v", hello.Capabilities)
 	}
@@ -93,8 +93,9 @@ func TestTheHelloIsProtocolOnesWithTheCapabilitiesOfTheWorkThisAgentRuns(t *test
 		!slices.Contains(runs, v1.CapabilityTasksSidecars) || !slices.Contains(runs, v1.CapabilityBuilds) ||
 		!slices.Contains(runs, v1.CapabilityBuildsScoped) ||
 		!slices.Contains(runs, v1.CapabilityRegistry) || !slices.Contains(runs, v1.CapabilityVolumeSnapshots) ||
-		!slices.Contains(runs, v1.CapabilityVolumeCloneReplaces) ||
-		!slices.Contains(runs, v1.CapabilityRuntimeCheck) || !slices.IsSorted(runs) || len(runs) != len(want)+13 {
+		!slices.Contains(runs, v1.CapabilityVolumeCloneReplaces) || !slices.Contains(runs, v1.CapabilityVolumeCopy) ||
+		!slices.Contains(runs, v1.CapabilityVolumeCopyAppVolume) || !slices.Contains(runs, v1.CapabilityVolumeGrowth) ||
+		!slices.Contains(runs, v1.CapabilityRuntimeCheck) || !slices.IsSorted(runs) || len(runs) != len(want)+16 {
 		t.Fatalf("a runtime Server's capabilities %v", runs)
 	}
 }

@@ -179,7 +179,7 @@ export class FakeServer {
     /** Runs before the gateway hands a pushed item to the Agent, which waits for it, as a slow Agent would. */
     beforeTake?: (item: AgentWorkItem) => Promise<void>;
     streams: Partial<FakeStreams> = {};
-    /** The Compute's registry this Server runs, if it runs it; without one, the Agent answers 404. */
+    /** The Compute's registry this Server runs, if it runs it; without one, the Agent answers 503. */
     registry?: FakeRegistry;
     /** The journal: each item's state, answered again when it is delivered again. */
     private readonly results = new Map<string, AgentResult>();
@@ -525,7 +525,7 @@ async function serveRegistry(
         return;
     }
     if (!server.registry) {
-        response.writeHead(404).end('{"errors":[{"code":"UNAVAILABLE"}]}');
+        response.writeHead(503).end('{"errors":[{"code":"UNAVAILABLE"}]}');
         return;
     }
     const headers = Object.fromEntries(

@@ -391,13 +391,14 @@ class VolumeRelocationService {
         if (lost) await Promise.all(volumes.map((volume) => this.makeRoom(organizationId, volume)));
         const servers = await volumeMoveService.serversOf(computeId);
         const neededBytes = volumes.reduce((sum, { restoredSize }) => sum + imageBytes(restoredSize), 0);
+        const appTypes = apps.map(({ appType }) => appType);
         const targets = servers
             .filter(({ id }) => id !== sourceServerId)
             .map((server) => ({
                 id: server.id,
                 name: server.name,
                 roomBytes: server.roomBytes,
-                refusal: targetRefusal(server, sourceServerId ?? "", { imageBytes: neededBytes }) ?? null,
+                refusal: targetRefusal(server, sourceServerId ?? "", { imageBytes: neededBytes, appTypes }) ?? null,
             }));
         return {
             ...empty,
@@ -442,7 +443,7 @@ class VolumeRelocationService {
         if (open > 0) return "This App is being restored on another Server.";
         if (!lost) return "This App's Server is connected. Restore on another Server is offered once a Server is lost.";
         if (!lost.confirmed)
-            return `${lost.name} stopped responding, but Fastploy has not confirmed it is gone yet. Restore on another Server is offered once it has, within a few minutes.`;
+            return `${lost.name} stopped responding, but Fastploy has not confirmed it is gone yet. Restore on another Server is offered once no other Server reaches it and nothing answers at its public address, usually within a few minutes.`;
         if (volumes.some(({ movingSince }) => movingSince)) return "This App's Volumes are moving.";
         return null;
     }

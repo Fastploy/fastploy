@@ -6,6 +6,7 @@ import {
 import backupPolicyService from "@/server/backups/backup-policy.service";
 import fastployBackupsService from "@/server/connections/fastploy-backups.service";
 import { EnvVarUtils } from "@/server/utils/env-var.utils";
+import { getPostgresAppTemplate } from "@/shared/templates/databases/postgres.template";
 
 /**
  * Every database is backed up by default: by its database Backups where an enabled schedule covers it, else by a
@@ -94,6 +95,69 @@ describe("Default Volume Backups of databases", () => {
         expect(await db().backupPolicy.count({ where: { appId: production.app.id, kind: "DATABASE_LOGICAL" } })).toBe(
             1,
         );
+    });
+
+    describe("continuous Backups of Production PostgreSQL", () => {
+        const PG_18 = { appType: "POSTGRES", containerImageSource: "ghcr.io/fastploy/postgres:18.6" };
+        const schedules = (appId: string) =>
+            db().backupPolicy.findMany({
+                where: { appId, kind: { not: "VOLUME" } },
+                orderBy: { createdAt: "asc" },
+                select: { id: true, kind: true, enabled: true, walUpload: true, storageConnectionId: true },
+            });
+        const withStreamSettings = (appId: string) =>
+            db().app.update({
+                where: { id: appId },
+                data: { startCommand: getPostgresAppTemplate().appModel.startCommand },
+            });
+
+        it("start beside the daily ones, once, and stay off for whoever turned them off", async () => {
+            const production = await database("PRODUCTION", PG_18);
+            await withStreamSettings(production.app.id);
+
+            await backupPolicyService.backUpByDefault(production.organizationId, production.app.id);
+            await backupPolicyService.backUpMissingDefaults();
+
+            const [daily, continuous, ...more] = await schedules(production.app.id);
+            expect(more).toEqual([]);
+            expect(daily).toMatchObject({ kind: "DATABASE_LOGICAL", enabled: true });
+            expect(continuous).toMatchObject({
+                kind: "POSTGRES_PHYSICAL",
+                enabled: true,
+                walUpload: "EVERY_MINUTE",
+                storageConnectionId: daily?.storageConnectionId,
+            });
+
+            if (!continuous) throw new Error("a continuous schedule");
+            await backupPolicyService.delete(production.organizationId, continuous.id);
+            await backupPolicyService.backUpMissingDefaults();
+            expect((await schedules(production.app.id)).filter(({ enabled }) => enabled)).toHaveLength(1);
+        });
+
+        it("are added to one that only had daily ones, and its fastploy.yaml keeps the daily one", async () => {
+            const production = await database("PRODUCTION", PG_18);
+            await withStreamSettings(production.app.id);
+            await databaseSchedule(production, true);
+            await backupPolicyService.backUpMissingDefaults();
+            expect((await schedules(production.app.id)).map(({ kind }) => kind)).toEqual([
+                "DATABASE_LOGICAL",
+                "POSTGRES_PHYSICAL",
+            ]);
+        });
+
+        it.each([
+            ["on staging", "STAGING", PG_18, true, true],
+            ["before version 17", "PRODUCTION", { ...PG_18, containerImageSource: "postgres:16" }, true, true],
+            ["whose settings don't bound the WAL it keeps", "PRODUCTION", PG_18, false, true],
+            ["whose daily Backups a person turned off", "PRODUCTION", PG_18, true, false],
+        ] as const)("don't start for a database %s", async (_, type, source, bounded, enabled) => {
+            const saved = await database(type, source);
+            if (bounded) await withStreamSettings(saved.app.id);
+            await databaseSchedule(saved, enabled);
+            await backupPolicyService.backUpByDefault(saved.organizationId, saved.app.id);
+            await backupPolicyService.backUpMissingDefaults();
+            expect((await schedules(saved.app.id)).map(({ kind }) => kind)).toEqual(["DATABASE_LOGICAL"]);
+        });
     });
 
     it("removes the default Volume Backup once a database Backup schedule is enabled, saved on or turned on", async () => {

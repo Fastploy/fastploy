@@ -537,7 +537,7 @@ func TestTheControlPlaneReachesTheRegistryAsAdminThroughAgent80(t *testing.T) {
 	adminHandler := test.Proxy().Admin()
 	answer := call(adminHandler, "GET", "http://agent/v1/system/registry/v2/_catalog",
 		http.Header{AdminHeader: {admin}}, "")
-	if answer.Code != http.StatusNotFound || !strings.Contains(answer.Body.String(), "does not run the Compute's registry") {
+	if answer.Code != http.StatusServiceUnavailable || !strings.Contains(answer.Body.String(), "does not run the Compute's registry") {
 		t.Fatalf("a Server without the registry: %d %s", answer.Code, answer.Body)
 	}
 

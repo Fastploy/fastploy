@@ -3,7 +3,7 @@ import { mapConcurrent } from "@/shared/utils/concurrency.utils";
 import { COMPUTE_REGISTRY, COMPUTE_REGISTRY_SHARED, resolveImageReference } from "@/shared/utils/registry-host.utils";
 import containerRegistryAdapter from "../adapters/container-registry.adapter";
 import dataAccess from "../adapters/db.client";
-import { RegistryApiAdapter } from "../adapters/registry-api.adapter";
+import { RegistryApiAdapter, RegistryNotReadyError } from "../adapters/registry-api.adapter";
 import { POSTGRES_REGISTRY_REPOSITORY, postgresImages } from "../apps/postgres-images";
 import computeRegistryService from "../compute/compute-registry.service";
 import { gatewayKey } from "../compute/gateway-key.utils";
@@ -12,10 +12,10 @@ import { KeyedQueue } from "../utils/keyed-queue.utils";
 import { adminAuthorization, pullCredential } from "../utils/registry-credentials.utils";
 import { copyImageInto, copyTag } from "./image-copy.utils";
 
-/** No copy runs while the registry collects garbage, which takes a few minutes; one that waits tries again. */
+/** No copy runs while the registry starts or collects garbage, which takes a few minutes; one that waits tries again. */
 export class ImageStorageBusyException extends ServiceException {
     constructor() {
-        super("The Compute's image storage is freeing space, which takes a few minutes. Try again then.");
+        super("The Compute's image storage is starting or freeing space, which takes a few minutes. Try again then.");
         this.name = ImageStorageBusyException.name;
     }
 }
@@ -125,6 +125,9 @@ const POSTGRES_COPY = new RegExp(
     "g",
 );
 
+const postgresDigestsOf = (encryptedSpec: string) =>
+    Array.from(CryptoUtils.decrypt(encryptedSpec).matchAll(POSTGRES_COPY), ([, digest]) => digest);
+
 /**
  * The tags of this release's PostgreSQL images, of those the Compute's Replicas run, which a Server pulls again to
  * start one elsewhere, and of those each App's live Deployment names, which a stopped database starts on again without
@@ -159,8 +162,7 @@ async function postgresCopiesInUse(computeId: string) {
         ].flatMap((spec) => (spec ? [[spec.specHash, spec.encryptedSpec] as const] : [])),
     );
     const digests = configured.map((image) => image.split("@")[1] ?? "");
-    for (const spec of specs.values())
-        for (const [, digest] of CryptoUtils.decrypt(spec).matchAll(POSTGRES_COPY)) digests.push(digest);
+    for (const spec of specs.values()) digests.push(...postgresDigestsOf(spec));
     return new Set(digests.map(copyTag));
 }
 
@@ -326,6 +328,12 @@ class RegistryService {
     async mirror(computeId: string, images: string[], repository: string) {
         if (!repository.startsWith(`${COMPUTE_REGISTRY_SHARED}/`))
             throw new Error(`${repository} is not a shared repository.`);
+        await this.mirrorOnce(computeId, images, repository).catch((error: unknown) => {
+            throw error instanceof RegistryNotReadyError ? new ImageStorageBusyException() : error;
+        });
+    }
+
+    private async mirrorOnce(computeId: string, images: string[], repository: string) {
         await computeRegistryService.whileCopying(computeId, async (lost) => {
             if (await computeRegistryService.collecting(computeId)) {
                 if (await this.holds(computeId, images, repository)) return;
@@ -348,6 +356,17 @@ class RegistryService {
             if (!(await registry.has(repository, "manifests", copyTag(digest)))) return false;
         }
         return true;
+    }
+
+    /** Whether an App's live Deployment runs these PostgreSQL images: its Server holds them, and cleanups keep them. */
+    async liveDeploymentRuns(appId: string, images: string[]) {
+        const live = await dataAccess.client.appDeployment.findFirst({
+            where: { appId, status: "APPLIED", runtimeSpecHash: { not: null } },
+            orderBy: { sequence: "desc" },
+            select: { runtimeSpec: { select: { encryptedSpec: true } } },
+        });
+        const running = new Set(live?.runtimeSpec ? postgresDigestsOf(live.runtimeSpec.encryptedSpec) : []);
+        return images.every((image) => running.has(resolveImageReference(image).digest ?? ""));
     }
 
     async registryHostOf(computeId: string) {

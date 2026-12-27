@@ -142,6 +142,7 @@ describe("a backup runner's spec", () => {
                 objectPrefix: "organizations/organization-1/backup-policies/policy-1/runs/wal",
                 generation: 1,
                 credentialFile: "/run/fastploy/storage/credential.json",
+                uploadIntervalSeconds: 60,
             },
         };
         expect(issues({ ...stream, storage: undefined })).toEqual([]);

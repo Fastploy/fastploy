@@ -32,7 +32,8 @@ export function ComputeRemovalOptions({
             {(kind !== "MANAGED" || value.mode === "FORGET") && <ManualCleanupInstructions />}
             {kind === "MANAGED" && value.mode === "UNINSTALL" && (
                 <EraseDataField
-                    computeId={computeId}
+                    id={`erase-compute-data-${computeId}`}
+                    from="every Server"
                     checked={value.eraseData}
                     onChange={(eraseData) => onChange({ eraseData })}
                 />
@@ -84,24 +85,27 @@ function RemovalModeField({
     );
 }
 
-function EraseDataField({
-    computeId,
+/** Unticked, a removal leaves the file that holds every Volume on the Server's disk. */
+export function EraseDataField({
+    id,
+    from,
     checked,
     onChange,
 }: {
-    computeId: string;
+    id: string;
+    from: "this Server" | "every Server";
     checked: boolean;
     onChange: (erase: boolean) => void;
 }) {
     return (
-        <label htmlFor={`erase-compute-data-${computeId}`} className="flex items-start gap-3 text-copy-14">
+        <label htmlFor={id} className="flex items-start gap-3 text-copy-14">
             <Checkbox
-                id={`erase-compute-data-${computeId}`}
+                id={id}
                 checked={checked}
                 onCheckedChange={(value) => onChange(value === true)}
                 className="mt-1"
             />
-            <span>Also wipe Replicated volume data from every Server. Local data is always deleted.</span>
+            <span>Also erase the Volumes' data from {from}. Otherwise it stays on the disk.</span>
         </label>
     );
 }

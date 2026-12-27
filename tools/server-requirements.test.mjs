@@ -18,8 +18,8 @@ const cpus = checks.match(/minCPUs = (\d+)/)?.[1];
 /** "4 GB": the preflight counts a little under 4 GiB, as a 4 GB machine reports. */
 const memoryGB = Math.ceil((Number(checks.match(/minMemoryKiB = ([\d_]+)/)?.[1].replaceAll("_", "")) * 1024) / 1e9);
 const volumeGiB = Number(plan.match(/MinBytes = (\d+) \* GiB/)?.[1]);
-const reserveGiB = Number(plan.match(/return max\((\d+)\*GiB, rootBytes\/4\)/)?.[1]);
-const buildsReserveGiB = Number(plan.match(/return max\((\d+)\*GiB, rootBytes\*2\/5\)/)?.[1]);
+const reserveGiB = Number(plan.match(/reserve := min\(max\(rootBytes\/10, (\d+)\*GiB\), \d+\*GiB\)/)?.[1]);
+const buildsReserveGiB = reserveGiB * Number(plan.match(/return (\d+) \* reserve/)?.[1]);
 
 /** Where a customer, or someone connecting a test Server, reads what a Server needs. */
 const PLACES = [
@@ -47,6 +47,11 @@ describe("Server requirements", () => {
         expect(dialog).toContain(`${volumeGiB + buildsReserveGiB} GiB free`);
         expect(dialog).toMatch(/at least \{/);
         expect(dialog).toContain("more on a larger disk");
+    });
+
+    it("sums the requirements up for someone without a Server", () => {
+        const summary = `${cpus} CPUs, ${memoryGB} GB memory, ${volumeGiB + reserveGiB} GiB free disk`;
+        expect(read("src/web/pages/compute/compute-overview.tsx")).toContain(summary);
     });
 
     it.each(PLACES)("%s names only the Ubuntu releases the preflight accepts", (file) => {

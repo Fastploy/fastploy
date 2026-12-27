@@ -82,11 +82,8 @@ func (p *Proxy) Admin() http.Handler {
 func (p *Proxy) serve(response http.ResponseWriter, request *http.Request, admin bool, authorization, escaped string) {
 	key, err := p.Key()
 	if err != nil {
-		status := http.StatusServiceUnavailable
-		if admin {
-			status = http.StatusNotFound
-		}
-		writeError(response, status, "UNAVAILABLE", errNotHere.Error()+".")
+		// Never 404, which would say that the registry lacks the image.
+		writeError(response, http.StatusServiceUnavailable, "UNAVAILABLE", errNotHere.Error()+".")
 		return
 	}
 	role := p.roleOf(key, authorization)

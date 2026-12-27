@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
     reconcileUpgrade: vi.fn(),
     copyWorkFor: vi.fn(),
     recordCopy: vi.fn(),
+    goOnWithMove: vi.fn(async () => undefined),
     findVolume: vi.fn(),
     backUpVolume: vi.fn(),
     returnWorkFor: vi.fn(),
@@ -34,8 +35,9 @@ vi.mock("../runtime/volume.service", () => ({
 vi.mock("../runtime/volume-snapshot.service", () => ({
     default: { workFor: mocks.snapshotWorkFor, recordResult: mocks.recordSnapshot },
 }));
-vi.mock("../runtime/volume-move.service", () => ({
-    default: { workFor: mocks.copyWorkFor, recordCopy: mocks.recordCopy },
+vi.mock("../runtime/volume-move.service", () => ({ default: { reconcile: mocks.goOnWithMove } }));
+vi.mock("../runtime/volume-move-copy.service", () => ({
+    default: { workFor: mocks.copyWorkFor, record: mocks.recordCopy },
 }));
 vi.mock("../runtime/volume-relocation.service", () => ({
     default: { workFor: mocks.returnWorkFor, recordReturn: mocks.recordReturn, recordDeleted: mocks.recordDeleted },
@@ -153,9 +155,16 @@ describe("a Server's volume work", () => {
     it("tells the move a copy's end", async () => {
         const work = { kind: "volumes.copy", payload: { volume: "h1", direction: "send" } };
 
+        mocks.recordCopy.mockResolvedValueOnce("move-1");
+
         await volumeWorkService.recordResult("server-1", work, succeeded);
 
         expect(mocks.recordCopy).toHaveBeenCalledWith("server-1", work, succeeded);
+        expect(mocks.goOnWithMove).toHaveBeenCalledExactlyOnceWith("move-1");
+        // One of a stage the move left.
+        mocks.recordCopy.mockResolvedValueOnce(null);
+        await volumeWorkService.recordResult("server-1", work, succeeded);
+        expect(mocks.goOnWithMove).toHaveBeenCalledOnce();
         expect(mocks.recordVolume).not.toHaveBeenCalled();
     });
 

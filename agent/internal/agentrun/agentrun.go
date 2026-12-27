@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -195,7 +196,6 @@ func Run(ctx context.Context, config Config) error {
 	rebooter := &reboot.Rebooter{Host: reboot.SystemHost(run)}
 	executors[v1.KindReboot] = rebooter.Execute
 	executors[v1.KindBundleApply] = applier.Execute
-	executors[v1.KindVolumesGrow] = volumes.SystemOutside().Grow()
 	images := volumes.SystemImages(func(ctx context.Context, body []byte) error {
 		_, err := client.SignedPost(ctx, id, server.ServerID, storageReportPath, body)
 		return err
@@ -203,6 +203,7 @@ func Run(ctx context.Context, config Config) error {
 	maps.Copy(executors, images.Executors())
 	// A Replica whose volumes cannot be staged yet starts as soon as their filesystem is mounted.
 	retired.start(images.Watch)
+	retired.start(volumes.SystemKeeper().Run)
 	// Volume moves between Servers: each copy hands its item over and finishes it when it ended.
 	copies := volumes.SystemCopies(images, id.Open)
 	executors[v1.KindVolumesCopy] = copies.Execute
@@ -219,7 +220,8 @@ func Run(ctx context.Context, config Config) error {
 	initBinary := filepath.Join(fpruntime.SystemInstallPaths().Binaries, fpruntime.InitBinary)
 	reconciler := &fpruntime.Reconciler{Runtime: config.Runtime, Store: valueOr(config.Workloads, fpruntime.SystemStore),
 		Logs: valueOr(config.Logs, fpruntime.SystemLogs), Artifacts: &artifacts,
-		Secrets: valueOr(config.Secrets, fpruntime.SystemSecrets), Init: initBinary, Volumes: images}
+		Secrets: valueOr(config.Secrets, fpruntime.SystemSecrets), Init: initBinary, Volumes: images,
+		Known: events.Known}
 	tasks := &fpruntime.Tasks{Reconciler: reconciler}
 	reconciler.KeepSealed = tasks.Sealed
 	builds := &fpruntime.Builds{Reconciler: reconciler, Directory: config.Builds, Open: id.Open}
@@ -228,6 +230,9 @@ func Run(ctx context.Context, config Config) error {
 	}
 	recorder := &fpruntime.Recorder{Journal: events, Observe: reconciler.Status, Synced: reconciler.Synced}
 	reconciler.OnChange = recorder.Changed
+	// revised asks for a heartbeat once another document was applied.
+	revised := make(chan struct{}, 1)
+	reconciler.OnRevision = func() { kick(revised) }
 	// The lease and its mesh failsafe: renewed by the heartbeats' answers, vouched for over wg0.
 	lease := &fpruntime.Lease{Self: server.ServerID, Clock: fpruntime.BootClock, Boot: fpruntime.BootID(),
 		Directory: filepath.Join(filepath.Dir(config.JournalDirectory), "lease"), Owned: reconciler.Ownership,
@@ -239,7 +244,7 @@ func Run(ctx context.Context, config Config) error {
 		Directory: filepath.Join(filepath.Dir(config.JournalDirectory), "cron")}
 	tasks.Admit = cron.Admit
 	reconciler.Released = cron.Released
-	reporter := &fpruntime.Reporter{Journal: events, Recorder: recorder, Lease: lease, Runs: cron,
+	reporter := &fpruntime.Reporter{Journal: events, Recorder: recorder, Lease: lease, Runs: cron, Revised: revised,
 		Post: func(ctx context.Context, body []byte) ([]byte, error) {
 			return client.SignedPost(ctx, id, server.ServerID, runtimeReportPath, body)
 		}}
@@ -279,6 +284,7 @@ func Run(ctx context.Context, config Config) error {
 		reconciler.Views = system
 		retired.start(fpruntime.Housekeeping{Store: system, Logs: reconciler.Logs, Desired: reconciler.Desired,
 			Root: volumes.System().RootSpace, Now: time.Now}.Run)
+		retired.start((&volumes.Growth{Images: images, Limits: reconciler.VolumeLimits, Now: time.Now}).Run)
 		retired.start(func(ctx context.Context) {
 			if err := install.KeepUnits(ctx, hostpolicy.SystemHost()); err != nil {
 				slog.Warn("the units of the next boot are not this Agent's", "error", err)
@@ -424,6 +430,8 @@ func Run(ctx context.Context, config Config) error {
 		once.Do(func() { close(welcomed) })
 		go confirm.until(ctx, "the session")
 		record.welcomed(welcome.SessionID)
+		// A control plane that was restored waits for a report from after its restore.
+		images.Changed()
 		runner.Wake()
 	}
 	if pending != nil {
@@ -663,11 +671,22 @@ func systemctl(ctx context.Context, args ...string) error {
 	return nil
 }
 
+// agentCrashes is how often systemd started the Agent again since it was last restarted; 0 when systemd does not say.
+func agentCrashes(ctx context.Context) int {
+	output, err := exec.CommandContext(ctx, "systemctl", "show", "--property=NRestarts", "--value",
+		"fastploy-agent.service").Output()
+	if err != nil {
+		return 0
+	}
+	crashes, _ := strconv.Atoi(strings.TrimSpace(string(output)))
+	return crashes
+}
+
 // Supervise is `fastploy-agent supervise-update <version>`, which fastploy-agent-update@<version>.service runs; without
 // a version, as fastploy-agent-update-boot.service runs it after a reboot, it starts the supervisor of the update under
 // way.
 func Supervise(ctx context.Context, version string) error {
-	updater := &update.Updater{Paths: update.SystemPaths(), Systemctl: systemctl, Now: time.Now,
+	updater := &update.Updater{Paths: update.SystemPaths(), Systemctl: systemctl, Crashes: agentCrashes, Now: time.Now,
 		Pause: 250 * time.Millisecond}
 	if version == "" {
 		return updater.StartSupervisor(ctx)
@@ -701,15 +720,15 @@ func Hello(ctx context.Context, host facts.Host, id *identity.Identity, serverID
 	})
 }
 
-// Capabilities is what this Agent can do, sorted: the security work, the Server bundle, the cleanup, the volume
-// filesystem's growth, the mesh and its outside probe, the hub's forwarding where the firewall can hold it, its own
+// Capabilities is what this Agent can do, sorted: the security work, the Server bundle, the cleanup, the
+// volume images, the mesh and its outside probe, the hub's forwarding where the firewall can hold it, its own
 // update and the Server's restart once install wrote the units systemd runs it with, the proxy document and its
 // upgrade once install step 10 put fastploy-proxy's unit in place, and the workloads and network documents and the
 // runtime check once install step 8 put Fastploy's containerd's unit in place, so the control plane sends this Agent
 // nothing it cannot run.
 func Capabilities(installed, hub, ingress, containers bool) []v1.Capability {
 	capabilities := append(slices.Clone(securitywork.Capabilities), v1.CapabilityBundle, v1.CapabilityCleanup,
-		v1.CapabilityVolumes, v1.CapabilityVolumeImages, v1.CapabilityMesh, v1.CapabilityMeshProbe)
+		v1.CapabilityVolumeImages, v1.CapabilityMesh, v1.CapabilityMeshProbe)
 	if hub {
 		capabilities = append(capabilities, v1.CapabilityMeshHub)
 	}
@@ -723,13 +742,13 @@ func Capabilities(installed, hub, ingress, containers bool) []v1.Capability {
 	// The runtime's documents only once install step 8 put Fastploy's containerd in place: the workloads it runs, the
 	// network document its containers' private addresses and names come from, the storage credentials of the
 	// registry and the WAL streams it runs, its tasks with their sidecars and builds, the Compute's registry with
-	// its collection, volume snapshots with the tasks that read and restore them, and the WAL streams' spools.
+	// its collection, volume snapshots with the tasks that read and restore them, the volumes that grow by themselves, and the WAL streams' spools.
 	if containers {
 		capabilities = append(capabilities, v1.CapabilityWorkloads, v1.CapabilityNet, v1.CapabilityStorageCredentials,
 			v1.CapabilityTasks, v1.CapabilityTasksSidecarVolumes, v1.CapabilityTasksSidecars, v1.CapabilityBuilds,
 			v1.CapabilityBuildsScoped, v1.CapabilityRegistry,
-			v1.CapabilityVolumeSnapshots, v1.CapabilityVolumeCloneReplaces, v1.CapabilityWALStreams,
-			v1.CapabilityRuntimeCheck)
+			v1.CapabilityVolumeSnapshots, v1.CapabilityVolumeCloneReplaces, v1.CapabilityVolumeCopy,
+			v1.CapabilityVolumeCopyAppVolume, v1.CapabilityVolumeGrowth, v1.CapabilityWALStreams, v1.CapabilityRuntimeCheck)
 	}
 	return slices.Sorted(slices.Values(capabilities))
 }

@@ -102,7 +102,7 @@ describe("An image a Server refused for room while it deletes Volumes", () => {
         for (const [index, server] of fake.servers.entries()) {
             await db().computeNode.update({
                 where: { id: server.id },
-                data: { roles: ["general"], meshAddress: `10.192.39.${index + 4}/24`, schedulable: true },
+                data: { roles: ["general", "database"], meshAddress: `10.192.39.${index + 4}/24`, schedulable: true },
             });
             await serverStorageService.recordReport(server.id, report());
         }
@@ -410,11 +410,15 @@ describe("An image a Server refused for room while it deletes Volumes", () => {
             unseen(server, "volumes.copy", seen).filter(
                 ({ payload }) => volumesCopyZodModel.parse(payload).direction === direction,
             );
+        // The move goes on by itself after a copy's result, so its next items take a moment.
         const copy = async (server: FakeServer, direction: "send" | "receive") => {
-            await agentWorkService.deliver(server.id);
-            const [item, ...more] = copies(server, direction);
-            expect(more).toEqual([]);
-            if (!item) throw new Error(`The Server received no ${direction} item.`);
+            const item = await vi.waitFor(async () => {
+                await agentWorkService.deliver(server.id);
+                const [first, ...more] = copies(server, direction);
+                expect(more).toEqual([]);
+                if (!first) throw new Error(`The Server received no ${direction} item.`);
+                return first;
+            }, 5_000);
             seen.add(item.id);
             return item;
         };
@@ -426,7 +430,7 @@ describe("An image a Server refused for room while it deletes Volumes", () => {
                 state: failed ? "FAILED" : "SUCCEEDED",
                 output: null,
                 error: failed ? outcome.error : null,
-                data: failed ? null : { manifestSha256: outcome, files: 3, directories: 2, links: 1, bytes: 4096 },
+                data: failed ? null : { sha256: outcome, rounds: 3, bytes: 4096, lastBytes: 512 },
             });
         };
 
@@ -455,13 +459,22 @@ describe("An image a Server refused for room while it deletes Volumes", () => {
         const sendAgain = await copy(source, "send");
         await ended(target, receive, SENT);
         await ended(source, sendAgain, SENT);
+        // Its Apps stopped, and what changed since follows into the image the first copy made.
+        await ended(target, await copy(target, "receive"), SENT);
+        await ended(source, await copy(source, "send"), SENT);
 
-        expect(await db().volumeMove.findFirstOrThrow()).toMatchObject({ phase: "MOVED", error: null });
+        await vi.waitFor(
+            async () => expect(await db().volumeMove.findFirstOrThrow()).toMatchObject({ phase: "MOVED", error: null }),
+            5_000,
+        );
         expect(await db().appVolume.findUniqueOrThrow({ where: { id: volume.id } })).toMatchObject({
             serverId: target.id,
             movingSince: null,
             stateError: null,
         });
-        expect(mocks.redeploy).toHaveBeenCalledExactlyOnceWith([app.id], "VolumeMove", expect.any(Date));
+        await vi.waitFor(
+            () => expect(mocks.redeploy).toHaveBeenCalledExactlyOnceWith([app.id], "VolumeMove", expect.any(Date)),
+            5_000,
+        );
     });
 });

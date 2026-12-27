@@ -49,6 +49,7 @@ const SERVER_FACTS = {
 
 const KEPT_ROLES: [ServerRole, string][] = [
     ["general", "Keep at least one Server with the Apps role."],
+    ["database", "Keep at least one Server with the Databases role."],
     ["ingress", "Keep at least one Server with the Web traffic role."],
 ];
 
@@ -98,6 +99,40 @@ class ComputeService {
         return withLease(`fastploy:compute-servers:${computeId}`, change);
     }
 
+    /** The databases whose data is on one of the Compute's Servers. */
+    async databasesOf(computeId: string) {
+        const here = { sharedVolumeId: null, server: { computeId } };
+        const databases = await dataAccess.client.app.findMany({
+            where: { appType: { not: "APP" }, appVolumes: { some: here } },
+            select: {
+                id: true,
+                name: true,
+                environment: { select: { id: true, name: true } },
+                project: { select: { id: true, name: true } },
+                appVolumes: {
+                    where: here,
+                    orderBy: { createdAt: "asc" },
+                    take: 1,
+                    select: { id: true, movingSince: true, server: { select: { name: true } } },
+                },
+            },
+            orderBy: [{ name: "asc" }, { id: "asc" }],
+        });
+        return databases.flatMap(({ id, name, environment, project, appVolumes }) =>
+            appVolumes.map((volume) => ({
+                id,
+                name,
+                projectId: project.id,
+                projectName: project.name,
+                environmentId: environment.id,
+                environmentName: environment.name,
+                serverName: volume.server?.name ?? "",
+                volumeId: volume.id,
+                moving: volume.movingSince !== null,
+            })),
+        );
+    }
+
     /**
      * Each Replica that must move starts on another Server before it stops here; those keeping the client's address
      * only once resolvers forgot the Server.
@@ -107,8 +142,14 @@ class ComputeService {
             const server = await this.member(computeId, nodeName);
             const lost = server.roles.filter((role) => !roles.includes(role as ServerRole));
             await this.assertRolesStay(computeId, server.id, lost);
-            if (lost.includes("general") || lost.includes("ingress"))
-                await drainService.assertMovable(server.id, nodeName, !lost.includes("general"));
+            const leaves = { apps: lost.includes("general"), databases: lost.includes("database") };
+            if (leaves.apps || leaves.databases) await drainService.assertMovable(server.id, nodeName, leaves);
+            if (lost.includes("ingress"))
+                await drainService.assertMovable(server.id, nodeName, {
+                    apps: true,
+                    databases: true,
+                    entranceOnly: true,
+                });
             await lease.fenced((transaction) =>
                 transaction.computeNode.update({ where: { id: server.id }, data: { roles } }),
             );

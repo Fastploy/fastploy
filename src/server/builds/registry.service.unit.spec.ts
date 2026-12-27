@@ -24,7 +24,8 @@ const mocks = vi.hoisted(() => ({
     findComputes: vi.fn(),
 }));
 
-vi.mock("../adapters/registry-api.adapter", () => ({
+vi.mock("../adapters/registry-api.adapter", async (original) => ({
+    ...(await original<typeof import("../adapters/registry-api.adapter")>()),
     RegistryApiAdapter: class {
         digestOf = mocks.digestOf;
         getAllImages = mocks.getAllImages;
@@ -62,10 +63,11 @@ vi.mock("../adapters/db.client", () => ({
     },
 }));
 
+import { RegistryNotReadyError } from "../adapters/registry-api.adapter";
 import { CryptoUtils } from "../utils/crypto.utils";
 import { KeyedQueue } from "../utils/keyed-queue.utils";
 import { registryPassword } from "../utils/registry-credentials.utils";
-import registryService from "./registry.service";
+import registryService, { ImageStorageBusyException } from "./registry.service";
 
 const KEY = "registry-key";
 const GATEWAY_KEY = "registry-spec-gateway-key-0123456789";
@@ -202,6 +204,13 @@ describe("mirror", () => {
         mocks.whileCopying.mockImplementation((_computeId, copy) => copy(AbortSignal.abort(new Error("lock lost"))));
         await expect(registryService.mirror("compute-1", images, "fastploy/postgres")).rejects.toThrow("lock lost");
         expect(mocks.has).not.toHaveBeenCalled();
+    });
+
+    it("says a registry that is still starting is busy, so its caller waits", async () => {
+        mocks.has.mockRejectedValueOnce(new RegistryNotReadyError());
+        await expect(registryService.mirror("compute-1", images, "fastploy/postgres")).rejects.toThrow(
+            ImageStorageBusyException,
+        );
     });
 
     it("needs no copy while the registry collects when it holds every image already", async () => {

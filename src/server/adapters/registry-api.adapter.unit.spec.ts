@@ -1,7 +1,7 @@
 import { createHash, createHmac } from "node:crypto";
 import { TransformStream } from "node:stream/web";
 import { fakeAbortTimeouts } from "@/__tests__/abort-timeout.utils";
-import { RegistryApiAdapter } from "./registry-api.adapter";
+import { RegistryApiAdapter, RegistryNotReadyError } from "./registry-api.adapter";
 
 /** A request as the registry Server's Agent receives it: its path under agent:80/v1/system/registry/. */
 type SentRequest = { path: string; method?: string; body?: unknown; headers?: Record<string, string> };
@@ -50,6 +50,13 @@ describe("RegistryApiAdapter", () => {
 
         await expect(new RegistryApiAdapter(ENDPOINT).getManifestWithDigest("app", "latest")).rejects.toThrow(
             'The registry answered 403: {"errors":[{"code":"DENIED"}]}',
+        );
+    });
+
+    it("tells a registry that is still starting from one that refuses", async () => {
+        send.mockImplementation(async () => new Response("not ready", { status: 503 }));
+        await expect(new RegistryApiAdapter(ENDPOINT).has("app", "manifests", "latest")).rejects.toThrow(
+            RegistryNotReadyError,
         );
     });
 

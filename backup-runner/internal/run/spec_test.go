@@ -312,7 +312,7 @@ func TestAWALStreamReadsItsCredentialFromAFile(t *testing.T) {
 	stream.ObjectKey = run.WALRoot("org-a", "policy-a")
 	stream.WAL = &run.WAL{
 		SlotName: "fp_wal_policy_a", ObjectPrefix: stream.ObjectKey, Generation: 1,
-		CredentialFile: "/run/fastploy/storage/credential.json",
+		CredentialFile: "/run/fastploy/storage/credential.json", UploadIntervalSeconds: 60,
 	}
 	if err := stream.Validate(); err != nil {
 		t.Fatalf("a WAL stream was refused: %v", err)
@@ -320,6 +320,7 @@ func TestAWALStreamReadsItsCredentialFromAFile(t *testing.T) {
 	for name, change := range map[string]func(*run.Spec){
 		"a storage key":     func(spec *run.Spec) { spec.Storage = validSpec().Storage },
 		"no generation":     func(spec *run.Spec) { spec.WAL.Generation = 0 },
+		"no interval":       func(spec *run.Spec) { spec.WAL.UploadIntervalSeconds = 0 },
 		"a relative file":   func(spec *run.Spec) { spec.WAL.CredentialFile = "credential.json" },
 		"another prefix":    func(spec *run.Spec) { spec.WAL.ObjectPrefix = run.WALRoot("org-a", "policy-b") },
 		"another policy":    func(spec *run.Spec) { spec.ObjectKey = run.WALRoot("org-a", "policy-b") },

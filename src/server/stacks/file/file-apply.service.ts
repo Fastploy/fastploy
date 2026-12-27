@@ -1,4 +1,4 @@
-import type { AppDomain, Stack } from "@prisma/client";
+import type { AppDomain, AppVolume, Stack } from "@prisma/client";
 import { managedExtensionField } from "@/shared/model/postgres-database.model";
 import { ServiceException } from "@/shared/model/service.exception.model";
 import { mapConcurrent } from "@/shared/utils/concurrency.utils";
@@ -124,6 +124,8 @@ class FileApplyService {
             name: service.name,
             version: service.version,
             size: { volumeSize: service.dataVolumeSize },
+            // A preview may run on another Compute, where no Server has that name.
+            serverName: stack.previewSourceStackId ? undefined : service.server,
         });
         // So creating them restarts nothing.
         if (service.extensions?.length) await postgresExtensionService.enableAtNextDeploy(appId, service.extensions);
@@ -251,19 +253,23 @@ class FileApplyService {
 
     private async reconcileVolumes(appId: string, service: DesiredService) {
         const stored = await dataAccess.client.appVolume.findMany({ where: { appId }, orderBy: { createdAt: "asc" } });
-        if (service.dataVolumeSize !== undefined && stored[0] && stored[0].size < service.dataVolumeSize)
-            await appService.saveVolume({ ...stored[0], size: service.dataVolumeSize }, undefined, FROM_FILE);
+        const change = async (found: AppVolume, wanted: { size?: number; maxSize?: number }) => {
+            const size = Math.max(found.size, wanted.size ?? 0);
+            const maxSize = wanted.maxSize ?? found.maxSize;
+            if (size === found.size && maxSize === found.maxSize) return;
+            await appService.saveVolume({ ...found, size, maxSize }, undefined, FROM_FILE);
+        };
+        if (stored[0]) await change(stored[0], { size: service.dataVolumeSize, maxSize: service.dataVolumeMax });
         for (const volume of service.volumes ?? []) {
             const found = stored.find(({ containerMountPath }) => containerMountPath === volume.containerMountPath);
-            if (found && found.size >= volume.size) continue;
             // One at a time: it takes this App's lock anyway.
-            await appService.saveVolume(
-                found
-                    ? { ...found, size: volume.size }
-                    : { appId, ...volume, readOnly: false, shareWithOtherApps: false },
-                undefined,
-                FROM_FILE,
-            );
+            if (found) await change(found, volume);
+            else
+                await appService.saveVolume(
+                    { appId, ...volume, readOnly: false, shareWithOtherApps: false },
+                    undefined,
+                    FROM_FILE,
+                );
         }
     }
 

@@ -182,6 +182,8 @@ export type ServerReasonKey =
     | "VOLUME_ROOM"
     | "SPREAD"
     | "NO_APPS_ROLE"
+    | "NO_DATABASES_ROLE"
+    | "NOT_CHOSEN"
     | "TAINTED";
 
 /** `clears` means it clears by itself, so a rollout waits for its deadline. */
@@ -263,17 +265,25 @@ const SERVER_REASONS: Record<
         fix: "Each Replica runs on its own Server: add a Server, or lower the App's Replicas.",
     },
     NO_APPS_ROLE: {
-        says: [
-            "is a Build or Web traffic Server, which runs no Apps",
-            "are Build or Web traffic Servers, which run no Apps",
-        ],
+        says: ["runs no Apps", "run no Apps"],
         fix: "Give a Server the Apps role, or add one.",
+    },
+    NO_DATABASES_ROLE: {
+        says: ["runs no databases", "run no databases"],
+        fix: "Give a Server the Databases role, or add one.",
+    },
+    NOT_CHOSEN: {
+        says: ["is not the Server chosen for it", "are not the Server chosen for it"],
+        fix: "Choose another Server for the database, or Automatic, in its settings.",
     },
     TAINTED: {
         says: ["is reserved for other work (tainted)", "are reserved for other work (tainted)"],
         fix: "Check the Compute's Servers.",
     },
 };
+
+/** "db-1 lacks free memory", for one Server in a list of choices. */
+export const serverReasonSays = (name: string, reason: ServerReasonKey) => `${name} ${SERVER_REASONS[reason].says[0]}`;
 
 /** Three at most by name, so a large Compute's sentence stays short. */
 function serverNamesWords(names: string[]) {

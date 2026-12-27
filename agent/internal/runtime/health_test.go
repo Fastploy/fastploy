@@ -160,6 +160,34 @@ func TestStartupWaitsForItsThresholds(t *testing.T) {
 	}
 }
 
+func TestAStartingContainerIsReadyAsSoonAsItAnswers(t *testing.T) {
+	probe := v1.Probe{PeriodSeconds: 3600, TimeoutSeconds: 1, FailureThreshold: 1, SuccessThreshold: 1}
+	var calls atomic.Int32
+	run := func(context.Context) error {
+		if calls.Add(1) < 3 {
+			return errors.New("starting")
+		}
+		return nil
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	var changes []string
+	watchReadiness(ctx, probe, run, false, func(ready bool, err error) {
+		changes = append(changes, fmt.Sprint(ready, " ", err))
+		if ready {
+			cancel()
+		}
+	})
+	if got := strings.Join(changes, ","); got != "false starting,true <nil>" {
+		t.Fatalf("changes %s", got)
+	}
+
+	calls.Store(0)
+	probe.FailureThreshold = 2
+	if err := awaitStartup(context.Background(), probe, run, func(error) {}); err != nil || calls.Load() != 3 {
+		t.Fatalf("err %v after %d calls", err, calls.Load())
+	}
+}
+
 func TestReadinessReportsEachChange(t *testing.T) {
 	probe := v1.Probe{PeriodSeconds: 0, TimeoutSeconds: 1, FailureThreshold: 2, SuccessThreshold: 2}
 	results := []error{nil, nil, errors.New("down"), nil, errors.New("down"), errors.New("down"), nil, nil}
@@ -174,7 +202,7 @@ func TestReadinessReportsEachChange(t *testing.T) {
 		return results[n]
 	}
 	var changes []string
-	watchReadiness(ctx, probe, run, func(ready bool, err error) {
+	watchReadiness(ctx, probe, run, false, func(ready bool, err error) {
 		changes = append(changes, fmt.Sprint(ready, err))
 	})
 	if got := strings.Join(changes, ","); got != "true <nil>,false down,true <nil>" {
@@ -199,7 +227,7 @@ func TestReadinessReportsANewReasonWhileNotReady(t *testing.T) {
 		return results[n]
 	}
 	var changes []string
-	watchReadiness(ctx, probe, run, func(ready bool, err error) {
+	watchReadiness(ctx, probe, run, false, func(ready bool, err error) {
 		changes = append(changes, fmt.Sprint(ready, " ", err))
 	})
 	want := "false listens on no TCP port,false listens on 8080,true <nil>"

@@ -292,6 +292,7 @@ func (c *Containerd) observe(ctx context.Context, container containerd.Container
 	switch status.Status {
 	case containerd.Running, containerd.Paused, containerd.Pausing:
 		observed.Task, observed.PID = TaskRunning, int(task.Pid())
+		observed.StartedAt = startOf(observed.PID)
 	case containerd.Stopped:
 		observed.Task = TaskStopped
 		observed.Exit = &Exit{Code: int(status.ExitStatus), At: status.ExitTime, OOMKilled: c.oomKilled(info.ID)}
@@ -841,9 +842,14 @@ func (p *execProcess) CloseStdin(ctx context.Context) error {
 }
 
 func (p *execProcess) Kill(ctx context.Context) error {
-	err := p.process.Kill(ctx, syscall.SIGKILL)
-	if errors.Is(err, errdefs.ErrNotFound) {
-		return nil
+	killDescendants(ctx, "/proc", int(p.process.Pid()))
+	if err := p.process.Kill(ctx, syscall.SIGKILL); err != nil && !errors.Is(err, errdefs.ErrNotFound) {
+		return err
 	}
-	return err
+	select {
+	case <-p.statuses:
+		_, _ = p.process.Delete(ctx)
+	case <-time.After(endedWithin):
+	}
+	return nil
 }

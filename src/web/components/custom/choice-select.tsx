@@ -9,7 +9,7 @@ export function ChoiceSelect({
     formControl = false,
     ...props
 }: ComponentProps<typeof Select> & {
-    options: readonly { value: string; label: ReactNode }[];
+    options: readonly { value: string; label: ReactNode; disabled?: boolean }[];
     placeholder?: string;
     triggerProps?: ComponentProps<typeof SelectTrigger>;
     formControl?: boolean;
@@ -26,8 +26,8 @@ export function ChoiceSelect({
         <Select {...props}>
             {formControl ? <FormControl>{trigger}</FormControl> : trigger}
             <SelectContent>
-                {options.map(({ value, label }) => (
-                    <SelectItem key={value} value={value}>
+                {options.map(({ value, label, disabled }) => (
+                    <SelectItem key={value} value={value} disabled={disabled}>
                         {label}
                     </SelectItem>
                 ))}

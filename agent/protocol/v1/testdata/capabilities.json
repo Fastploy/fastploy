@@ -27,9 +27,11 @@
         "tasks.sidecars",
         "update",
         "volume.cloneReplaces",
+        "volume.copy",
+        "volume.copyAppVolume",
+        "volume.growth",
         "volume.images",
         "volume.snapshots",
-        "volumes",
         "wal.streams",
         "workloads"
     ]

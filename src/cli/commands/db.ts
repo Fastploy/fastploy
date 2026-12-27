@@ -213,6 +213,7 @@ export const dbCreate: Command = {
         cpu: { type: "string" },
         memory: { type: "string" },
         volume: { type: "string" },
+        server: { type: "string" },
     },
     help: {
         ...ENVIRONMENT_OPTION.help,
@@ -221,6 +222,7 @@ export const dbCreate: Command = {
         cpu: "CPU reserved on its Server, in cores such as 0.5, or none (the template's when left out)",
         memory: "Memory reserved on its Server, such as 512MB or 1GB, or none (the template's when left out)",
         volume: "The size of its data Volume, such as 20GB (the template's when left out)",
+        server: "The Server it is made on, by name, one with the Databases role (Fastploy chooses when left out)",
     },
     async run(context, input) {
         const request = databaseRequest(input);
@@ -228,7 +230,11 @@ export const dbCreate: Command = {
         const { environment } = await targetEnvironment(context, client, wantedEnvironment(input));
         const created = await client.call(v1Contracts.createDatabase, {
             params: { environmentId: environment.id },
-            body: { ...request, ...(text(input, "name") ? { name: text(input, "name") } : {}) },
+            body: {
+                ...request,
+                ...(text(input, "name") ? { name: text(input, "name") } : {}),
+                ...(text(input, "server") ? { server: text(input, "server") } : {}),
+            },
         });
         const started = await client.call(v1Contracts.deployApp, {
             params: { appId: created.appId },

@@ -11,6 +11,15 @@ import { APP_HOLDS_DATA } from "../apps/app-data.utils";
 import { mayHoldBucketKey } from "../compute/compute-storage.utils";
 
 export const DEFAULT_DATABASE_BACKUP = { schedule: "0 3 * * *", retentionCount: 7 };
+/**
+ * An hour after the daily one, so the two don't read the database at once. The daily ones reach further back, so it
+ * keeps few days of changes and leaves them the room in Fastploy Backups.
+ */
+export const DEFAULT_CONTINUOUS_BACKUP = {
+    schedule: "0 4 * * *",
+    retentionDays: 3,
+    testRestoreSchedule: "30 5 * * 0",
+};
 export const DEFAULT_VOLUME_BACKUP = {
     schedule: "30 3 * * *",
     retentionDays: 7,
@@ -34,6 +43,9 @@ export const NOTHING_TO_BACK_UP = "This database has not run yet, so it holds no
 export const OLDER_GENERATION =
     "The database's data was replaced, or some of its WAL was lost, after this Backup, so it can't restore the latest data.";
 export const PAUSED_BACKUPS = "Continuous backups of this database are paused, so its latest data isn't in them.";
+
+/** From 17 on, PostgreSQL takes the incremental Backups that continuous Backups are made of. */
+export const CONTINUOUS_POSTGRES_MAJORS = [17, 18, 19];
 
 type BackupPolicyKind = "DATABASE_LOGICAL" | "POSTGRES_PHYSICAL" | "VOLUME";
 
@@ -126,7 +138,7 @@ class BackupPolicyUtils {
         if (!engine || !version) throw new ServiceException("Select a supported database App.");
         if (kind === "POSTGRES_PHYSICAL") {
             const major = Number.parseInt(version, 10);
-            if (engine !== "POSTGRESQL" || ![17, 18, 19].includes(major)) {
+            if (engine !== "POSTGRESQL" || !CONTINUOUS_POSTGRES_MAJORS.includes(major)) {
                 throw new ServiceException("Continuous Backups need PostgreSQL 17, 18 or 19.");
             }
         }

@@ -47,7 +47,7 @@ func TestTheUploaderStoresFinishedSegmentsAndTheOneInProgress(t *testing.T) {
 	}
 }
 
-func TestTheSegmentInProgressIsUploadedEveryFewSecondsWhileItChanges(t *testing.T) {
+func TestTheSegmentInProgressIsUploadedOnceAnIntervalWhileItChanges(t *testing.T) {
 	t.Parallel()
 	clock := newTestClock("2026-07-18T12:00:00Z")
 	stream := newTestStream(t, clock, 1)
@@ -58,19 +58,70 @@ func TestTheSegmentInProgressIsUploadedEveryFewSecondsWhileItChanges(t *testing.
 		t.Fatal(err)
 	}
 	stream.writeSegment(t, 1, partial, []byte("second"))
-	clock.advance(2 * time.Second)
+	clock.advance(59 * time.Second)
 	if err := stream.uploader.pass(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	if got := stream.read(t, 1, partial); got != "first" {
-		t.Fatalf("the segment in progress was uploaded again after 2 seconds: %q", got)
+		t.Fatalf("the segment in progress was uploaded again before its interval passed: %q", got)
 	}
-	clock.advance(walPartialInterval)
+	clock.advance(time.Second)
 	if err := stream.uploader.pass(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	if got := stream.read(t, 1, partial); got != "second" {
 		t.Fatalf("the segment in progress holds %q, want its newest content", got)
+	}
+}
+
+func TestTheSegmentInProgressGoesAtOnceWhenTheDatabaseStops(t *testing.T) {
+	t.Parallel()
+	clock := newTestClock("2026-07-18T12:00:00Z")
+	stream := newTestStream(t, clock, 1)
+	stream.writeCredential(t, "key-1", clock.now().Add(time.Hour))
+	partial := "000000010000000000000004.partial"
+	stream.writeSegment(t, 1, partial, []byte("running"))
+	stream.pass(t)
+	stream.writeSegment(t, 1, partial, []byte("running, stopped"))
+	clock.advance(time.Second)
+
+	fail := errors.New("the storage does not answer")
+	stream.put = func(string) error { return fail }
+	stream.uploader.hurry()
+	if err := stream.uploader.pass(context.Background()); err == nil {
+		t.Fatal("an upload the storage refused passed")
+	}
+	stream.put = nil
+	clock.advance(time.Second)
+	stream.pass(t)
+	if got := stream.read(t, 1, partial); got != "running, stopped" {
+		t.Fatalf("the archive holds %q, want the database's last WAL", got)
+	}
+	written := stream.backend.Writes()
+	stream.writeSegment(t, 1, partial, []byte("running, stopped, started"))
+	clock.advance(time.Second)
+	stream.pass(t)
+	if stream.backend.Writes() != written {
+		t.Fatal("the segment in progress did not wait for its interval again")
+	}
+}
+
+// Storages charge for requests, and a stream writes for as long as its database lives: a month of a database that
+// always writes takes about 173,000 requests, at 5 dollars a million less than a dollar.
+func TestADatabaseThatAlwaysWritesTakesFourRequestsAMinute(t *testing.T) {
+	t.Parallel()
+	partial := "000000010000000000000004.partial"
+	clock, stream, _ := streamedDatabase(t, "0/04000200", map[string]string{partial: "0/04000200"}, partial)
+	stream.pass(t)
+	before := stream.backend.Writes()
+	const minutes = 10
+	for second := 1; second <= minutes*60; second++ {
+		clock.advance(time.Second)
+		stream.writeSegment(t, 1, partial, []byte(strconv.Itoa(second)))
+		stream.pass(t)
+	}
+	if writes := stream.backend.Writes() - before; writes > 4*minutes {
+		t.Fatalf("%d minutes took %d requests, want at most %d", minutes, writes, 4*minutes)
 	}
 }
 
@@ -244,7 +295,7 @@ func physicalTestSpec() run.Spec {
 	prefix := "organizations/org-a/backup-policies/policy-a/runs/wal"
 	return run.Spec{
 		OrganizationID: "org-a", PolicyID: "policy-a", RecoveryKey: "recovery-key",
-		WAL: &run.WAL{ObjectPrefix: prefix, SlotName: "fp_wal_policy_a", Generation: 1},
+		WAL: &run.WAL{ObjectPrefix: prefix, SlotName: "fp_wal_policy_a", Generation: 1, UploadIntervalSeconds: 60},
 	}
 }
 
@@ -541,7 +592,7 @@ exit 1
 `)
 			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 			defer cancel()
-			err := receiveWAL(ctx, walStreamTestSpec(), filepath.Join(bin, "pg_receivewal"), "", root, queue)
+			err := receiveWAL(ctx, walStreamTestSpec(), filepath.Join(bin, "pg_receivewal"), "", root, queue, func() {})
 			if !errors.Is(err, ErrWALGap) {
 				t.Fatalf("receiveWAL() = %v, want the WAL gap", err)
 			}

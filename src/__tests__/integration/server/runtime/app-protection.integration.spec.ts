@@ -173,7 +173,7 @@ describe("App protection and Traffic blocking through fastploy-proxy", () => {
                 status: "ACTIVE",
                 observedPublicIpv4: "203.0.113.10",
                 sealingPublicKey: identity.sealingKey,
-                roles: ["general", "ingress"],
+                roles: ["general", "database", "ingress"],
             },
         });
         const app = await dataAccess.client.app.create({

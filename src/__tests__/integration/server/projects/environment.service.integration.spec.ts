@@ -24,7 +24,7 @@ describe("environment service ownership boundaries", () => {
                 status: "ACTIVE",
                 identityPublicKey: `ed25519:${crypto.randomUUID()}`,
                 sealingPublicKey: `age1${crypto.randomUUID()}`,
-                roles: ["general"],
+                roles: ["general", "database"],
             },
         });
     };

@@ -349,6 +349,22 @@ it("says what a roles change moves before it changes the roles", async () => {
     await waitFor(() => expect(mocks.setRole).toHaveBeenCalledWith("compute-1", "build-1", ["ingress"]));
 });
 
+it("says that databases move away first when a Server gives up the Databases role", async () => {
+    const both = fullServer({ name: "app-1", roles: ["general", "database"] });
+    render(<Servers computeId="compute-1" servers={[both] as never} lifecycleNodes={[]} />);
+    const drawer = await openDetails("app-1");
+    mocks.confirm.mockResolvedValueOnce(false);
+    fireEvent.click(drawer.getByRole("combobox"));
+    await act(async () => fireEvent.click(await screen.findByRole("option", { name: "Apps" })));
+    expect(mocks.confirm).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+            title: "Change app-1 to Apps?",
+            description: expect.stringContaining("Move its databases to other Servers first."),
+        }),
+    );
+    expect(mocks.setRole).not.toHaveBeenCalled();
+});
+
 it("names the roles, one health line and the containers in the Server details", async () => {
     render(
         <Servers

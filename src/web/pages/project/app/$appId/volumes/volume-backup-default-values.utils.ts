@@ -4,6 +4,7 @@ import type { StorageChoice } from "@/shared/contracts/app/backups";
 import {
     type backupPolicyEditModel,
     DEFAULT_VOLUME_TEST_RESTORE_SCHEDULE,
+    walUploadModel,
 } from "@/shared/model/backup-policy-edit.model";
 
 export function getVolumeBackupDefaultValues({
@@ -37,6 +38,7 @@ export function getVolumeBackupDefaultValues({
         schedule: policy.schedule ?? "0 2 * * *",
         enabled: policy.enabled ?? true,
         maxAttempts: policy.maxAttempts ?? 3,
+        walUpload: walUploadModel.catch("EVERY_MINUTE").parse(policy.walUpload),
         ...getTestRestoreDefaults(policy, databaseApp),
         ...getRetentionDefaults(policy),
     };

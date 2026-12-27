@@ -19,13 +19,19 @@ func SystemHost() Host { return systemHost{hostpolicy.SystemHost()} }
 
 func (systemHost) Filesystem(string) (Space, error) { return Space{}, errLinuxOnly }
 
-func (systemHost) Allocate(string, int64) error { return errLinuxOnly }
+func (systemHost) Extend(string, int64) error { return errLinuxOnly }
+
+func (systemHost) Hold(string, string, int64) error { return errLinuxOnly }
+
+func (systemHost) Settle(string, string) error { return errLinuxOnly }
 
 func (systemHost) DeviceNumber(string) (string, error) { return "", errLinuxOnly }
 
 func (systemHost) AllocatedBytes(string) (int64, error) { return 0, errLinuxOnly }
 
 func (systemHost) DisableDiscard(string) error { return errLinuxOnly }
+
+func (systemHost) ForgetLoop(string) error { return errLinuxOnly }
 
 func (systemHost) Preallocate(string, int64) error { return errLinuxOnly }
 

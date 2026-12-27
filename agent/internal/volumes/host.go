@@ -11,10 +11,13 @@ type Host interface {
 	hostpolicy.Host
 	// Filesystem is the size and free space of the filesystem holding path, as `df` counts them.
 	Filesystem(path string) (Space, error)
-	// Allocate makes path a file of size bytes with every block allocated (fallocate over its whole length): it
-	// creates the file, extends it, or fills holes a trim punched, so the loop file is never sparse. It never
-	// shrinks a file and leaves its data as it is.
-	Allocate(path string, size int64) error
+	// Extend makes the file at path size bytes long, every block it adds allocated.
+	Extend(path string, size int64) error
+	// Hold makes the held file size bytes: what it gains leaves the loop file as a hole, which the root has back, and
+	// what it loses is allocated in the loop file first.
+	Hold(held, loopFile string, size int64) error
+	// Settle makes the held file's blocks holes in the loop file and allocates every other.
+	Settle(held, loopFile string) error
 	// Preallocate makes path a new file of size bytes, every block allocated and synced to the disk.
 	Preallocate(path string, size int64) error
 	// Rename renames a file and syncs the directory, so the new name survives a crash.
@@ -25,10 +28,13 @@ type Host interface {
 	DeviceNumber(path string) (string, error)
 	// AllocatedBytes is how much of the file the filesystem holding it has allocated.
 	AllocatedBytes(path string) (int64, error)
-	// DisableDiscard stops the loop device passing discards on, which would punch holes in the loop file: a trim of
-	// the volume filesystem otherwise frees nearly all of its preallocation. A container's sysfs is read-only, where
-	// it does nothing, and boot fills the holes instead.
+	// DisableDiscard stops the loop device passing discards on: a trim of the volume filesystem would make holes where
+	// Volumes may write (Keeper). A container's sysfs is read-only, where it does nothing, and the keeper fills the
+	// holes instead.
 	DisableDiscard(device string) error
+	// ForgetLoop removes a detached loop device from the kernel, which otherwise keeps its number's discards off for
+	// the next file attached to it: a Volume there could give nothing back. One in use again stays.
+	ForgetLoop(device string) error
 	// WatchMounts calls look at first, after each change to the mounted filesystems and now and then, until ctx ends.
 	WatchMounts(ctx context.Context, look func()) error
 }

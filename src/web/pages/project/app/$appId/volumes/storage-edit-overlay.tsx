@@ -32,12 +32,16 @@ export default function StorageEditDialog({
 
     const [state, formAction] = useVolumeSaveAction(app.id, volume?.id);
 
+    // The sizes apply when saved; the rest waits for a deploy.
+    const changed = Object.keys(form.formState.dirtyFields);
+    const appliesNow = Boolean(volume) && changed.every((field) => field === "size" || field === "maxSize");
+
     useFormActionResult<typeof appVolumeEditZodModel>(state, form, () => {
         form.reset();
-        toast.success("Volume saved", {
-            description: "Deploy the App to apply it.",
-            action: deployNowAction(app.id),
-        });
+        toast.success(
+            "Volume saved",
+            appliesNow ? undefined : { description: "Deploy the App to apply it.", action: deployNowAction(app.id) },
+        );
         setIsOpen(false);
     });
 

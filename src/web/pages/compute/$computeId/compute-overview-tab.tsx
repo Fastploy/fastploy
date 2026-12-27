@@ -76,7 +76,7 @@ export default function ComputeOverviewTab({ page, levels }: { page: ComputePage
             />
         );
     }
-    const { tone, text, detail } = failover(page.servers);
+    const { tone, text, detail } = failover(page.servers, page.shortestRoom);
     return (
         <>
             <FailoverNotice page={page} />

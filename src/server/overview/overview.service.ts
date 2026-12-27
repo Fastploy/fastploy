@@ -3,6 +3,7 @@ import computeService from "@/server/compute/compute.service";
 import computeServerService from "@/server/compute/compute-server.service";
 import appDeploymentService from "@/server/deployments/app-deployment.service";
 import projectService from "@/server/projects/project.service";
+import placementService from "@/server/runtime/placement.service";
 import type { OutputOf } from "@/shared/api/client";
 import type { overviewContracts } from "@/shared/contracts/app/overview";
 import { countComputeWorkloads, toComputeSummary } from "@/shared/model/compute-management.model";
@@ -52,12 +53,13 @@ function toAggregatedUsage(nodes: ServerResourceModel[] | undefined) {
 }
 
 async function loadComputeLiveState(compute: { id: string; status: string }) {
-    if (compute.status !== "READY") return { servers: undefined, usageNodes: undefined };
-    const [servers, usageNodes] = await Promise.all([
+    if (compute.status !== "READY") return { servers: undefined, usageNodes: undefined, shortestRoom: null };
+    const [servers, usageNodes, shortestRoom] = await Promise.all([
         computeServerService.getServerInfo(compute.id),
         CatchUtils.resultOrUndefined(() => computeServerService.getServerResourceUsage(compute.id)),
+        placementService.shortestRoom(compute.id),
     ]);
-    return { servers, usageNodes };
+    return { servers, usageNodes, shortestRoom };
 }
 
 type RecentDeployment = Awaited<ReturnType<typeof appDeploymentService.getRecentForOrganization>>[number];
@@ -129,7 +131,7 @@ class OverviewService {
             projects,
             deployments: recent.filter(({ appId }) => appIds.has(appId)).map(toOverviewDeployment),
             computes: computeResources.map((compute, index) => {
-                const { servers, usageNodes } = computeLiveStates[index] ?? {};
+                const { servers, usageNodes, shortestRoom } = computeLiveStates[index] ?? {};
                 return {
                     ...toComputeSummary(compute, {
                         serverCount: servers?.length,
@@ -137,7 +139,9 @@ class OverviewService {
                     }),
                     usage: toAggregatedUsage(usageNodes),
                     resilience:
-                        servers && servers.length > 0 ? lowerFirst(computeResilience(servers).title) : undefined,
+                        servers && servers.length > 0
+                            ? lowerFirst(computeResilience(servers, shortestRoom).title)
+                            : undefined,
                     servers: usageNodes?.map(toServerUsage).sort((a, b) => a.name.localeCompare(b.name)),
                 };
             }),

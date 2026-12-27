@@ -9,6 +9,7 @@ import {
     sizeText,
 } from "@/shared/model/fastploy-file.model";
 import { ServiceException } from "@/shared/model/service.exception.model";
+import { DEFAULT_LARGEST_VOLUME_MB } from "@/shared/model/volume-edit.model";
 import { fileVersionText } from "@/shared/templates/database-versions";
 import { commandWords } from "@/shared/utils/command-words.utils";
 import { mapConcurrent } from "@/shared/utils/concurrency.utils";
@@ -130,7 +131,7 @@ function databaseService(app: CurrentService, engine: DatabaseEngine): FastployS
     const { connectionPooling, connectionPoolSize } = app.settings;
     return {
         database: databaseKey(app, engine),
-        ...(app.volumes[0] ? { volume: sizeText(app.volumes[0].size) } : {}),
+        ...(app.volumes[0] ? { volume: sizeText(app.volumes[0].size), ...largestOf(app.volumes[0], "volumeMax") } : {}),
         ...(connectionPooling
             ? { pooler: connectionPoolSize === DEFAULT_POOL_SIZE ? true : { size: connectionPoolSize } }
             : {}),
@@ -375,12 +376,17 @@ function variablesOf(app: CurrentService, named: string[]) {
     return { env, secrets: [...secrets].sort() };
 }
 
+/** Only one someone changed: a file without it gets the default. */
+const largestOf = <Key extends string>({ maxSize }: { maxSize: number }, key: Key): { [K in Key]?: string } =>
+    maxSize === DEFAULT_LARGEST_VOLUME_MB ? {} : ({ [key]: sizeText(maxSize) } as { [K in Key]?: string });
+
 function volumesOf(app: CurrentService): Partial<FastployService> {
     if (!app.volumes.length) return {};
     return {
         volumes: app.volumes.map((volume) => ({
             path: volume.containerMountPath,
             size: sizeText(volume.size),
+            ...largestOf(volume, "max"),
             ...(volume.sharedAccess ? { shared: true } : {}),
         })),
     };

@@ -404,11 +404,15 @@ describe("live status, App events and Alerts on the runtime", () => {
         const move = await db().volumeMove.create({
             data: {
                 computeId: compute.id,
+                volumeId: "volume-1",
                 sourceServerId: servers[0].id,
                 targetServerId: servers[1].id,
                 appIds: [app.id],
             },
         });
+        // It runs while its Volume is copied.
+        expect((await status())?.deploymentStatus).not.toBe("MOVING");
+        await db().volumeMove.update({ where: { id: move.id }, data: { phase: "STOPPING" } });
         await db().replica.updateMany({ where: { appId: app.id }, data: { desiredState: "STOP" } });
         await report("r-a", { phase: "STOPPED", ready: false });
         await report("r-b", { phase: "STOPPED", ready: false });

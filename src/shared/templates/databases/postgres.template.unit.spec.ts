@@ -3,16 +3,14 @@ import { commandWords } from "@/shared/utils/command-words.utils";
 import { getPostgresAppTemplate, postgreAppTemplate, postgresTemplateImage } from "./postgres.template";
 
 describe("PostgreSQL template storage", () => {
-    it("leaves room for retained WAL and database growth", () => {
+    it("keeps little WAL in the small Volume a database starts with", () => {
         const template = getPostgresAppTemplate();
         const args = commandWords(template.appModel.startCommand ?? "");
-        const retainedWal = args
-            .filter((argument) => /^(wal_keep_size|max_slot_wal_keep_size)=/.test(argument))
-            .reduce((total, argument) => total + Number.parseInt(argument.split("=")[1], 10), 0);
+        const alwaysKept = args.find((argument) => argument.startsWith("wal_keep_size="));
         const dataVolume = template.appVolumes.find((volume) => volume.containerMountPath === "/var/lib/fp-postgres");
-        expect(retainedWal).toBeGreaterThan(0);
-        expect(dataVolume?.size).toBeGreaterThan(retainedWal + 1_024);
-        expect(postgreAppTemplate.minimumVolumeSize).toBeGreaterThan(retainedWal + 1_024);
+        expect(alwaysKept).toBe("wal_keep_size=128MB");
+        expect(dataVolume?.size).toBe(2 * 1_024);
+        expect(postgreAppTemplate.minimumVolumeSize).toBe(2 * 1_024);
     });
 });
 

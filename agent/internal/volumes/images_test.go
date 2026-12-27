@@ -62,7 +62,7 @@ func TestTheStorageReportDescribesTheVolumeFilesystem(t *testing.T) {
 		t.Fatal(err)
 	}
 	if filesystem.Kind != "loop" || filesystem.Device != "/dev/loop3" || filesystem.DirectIO == nil ||
-		!*filesystem.DirectIO || filesystem.SizeBytes != 47*GiB || filesystem.UsedBytes != GiB || !filesystem.Reflink {
+		!*filesystem.DirectIO || filesystem.SizeBytes != 57*GiB || filesystem.UsedBytes != GiB || !filesystem.Reflink {
 		t.Fatalf("filesystem %+v", filesystem)
 	}
 	server = newDeviceServer()

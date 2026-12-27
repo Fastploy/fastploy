@@ -12,6 +12,7 @@ import { type Leaving, type Move, relocations, type Stuck } from "./placement.ut
 import { makeRoom } from "./rollout.service";
 import { progressedAt } from "./rollout-decide.utils";
 import volumeMoveService from "./volume-move.service";
+import { OPEN_MOVE } from "./volume-move.utils";
 import workloadDesiredService from "./workload-desired.service";
 import { newReplicaId } from "./workload-plan.utils";
 
@@ -55,12 +56,18 @@ export function leavingOf(servers: readonly LeavingFacts[], now: Date): Leaving 
 /** Unlike a database's pooler or its Backups' stream, which can outlive its move by minutes. */
 const holdsData = (serverId: string) => ({ serverId, role: "APP" });
 
+/** What a Server stops running: Apps, databases, or only those keeping the client's address. */
+type Leaves = { apps: boolean; databases: boolean; entranceOnly?: boolean };
+
 /** Their Replicas never move by themselves. */
-async function pinnedApps(serverId: string, entranceOnly: boolean) {
+async function pinnedApps(serverId: string, { apps: ofApps, databases, entranceOnly }: Leaves) {
     const apps = await dataAccess.client.app.findMany({
         where: {
             replicaRows: { some: holdsData(serverId) },
-            OR: [{ appType: { not: "APP" } }, { appVolumes: { some: {} } }],
+            OR: [
+                ...(databases ? [{ appType: { not: "APP" } }] : []),
+                ...(ofApps ? [{ appType: "APP", appVolumes: { some: {} } }] : []),
+            ],
             ...(entranceOnly ? { publicPorts: { some: { keepClientAddress: true } } } : {}),
         },
         select: { name: true },
@@ -118,12 +125,12 @@ const keptOn = (serverId: string) => ({
 });
 
 class DrainService {
-    async assertMovable(serverId: string, serverName: string, entranceOnly = false) {
-        const pinned = await pinnedApps(serverId, entranceOnly);
+    async assertMovable(serverId: string, serverName: string, leaves: Leaves) {
+        const pinned = await pinnedApps(serverId, leaves);
         if (pinned.length === 0) return;
         const verb = pinned.length === 1 ? "keeps its" : "keep their";
         throw new ServiceException(
-            `${pinned.join(", ")} ${verb} data on ${serverName}, so ${pinned.length === 1 ? "it" : "they"} can't move to another Server.`,
+            `${pinned.join(", ")} ${verb} data on ${serverName}. Move ${pinned.length === 1 ? "it" : "them"} to another Server first.`,
         );
     }
 
@@ -169,7 +176,11 @@ class DrainService {
             const plan = relocations(state.replicas, leaving, state.servers, skip);
             const serverOf = new Map(state.replicas.map(({ id, serverId }) => [id, serverId]));
             return {
-                touched: await makeRoom(tx, { moves: plan.moves, stops: [] }, state),
+                touched: await makeRoom(
+                    tx,
+                    { moves: [...plan.room.moves, ...plan.moves], stops: plan.room.stops },
+                    state,
+                ),
                 stuck: plan.stuck.map((entry) => ({ ...entry, serverId: serverOf.get(entry.replicaId) ?? "" })),
             };
         });
@@ -208,16 +219,21 @@ class DrainService {
             const plan = relocations(state.replicas, { all: lost, entrance: new Set() }, state.servers, skip);
             const byId = new Map(onLost.map((row) => [row.id, row]));
             const started = await startReplacements(tx, plan.moves, byId);
+            const madeRoom = await makeRoom(tx, plan.room, state);
             const stopped = [...stopOnly.map(({ id }) => id), ...plan.moves.map(({ replicaId }) => replicaId)];
             await tx.replica.updateMany({
                 where: { id: { in: stopped } },
-                data: { desiredState: "STOP", phase: "LOST", ready: false, readySince: null },
+                data: { desiredState: "STOP", phase: "LOST", ready: false, readySince: null, servedSince: null },
             });
             return {
                 replaced: started,
                 stopped: stopOnly.map(({ id, appId, serverId }) => ({ replicaId: id, appId, serverId })),
                 stuck: plan.stuck.map((entry) => ({ ...entry, serverId: byId.get(entry.replicaId)?.serverId ?? "" })),
-                touched: [...plan.moves.flatMap(({ from, to }) => [from, to]), ...stopOnly.map((row) => row.serverId)],
+                touched: [
+                    ...madeRoom,
+                    ...plan.moves.flatMap(({ from, to }) => [from, to]),
+                    ...stopOnly.map((row) => row.serverId),
+                ],
             };
         });
         if (result.touched.length > 0) await workloadDesiredService.publish([...new Set(result.touched)]);
@@ -351,13 +367,14 @@ class DrainService {
     private async moveVolumes(serverId: string, since: Date) {
         const [failed, moving, next] = await Promise.all([
             dataAccess.client.volumeMove.findFirst({
-                where: { sourceServerId: serverId, phase: "FAILED", createdAt: { gte: since } },
+                where: { sourceServerId: serverId, phase: { in: ["FAILED", "CANCELLED"] }, createdAt: { gte: since } },
                 select: { error: true, appIds: true },
             }),
             dataAccess.client.volumeMove.count({
                 where: {
                     sourceServerId: serverId,
-                    OR: [{ phase: { in: ["STOPPING", "COPYING"] } }, { appsStartedAt: null }],
+                    phase: { not: "SCHEDULED" },
+                    OR: [{ phase: { in: OPEN_MOVE } }, { appsStartedAt: null }],
                 },
             }),
             dataAccess.client.appVolume.findFirst({
@@ -367,7 +384,10 @@ class DrainService {
             }),
         ]);
         if (failed)
-            return { moving, failed: `${await appList(failed.appIds)} did not move: ${failed.error ?? ""}`.trim() };
+            return {
+                moving,
+                failed: `${await appList(failed.appIds)} did not move: ${failed.error ?? "the move was cancelled."}`.trim(),
+            };
         if (!next) return { moving };
         const organizationId = next.app.project.organizationId;
         const options = await volumeMoveService.optionsFor(organizationId, next.id);

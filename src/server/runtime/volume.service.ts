@@ -1,5 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import type { AgentRuntimeSpec } from "@/shared/agent-protocol/v1/runtime";
+import { formatMegabytes } from "@/shared/format/number";
 import type { AppVolumeMonitoringUsageModel } from "@/shared/model/app-volume-monitoring-usage.model";
 import { ServiceException } from "@/shared/model/service.exception.model";
 import dataAccess from "../adapters/db.client";
@@ -25,6 +26,8 @@ import {
     volumeRoom,
     volumeWaitWords,
 } from "./volume.utils";
+import { OPEN_MOVE } from "./volume-move.utils";
+import type { VolumeLimit } from "./workload-plan.utils";
 
 type Client = Prisma.TransactionClient | typeof dataAccess.client;
 
@@ -51,6 +54,7 @@ type VolumePlacement = {
 
 const imageSelect = {
     handle: true,
+    maxSize: true,
     sharedVolumeId: true,
     server: { select: { storageReport: true } },
 } as const;
@@ -83,7 +87,7 @@ function imageUsage(
 const deletionSource = (handle: string, inUseAt: Date | null) =>
     inUseAt ? `delete:${handle}:${inUseAt.getTime()}` : `delete:${handle}`;
 
-/** The larger size a deploy will grow it to counts. */
+/** The larger size it is about to grow to counts. */
 const heldBytes = ({ size, imageSize }: { size: number; imageSize: number | null }) =>
     imageBytes(Math.max(size, imageSize ?? 0));
 
@@ -212,7 +216,7 @@ class VolumeService {
     /** The copies of the open moves to these Servers, each as large as the files it copies. */
     private async movingTo(client: Client, serverIds: string[]) {
         const copies = await client.volumeMoveCopy.findMany({
-            where: { move: { phase: { in: ["STOPPING", "COPYING"] }, targetServerId: { in: serverIds } } },
+            where: { move: { phase: { in: OPEN_MOVE }, targetServerId: { in: serverIds } } },
             select: {
                 targetHandle: true,
                 sourceHandle: true,
@@ -386,22 +390,33 @@ class VolumeService {
         signalNodeWork(serverId);
     }
 
+    /** Makes again each image its Server could not make, and grows again each it could not grow. */
     async prepareDeploy(appId: string) {
+        const failed = await dataAccess.client.appVolume.findMany({
+            where: { appId, sharedVolumeId: null, serverId: { not: null }, state: "FAILED" },
+            select: { id: true, size: true },
+        });
+        for (const { id, size } of failed)
+            await dataAccess.client.appVolume.updateMany({
+                where: { id, state: "FAILED" },
+                data: { state: "CREATING", stateError: null, imageSize: size },
+            });
+        await this.applySizes(appId);
+    }
+
+    /** Grows the App's Volumes to their saved sizes while its Replicas run; what each may grow to goes along. */
+    async applySizes(appId: string) {
         const volumes = await dataAccess.client.appVolume.findMany({
-            where: { appId, sharedVolumeId: null, serverId: { not: null }, state: { in: ["READY", "FAILED"] } },
+            where: { appId, sharedVolumeId: null, serverId: { not: null } },
             select: { id: true, state: true, size: true, imageSize: true, serverId: true },
         });
-        const servers = new Set<string>();
-        for (const volume of volumes) {
-            const state = volume.state === "FAILED" ? "CREATING" : "RESIZING";
-            if (state === "RESIZING" && volume.size <= (volume.imageSize ?? 0)) continue;
-            await dataAccess.client.appVolume.updateMany({
-                where: { id: volume.id, state: volume.state },
-                data: { state, stateError: null, ...(state === "CREATING" ? { imageSize: volume.size } : {}) },
-            });
-            if (volume.serverId) servers.add(volume.serverId);
-        }
-        for (const serverId of servers) signalNodeWork(serverId);
+        for (const { id, state, size, imageSize } of volumes)
+            if (state === "READY" && size > (imageSize ?? 0))
+                await dataAccess.client.appVolume.updateMany({
+                    where: { id, state: "READY" },
+                    data: { state: "RESIZING", stateError: null },
+                });
+        for (const serverId of new Set(volumes.flatMap(({ serverId }) => serverId ?? []))) signalNodeWork(serverId);
     }
 
     /** An attached Volume mounts its original's image. */
@@ -436,6 +451,60 @@ class VolumeService {
         ]);
         const mountable = new Set([...volumes, ...deletions].map(({ handle }) => handle));
         return mountable.difference(new Set(apart.map(({ handle }) => handle)));
+    }
+
+    /** The Volumes its Agent grows before they are full, each with its largest size. */
+    async growthLimitsOn(serverId: string): Promise<VolumeLimit[]> {
+        const volumes = await dataAccess.client.appVolume.findMany({
+            where: {
+                serverId,
+                sharedVolumeId: null,
+                state: { in: MADE },
+                server: { capabilities: { has: "volume.growth" } },
+            },
+            select: { handle: true, maxSize: true, size: true, imageSize: true },
+        });
+        return volumes
+            .filter((volume) => volume.maxSize * MIB > heldBytes(volume))
+            .map(({ handle, maxSize }) => ({ volume: handle, maxBytes: maxSize * MIB }));
+    }
+
+    /**
+     * Keeps the size of each Volume its Server's Agent grew since the last report. One that a saved size or a restore grows
+     * is told by the result of that work instead.
+     */
+    async recordGrowth(serverId: string, report: StorageReport) {
+        const reported = new Map(report.volumes.map(({ id, sizeBytes }) => [id, Math.floor(sizeBytes / MIB)]));
+        const volumes = await dataAccess.client.appVolume.findMany({
+            where: {
+                serverId,
+                state: "READY",
+                handle: { in: [...reported.keys()] },
+                restoreRuns: { none: GROWING },
+            },
+            select: { id: true, handle: true, appId: true, containerMountPath: true, size: true, imageSize: true },
+        });
+        for (const { id, handle, appId, containerMountPath, size, imageSize } of volumes) {
+            const grown = reported.get(handle) ?? 0;
+            const before = imageSize ?? size;
+            if (grown * MIB <= imageBytes(before)) continue;
+            await dataAccess.client.$transaction(async (tx) => {
+                const { count } = await tx.appVolume.updateMany({
+                    where: { id, handle, imageSize },
+                    data: { imageSize: grown, stateError: null },
+                });
+                if (count === 0) return;
+                await tx.appEvent.create({
+                    data: {
+                        appId,
+                        serverId,
+                        reason: "VOLUME_GREW",
+                        message: `The Volume at ${containerMountPath} was nearly full, so it grew from ${formatMegabytes(before)} to ${formatMegabytes(grown)}.`,
+                        at: new Date(),
+                    },
+                });
+            });
+        }
     }
 
     /** The Volumes of running databases whose restore waits for them to grow (database-restore-run.service.ts). */
@@ -664,7 +733,9 @@ class VolumeService {
                 where: {
                     movingSince: { not: null },
                     stateError: refusal,
-                    moveCopies: { some: { move: { phase: "COPYING", targetServerId: serverId } } },
+                    moveCopies: {
+                        some: { move: { phase: { in: ["COPYING", "FINISHING"] }, targetServerId: serverId } },
+                    },
                 },
             }),
         ]);
@@ -727,7 +798,7 @@ class VolumeService {
                 },
             }),
             client.volumeMoveCopy.findMany({
-                where: { move: { phase: { in: ["STOPPING", "COPYING"] }, targetServerId: { in: serverIds } } },
+                where: { move: { phase: { in: OPEN_MOVE }, targetServerId: { in: serverIds } } },
                 select: { targetHandle: true, sizeBytes: true, move: { select: { targetServerId: true } } },
             }),
             client.databaseUpgrade.findMany({
@@ -840,6 +911,7 @@ class VolumeService {
                     volumeId: id,
                     mountPath: containerMountPath,
                     ...usage,
+                    maxBytes: (sharedVolume ?? own).maxSize * MIB,
                     isBaseVolume: !sharedVolume,
                 },
             ];

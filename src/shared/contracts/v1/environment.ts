@@ -63,13 +63,14 @@ export const environmentContracts = {
         method: "POST",
         path: "/environments/:environmentId/databases",
         summary:
-            "Add a database to an Environment from its template, with generated credentials and default backups, on the version and size chosen (such as 8.4 for MySQL 8.4; null reserves no CPU or memory), else the recommended version and the template's size",
+            "Add a database to an Environment from its template, with generated credentials and default backups, on the version and size chosen (such as 8.4 for MySQL 8.4; null reserves no CPU or memory), else the recommended version and the template's size; on the Server named, one of its Compute's with the Databases role, else on one Fastploy chooses",
         params: environmentParams,
         body: z.object({
             engine: z.enum(Object.keys(databaseEngines) as [keyof typeof databaseEngines]),
             name: z.string().trim().min(1).max(63).optional(),
             version: z.string().trim().min(1).max(32).optional(),
             size: databaseSizeZodModel.partial().optional(),
+            server: z.string().trim().min(1).max(253).optional(),
         }),
         response: z.object({
             appId: z.string(),

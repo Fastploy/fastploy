@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -26,8 +27,8 @@ import (
 )
 
 const (
-	// walUploadsAtOnce is how many segments upload side by side. A segment takes five requests, one after the other,
-	// so one segment at a time falls behind a database that writes more than a few tens of MB a second to a storage
+	// walUploadsAtOnce is how many segments upload side by side. A segment takes three requests, one after the
+	// other, so one segment at a time falls behind a database that writes more than a few tens of MB a second to a storage
 	// far away (docs/backup-platform/architecture.md has the measurements).
 	walUploadsAtOnce = 4
 	// walUploadPartSize bounds the memory of the uploads, each of which holds a part: the stream has 512 MiB
@@ -121,14 +122,18 @@ type partialUpload struct {
 }
 
 // walUploader uploads the spool: each generation's finished segments and timeline histories, oldest first, and once
-// none waits, the segment in progress every walPartialInterval while it changes. The archive is usable only up to its
-// first missing segment, so nothing is recorded in it before the WAL that precedes it. An older generation, which a
+// none waits, the segment in progress every interval while it changes. The archive is usable only up to its first
+// missing segment, so nothing is recorded in it before the WAL that precedes it. An older generation, which a
 // restore of the database ended, is uploaded to its end, partial segment included, and then removed from the spool.
 type walUploader struct {
-	spec     run.Spec
-	storage  *walStorage
-	root     string
-	now      func() time.Time
+	spec    run.Spec
+	storage *walStorage
+	root    string
+	now     func() time.Time
+	// interval bounds the recovery point while the database writes less than a segment.
+	interval time.Duration
+	// hurried is whether the segment in progress goes without waiting for the interval.
+	hurried  atomic.Bool
 	partials map[int]partialUpload
 	// until is, by generation, when the last commit its archive holds was made.
 	until map[int]time.Time
@@ -139,11 +144,16 @@ type walUploader struct {
 }
 
 func newWALUploader(spec run.Spec, storage *walStorage, root string, now func() time.Time) *walUploader {
-	return &walUploader{spec: spec, storage: storage, root: root, now: now, partials: map[int]partialUpload{},
+	return &walUploader{spec: spec, storage: storage, root: root, now: now,
+		interval: time.Duration(spec.WAL.UploadIntervalSeconds) * time.Second, partials: map[int]partialUpload{},
 		until:     map[int]time.Time{},
 		content:   func(context.Context, string, string) walContent { return walContent{} },
 		confirmer: newWALConfirmer(spec, now)}
 }
+
+// hurry uploads the segment in progress on the next pass, however recent its last upload: a database that stopped is
+// often about to be restored, which waits until the archive holds all of its WAL.
+func (u *walUploader) hurry() { u.hurried.Store(true) }
 
 func (u *walUploader) run(ctx context.Context) {
 	ticker := time.NewTicker(walUploadPollInterval)
@@ -179,6 +189,7 @@ func (u *walUploader) pass(ctx context.Context) error {
 		u.paused = ""
 	}
 	u.confirmer.ask(ctx)
+	hurried := u.hurried.Swap(false)
 	var uploadErrors []error
 	for _, generation := range u.generations() {
 		if generation > u.spec.WAL.Generation {
@@ -190,7 +201,7 @@ func (u *walUploader) pass(ctx context.Context) error {
 			continue
 		}
 		ended := generation < u.spec.WAL.Generation
-		if err := u.uploadPartial(ctx, store, generation, queue, ended); err != nil {
+		if err := u.uploadPartial(ctx, store, generation, queue, ended, hurried); err != nil {
 			uploadErrors = append(uploadErrors, err)
 			continue
 		}
@@ -205,6 +216,9 @@ func (u *walUploader) pass(ctx context.Context) error {
 		delete(u.until, generation)
 	}
 	if len(uploadErrors) > 0 {
+		if hurried {
+			u.hurry()
+		}
 		return errors.Join(uploadErrors...)
 	}
 	u.healthy()
@@ -316,10 +330,10 @@ func (u *walUploader) store(ctx context.Context, store *blob.Store, generation i
 }
 
 // uploadPartial uploads the segment pg_receivewal is writing, as it stands, when it changed since its last upload and
-// that was walPartialInterval ago; ended uploads it at once, as the last of its generation. It leaves it while a
+// that was an interval ago; hurried, and ended as the last of its generation, it goes at once. It leaves it while a
 // finished segment waits, as that one goes first. One that looks unchanged is read again while the database is ahead of
-// the archive, as WAL written right after an upload can leave the file's time as it was.
-func (u *walUploader) uploadPartial(ctx context.Context, store *blob.Store, generation int, queue string, ended bool) error {
+// the archive, and when hurried, as WAL written right after an upload can leave the file's time as it was.
+func (u *walUploader) uploadPartial(ctx context.Context, store *blob.Store, generation int, queue string, ended, hurried bool) error {
 	name, err := partialWAL(queue)
 	if err != nil || name == "" {
 		return err
@@ -334,10 +348,10 @@ func (u *walUploader) uploadPartial(ctx context.Context, store *blob.Store, gene
 	}
 	last := u.partials[generation]
 	changed := last.name != name || info.ModTime().After(last.modified)
-	if !changed && (ended || !u.confirmer.behind()) {
+	if !changed && (ended || !hurried && !u.confirmer.behind()) {
 		return nil
 	}
-	if !ended && last.name == name && u.now().Sub(last.at) < walPartialInterval {
+	if !ended && !hurried && last.name == name && u.now().Sub(last.at) < u.interval {
 		return nil
 	}
 	// Read before the segment is: a commit that arrives in between is uploaded without being counted.

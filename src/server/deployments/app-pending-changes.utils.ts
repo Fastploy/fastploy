@@ -83,10 +83,10 @@ export function appPendingChanges(current: AppExecutionModel, previous?: AppExec
             app.healthCheckStartPeriodSeconds,
             app.healthCheckStartIntervalSeconds,
         ],
+        // A size applies when saved.
         Storage: app.appVolumes
-            .map(({ id, size, containerMountPath, readOnly, sharedVolumeId, sharedAccess }) => ({
+            .map(({ id, containerMountPath, readOnly, sharedVolumeId, sharedAccess }) => ({
                 id,
-                size,
                 containerMountPath,
                 readOnly,
                 sharedVolumeId,

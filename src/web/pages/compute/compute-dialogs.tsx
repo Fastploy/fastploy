@@ -3,7 +3,6 @@ import { toast } from "sonner";
 import { computeContracts } from "@/shared/contracts/app/compute";
 import { ConfirmByName } from "@/web/components/custom/confirm-by-name";
 import { Button } from "@/web/components/ui/button";
-import { Checkbox } from "@/web/components/ui/checkbox";
 import {
     Dialog,
     DialogBody,
@@ -15,6 +14,7 @@ import {
     DialogTrigger,
 } from "@/web/components/ui/dialog";
 import { useApiMutation } from "@/web/lib/api/use-api";
+import { EraseDataField } from "@/web/pages/compute/compute-removal-content";
 
 export function RemoveServerDialog({
     computeId,
@@ -55,19 +55,16 @@ export function RemoveServerDialog({
                     <DialogTitle>Remove {serverName}?</DialogTitle>
                     <DialogDescription>
                         Starts its Apps and Cron jobs on other Servers before they stop here, then uninstalls Fastploy
-                        from it. Apps that keep data on it stop while their Volumes are copied.
+                        from it. Databases and other Apps with Volumes move with their data, and pause briefly.
                     </DialogDescription>
                 </DialogHeader>
                 <DialogBody className="space-y-6">
-                    <label htmlFor={`erase-server-data-${serverName}`} className="flex items-start gap-3 text-copy-14">
-                        <Checkbox
-                            id={`erase-server-data-${serverName}`}
-                            checked={eraseData}
-                            onCheckedChange={(checked) => setEraseData(checked === true)}
-                            className="mt-1"
-                        />
-                        <span>Also wipe Replicated volume data from this Server. Local data is always deleted.</span>
-                    </label>
+                    <EraseDataField
+                        id={`erase-server-data-${serverName}`}
+                        from="this Server"
+                        checked={eraseData}
+                        onChange={setEraseData}
+                    />
                     <ConfirmByName
                         id={`remove-server-${serverName}`}
                         name={serverName}

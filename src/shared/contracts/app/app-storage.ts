@@ -33,7 +33,7 @@ type Sent = { params?: Record<string, string> };
 /** A snapshot someone took on its Server, or one a restore saved first. */
 export const restorePointZodModel = z.object({
     id: z.string(),
-    kind: z.enum(["RESTORE_POINT", "PRE_RESTORE"]),
+    kind: z.enum(["RESTORE_POINT", "PRE_RESTORE", "PRE_UPGRADE"]),
     label: z.string().nullable(),
     state: z.enum(["PENDING", "READY", "FAILED"]),
     sizeBytes: z.number().nullable(),
@@ -41,6 +41,17 @@ export const restorePointZodModel = z.object({
     createdAt: z.date(),
 });
 export type RestorePoint = z.infer<typeof restorePointZodModel>;
+
+const volumeMoveZodModel = z.object({
+    phase: z.enum(["SCHEDULED", "COPYING", "STOPPING", "FINISHING"]),
+    live: z.boolean(),
+    targetName: z.string(),
+    startsAt: z.date().nullable(),
+    /** Of the first pass; what changes meanwhile is copied again after it. */
+    copiedBytes: z.number(),
+    totalBytes: z.number(),
+});
+export type VolumeMove = z.infer<typeof volumeMoveZodModel>;
 
 export const volumeMoveOptionsZodModel = z.object({
     /** Every Volume the Apps keep or attach, since an App runs where they are. */
@@ -51,6 +62,12 @@ export const volumeMoveOptionsZodModel = z.object({
     refusal: z.string().nullable(),
     /** Null when it can. */
     targets: z.array(volumeTargetZodModel),
+    /** Whether its Apps keep running while it copies; a nearly full Server copies with them stopped. */
+    live: z.boolean(),
+    /** What the Volumes' files take, null before their Server reported it. */
+    copyBytes: z.number().nullable(),
+    /** The move under way, or the one that waits for its time. */
+    move: volumeMoveZodModel.nullable(),
 });
 export type VolumeMoveOptions = z.infer<typeof volumeMoveOptionsZodModel>;
 
@@ -70,6 +87,12 @@ const appChanged = ({ params }: Sent) => [["app", "apps", params?.appId], projec
 const volumeAppChanged = (_input: Sent, output: unknown) => [
     ["app", "apps", (output as { appId?: string } | undefined)?.appId],
     projectsKey(),
+];
+
+const volumeMoveChanged = (input: Sent, output: unknown) => [
+    ["app", "volumes", input.params?.volumeId, "move"],
+    ["app", "computes"],
+    ...volumeAppChanged(input, output),
 ];
 
 const onVolume = (action: string, summary: string): ActivitySpec => ({
@@ -116,13 +139,24 @@ export const appStorageContracts = {
         method: "POST",
         path: "/volumes/:volumeId/move",
         summary:
-            "Move a Volume, with every Volume its Apps keep or attach, to another Server of its Compute; the Apps stop until it moved",
+            "Move a Volume, with every Volume its Apps keep or attach, to another Server of its Compute, now or at a set time; the Apps run while it copies and stop for its end",
         params: volumeParams,
-        body: z.object({ serverId: z.string().min(1) }),
+        body: z.object({ serverId: z.string().min(1), startsAt: z.iso.datetime({ offset: true }).nullish() }),
         response: z.object({ appId: z.string() }),
         access: writeVolume,
         activity: onVolume("volume.move", "Moved a Volume to another Server"),
-        invalidates: volumeAppChanged,
+        invalidates: volumeMoveChanged,
+    }),
+    cancelVolumeMove: defineContract({
+        surface: "app",
+        method: "DELETE",
+        path: "/volumes/:volumeId/move",
+        summary: "Cancel a Volume's move, under way or at a set time; the Volume stays where it is",
+        params: volumeParams,
+        response: z.object({ appId: z.string() }),
+        access: writeVolume,
+        activity: onVolume("volume.move.cancel", "Cancelled a Volume's move to another Server"),
+        invalidates: volumeMoveChanged,
     }),
     listRestorePoints: defineContract({
         surface: "app",
@@ -243,6 +277,16 @@ export const appStorageContracts = {
         summary: "How much of each of an App's Volumes is used, as its Compute reports it",
         params: appParams,
         response: z.array(z.object({ volumeId: z.string(), usedBytes: z.number() })),
+        access: readApp,
+    }),
+    getDatabaseSpace: defineContract({
+        surface: "app",
+        method: "GET",
+        path: "/apps/:appId/database-space",
+        summary: "How much of a database's Volume is its data and how much its engine's own logs",
+        params: appParams,
+        /** Null for an App, an engine that keeps no such logs, and a database that does not answer. */
+        response: z.object({ volumeId: z.string(), dataBytes: z.number(), logBytes: z.number() }).nullable(),
         access: readApp,
     }),
     getShareableVolumes: defineContract({

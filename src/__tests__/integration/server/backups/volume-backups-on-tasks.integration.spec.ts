@@ -429,7 +429,7 @@ describe("Volume Backups on tasks of the backup runner", () => {
         for (const [index, { id }] of [lost, target].entries())
             await db().computeNode.update({
                 where: { id },
-                data: { roles: ["general"], meshAddress: `10.192.38.${index + 4}/24`, schedulable: true },
+                data: { roles: ["general", "database"], meshAddress: `10.192.38.${index + 4}/24`, schedulable: true },
             });
         const seen = new Set<string>();
         expect(await fillVolume(600, 1)).toBeLessThan(80);

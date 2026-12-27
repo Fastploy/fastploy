@@ -4,10 +4,10 @@
 #   tools/drills/dr-1-preflight.sh <runner>
 #
 # On <runner>, a test bed machine (test-bed.sh setup), it creates one Incus guest per variant: roots of
-# 40 GB, 80 GB and 500 GB (thin), an XFS root, the Builds role on 80 GB, a named device, empty and then holding a
-# filesystem, and a Server running Docker. In each it runs `fastploy-agent preflight` and checks the outcome: the 40 GB
+# 30 GB, 80 GB and 500 GB (thin), an XFS root, the Builds role on 80 GB, a named device, empty and then holding a
+# filesystem, and a Server running Docker. In each it runs `fastploy-agent preflight` and checks the outcome: the 30 GB
 # root refuses loop mode with the computed shortfall; 80 GB and 500 GB pass with the computed loop file; the Builds role
-# keeps 40 GiB; the named device passes empty and is refused with a filesystem unless --wipe-volume-device; Docker with
+# keeps 20 GiB; the named device passes empty and is refused with a filesystem unless --wipe-volume-device; Docker with
 # its defaults passes, and is refused while an interface's address or another routing table's route lies inside
 # 10.42.0.0/16, and once its address pools overlap it; beside that Docker, install, a second install, repair and
 # uninstall run on a named device (the installer's TestStepsOnARealServer) and Docker keeps running. In the 80 GB
@@ -62,16 +62,16 @@ preflight() {
   grep -qF -- "$expected" <<<"$summary" || fail "$name: no \"$expected\" in the report"
 }
 
-log "40 GB root (37 GiB): loop mode is refused with the computed shortfall"
-create dr1-40 --root-size 37GiB
-preflight dr1-40 1 "short of the 20 GiB loop mode needs"
+log "30 GB root (28 GiB): loop mode is refused with the computed shortfall"
+create dr1-30 --root-size 28GiB
+preflight dr1-30 1 "short of the 20 GiB loop mode needs"
 
-log "80 GB root (75 GiB): loop mode passes, and keeps 40 GiB with the Builds role"
+log "80 GB root (75 GiB): loop mode passes, and keeps 20 GiB with the Builds role"
 create dr1-80 --root-size 75GiB
-preflight dr1-80 0 "reserve 20.0 GiB, loop file"
-preflight dr1-80 0 "reserve 40.0 GiB with the Builds role" --builds
+preflight dr1-80 0 "reserve 10.0 GiB, loop file"
+preflight dr1-80 0 "reserve 20.0 GiB with the Builds role" --builds
 
-log "500 GB root (466 GiB, thin): a 25% reserve"
+log "500 GB root (466 GiB, thin): a 10% reserve"
 create dr1-500 --root-size 466GiB
 preflight dr1-500 0 "Loop file: root 4"
 

@@ -89,6 +89,7 @@ const volumeBackupView = z.object({
     schedule: z.string(),
     enabled: z.boolean(),
     maxAttempts: z.number().int(),
+    walUpload: z.string(),
     verificationMode: z.string(),
     verificationSchedule: z.string().nullable(),
     retentionMode: z.string(),

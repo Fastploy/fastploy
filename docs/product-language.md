@@ -44,7 +44,9 @@ Environment.
 | Shared volume | A volume every Replica can mount at once, on its Server | ReadWriteMany, RWX, access mode |
 | Automatic build | Fastploy detects the language and builds the image | Railpack, Nixpacks, buildpacks |
 | Private network | The encrypted network between Servers | Mesh, WireGuard |
-| Apps Server | A Server with the Apps role: it runs Apps and keeps their Volumes | General Server, App Server, worker |
+| Apps Server | A Server with the Apps role: it runs Apps and keeps their Volumes; databases need the Databases role | General Server, App Server, worker |
+| Databases role | Lets a Server run databases and keep their data. A Server has it beside Apps unless changed | Data node |
+| Database Server | A Server with the Databases role and not the Apps role: new databases go there first, and no App runs beside them | DB node, dedicated node |
 | Web traffic Server | A Server that receives public HTTP and HTTPS traffic | Ingress node, load balancer node |
 | Build Server | A Server that runs only its Compute's builds: no Apps, Volumes or web traffic. The Servers list calls its role Builds | Build node, runner, build agent |
 | Deploy hook | An App's secret URL that deploys it on a POST, without a key | Deploy webhook, trigger URL, webhook token |
@@ -161,7 +163,8 @@ storage and Remove Compute.
   restore held every write, which for an idle database is later than its last one. Deleting a schedule, or the
   database or App it backs up, deletes its Backups.
 - A PostgreSQL database's major changes with "Upgrade to PostgreSQL 19" in its Version settings; the copy Fastploy
-  saves first is never shown as a restore point, and "Undo upgrade" brings it back for 7 days. Its steps read
+  saves first is listed with the restore points as "Saved before upgrade", without actions of its own, and "Undo
+  upgrade" brings it back for 7 days. Its steps read
   "Stopping the database", "Saving the database for Undo", "Copying the database" and "Upgrading the data". Any
   other database updates to a release: "Update available: MySQL 9.7.4.1.", "Update to MySQL 9.7.4.1" and "Undo
   update", with "Starting the database" as its last step.
@@ -193,7 +196,7 @@ catches up.
 | A URL that deploys on a POST | Deploy hook | Deploy webhook, trigger URL |
 | `${{app.NAME}}` in variables | Reference variables | service reference, variable link |
 | Replicas, CPU and memory | Scale | Scaling, Resources |
-| Server role | Apps, Builds, Web traffic | General, App Server, Worker, node |
+| Server role | Apps, Databases, Builds, Web traffic | General, App Server, Worker, node |
 | Variables | Variables, Shared variables, Preview variables, Used at build | Environment Variables, ENV, build env |
 | Deploying | Deployment (noun), deploy (verb) | release, rollout, roll |
 | Environment delete lock | Deletion protection | Protection (that word is for App domains) |

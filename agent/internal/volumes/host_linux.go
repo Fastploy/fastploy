@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 
 	"golang.org/x/sys/unix"
 
@@ -22,24 +24,6 @@ func (systemHost) Filesystem(path string) (Space, error) {
 		return Space{}, err
 	}
 	return Space{SizeBytes: int64(stat.Blocks) * stat.Bsize, FreeBytes: int64(stat.Bavail) * stat.Bsize}, nil
-}
-
-func (systemHost) Allocate(path string, size int64) error {
-	file, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600)
-	if err != nil {
-		return err
-	}
-	info, err := file.Stat()
-	if err == nil && info.Size() > size {
-		err = fmt.Errorf("%s is %d bytes, more than %d: it never shrinks", path, info.Size(), size)
-	}
-	if err == nil {
-		err = unix.Fallocate(int(file.Fd()), 0, 0, size)
-	}
-	if err == nil {
-		err = file.Sync()
-	}
-	return errors.Join(err, file.Close())
 }
 
 func (systemHost) Preallocate(path string, size int64) error {
@@ -105,6 +89,23 @@ func (systemHost) DisableDiscard(device string) error {
 	path := "/sys/block/" + filepath.Base(device) + "/queue/discard_max_bytes"
 	err := os.WriteFile(path, []byte("0\n"), 0o644)
 	if errors.Is(err, unix.EROFS) {
+		return nil
+	}
+	return err
+}
+
+func (systemHost) ForgetLoop(device string) error {
+	number, err := strconv.Atoi(strings.TrimPrefix(filepath.Base(device), "loop"))
+	if err != nil {
+		return fmt.Errorf("%s is no loop device", device)
+	}
+	control, err := os.OpenFile("/dev/loop-control", os.O_RDWR, 0)
+	if err != nil {
+		return err
+	}
+	defer control.Close()
+	err = unix.IoctlSetInt(int(control.Fd()), unix.LOOP_CTL_REMOVE, number)
+	if errors.Is(err, unix.EBUSY) || errors.Is(err, unix.ENODEV) {
 		return nil
 	}
 	return err

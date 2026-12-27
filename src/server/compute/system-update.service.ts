@@ -255,13 +255,14 @@ class SystemUpdateService {
         if (waiting) return;
         const drained = drain || step.drained;
         if (drained && !step.drained) {
-            // What is left are the Apps that keep their data here, which restart with the Server.
-            await computeServerService.withdrawEndpoints(run.computeId, step.node.name);
+            await computeServerService.setNodeStatus(run.computeId, step.node.name, false);
             await publishEntrances(run.computeId);
             await updateStep(step.id, { drained: true });
         }
         // The restart stops the Server's proxy: only once no resolver sends visitors there.
         if (drained && !(await entranceService.mayLeave(step.nodeId, now))) return;
+        // What is left are the Apps that keep their data here: they serve until the restart, and restart with the Server.
+        if (drained) await computeServerService.withdrawEndpoints(run.computeId, step.node.name);
         await updateStep(step.id, {
             state: "RUNNING",
             drained,

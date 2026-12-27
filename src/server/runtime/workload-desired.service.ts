@@ -79,7 +79,7 @@ class WorkloadDesiredService {
      * it ran); so is one whose Volumes' images are not on this Server yet.
      */
     async desiredFor(serverId: string): Promise<WorkloadPlan> {
-        const [rows, ownership, mountable] = await Promise.all([
+        const [rows, ownership, mountable, limits] = await Promise.all([
             dataAccess.client.replica.findMany({ where: { serverId }, select: replicaSelect(serverId) }),
             // A workload a move takes away is in no document until this Server acknowledged one without it.
             dataAccess.client.workloadOwnership.findMany({
@@ -87,6 +87,7 @@ class WorkloadDesiredService {
                 select: { workload: true, epoch: true, since: true },
             }),
             volumeService.mountableOn(serverId),
+            volumeService.growthLimitsOn(serverId),
         ]);
         const specs = await runtimeSpecs(rows.map(specHashOf));
         const planned = rows.flatMap((row) => {
@@ -96,7 +97,7 @@ class WorkloadDesiredService {
         });
         const replicas = await this.withCertificates(serverId, planned, rows);
         const owned = ownership.map(({ workload, epoch }) => ({ workload, epoch }));
-        const content = workloadPlan(replicas, owned, await this.cronJobsFor(serverId, ownership));
+        const content = workloadPlan(replicas, owned, await this.cronJobsFor(serverId, ownership), limits);
         return withGeneration(content, await this.generationOf(serverId, content.revision));
     }
 

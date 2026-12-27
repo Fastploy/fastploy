@@ -1,6 +1,7 @@
 import { CatchUtils } from "@/shared/utils/catch.utils";
 import { mapConcurrent } from "@/shared/utils/concurrency.utils";
 import dataAccess from "../adapters/db.client";
+import { RegistryNotReadyError } from "../adapters/registry-api.adapter";
 import registryService from "../builds/registry.service";
 import appDeploymentService from "../deployments/app-deployment.service";
 import { POSTGRES_REGISTRY_REPOSITORY, postgresImages, postgresImagesRevision } from "./postgres-images";
@@ -17,12 +18,15 @@ class PostgresImageMirrorService {
 
     /**
      * In the registry's turn, which its cleanup holds: once that cleanup sees this Deployment open, it deletes none of
-     * these images.
+     * these images. A registry that is starting counts as without them, since the copy waits for it.
      */
     async copied(computeId: string, images: string[]): Promise<boolean> {
-        return registryService.takeTurn(computeId, () =>
-            registryService.holds(computeId, images, POSTGRES_REGISTRY_REPOSITORY),
-        );
+        return registryService
+            .takeTurn(computeId, () => registryService.holds(computeId, images, POSTGRES_REGISTRY_REPOSITORY))
+            .catch((error: unknown) => {
+                if (error instanceof RegistryNotReadyError) return false;
+                throw error;
+            });
     }
 
     /** Copies them in the background when the registry lacks one, once at a time for each Compute in this process. */

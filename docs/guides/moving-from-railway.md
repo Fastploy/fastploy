@@ -51,7 +51,7 @@ you connect, with Fastploy operating it for you.
 ## Differences to plan for
 
 - Billing for Servers is between you and your cloud provider; Fastploy does not meter usage.
-- A Volume lives on one Server, and its App runs there. Move takes a Volume to another Server of the Compute, copying its data while the App is stopped.
+- A Volume lives on one Server, and its App runs there. Move takes a Volume to another Server of the Compute, copying its data while the App runs and stopping it only for the last changes.
 - Railway hands a Dockerfile every variable as a build argument; Fastploy hands a build only the
   variables Used at build, as secrets, which stay out of the image. Names like `NEXT_PUBLIC_*` are used
   at build automatically; mark any other name the build needs on the Variables tab, or in

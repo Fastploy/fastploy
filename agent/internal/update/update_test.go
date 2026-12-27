@@ -404,6 +404,31 @@ func TestANewAgentThatNeverConfirmsIsRolledBackAndReportedSo(t *testing.T) {
 	}
 }
 
+func TestANewAgentThatKeepsCrashingIsRolledBackBeforeItsTimeIsUp(t *testing.T) {
+	s := newServer(t)
+	old := s.agent("0.62.0")
+	old.Within = time.Hour
+	crashes := 0
+	old.Crashes = func(context.Context) int { crashes++; return crashes }
+	if outcome := execute(old, s.update()); outcome.State != v1.ResultRunning {
+		t.Fatalf("%+v", outcome)
+	}
+	if err := old.Supervise(context.Background(), "0.63.0"); err != nil {
+		t.Fatal(err)
+	}
+	if crashes != CrashesBeforeRollback || s.read(s.paths.Binary) != string(oldBinary) {
+		t.Fatalf("after %d crashes the Agent is %q", crashes, s.read(s.paths.Binary))
+	}
+	if _, err := s.agent("0.62.0").Resume(context.Background(), s.finish); err != nil {
+		t.Fatal(err)
+	}
+	outcome, _ := s.outcome(workID)
+	if outcome.State != v1.ResultRolledBack ||
+		outcome.Error != "Agent 0.63.0 crashed 4 times as it started, so Agent 0.62.0 was restored." {
+		t.Fatalf("%+v", outcome)
+	}
+}
+
 func TestTheDefaultWaitIsNinetySeconds(t *testing.T) {
 	if (&Updater{}).within() != 90*time.Second {
 		t.Fatal(ConfirmWithin)

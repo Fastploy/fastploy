@@ -44,7 +44,7 @@ export function Requirements({ roles, first = false }: { roles: readonly ServerR
                     name="Free disk"
                     value={
                         <>
-                            at least {builds ? "60 GiB free" : "40 GiB free"} on an ext4 or XFS root disk,{" "}
+                            at least {builds ? "40 GiB free" : "30 GiB free"} on an ext4 or XFS root disk,{" "}
                             {"more on a larger disk"}
                             {builds && <span className="chip because">with Builds</span>}
                         </>

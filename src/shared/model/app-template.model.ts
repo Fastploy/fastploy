@@ -60,6 +60,7 @@ const appTemplateContentZodModel = z.object({
     appVolumes: AppVolumeModel.extend({
         readOnly: AppVolumeModel.shape.readOnly.optional(),
         sharedAccess: AppVolumeModel.shape.sharedAccess.optional(),
+        maxSize: AppVolumeModel.shape.maxSize.optional(),
         id: z.undefined().optional(),
         handle: z.undefined().optional(),
         serverId: z.undefined().optional(),

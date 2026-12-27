@@ -37,7 +37,6 @@ import {
     volumeSnapshotZodModel,
     volumesCopyResultZodModel,
     volumesCopyZodModel,
-    volumesGrowZodModel,
 } from "./work";
 
 type KindSpec = {
@@ -193,11 +192,10 @@ export const AGENT_WORK_KINDS = {
     "volumes.copy": {
         document: false,
         provisional: true,
-        capability: "volumes",
+        capability: "volume.copy",
         payload: volumesCopyZodModel,
         result: volumesCopyResultZodModel,
     },
-    "volumes.grow": { document: false, provisional: true, capability: "volumes", payload: volumesGrowZodModel },
     "workloads.desired": {
         document: true,
         provisional: true,
@@ -237,27 +235,28 @@ type SecurityOperation = z.infer<typeof securityOperationZodModel>;
 type StorageCredentials = z.infer<typeof storageCredentialsZodModel>;
 type TaskRun = z.infer<typeof taskRunZodModel>;
 type VolumeClone = z.infer<typeof volumeCloneZodModel>;
+type VolumesCopy = z.infer<typeof volumesCopyZodModel>;
 type WorkloadsDesired = z.infer<typeof workloadsDesiredZodModel>;
 
-/**
- * Its kind's, plus what its payload uses: blocking visitors needs security.blocking, blocking countries
- * security.countryRanges, a boot kernel choice kernel.choice, registry storage credentials registry, a volume or
- * snapshot binding volume.snapshots, a clone that replaces a volume volume.cloneReplaces, and a WAL stream wal.streams.
- */
-export function requiredCapabilities(item: AgentWorkItem): AgentCapability[] {
-    const required: AgentCapability[] = [];
-    const capability: AgentCapability | null = AGENT_WORK_KINDS[item.kind].capability;
-    if (capability) required.push(capability);
-    const blocking = item.kind === "security.desired" ? (item.payload as SecurityDesired).blocking : null;
-    if (blocking) required.push("security.blocking");
-    if (blocking?.countries.length) required.push("security.countryRanges");
-    const action = item.kind === "security.operation" ? (item.payload as SecurityOperation).action : null;
-    if (action === "SET_BOOT_KERNEL") required.push("kernel.choice");
-    if (item.kind === "storage.credentials" && (item.payload as StorageCredentials).registry) required.push("registry");
-    if (item.kind === "task.run" && (item.payload as TaskRun).spec.volumes.length > 0)
-        required.push("volume.snapshots");
-    if (item.kind === "volume.clone" && (item.payload as VolumeClone).replaces) required.push("volume.cloneReplaces");
-    if (item.kind === "workloads.desired" && (item.payload as WorkloadsDesired).replicas.some((r) => r.walStream))
-        required.push("wal.streams");
-    return required;
+function blockingCapabilities({ blocking }: SecurityDesired): AgentCapability[] {
+    if (!blocking) return [];
+    return blocking.countries.length > 0 ? ["security.blocking", "security.countryRanges"] : ["security.blocking"];
+}
+
+/** What a payload uses beyond its kind. */
+const PAYLOAD_CAPABILITIES: { [Kind in AgentWorkKind]?: (payload: unknown) => AgentCapability[] } = {
+    "security.desired": (payload) => blockingCapabilities(payload as SecurityDesired),
+    "security.operation": (payload) =>
+        (payload as SecurityOperation).action === "SET_BOOT_KERNEL" ? ["kernel.choice"] : [],
+    "storage.credentials": (payload) => ((payload as StorageCredentials).registry ? ["registry"] : []),
+    "task.run": (payload) => ((payload as TaskRun).spec.volumes.length > 0 ? ["volume.snapshots"] : []),
+    "volume.clone": (payload) => ((payload as VolumeClone).replaces ? ["volume.cloneReplaces"] : []),
+    "volumes.copy": (payload) => ((payload as VolumesCopy).appVolume ? ["volume.copyAppVolume"] : []),
+    "workloads.desired": (payload) =>
+        (payload as WorkloadsDesired).replicas.some((replica) => replica.walStream) ? ["wal.streams"] : [],
+};
+
+export function requiredCapabilities({ kind, payload }: AgentWorkItem): AgentCapability[] {
+    const capability: AgentCapability | null = AGENT_WORK_KINDS[kind].capability;
+    return [...(capability ? [capability] : []), ...(PAYLOAD_CAPABILITIES[kind]?.(payload) ?? [])];
 }

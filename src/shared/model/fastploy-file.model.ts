@@ -146,6 +146,7 @@ const healthcheck = z
 const volume = z.strictObject({
     path: z.string().startsWith("/", "Mount paths start with /."),
     size,
+    max: size.optional(),
     type: z.never({ error: "Volumes have no type: each lives on one Server. Remove type." }).optional(),
     shared: z.boolean().optional(),
 });
@@ -354,20 +355,34 @@ const serviceShape = {
     volume: size
         .optional()
         .describe(
-            "A database's data Volume, such as 5GB. Without it: 2GB, or 10GB for PostgreSQL. Size it for the data you expect: it holds its full size on its Server, a Volume its Server has no room for is refused, and a Volume grows later but never shrinks.",
+            "The size a database's data Volume starts with, 2GB without it. It grows by itself before it is full, while its Server has room, and never shrinks. A size its Server has no room for is refused.",
+        ),
+    volumeMax: size
+        .optional()
+        .describe(
+            "What a database's data Volume may grow to by itself: 100GB unless the file or the dashboard says otherwise. The same as volume, it never grows.",
+        ),
+    server: z
+        .string()
+        .trim()
+        .min(1)
+        .max(253)
+        .optional()
+        .describe(
+            "A database's Server, by name, one of its Compute's with the Databases role. Without it, Fastploy chooses. It is read when the database is created; Move in the dashboard changes it later, and previews ignore it.",
         ),
     volumes: z
         .array(volume)
         .max(20)
         .optional()
         .describe(
-            "An App's Volumes: path, size, and shared when several Replicas mount it. A Volume lives on one Server, where every Replica that mounts it runs, and keeps the sharing it was created with.",
+            "An App's Volumes: path, the size each starts with, max for what it may grow to by itself (100GB without it), and shared when several Replicas mount it. A Volume lives on one Server, where every Replica that mounts it runs, and keeps the sharing it was created with.",
         ),
     backup: z
         .union([backup, z.literal(false)])
         .optional()
         .describe(
-            "A database's backups: a UTC cron schedule, how many to keep (14) or for how long ({ days: 30 }), and a Storage Connection by name, Fastploy Backups unless named. continuous: true sets PostgreSQL's continuous schedule and leaves the daily one as it is: it streams the database's changes as they happen, so it restores to any second, and the schedule takes its base backups. Without backup, Production databases other than Redis are backed up daily to Fastploy Backups; false turns every schedule off.",
+            "A database's backups: a UTC cron schedule, how many to keep (14) or for how long ({ days: 30 }), and a Storage Connection by name, Fastploy Backups unless named. continuous: true sets PostgreSQL's continuous schedule and leaves the daily one as it is: it streams the database's changes as they happen, so it restores to any second, and the schedule takes its base backups. Without backup, Production databases other than Redis are backed up daily to Fastploy Backups. Production PostgreSQL from 17 on gets a continuous schedule by default beside any daily one; false turns every schedule off.",
         ),
     pooler: pooler
         .optional()
@@ -537,6 +552,24 @@ const serviceRules: ((service: z.output<typeof serviceObject>) => ServiceIssue[]
     (service) =>
         service.database === undefined && service.volume !== undefined
             ? [{ path: "volume", message: "Only databases take volume; use volumes for an App." }]
+            : [],
+    (service) =>
+        service.database === undefined && service.volumeMax !== undefined
+            ? [{ path: "volumeMax", message: "Only databases take volumeMax; use max in volumes for an App." }]
+            : [],
+    (service) =>
+        service.volume && service.volumeMax && megabytes(service.volumeMax) < megabytes(service.volume)
+            ? [{ path: "volumeMax", message: "volumeMax is the size of volume or more." }]
+            : [],
+    (service) =>
+        (service.volumes ?? []).flatMap(({ size, max }, index) =>
+            max && megabytes(max) < megabytes(size)
+                ? [{ path: ["volumes", index, "max"], message: "max is the Volume's size or more." }]
+                : [],
+        ),
+    (service) =>
+        service.database === undefined && service.server !== undefined
+            ? [{ path: "server", message: "Only databases take server; Fastploy places an App's Replicas." }]
             : [],
     (service) => backupIssues(service.database, service.backup).map((message) => ({ path: "backup", message })),
     (service) => publicIssues(service.database, service.public).map((message) => ({ path: "public", message })),

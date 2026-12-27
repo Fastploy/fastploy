@@ -77,6 +77,7 @@ beforeEach(() => {
         appContracts.getAppVolumeUsage,
         settingRoute((_body, appId) => mocks.usage(appId)),
     );
+    api.answer(appContracts.getDatabaseSpace, null);
     api.answer(appContracts.deleteVolume, async ({ params }) => {
         await mocks.remove(params.volumeId);
         return { appId: "demo-app", detached: false };
@@ -117,10 +118,16 @@ it("shows usage, sharing and the actions each Volume allows", async () => {
     expect(within(attached).getByRole("button", { name: "Detach /shared" })).toBeTruthy();
 });
 
-it("shows the size a restore enlarged a Volume to, and its usage of that size", async () => {
-    renderList(false, createTestApp({ appVolumes: [volume({ imageSize: 125 })] }));
+it("shows the size a Volume grew to, what it may grow to, and its usage", async () => {
+    renderList(false, createTestApp({ appVolumes: [volume({ imageSize: 125, maxSize: 1024 })] }));
     expect(await screen.findByText("25 MB used (20%)")).toBeTruthy();
-    expect(screen.getByText(/125 MB, enlarged from 100 MB by a restore/)).toBeTruthy();
+    expect(screen.getByText(/125 MB, grows to 1 GB/)).toBeTruthy();
+});
+
+it("splits a database's used space into its data, its engine's logs and the rest", async () => {
+    api.answer(appContracts.getDatabaseSpace, { volumeId: "own", dataBytes: 5_242_880, logBytes: 19_922_944 });
+    renderList(false, { ...createApp(), appType: "POSTGRES" });
+    expect(await screen.findByText("Data 5 MB · database logs 19 MB · other 1 MB")).toBeTruthy();
 });
 
 it("only offers downloads to readers", async () => {
@@ -246,16 +253,14 @@ it("says in plain words why a Volume could not be made, with the Server's own wo
     expect(details?.textContent).toContain("losetup: exit status 1");
 });
 
-it("marks a Volume moving to another Server, and offers no second move", () => {
+it("marks a Volume moving to another Server", () => {
     renderVolumes([
         volume({ id: "a", containerMountPath: "/a", state: "READY", movingSince: new Date("2026-12-08T10:00:00Z") }),
         volume({ id: "b", containerMountPath: "/b", state: "READY", movingSince: null }),
     ]);
     const [moving, staying] = screen.getAllByRole("listitem");
     expect(within(moving).getByText("Moving")).toBeTruthy();
-    expect((within(moving).getByRole("button", { name: "Move /a" }) as HTMLButtonElement).disabled).toBe(true);
     expect(within(staying).queryByText("Moving")).toBeNull();
-    expect((within(staying).getByRole("button", { name: "Move /b" }) as HTMLButtonElement).disabled).toBe(false);
 });
 
 it("says why a moving Volume waits, without the Agent's own words", async () => {

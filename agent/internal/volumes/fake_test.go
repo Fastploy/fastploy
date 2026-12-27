@@ -31,9 +31,11 @@ type fakeServer struct {
 	mounts     map[string]string
 	// mountSize is the size of the filesystem mounted at the mount point.
 	mountSize int64
-	enabled   map[string]bool
-	active    map[string]bool
-	ran       []string
+	// used is what Volumes hold of it.
+	used    int64
+	enabled map[string]bool
+	active  map[string]bool
+	ran     []string
 	// noDirectIO is a root that cannot serve direct I/O: losetup attaches without it and does not say so.
 	noDirectIO bool
 	busy       bool
@@ -168,28 +170,45 @@ func (h *fakeServer) Filesystem(path string) (Space, error) {
 		if _, ok := h.mounts[path]; !ok {
 			return Space{}, errors.New("not mounted in this fake")
 		}
-		return Space{SizeBytes: h.mountSize, FreeBytes: h.mountSize - GiB}, nil
+		used := h.used + GiB + h.sizes[path+"/"+heldName]
+		return Space{SizeBytes: h.mountSize, FreeBytes: h.mountSize - used}, nil
 	}
 	return h.root, nil
 }
 
-func (h *fakeServer) Allocate(path string, size int64) error {
+func (h *fakeServer) Extend(path string, size int64) error {
 	h.mutex.Lock()
 	defer h.mutex.Unlock()
-	if size < h.sizes[path] {
-		return errors.New("never shrinks")
-	}
-	if !h.directories[filepath.Dir(path)] {
-		return fmt.Errorf("open %s: no such file or directory", path)
-	}
-	needed := size - h.allocated[path]
-	if needed > h.root.FreeBytes {
+	h.ran = append(h.ran, fmt.Sprintf("extend %s %d", path, size))
+	added := size - h.sizes[path]
+	h.sizes[path] = size
+	return h.take(path, added)
+}
+
+// take allocates bytes of the root to a file, or gives them back.
+func (h *fakeServer) take(path string, bytes int64) error {
+	if bytes > h.root.FreeBytes {
 		return errors.New("no space left on device")
 	}
-	h.ran = append(h.ran, fmt.Sprintf("allocate %s %d", path, size))
-	h.root.FreeBytes -= needed
-	h.sizes[path], h.allocated[path] = size, size
+	h.root.FreeBytes -= bytes
+	h.allocated[path] += bytes
 	return nil
+}
+
+func (h *fakeServer) Hold(held, loopFile string, size int64) error {
+	h.mutex.Lock()
+	defer h.mutex.Unlock()
+	if err := h.take(loopFile, h.sizes[held]-size); err != nil {
+		return err
+	}
+	h.sizes[held] = size
+	return nil
+}
+
+func (h *fakeServer) Settle(held, loopFile string) error {
+	h.mutex.Lock()
+	defer h.mutex.Unlock()
+	return h.take(loopFile, h.sizes[loopFile]-h.sizes[held]-h.allocated[loopFile])
 }
 
 func (h *fakeServer) DeviceNumber(path string) (string, error) {
@@ -208,6 +227,13 @@ func (h *fakeServer) DeviceNumber(path string) (string, error) {
 		}
 	}
 	return "", fmt.Errorf("%s: no such device", path)
+}
+
+func (h *fakeServer) ForgetLoop(device string) error {
+	h.mutex.Lock()
+	defer h.mutex.Unlock()
+	h.ran = append(h.ran, "forget "+device)
+	return nil
 }
 
 func (h *fakeServer) DisableDiscard(device string) error {

@@ -707,7 +707,7 @@ export class AppDeploymentService {
         });
         throw new ServiceException(
             moving
-                ? "A Volume of this App is moving to another Server, and the App stays stopped until it moved. Change the App once the move ended."
+                ? "This App is moving to another Server. Change it once the move ended, or cancel the move."
                 : "This App or its shared storage has an active Restore. Finish or cancel the Restore before changing the App.",
         );
     }

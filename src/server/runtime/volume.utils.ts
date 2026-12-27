@@ -27,7 +27,7 @@ export const refusedForRoom = (error: string | null) => error?.includes(NO_ROOM)
  */
 export function volumeFailureDetail(action: "make" | "grow", error: string) {
     const plain = refusedForRoom(error)
-        ? `Its Server has no room to ${action} this Volume. Delete Volumes on that Server or choose a smaller size, then deploy again.`
+        ? `Its Server has no room to ${action} this Volume. Move a Volume to another Server, delete Volumes there, or choose a smaller size, then deploy again.`
         : `Its Server couldn't ${action} this Volume. Deploy the App to try again.`;
     return `${plain}\n${error}`;
 }
@@ -98,13 +98,16 @@ export const RESTORE_RESERVE = 0.1;
 /** Below it the Agent takes no snapshot, so a restore that saves its Volume last leaves it free, and a Test restore. */
 export const SNAPSHOT_RESERVE = 0.2;
 
+export const mountedImages = (report: StorageReport | null) =>
+    report?.volumes.flatMap(({ id, mounted }) => (mounted ? [id] : [])) ?? [];
+
 export const unknownImages = (report: StorageReport, known: ReadonlySet<string>) =>
     report.volumes.map(({ id }) => id).filter((id) => !known.has(id));
 
 const readable = (bytes: number) => formatBytes(Math.max(bytes, 0));
 
 export const noRoomWords = (server: string, room: number, needed: number) =>
-    `${server} has room for ${readable(room)} more of Volumes, and this needs ${readable(needed)}. Choose a smaller size, or delete Volumes on that Server.`;
+    `${server} has room for ${readable(room)} more of Volumes, and this needs ${readable(needed)}. Choose a smaller size, move a Volume to another Server, or delete Volumes there.`;
 
 /** Below this share of a Server's volume filesystem free, it is low on Volume space. */
 export const VOLUME_SPACE_LOW_BELOW = 0.25;
@@ -118,7 +121,7 @@ export function snapshotRefusal(report: StorageReport | null): string | undefine
 
 export function volumeSpaceWords(filesystem: { sizeBytes: number; freeBytes: number }) {
     const percent = Math.floor((filesystem.freeBytes / filesystem.sizeBytes) * 100);
-    return `${percent}% of this Server's Volume space is free (${readable(filesystem.freeBytes)} of ${readable(filesystem.sizeBytes)}). Below 20%, Volume Backups and restore points of its Volumes cannot be taken; below 10%, Fastploy deletes its restore points, oldest first, and below that its Volumes' writes may fail. Delete Volumes or restore points it no longer needs, or move a Volume to another Server.`;
+    return `${percent}% of this Server's Volume space is free (${readable(filesystem.freeBytes)} of ${readable(filesystem.sizeBytes)}). Below 20%, Volume Backups and restore points of its Volumes cannot be taken; below 10%, no new database or Volume is placed there, and Fastploy deletes its restore points, oldest first. Move a database or Volume to another Server, add a Server, or delete Volumes and restore points it no longer needs.`;
 }
 
 export function quarantineWords(report: StorageReport) {
@@ -144,7 +147,7 @@ export function volumeWaitWords(wait: VolumeWait, volume: { path: string; server
         return { detail: words[wait], terminal: false };
     }
     const plain = refusedForRoom(error)
-        ? `Server ${server} has no room for the App's Volume at ${path}. Delete Volumes on ${server} or choose a smaller size, then deploy again.`
+        ? `Server ${server} has no room for the App's Volume at ${path}. Move a Volume to another Server, delete Volumes there, or choose a smaller size, then deploy again.`
         : `Server ${server} could not make the App's Volume at ${path}. Deploy again to try once more.`;
     const technical = error && agentWords(error);
     return { detail: technical ? `${plain}\n${technical}` : plain, terminal: true };

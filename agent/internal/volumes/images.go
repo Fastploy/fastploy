@@ -33,20 +33,25 @@ type Images struct {
 	// Post sends a storage report (POST /v1/reports/storage).
 	Post func(ctx context.Context, body []byte) error
 	Now  func() time.Time
-	// Copies is where a volume copy mounts its volume (CopyMount); CopyDirectory when empty.
+	// Copies is where a volume copied to this Server is mounted once; CopyDirectory when empty.
 	Copies string
 
 	mu     sync.Mutex
 	store  *image.Store
 	report chan struct{}
 	opened chan struct{}
+	// sending are the copies this Agent sends now.
+	sending map[string]bool
 }
 
 // SystemImages is the running Server's.
 func SystemImages(post func(ctx context.Context, body []byte) error) *Images {
 	volumes := System()
 	return &Images{Volumes: volumes, Post: post, Now: time.Now, Config: image.Config{Root: volumes.Paths.Mount,
-		ThawTimer: true, Staging: StagingDirectory, Host: image.InHostNamespace}}
+		ThawTimer: true, Staging: StagingDirectory, Host: image.InHostNamespace, Space: func() (int64, int64, error) {
+			space, err := volumes.Space()
+			return space.SizeBytes, space.FreeBytes, err
+		}}}
 }
 
 // Store is the image store, opened once the volume filesystem is mounted as it must be.
@@ -145,7 +150,8 @@ func (i *Images) Executors() map[v1.Kind]work.Executor {
 		v1.KindVolumeSnapshot:   i.operation(i.snapshot),
 		v1.KindVolumeSnapshotDelete: i.operation(func(ctx context.Context, store *image.Store, payload any) (any,
 			error) {
-			return nil, store.DeleteSnapshot(ctx, payload.(*v1.VolumeSnapshotDelete).Snapshot)
+			name := payload.(*v1.VolumeSnapshotDelete).Snapshot
+			return nil, errors.Join(store.DeleteSnapshot(ctx, name), store.ForgetCopy(ctx, "", name, 0))
 		}),
 		v1.KindVolumeClone: i.operation(i.clone),
 	}
@@ -317,14 +323,19 @@ func (i *Images) Collect(ctx context.Context) (report v1.StorageReport, made boo
 		return fail(err)
 	}
 	report.Filesystem = filesystem
+	i.forgetOldCopies(ctx, store)
 	usage, err := store.Usage(ctx)
 	if err != nil {
 		return fail(err)
 	}
 	report.LeftoverBytes = usage.LeftoverBytes
 	for _, volume := range usage.Volumes[:min(len(usage.Volumes), maxReportedImages)] {
-		report.Volumes = append(report.Volumes, v1.VolumeImageUsage{ID: volume.Name, SizeBytes: volume.SizeBytes,
-			AllocatedBytes: volume.AllocatedBytes, Snapshots: volume.Snapshots, Mounted: volume.Mounted})
+		reported := v1.VolumeImageUsage{ID: volume.Name, SizeBytes: volume.SizeBytes,
+			AllocatedBytes: volume.AllocatedBytes, Snapshots: volume.Snapshots, Mounted: volume.Mounted}
+		if moved := volume.Moved; moved != nil {
+			reported.Moved = &v1.MovedVolume{AppVolume: moved.AppVolume, At: moved.At}
+		}
+		report.Volumes = append(report.Volumes, reported)
 	}
 	for _, orphan := range usage.Orphans[:min(len(usage.Orphans), maxReportedImages)] {
 		report.Orphans = append(report.Orphans, v1.OrphanImage{ID: orphan.Name, SizeBytes: orphan.SizeBytes,
@@ -344,7 +355,7 @@ func (v Volumes) Filesystem(ctx context.Context) (*v1.VolumeFilesystem, error) {
 	if err != nil {
 		return nil, err
 	}
-	space, err := v.Host.Filesystem(v.Paths.Mount)
+	space, err := v.Space()
 	if err != nil {
 		return nil, err
 	}

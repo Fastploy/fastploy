@@ -40,6 +40,7 @@ every minute from the rows the Servers' reports write, and Volumes every 15 minu
 | Port open to the internet | Server | The outside scan reached a TCP port that is not web traffic, the private network, SSH, an App public port, a public database's port or a Firewall rule, now or when it scanned | The next scan finds it closed | As above |
 | Port blocked before the Server | Server | A TCP port Fastploy opens to anyone (web traffic, the private network, an App public port, a public database's port, or a Firewall rule without a source that something listens behind) got no answer from outside while the Server was up and its firewall current: something in front of it drops the port, usually the hosting provider's firewall | The next scan gets an answer, or Fastploy no longer opens the port | As above |
 | Operating system losing security fixes | Server | Its release gets no security fixes any more, or loses them within 90 days | The Server is replaced by one with a supported release | As above |
+| Fastploy update failed | Compute | Updating a Server's Agent, runtime or proxy failed twice; Fastploy keeps trying, at least once a day | The update completes, or a newer version replaces it | Database, every minute |
 | System update failed | Compute | The Compute's latest finished system update run failed | A later run completes | Database, every minute |
 | Critical security finding | Server | Any other critical finding: a firewall that isn't protecting the Server, an account with root's user ID, an account without a password, readable password hashes, or SSH accepting empty passwords | The finding is gone | As above |
 | Cron job failed | Cron job | Its latest finished run, scheduled or **Run now**, failed; the detail names the run, why it failed and `fastploy logs <service> --run <name>` | A later run succeeds, or the job is suspended or deleted | Job runs, every minute |
@@ -122,10 +123,11 @@ Details that decide the thresholds:
   The rate limit and Fastploy's own challenge service add "You have nothing to change." A Compute's
   built-in domain has no records for the Organization to fix, so its Alerts name only those two causes
   and otherwise say Fastploy is retrying and there is nothing to change.
-- **Volumes.** Usage is what the Monitoring page shows: the blocks each Volume's image takes on its
-  Server's volume filesystem, from that Server's storage report (`volume.service.ts`). Sparse images
-  grow as data is written and do not shrink when files are deleted. A Volume shared into another App
-  is measured once, by its owner.
+- **Volumes.** Usage is what the Monitoring page shows: what the Volume's filesystem uses while a Replica
+  mounts it (`usageSamplerService.volumeUsed`), or else the blocks its image takes, from its Server's storage
+  report (`volume.service.ts`). A Volume grows by itself long before it is 85% full, so the detail says what
+  kept it from growing: its largest size, or its Server's room. A Volume shared into another App is measured
+  once, by its owner.
 - **Volume images.** Each Volume is an image on one Server's volume filesystem, which the Agent never
   overcommits: a Volume or a larger size its Server has no room for is refused when saved, and a new
   Volume goes only to a Server with room. An image the storage report lists that no Volume names is
@@ -211,7 +213,7 @@ structured fields. The events are `alert.opened`, `alert.resolved`, `deployment.
 ```json
 {
     "event": "alert.opened",
-    "text": "Volume almost full: /var/lib/fp-postgres of PostgreSQL (Shop · Production)\n91% of its 10 GB is used. Free up space or give it more storage before writes fail.\nApp: PostgreSQL · Project: Shop · Environment: Production · Compute: internal-compute\nhttps://fastploy.example/<project id>/<environment id>/<app id>/storage",
+    "text": "Volume almost full: /var/lib/fp-postgres of PostgreSQL (Shop · Production)\n91% of its 100 GB is used, and it is at its largest size. Raise that on the App's Storage tab, or free up space, before writes fail.\nApp: PostgreSQL · Project: Shop · Environment: Production · Compute: internal-compute\nhttps://fastploy.example/<project id>/<environment id>/<app id>/storage",
     "content": "…same as text…",
     "organization": "Acme",
     "app": { "id": "…", "name": "PostgreSQL" },
@@ -223,9 +225,9 @@ structured fields. The events are `alert.opened`, `alert.resolved`, `deployment.
         "kind": "VOLUME_FULL",
         "title": "Volume almost full",
         "subject": "/var/lib/fp-postgres of PostgreSQL (Shop · Production)",
-        "summary": "91% of its 10 GB is used. Free up space or give it more storage before writes fail.",
+        "summary": "91% of its 100 GB is used, and it is at its largest size. Raise that on the App's Storage tab, or free up space, before writes fail.",
         "technicalDetails": null,
-        "detail": "91% of its 10 GB is used. Free up space or give it more storage before writes fail.",
+        "detail": "91% of its 100 GB is used, and it is at its largest size. Raise that on the App's Storage tab, or free up space, before writes fail.",
         "url": "https://fastploy.example/<project id>/<environment id>/<app id>/storage",
         "openedAt": "2026-09-25T11:55:00.000Z",
         "resolvedAt": null

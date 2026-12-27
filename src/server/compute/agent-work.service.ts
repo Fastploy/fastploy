@@ -26,8 +26,10 @@ import {
     type WorkOutcome,
     type WorkServer,
 } from "./agent-work-sources";
+import { APPLIED_REVISION, isKeptDocument, LOST_REVISION } from "./applied-documents.utils";
 import { gatewayKey } from "./gateway-key.utils";
 import { privateGatewayUrl } from "./gateway-url.utils";
+import { signalNodeWork } from "./node-work-signal.utils";
 
 type AgentResult = z.infer<typeof agentResultZodModel>;
 
@@ -239,6 +241,16 @@ function asItem(row: Pick<WorkRow, "id" | "kind" | "revision" | "payload" | "dea
     });
 }
 
+/** A document sent and not answered for may be applied already, so the revision before it does not count as held. */
+function withUnanswered(server: ServerRow, unfinished: WorkRow[]): ServerRow {
+    const unanswered = unfinished.flatMap(({ kind, sentAt, state, revision }) =>
+        sentAt && !isFinalState(state) && isKeptDocument(kind) && server[APPLIED_REVISION[kind]] !== revision
+            ? [[APPLIED_REVISION[kind], LOST_REVISION]]
+            : [],
+    );
+    return { ...server, ...Object.fromEntries(unanswered) };
+}
+
 /** The deliveries running in this process, by Server: `again` when one was asked for meanwhile. */
 const deliveries = new Map<string, { again: boolean }>();
 const deliveryLease = (serverId: string) => `fastploy:agent-work:${serverId}`;
@@ -361,6 +373,8 @@ class AgentWorkService {
             error: result.error,
             data: result.data,
         });
+        // What it should hold may have changed back meanwhile, which looked like nothing to send until this result.
+        if (isKeptDocument(row.kind) && isFinalState(result.state)) signalNodeWork(serverId);
         return "recorded";
     }
 
@@ -493,10 +507,11 @@ class AgentWorkService {
             return !capability || server.capabilities.includes(capability);
         };
         const context = pendingContext(server, { now, unfinished, capable });
+        const known = withUnanswered(server, unfinished);
         for (const source of AGENT_WORK_SOURCES) {
             try {
-                const candidates = await source.pending(server, context);
-                for (const candidate of candidates) await this.make(server, candidate, now);
+                const candidates = await source.pending(known, context);
+                await this.makeMissing(server, candidates, unfinished, now);
                 const kept = (await source.kept?.(server)) ?? [];
                 const wanted = new Set([...candidates, ...kept].map(({ kind, source: key }) => `${kind} ${key}`));
                 const retired = unfinished.filter(
@@ -505,18 +520,7 @@ class AgentWorkService {
                         !NEVER_RETIRED.includes(kind) &&
                         !wanted.has(`${kind} ${baseOf(key)}`),
                 );
-                if (retired.length > 0) {
-                    // An item whose state is being told to its source stays until it was told.
-                    await dataAccess.client.agentWork.updateMany({
-                        where: {
-                            id: { in: retired.map(({ id }) => id) },
-                            finishedAt: null,
-                            applyingSince: null,
-                            state: { notIn: FINAL_STATES },
-                        },
-                        data: { finishedAt: now },
-                    });
-                }
+                if (retired.length > 0) await this.retire(server, retired, now);
             } catch (error) {
                 console.error(
                     `[Agent work] Work for Server ${server.name} was not made from ${source.kinds.join(", ")}.`,
@@ -524,6 +528,33 @@ class AgentWorkService {
                 );
             }
         }
+    }
+
+    /**
+     * An item whose state is being told to its source stays until it was told. The Agent may still apply a document it
+     * was sent, and nothing takes its result then, so what the Server holds is unknown until it answers for the next.
+     */
+    private async retire(server: ServerRow, items: WorkRow[], now: Date) {
+        await dataAccess.client.$transaction(async (transaction) => {
+            const retired = await transaction.agentWork.updateManyAndReturn({
+                where: {
+                    id: { in: items.map(({ id }) => id) },
+                    finishedAt: null,
+                    applyingSince: null,
+                    state: { notIn: FINAL_STATES },
+                },
+                data: { finishedAt: now },
+                select: { kind: true, sentAt: true },
+            });
+            const unanswered = retired.flatMap(({ kind, sentAt }) =>
+                sentAt && isKeptDocument(kind) ? [[APPLIED_REVISION[kind], LOST_REVISION]] : [],
+            );
+            if (unanswered.length > 0)
+                await transaction.computeNode.update({
+                    where: { id: server.id },
+                    data: Object.fromEntries(unanswered),
+                });
+        });
     }
 
     private async refuseUnsupported(server: WorkServer, unfinished: WorkRow[]) {
@@ -539,6 +570,13 @@ class AgentWorkService {
                 refused: true,
             }).catch((error) => console.error(`[Agent work] Item ${row.id} was not refused.`, error));
         }
+    }
+
+    /** One of `unfinished` may have got its result since, which a source read before that does not know. */
+    private async makeMissing(server: ServerRow, candidates: WorkCandidate[], unfinished: WorkRow[], now: Date) {
+        const open = new Set(unfinished.map(({ kind, source }) => `${kind} ${baseOf(source)}`));
+        const missing = candidates.filter(({ kind, source }) => !open.has(`${kind} ${source}`));
+        for (const candidate of missing) await this.make(server, candidate, now);
     }
 
     private async make(server: ServerRow, candidate: WorkCandidate, now: Date) {

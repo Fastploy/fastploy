@@ -315,8 +315,10 @@ describe("PostgreSQL databases on the runtime", () => {
             select: { environmentId: true, project: { select: { organizationId: true } } },
         });
         await backupPolicyService.backUpNewApps(project.organizationId, [appId]);
-        expect(await db().backupPolicy.findMany({ where: { appId }, select: { kind: true } })).toEqual([
+        const schedules = { where: { appId }, orderBy: { createdAt: "asc" }, select: { kind: true } } as const;
+        expect(await db().backupPolicy.findMany(schedules)).toEqual([
             { kind: "DATABASE_LOGICAL" },
+            { kind: "POSTGRES_PHYSICAL" },
         ]);
         const pending = () => projectDeploymentService.getPending(project.organizationId, environmentId, [appId]);
         expect(await pending()).toMatchObject([{ appId, changes: ["New App"], isNew: true }]);
@@ -361,6 +363,31 @@ describe("PostgreSQL databases on the runtime", () => {
             expect.stringContaining("Copying the PostgreSQL image to your Compute."),
         );
         expect((await deploymentService.getDeploymentHistoryEntryById(appId, deploymentId))?.imageCopy).toBe(undefined);
+    });
+
+    it("starts a database on the images it runs while the Compute's registry is away", async () => {
+        const { appId, server } = await seed();
+        const live = await deploy(appId, server);
+        server.registry = undefined;
+        const statusOf = async (id: string) => (await db().appDeployment.findUniqueOrThrow({ where: { id } })).status;
+
+        expect(await statusOf(live)).toBe("APPLIED");
+        const again = await appService.redeployPrevious(appId, live, { trigger: "redeploy", triggeredBy: null });
+        expect(await statusOf(again)).toBe("DEPLOYING");
+    }, 60_000);
+
+    it("waits for a registry that is away with images its Servers lack", async () => {
+        const { appId, server } = await seed();
+        const { route } = registry;
+        server.registry = undefined;
+        const deploymentId = await appService.buildAndDeploy(appId);
+        const record = () => db().appDeployment.findUniqueOrThrow({ where: { id: deploymentId } });
+        await deploymentImageCopyService.copy(appId, deploymentId);
+        expect(await record()).toMatchObject({ status: "PENDING", imageStorageBusySince: expect.any(Date) });
+
+        server.registry = route;
+        await deploymentImageCopyService.copyAwaiting();
+        expect((await record()).status).toBe("DEPLOYING");
     });
 
     it("fails the Deployment with the reason when its image cannot be copied to the Compute", async () => {
@@ -421,7 +448,7 @@ describe("PostgreSQL databases on the runtime", () => {
             status: "ERROR",
             failedStage: "IMAGE",
             errorMessage:
-                "Your Compute's image storage was still freeing space after 30 minutes, so the PostgreSQL image was not copied. Deploy again once it is done.",
+                "Your Compute's image storage was not ready after 30 minutes, so the PostgreSQL image was not copied. Deploy again to retry.",
         });
     });
 
@@ -434,7 +461,7 @@ describe("PostgreSQL databases on the runtime", () => {
         await db().compute.update({ where: { id: computeId }, data: { registryCollectRequestedAt: new Date() } });
         offered.add("vector");
         await expect(postgresExtensionService.install(appId, "vector")).rejects.toThrow(
-            "The Compute's image storage is freeing space, which takes a few minutes. Try again then.",
+            "The Compute's image storage is starting or freeing space, which takes a few minutes. Try again then.",
         );
         expect(statements).not.toContain('CREATE EXTENSION IF NOT EXISTS "vector" CASCADE');
     });

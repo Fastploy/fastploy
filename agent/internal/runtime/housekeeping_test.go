@@ -53,7 +53,7 @@ func imageReplica(id, image string) v1.Replica {
 	return replica
 }
 
-// A 100 GiB root keeps a 25 GiB reserve: collection starts under 6.25 GiB free and stops at 10 GiB.
+// A 100 GiB root keeps a 10 GiB reserve: collection starts under 15 GiB free and stops at 20 GiB.
 func housekeeping(store *fakeImageStore, logs string, replicas ...v1.Replica) Housekeeping {
 	return Housekeeping{Store: store, Logs: Logs{Directory: logs},
 		Desired: func() ([]v1.Replica, bool) { return replicas, true },
@@ -69,9 +69,9 @@ func TestTheThresholdsFollowTheReserve(t *testing.T) {
 		builds      bool
 		start, stop int64
 	}{
-		{root: 60 * volumes.GiB, start: 5 * volumes.GiB, stop: 8 * volumes.GiB},
-		{root: 400 * volumes.GiB, start: 25 * volumes.GiB, stop: 40 * volumes.GiB},
-		{root: 400 * volumes.GiB, builds: true, start: 40 * volumes.GiB, stop: 64 * volumes.GiB},
+		{root: 60 * volumes.GiB, start: 15 * volumes.GiB, stop: 20 * volumes.GiB},
+		{root: 400 * volumes.GiB, start: 60 * volumes.GiB, stop: 80 * volumes.GiB},
+		{root: 400 * volumes.GiB, builds: true, start: 120 * volumes.GiB, stop: 160 * volumes.GiB},
 	} {
 		start, stop := collectThresholds(volumes.Reserve(c.root, c.builds))
 		if start != c.start || stop != c.stop {
@@ -100,7 +100,7 @@ func TestUnusedImagesAreThoseNoContainerReplicaOrImageMountUsesOldestFirst(t *te
 
 func TestImagesAreKeptWhileTheRootHasRoom(t *testing.T) {
 	store := &fakeImageStore{images: []Image{pulled("unused", 100)}, containers: map[string]string{},
-		free: 7 * volumes.GiB}
+		free: 16 * volumes.GiB}
 	housekeeping(store, t.TempDir()).Pass(context.Background())
 	if len(store.removed) != 0 {
 		t.Fatalf("removed %v above the threshold", store.removed)
@@ -111,14 +111,14 @@ func TestUnusedImagesAreRemovedOldestFirstUntilTheRootHasRoomAgain(t *testing.T)
 	store := &fakeImageStore{
 		images: []Image{pulled("a", 10), pulled("b", 30), pulled("c", 20), pulled("used", 40), pulled("stuck", 50),
 			pulled("desired", 60)},
-		sizes:      map[string]int64{"a": 2 * volumes.GiB, "b": 2 * volumes.GiB, "c": 2 * volumes.GiB},
+		sizes:      map[string]int64{"a": 3 * volumes.GiB, "b": 3 * volumes.GiB, "c": 3 * volumes.GiB},
 		containers: map[string]string{"stopped": "used"},
 		failing:    map[string]bool{"stuck": true},
-		free:       6 * volumes.GiB,
+		free:       14 * volumes.GiB,
 	}
 	housekeeping(store, t.TempDir(), imageReplica("r1", "desired")).Pass(context.Background())
-	// 6 GiB free: "stuck" fails, "b" makes 8 GiB, still under 10, "c" makes 10 GiB and it stops before "a".
-	if !slices.Equal(store.removed, []string{"b", "c"}) || store.free != 10*volumes.GiB {
+	// 14 GiB free: "stuck" fails, "b" makes 17 GiB, still under 20, "c" makes 20 GiB and it stops before "a".
+	if !slices.Equal(store.removed, []string{"b", "c"}) || store.free != 20*volumes.GiB {
 		t.Fatalf("removed %v, %s free", store.removed, volumes.Gibs(store.free))
 	}
 }

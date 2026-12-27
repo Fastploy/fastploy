@@ -303,13 +303,13 @@ describe("adding services to an Environment", () => {
                 postgresMajor: 19,
                 cpuReservation: 500,
                 memoryReservation: 512,
-                appVolumes: [{ size: 10 * 1_024 }],
+                appVolumes: [{ size: 2 * 1_024 }],
             },
         ]);
     });
 
     it("refuses a version the template doesn't offer, a size out of bounds and a Volume below its engine's floor", async () => {
-        const size = { cpuReservation: null, memoryReservation: null, volumeSize: 2_048 };
+        const size = { cpuReservation: null, memoryReservation: null, volumeSize: 1_024 };
         await expect(createDatabase({ templateName: "MySQL", version: "5.7" })).resolves.toMatchObject({
             status: "error",
             message: "Fastploy runs MySQL 9.7 or MySQL 8.4.",
@@ -322,7 +322,7 @@ describe("adding services to an Environment", () => {
         ).resolves.toMatchObject({ status: "error" });
         await expect(createDatabase({ templateName: "PostgreSQL", size })).resolves.toMatchObject({
             status: "error",
-            message: "A PostgreSQL Volume needs at least 4 GB.",
+            message: "A PostgreSQL Volume needs at least 2 GB.",
         });
         expect(await apps()).toEqual([]);
     });

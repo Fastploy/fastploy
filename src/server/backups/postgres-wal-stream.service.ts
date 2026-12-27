@@ -1,4 +1,5 @@
 import type { BackupPolicy } from "@prisma/client";
+import { WAL_UPLOAD_SECONDS, walUploadModel } from "@/shared/model/backup-policy-edit.model";
 import { backupRunSpecModel } from "@/shared/model/backup-run-spec.model";
 import { ServiceException } from "@/shared/model/service.exception.model";
 import { mapConcurrent } from "@/shared/utils/concurrency.utils";
@@ -57,6 +58,7 @@ type StreamPolicy = Pick<
     | "deletedAt"
     | "databaseVersion"
     | "encryptedRecoveryKey"
+    | "walUpload"
     | "walGeneration"
     | "walGenerationAt"
 >;
@@ -71,6 +73,7 @@ const POLICY_SELECT = {
     deletedAt: true,
     databaseVersion: true,
     encryptedRecoveryKey: true,
+    walUpload: true,
     walGeneration: true,
     walGenerationAt: true,
 } as const;
@@ -369,6 +372,7 @@ class PostgresWalStreamService {
                 objectPrefix: walPrefix,
                 generation: policy.walGeneration,
                 credentialFile: WAL_CREDENTIAL_FILE,
+                uploadIntervalSeconds: WAL_UPLOAD_SECONDS[walUploadModel.parse(policy.walUpload)],
             },
         });
     }

@@ -18,6 +18,7 @@ import PostgresExtensions from "./database/postgres-extensions";
 import { ManagedFileProvider } from "./managed-by-file";
 import PublicAccess from "./networking/public-access";
 import AppStatusSummary, { ConnectionMark, UsedBy } from "./overview/app-status";
+import { DatabaseServer } from "./overview/database-server";
 import BuildsTab from "./overview/deployments";
 import Logs from "./overview/logs";
 import MonitoringTab from "./overview/monitoring-app";
@@ -166,6 +167,7 @@ function OverviewTab(props: TabProps) {
                 serviceName={stackMembership?.serviceName}
                 usage={everDeployed ? <MonitoringTab app={app} /> : <NoUsageYet />}
             />
+            {app.appType !== "APP" && <DatabaseServer appId={app.id} appName={app.name} readonly={readonly} />}
             {app.appType !== "APP" && app.appVolumes.length > 0 && (
                 <FlatSection label="Backups">
                     <VolumeBackupList

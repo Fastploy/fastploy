@@ -78,6 +78,53 @@ func TestStoreRejectsAChangedObjectBeforeReturningRestoredBytes(t *testing.T) {
 	}
 }
 
+func TestStoreTakesOneRequestForAStreamThatFitsOnePart(t *testing.T) {
+	t.Parallel()
+	for _, stored := range []struct {
+		name          string
+		size, objects int
+		writes        int
+	}{
+		// Each also writes its manifest.
+		{"empty", 0, 1, 2},
+		{"less than a part", 40, 1, 2},
+		{"exactly one part", 64, 1, 4},
+		{"two parts", 100, 1, 5},
+		{"exactly one object", 128, 1, 5},
+		{"a second object of one part", 130, 2, 6},
+	} {
+		t.Run(stored.name, func(t *testing.T) {
+			t.Parallel()
+			backend := blobtest.New()
+			store, err := blob.NewStore(backend, blob.Options{PartSize: 64, MaxPartsPerObject: 2})
+			if err != nil {
+				t.Fatal(err)
+			}
+			source := bytes.Repeat([]byte("w"), stored.size)
+			result, err := store.Put(t.Context(), "organizations/org-a/small.data", bytes.NewReader(source))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if result.Parts != stored.objects || result.Size != int64(stored.size) {
+				t.Fatalf("stored %d bytes in %d objects, want %d in %d", result.Size, result.Parts, stored.size, stored.objects)
+			}
+			if writes := backend.Writes(); writes != stored.writes {
+				t.Fatalf("took %d requests, want %d", writes, stored.writes)
+			}
+			reader, err := store.Open(t.Context(), "organizations/org-a/small.data")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if body, err := io.ReadAll(reader); err != nil || !bytes.Equal(body, source) {
+				t.Fatalf("read %d bytes (%v), want what was stored", len(body), err)
+			}
+			if pending := backend.PendingUploads(); pending != 0 {
+				t.Fatalf("%d multipart uploads were left open", pending)
+			}
+		})
+	}
+}
+
 func TestStoreCancellationAbortsMultipartAndLeavesNoCommittedObjects(t *testing.T) {
 	t.Parallel()
 

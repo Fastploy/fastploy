@@ -48,6 +48,7 @@ const onCompute = (kind: AlertKind) =>
     kind.startsWith("SERVER_") ||
     kind === "VOLUME_UNHEALTHY" ||
     kind === "SYSTEM_UPDATE_FAILED" ||
+    kind === "FASTPLOY_UPDATE_FAILED" ||
     kind === "COMPUTE_CREDENTIALS_EXPIRING";
 
 /**

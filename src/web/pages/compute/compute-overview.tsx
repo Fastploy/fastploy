@@ -21,6 +21,7 @@ import { cn } from "@/web/lib/utils/utils";
 import { RoleChips, useForgetServer } from "./$computeId/compute-servers";
 import {
     amountOf,
+    diskLine,
     downLine,
     failover,
     MEASURE_NAMES,
@@ -349,18 +350,19 @@ function SetupActions({ compute }: { compute: ComputeSummary }) {
     );
 }
 
-/** A Compute: its head line, then its Servers as rows. */
 /**
- * "1 Server · 2 Apps" under a Compute's name. A Compute named as one of its Servers, as the first Server's often is,
+ * "1 Server · 2 Apps · 26 of 289 GB disk used" under a Compute's name. A Compute named as one of its Servers, as the first Server's often is,
  * starts with "Compute", so the head and that Server's row read apart.
  */
 function headCounts(compute: ComputeSummary, servers: ComputePage["servers"] | undefined, count: number | undefined) {
     const kind = servers?.some(({ name }) => name === compute.name) ? "Compute" : undefined;
-    return [kind, count === undefined ? undefined : serversWord(count), plural(compute.appCount, "App")]
+    const disk = servers && diskLine(servers);
+    return [kind, count === undefined ? undefined : serversWord(count), plural(compute.appCount, "App"), disk]
         .filter(Boolean)
         .join(" · ");
 }
 
+/** A Compute: its head line, then its Servers as rows. */
 function ComputeSection({
     compute,
     page,
@@ -375,7 +377,7 @@ function ComputeSection({
     const count = servers?.length ?? compute.serverCount;
     // A Compute without Servers has no failover or state to name: its list says so.
     const known = servers?.length ? servers : undefined;
-    const fo = known && failover(known);
+    const fo = known && failover(known, page?.shortestRoom);
     const state = known && rollup(known.map(serverView), levels);
     return (
         <section className="cp-cmp" aria-label={compute.name}>
@@ -524,7 +526,9 @@ export function FleetLine({
         0,
     );
     const apps = computes.reduce((sum, { appCount }) => sum + appCount, 0);
-    const counts = <span>{[serversWord(servers), plural(apps, "App")].join(" · ")}</span>;
+    const counts = (
+        <span>{[serversWord(servers), plural(apps, "App"), diskLine(all)].filter(Boolean).join(" · ")}</span>
+    );
     if (!loaded || all.length === 0) return counts;
     const state = rollup(all.map(serverView), levels);
     const parts = [
@@ -614,7 +618,7 @@ function FirstRun() {
                     Ubuntu 24.04 or 26.04 on amd64 or arm64, root access
                 </span>
                 <span>
-                    <ProductIcon.cpu aria-hidden="true" />2 CPUs, 4 GB memory, 40 GiB free disk
+                    <ProductIcon.cpu aria-hidden="true" />2 CPUs, 4 GB memory, 30 GiB free disk
                 </span>
                 <Link className="link" href="/compute/add">
                     All requirements

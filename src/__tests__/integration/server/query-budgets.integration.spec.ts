@@ -95,8 +95,9 @@ const createAppFromQuickSource = async (
  * Raising one needs a reason in the change that does; an N+1 read fails here first.
  */
 const BUDGETS = {
-    "add template PostgreSQL": 52,
-    "add template Redis": 46,
+    // Whether the database gets Continuous Backups beside its daily ones is two reads, for each App made.
+    "add template PostgreSQL": 54,
+    "add template Redis": 48,
     "add image App": 34,
     "save App resource limits": 9,
     // Through /api/app, which records the deploy in Activity.
@@ -111,9 +112,9 @@ const BUDGETS = {
     "Compute page": 5,
     "link file Stack": 3,
     "plan file Stack": 24,
-    "apply file Stack, creating its services": 127,
+    "apply file Stack, creating its services": 131,
     "apply file Stack, deploying them": 113,
-    "open preview": 359,
+    "open preview": 363,
     "refresh preview": 189,
     "close preview": 15,
 };

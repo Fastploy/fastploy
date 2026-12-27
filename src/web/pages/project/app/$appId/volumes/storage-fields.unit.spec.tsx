@@ -62,6 +62,7 @@ function volume(sharedAccess: boolean, extra: Partial<AppVolume> = {}): AppVolum
         appId: "app",
         containerMountPath: "/data",
         size: 1024,
+        maxSize: 102_400,
         sharedAccess,
         readOnly: false,
         shareWithOtherApps: false,
@@ -79,6 +80,9 @@ function volume(sharedAccess: boolean, extra: Partial<AppVolume> = {}): AppVolum
     };
 }
 afterEach(cleanup);
+
+/** The storage size's, which comes before the largest size's. */
+const sizeUnit = () => screen.getAllByLabelText("Unit")[0] as HTMLElement;
 
 it("locks Compose mount settings while allowing capacity changes", () => {
     render(<StorageEditor volume={volume(false, { stackVolumeName: "database" })} />);
@@ -111,25 +115,21 @@ it("sets who mounts a new Volume, and keeps it fixed once it exists", () => {
 it("enters the size in MB or GB and keeps it in MB", () => {
     render(<StorageEditor />);
     const size = screen.getByLabelText("Storage size") as HTMLInputElement;
-    expect([size.value, (screen.getByLabelText("Unit") as HTMLSelectElement).value]).toEqual(["1", "GB"]);
-    fireEvent.change(screen.getByLabelText("Unit"), { target: { value: "MB" } });
+    expect([size.value, (sizeUnit() as HTMLSelectElement).value]).toEqual(["1", "GB"]);
+    fireEvent.change(sizeUnit(), { target: { value: "MB" } });
     expect((screen.getByLabelText("Storage size") as HTMLInputElement).value).toBe("1024");
 });
 
-it("says a larger size applies at the next deploy, which stops an App whose one Replica mounts it", () => {
-    const { rerender } = render(<StorageEditor volume={volume(false)} />);
-    expect(screen.queryByText(/applies at the next deploy/)).toBeNull();
+it("says a larger size applies when saved, without a restart", () => {
+    render(<StorageEditor volume={volume(false)} />);
+    expect(screen.queryByText(/grows when you save/)).toBeNull();
     fireEvent.change(screen.getByLabelText("Storage size"), { target: { value: "2" } });
-    expect(screen.getByText(/applies at the next deploy, which stops the App briefly while it grows/)).toBeTruthy();
-    rerender(<StorageEditor volume={volume(true)} />);
-    fireEvent.change(screen.getByLabelText("Storage size"), { target: { value: "3" } });
-    expect(screen.getByText("The new size applies at the next deploy.")).toBeTruthy();
+    expect(screen.getByText("The Volume grows when you save, without a restart.")).toBeTruthy();
 });
 
-it("warns before resizing a volume other Apps attach", () => {
-    const warning = /Stop every App that attaches this Volume/;
-    render(<StorageEditor volume={volume(true, { shareWithOtherApps: true })} />);
-    expect(screen.queryByText(warning)).toBeNull();
-    fireEvent.change(screen.getByLabelText("Storage size"), { target: { value: "2" } });
-    expect(screen.getByText(warning)).toBeTruthy();
+it("asks how far a Volume may grow, except one attached from another App", () => {
+    const { rerender } = render(<StorageEditor volume={volume(false)} />);
+    expect(screen.getAllByLabelText(/Grows to at most/)[0]).toBeTruthy();
+    rerender(<StorageEditor volume={volume(true, { sharedVolumeId: "original" })} />);
+    expect(screen.queryAllByLabelText(/Grows to at most/)).toEqual([]);
 });

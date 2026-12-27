@@ -169,7 +169,7 @@ function RestorePointRow({
                 <p className="truncate text-copy-13 text-muted-foreground">{restorePointDetail(point, when)}</p>
                 {point.state === "FAILED" && point.error && <TechnicalDetails>{point.error}</TechnicalDetails>}
             </div>
-            {!readonly && (
+            {!readonly && point.kind !== "PRE_UPGRADE" && (
                 <div className="flex shrink-0 items-center gap-1">
                     <Button
                         variant="ghost"

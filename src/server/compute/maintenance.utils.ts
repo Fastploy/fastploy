@@ -60,6 +60,12 @@ export function fleetWaitsFor(canary: Canary, version: string): string | null {
     return `The canary Compute ${canary.name} updates to ${version} first.`;
 }
 
+const HOUR_MS = 60 * 60_000;
+const RETRY_AFTER_MS = [HOUR_MS / 2, 2 * HOUR_MS, 12 * HOUR_MS];
+
+/** Soon at first, as a Server that was busy or away is often back, then once a day until a newer version replaces it. */
+export const retryAfterMs = (attempts: number) => RETRY_AFTER_MS[attempts - 1] ?? 24 * HOUR_MS;
+
 export const PHASE_LIMITS_MS = {
     PENDING: 60 * 60_000,
     DRAINING: 15 * 60_000,

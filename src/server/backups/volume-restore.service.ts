@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Prisma, RestoreRun, Task } from "@prisma/client";
 import { backupRunSpecModel } from "@/shared/model/backup-run-spec.model";
 import { ServiceException } from "@/shared/model/service.exception.model";
+import { CatchUtils } from "@/shared/utils/catch.utils";
 import { mapConcurrent } from "@/shared/utils/concurrency.utils";
 import dataAccess from "../adapters/db.client";
 import { signalNodeWork } from "../compute/node-work-signal.utils";
@@ -320,7 +321,10 @@ class VolumeRestoreService {
             return;
         }
         if (phase === "CLONING" || stopsFirst(restore)) {
-            if (await this.stopApps(restore.id, phase)) await this.reconcile(restore.id);
+            // Stopping the Apps waits until this same Server applies that they stopped: the Agent sends that only once
+            // this result is answered. The worker's job retries a step that failed.
+            if (await this.stopApps(restore.id, phase))
+                CatchUtils.detach(this.reconcile(restore.id), `[Restore] Volume restore ${restore.id}`);
             return;
         }
         // A recovery's Volume without a Backup starts empty: its new image is all it needs.

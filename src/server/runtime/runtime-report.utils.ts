@@ -8,6 +8,8 @@ export type ObservedReplica = {
     crashes: number;
     startedAt: Date | null;
     readySince: Date | null;
+    /** First ready since the container started; kept while a check fails. */
+    servedSince: Date | null;
     lastExitCode: number | null;
     lastExitSignal: string | null;
     lastExitOomKilled: boolean | null;
@@ -35,18 +37,23 @@ export function observedColumns(
             ready: false,
             startedAt: null,
             readySince: null,
+            servedSince: null,
             ports: [],
             address: null,
         };
     }
     const exit = container.lastExit;
+    const startedAt = dateOrNull(container.startedAt);
+    const readySince = dateOrNull(container.readySince);
+    const goesOn = startedAt !== null && previous.startedAt?.getTime() === startedAt.getTime();
     return {
         phase: container.phase,
         ready: container.ready,
         restarts: container.restarts,
         crashes: container.crashes,
-        startedAt: dateOrNull(container.startedAt),
-        readySince: dateOrNull(container.readySince),
+        startedAt,
+        readySince,
+        servedSince: (goesOn ? previous.servedSince : null) ?? readySince,
         lastExitCode: exit?.code ?? null,
         lastExitSignal: exit?.signal ?? null,
         lastExitOomKilled: exit?.oomKilled ?? null,
@@ -59,7 +66,7 @@ export function observedColumns(
 }
 
 export function lostColumns(previous: ObservedReplica): ObservedReplica {
-    return { ...previous, phase: "LOST", ready: false, readySince: null, ports: [], address: null };
+    return { ...previous, phase: "LOST", ready: false, readySince: null, servedSince: null, ports: [], address: null };
 }
 
 const RUNNING = new Set(["STARTING", "RUNNING"]);

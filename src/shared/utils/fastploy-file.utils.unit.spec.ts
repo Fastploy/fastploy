@@ -184,14 +184,28 @@ describe("parseFastployFile", () => {
         const small = parseFastployFile("version: 1\nservices:\n  db: { database: postgres, volume: 1GB }");
         expect(small.issues[0]).toMatchObject({
             path: "services.db.volume",
-            message: "postgres needs a volume of at least 4GB.",
+            message: "postgres needs a volume of at least 2GB.",
         });
-        expect(parseFastployFile("version: 1\nservices:\n  db: { database: postgres@18, volume: 4GB }").issues).toEqual(
+        expect(parseFastployFile("version: 1\nservices:\n  db: { database: postgres@18, volume: 2GB }").issues).toEqual(
             [],
         );
         expect(parseFastployFile("version: 1\nservices:\n  cache: { database: redis, volume: 256MB }").issues).toEqual(
             [],
         );
+    });
+
+    it("takes what a Volume may grow to, never less than its size", () => {
+        const services = (yaml: string) => parseFastployFile(`version: 1\nservices:\n  ${yaml}`).issues;
+        const app = (max: string) => `web: { port: 3000, volumes: [{ path: /data, size: 5GB, max: ${max} }] }`;
+        expect(services("db: { database: mysql, volume: 5GB, volumeMax: 5GB }")).toEqual([]);
+        expect(services(app("1TB"))).toEqual([]);
+        expect(services("db: { database: mysql, volume: 5GB, volumeMax: 4GB }")).toMatchObject([
+            { path: "services.db.volumeMax", message: "volumeMax is the size of volume or more." },
+        ]);
+        expect(services(app("4GB"))).toMatchObject([{ path: "services.web.volumes[0].max" }]);
+        expect(services("web: { port: 3000, volumeMax: 4GB }")).toMatchObject([
+            { message: "Only databases take volumeMax; use max in volumes for an App." },
+        ]);
     });
 
     it("takes public on databases too, where it opens them to clients outside Fastploy", () => {

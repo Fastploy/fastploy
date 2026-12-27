@@ -28,7 +28,7 @@ it may still change; after that gate it is frozen too.
 | The work envelope, the work list, results and `error.json` | `reboot` |
 | Enrollment, its request and its answer | |
 | The hello, its facts, the facts report and the capabilities; the welcome and the refusal | `mesh.config` and the mesh report |
-| The security report (schema 1) | `volumes.copy`, `volumes.grow`, the `volume.*` kinds and the storage report |
+| The security report (schema 1) | `volumes.copy`, the `volume.*` kinds and the storage report |
 | The kinds already built: `security.desired`, `security.keyRemoval`, `security.operation`, `security.report`, `cleanup`, `update`, `bundle.apply` | `workloads.desired`, the runtime's streams and `report.runtime` ("The runtime") |
 | `POST /v1/installed` (`installed.json`) and `GET /v1/releases/{version}/{file}` | |
 
@@ -133,13 +133,12 @@ below say what the Agent does with them:
 | `storage.credentials` | [Storage credentials](#storage-credentials) |
 | `task.*` | [Tasks](#tasks) |
 | `volume.*`, `volumes.copy` | [Volumes](#volumes) |
-| `volumes.grow` | [The volume filesystem](#the-volume-filesystem) |
 | `workloads.desired` | [The runtime](#the-runtime) |
 
 A capability may gate an optional field rather than a kind (`requiredCapabilities` in
 `src/shared/agent-protocol/v1/index.ts`): `security.desired` needs `security.blocking` while it blocks and
 `security.countryRanges` while it blocks countries, and `security.operation` needs `kernel.choice` for
-`SET_BOOT_KERNEL`, and `volume.clone` needs `volume.cloneReplaces` for `replaces`. A route's `stopped` in `proxy.config` never holds the document back: the control plane writes it only
+`SET_BOOT_KERNEL`, and `volume.clone` needs `volume.cloneReplaces` for `replaces`, and `volumes.copy` needs `volume.copyAppVolume` for `appVolume`. A route's `stopped` in `proxy.config` never holds the document back: the control plane writes it only
 for an Agent that names `proxy.stopped` (`src/server/runtime/proxy-config.service.ts`).
 
 **Results** are `{workId, attempt, state, output, error, data}`; `state` is `RUNNING`, `SUCCEEDED`, `FAILED`,
@@ -251,7 +250,7 @@ and the Agent needs `nft` to apply it.
 | 2 | `enroll` | the identity and `server.json` exist | generates the keys, or takes those a lost answer left, enrolls with the setup code, keeps the answer; repair keeps the keys | the identity directory removed |
 | 3 | `packages` | `xfsprogs`, `nftables`, `ca-certificates`, `unattended-upgrades` and `apparmor` (whose `apparmor_parser` loads a build's profile) installed, `/etc/sysctl.d/90-fastploy.conf` as written and its values live, the security updates file present | finishes an interrupted dpkg (`dpkg --configure -a`, tried again while another process holds dpkg's lock, for up to 10 minutes) and installs what is missing, each run of dpkg or apt-get allowed 30 minutes, writes and loads the sysctls (`fs.inotify.max_user_instances = 8192`, `fs.inotify.max_user_watches = 524288`, `net.ipv4.ip_forward = 1`), and turns security updates on only where the Security tab never chose (ADR 0013) | the sysctl and updates files removed; the packages stay |
 | 4 | `session` | the binary, `fastploy-agent.service` and the update's units (`fastploy-agent-update@.service`, `fastploy-agent-update-boot.service`) as written, the Agent's unit and the boot unit enabled, and a session file, which `run` writes at each welcome and removes when the session ends or an attempt fails | installs the running binary as `/usr/local/bin/fastploy-agent`, the unit (`run`, sandboxed as today's Server Agent) and the update's units, enables the boot unit, starts the Agent, restarting it when the binary or a unit changed, and waits up to 2 minutes for the session file; a timeout reports the Agent's last log lines | the units stopped, disabled and removed, the binary, `/var/lib/fastploy/agent` and FINALIZE's units removed |
-| 5 | `firewall` | `firewall.Installed`: the unit and nftables' drop-in as written, the unit enabled, and the live rules the ones the Agent loaded, with the lockdown the control plane sent | `firewall.Install` ([Compute firewall](compute-firewall.md)), then waits as long as step 7 does until `firewall.Check` reads the control plane's lockdown in the live rules; without it the step fails with the reason and the Agent's last log lines, and with the lockdown off it says that the ports stay open | `firewall.Uninstall` |
+| 5 | `firewall` | `firewall.Installed`: the unit and nftables' drop-in as written, the unit enabled, and the live rules the ones the Agent loaded, with the lockdown the control plane sent | `firewall.Install` ([Compute firewall](compute-firewall.md)), then waits as long as step 7 does until `firewall.Check` reads the control plane's lockdown in the live rules; without it the step fails with the reason and the Agent's last log lines, and with the lockdown off it says that the ports stay open | `firewall.Uninstall`, then `hostpolicy.Remove`: the lockdown's SSH and kernel settings removed, and OpenSSH back on where Strict had turned it off |
 | 6 | `volumes` | `volumes.Installed` with the install's choice (device, wipe, Builds role) | `volumes.Install` ("The volume filesystem", below): made once, then kept with its data by repair and a second install | `volumes.Uninstall`, which first detaches every loop device whose backing file lies in the volume filesystem (the volumes' images), erases it only with `--erase-data` and says what it erased |
 | 7 | `mesh` | `wg.key` exists, `fastploy-mesh.service` as written, enabled and active, `wg0` present, and a mesh document applied (`/var/lib/fastploy/mesh/state.json`) | makes `wg0`'s key (never replacing one), writes and starts `fastploy-mesh.service` (`boot mesh`, after the firewall, before `fastploy-containerd.service` and the Agent), sends the key in a signed facts report (`POST /v1/reports/facts`) so the control plane plans the mesh ("The mesh"), and waits as long as step 8 waits for the bundle (the Agent runs its work one item at a time, so the bundle's download, sent first, can hold the document back) for the Agent to apply the first `mesh.config`, which the control plane sends at once when a facts report brings a Server's first key | the unit disabled and removed, `wg0` deleted, `/var/lib/fastploy/mesh` removed |
 | 8 | `runtime` | the Server bundle the Agent keeps holds the runtime's programs for the Server's architecture, each matching its pin, and `runtime.Installed` with them: the programs, the configuration and the unit as written, the unit active | waits as long as 10 minutes for the Server bundle with the runtime's programs, which the control plane sends as `bundle.apply` once the session opens ("Updates and the Server bundle"); refuses it when it expired or the clock is not synchronized (`bundle.Usable`), then `runtime.Install` from it ("The runtime") | `runtime.Uninstall`, then the kept Server bundle removed |
@@ -310,11 +309,11 @@ a synchronized clock; the container network's addresses; the ports; and either t
 - **The volume filesystem:** the named device (a `/dev/disk/by-id/` path of 20 GiB or more holding no partition table
   or filesystem, unless `--wipe-volume-device`; never the disk the root filesystem is on, nor one it or a partition or
   holder of it is mounted from, matched by device number through lsblk and `/proc/self/mountinfo`, whatever the flag
-  says) or loop mode (an ext4 or XFS root whose free space less the reserve, `max(20 GiB, 25%)` or `max(40 GiB, 40%)`
-  with the Builds role, leaves 20 GiB, rounded down to a GiB).
+  says) or loop mode (an ext4 or XFS root whose free space less the reserve, 10% between 10 and 50 GiB, doubled with
+  the Builds role, leaves 20 GiB, rounded down to a GiB).
 
 Every refusal reads `<check>: <value found>, <what is needed>`, for example `Loop file: root 37.3 GiB, 29.8 GiB free,
-reserve 20.0 GiB, loop file 9.0 GiB, 11.0 GiB short of the 20 GiB loop mode needs: …`. A Server already installed
+reserve 10.0 GiB, loop file 19.0 GiB, 1.0 GiB short of the 20 GiB loop mode needs: …`. A Server already installed
 skips the addresses, the ports and the free space: its own routes, ports and loop file are there by design. The
 volume checks are skipped only once `/etc/fastploy/volumes.json` says the volume filesystem is `made`; until then
 step 6 or repair may still format the target, so it is checked on an enrolled Server too. A loop file or a named
@@ -472,7 +471,12 @@ document the Server's revision is kept of: `security.desired`, `mesh.config`, `n
 
 A desired state the Compute
 returns to (a revision applied before, a step's phase entered again) is a new item, `<source>#<n>`; an item its source
-no longer wants (a newer revision, a removal that expired) is retired, and still takes a late result.
+no longer wants (a newer revision, a removal that expired) is retired, and a late result of it is acknowledged and
+changes nothing. The Agent may have applied such a document all the same, so once one that was sent is retired without
+an answer, its Server counts as holding none (the applied revision `lost`) until it answers for the next: a document
+that changes and changes back within a moment, as when a check fails once, is sent again rather than taken for the one
+the Server holds. Each document answered for has the Server's work made again, for a change back that came before the
+answer.
 
 **A document the Server lost.** The Agent keeps each of those documents on disk, written to a temporary file, synced and
 renamed, with the folder synced after it (`agent/internal/statefile`). When a disk error damages one all the same, the
@@ -628,8 +632,8 @@ removed: its Agent applies no more work", and fences nothing;
 `fastploy-cleanup-<work ID>`, so a second delivery waits for the first to end rather than run beside it, answered when
 it is done; `FINALIZE` answered at once, after writing `fastploy-finalize.service` (`uninstall --finalize <work ID>`)
 and `fastploy-finalize.timer` (30 seconds after it starts, and after the next boot), so a reboot in between still
-removes the Agent, and only once its result was delivered. Of `volumes`' kinds it runs `volumes.grow` ("The volume
-filesystem", below) and `volumes.copy` ("Volumes", copies between Servers). It runs the `volume.*` kinds and sends the
+removes the Agent, and only once its result was delivered. It runs `volumes.copy` ("Volumes", copies
+between Servers). It runs the `volume.*` kinds and sends the
 storage report ("Volumes").
 
 ### The runtime
@@ -705,8 +709,9 @@ Server, which outlives the container and any move of it, at `/wal/queue`, and wr
 its expiry. Each new credential replaces the file by a rename, and the runner reads it before every upload pass, so a
 rotation needs no restart and loses no WAL. While the credential is missing or within 30 seconds of its expiry, the
 runner keeps receiving WAL into the spool and uploads nothing until a fresh one arrives. It uploads the
-finished segments in order and, once none waits, every 5 seconds while it grows, the segment in progress, so a restore
-loses at most those seconds, and once a minute it overwrites the generation's `confirmed.json` with until when the archive
+finished segments in order and, once none waits, the segment in progress while it grows, every
+`uploadIntervalSeconds` of its spec (60, or 5 if asked) and at once when the database stops, so a restore after a Server
+loss loses at most those seconds, and once a minute it overwrites the generation's `confirmed.json` with until when the archive
 holds everything the database wrote ([Architecture](backup-platform/architecture.md)), the proof that outlives the
 Server; it writes `.health` after each segment and each pass, paused or not. While the stream's Replica is `DRAIN` (the stream left on a Server
 the database moved away from, until its handover passed), the Agent keeps an empty `/run/fastploy/storage/draining`
@@ -736,7 +741,9 @@ count says the kernel killed it for memory, and the last 4 KiB of its log. A pul
 backoff and its reason. A new spec replaces the container; a Replica that leaves the document is stopped with its stop
 signal, killed after its grace period, and removed, its logs kept ("Logs"); a container labelled as a Replica's that no
 Replica owns is removed the same way. The Agent stopping stops no container: the shims outlive it, and the next Agent adopts each container
-by its labels, watching a running one without restarting it and starting one that ended while it was away. Each
+by its labels, watching a running one without restarting it and starting one that ended while it was away. A running
+one goes on from the status the event journal holds of it, ready included, so an Agent that restarts for its update
+reports nothing new and takes no container out of its private address; its checks then judge it as before. Each
 status counts `restarts`, every restart since the Replica was made, and `crashes`, the runs in a row that ended in an
 exit or a failed start as of the last one, back to the start after 10 minutes of running. After the Server restarts,
 each container is there without its task (containerd's state is on `/run`): the Agent starts it again, which is no
@@ -750,7 +757,9 @@ the container listens on (from `/proc/<pid>/net/tcp{,6}`, so also in a distroles
 output. While a container starts, each failed startup check sets its `message` ("The startup check fails: …"), so the
 control plane can say what the check got back before the threshold; a startup check that fails its threshold stops the
 container, which then starts again as after a crash. The readiness check sets `ready`, and `message` ("The readiness
-check fails: …") once it fails its threshold.
+check fails: …") once it fails its threshold. In a container's first 30 seconds, a check that has to pass only once also
+runs every half second between its periods until it passes, so a database that answers after a second serves then; what
+fails in between counts towards no threshold.
 
 **Stop commands and image mounts.** A spec's `preStop` runs in the running container before its stop signal, for at
 most half the grace period (`reconcile.go`, `runPreStop`), whatever it answers: a PostgreSQL database's is
@@ -813,9 +822,9 @@ a follow of it ends once its container is gone and the log was read to its end.
 **Housekeeping.** The Agent itself collects images (ADR 0034's `image.prune`; no work item carries it) and old logs,
 at start and every 5 minutes, once it knows a workloads document. An image in the `fastploy` namespace that no
 container (running or not) and no Replica of the applied document uses is unused. When the root's free space falls
-under a quarter of the reserve (`volumes.Reserve`, the Builds role's when the volume filesystem's record names it;
+under one and a half times the reserve (`volumes.Reserve`, the Builds role's when the volume filesystem's record names it;
 "The volume filesystem"), the Agent removes unused images, oldest pull first, each waiting for containerd to free its
-content and snapshots, until the free space is back at two fifths of the reserve; it logs each image it removes, and
+content and snapshots, until the free space is back at twice the reserve; it logs each image it removes, and
 warns when every unused image is gone and the root is still short. A log directory whose name is no container and no
 Replica of the document, such as a Replica's that left the document or one whose container was removed while the
 Agent was stopped, is deleted 24 hours after its last write.
@@ -861,8 +870,7 @@ The Agent sends `POST /v1/reports/runtime`, signed, once its session's first wel
 
 Every report also carries the epoch, the applied workloads revision, whether containerd answers, and `pressure`: what
 the Server runs short of (`memory` under 100 MiB available, `disk` when the root's free space
-falls under a quarter of its reserve, where the Agent's image collection starts, or the volume filesystem has under 10%
-free, `pids` over 90% of `pid_max` taken; a reading that fails counts as none). `digest` is the
+falls under half of its reserve, or what Volumes may fill, the root's room for them included, has under 10% free, `pids` over 90% of `pid_max` taken; a reading that fails counts as none). `digest` is the
 SHA-256 of the containers' state in protocol 1's encoding, sorted by Replica. The answer (`report.runtime.answer.json`)
 is the sequence the control plane holds and whether it wants a snapshot. The API (`src/api/agent/v1/reports.ts`,
 `src/server/runtime/runtime-report.service.ts`) applies each report in one transaction that holds the Server's
@@ -921,17 +929,29 @@ the Compute of any Agent whose heartbeat reports a higher workloads generation t
 Compute is held, none of its Servers is sent a `workloads.desired` or `net.config` document, a renewal names no
 revision and no epochs (so no fenced workload runs again), no Cron job is placed or moved, and a lost Server's jobs do
 not move (verdict `wait`, `RESTORED`). Each heartbeat meanwhile adopts its Agent's held epochs and generation. Once
-every Server of the Compute (neither enrolling nor being removed) renewed its lease after the hold began,
-the worker releases it within 10 seconds and wakes its Servers: their first documents keep every move made in the lost
+every Server of the Compute (neither enrolling nor being removed) renewed its lease and sent its storage report after
+the hold began, the worker takes up the Volumes that moved in the lost time (below), releases the Compute within 10
+seconds (`control-plane-release.service.ts`) and wakes its Servers: their first documents keep every move made in the lost
 time at its epoch, tell the old owner the workload moved, and come at a generation the Agents take. A Server that does
 not come back keeps its Compute held, and says so in the worker's log, until it is removed from the Compute. Volume
 images the restored control plane does not know are quarantined, never deleted ("Volumes").
 
+A Volume that moved in the lost time is on another Server than the restored database says, and its Apps went on writing
+there, so starting them from the image the database names would take them back to before the move. The storage report
+names, for each image a move made, the `AppVolume` it is and when its copy was complete (`moved`). Before the release,
+`volume-adoption.service.ts` gives each Volume the newest of these images, queues the one it left for deletion a day
+later, as a move does, and deletes any move of it the database has under way. It leaves a Volume where it is when a
+container still has the image the database names mounted, when the newer image is queued for deletion (its move gave up),
+and when not every Volume of its Apps has a newer image on that Server. The move is recorded in the phase `ADOPTED`, and
+its Apps start once the target reported the image unmounted, so the containers of the lost time never write beside the
+new ones. Only moves are taken up: after a restore of a Volume or a PostgreSQL upgrade in the lost time, the image it
+made is quarantined.
+
 **The documents.** `net.config` lists `servers`, the Compute's Servers with the Apps role and their `wg0` addresses
 (every one but the Server itself is its takeover set), and `moved`, every workload moved away from a Server that has
 not acknowledged the move; the control plane keeps the set each Server last applied (`ComputeNode.netTakeover`).
-`workloads.desired` lists `ownership`, the workloads the Server owns at their epochs, and `cronJobs`, the Cron jobs
-it fires ("Cron jobs").
+`workloads.desired` lists `ownership`, the workloads the Server owns at their epochs, `cronJobs`, the Cron jobs
+it fires ("Cron jobs"), and `volumes`, those that grow by themselves ("Volumes").
 
 **Probes.** Each Agent sends every member a UDP datagram every P/2 (so one lost datagram is no silence) from and to port 51821 of its `wg0` address
 (`agent/internal/runtime/probe.go`), JSON `{"kind": "probe", "server", "nonce", "moved": []}`, and answers each probe
@@ -998,7 +1018,7 @@ rollout places again. A lost Server is back once it holds a session or heartbeat
 document it is sent now (which no longer holds the replaced Replicas, so its Agent stops them) and asked for no
 snapshot; only then do its Replicas count again. Once all three signals of ADR 0031 hold (no session, no WireGuard
 handshake with a peer in 4 minutes, and the outside probe, TCP 80 and 443 at the address Cloudflare saw, reaching
-nothing), the Alert `STUCK_ON_LOST_SERVER` opens for each App that keeps its data there and for each Cron job or
+nothing; an address a connected Server shares, as behind one router, is not asked), the Alert `STUCK_ON_LOST_SERVER` opens for each App that keeps its data there and for each Cron job or
 database whose move `serverLossVerdict` blocks; it resolves when the Server is back, and does not open in the first 10
 minutes of a restart a system update makes. Once the verdict says "move", the
 lost Server's Cron jobs go to members of its takeover set (`cronJobPlacementService.takeOverFromLost`), and so do its
@@ -1478,21 +1498,33 @@ mounted. The installer calls it as step 6 with the install's choice: `volumes.In
 `volumes.Install` the apply and repair, `volumes.Uninstall` the uninstall.
 
 **Where it lives.** On a named device (`--volume-device`, a link directly in `/dev/disk/by-id/`, so no `..` leaves
-it) or on the loop file `/var/lib/fastploy/volumes.img`, created by `fallocate` at the root's free space less the
+it) or on the loop file `/var/lib/fastploy/volumes.img`, created at the root's free space less the
 reserve, rounded down to a GiB (as `volumes.img.new`, synced and renamed, so an interrupted allocation is never
-adopted; a make that fails removes the file it created). The reserve `R` is `max(20 GiB, 25%)` of the root, or
-`max(40 GiB, 40%)` with the Builds role, and under 20 GiB left loop mode is refused with the figures, for example
-`root 37.3 GiB, 29.8 GiB free, reserve 20.0 GiB, loop file 9.0 GiB, 11.0 GiB short of the 20 GiB loop mode needs`. The
+adopted; a make that fails removes the file it created). The reserve `R` is 10% of the root, between 10 and
+50 GiB, or twice that with the Builds role, and under 20 GiB left loop mode is refused with the figures, for example
+`root 37.3 GiB, 29.8 GiB free, reserve 10.0 GiB, loop file 19.0 GiB, 1.0 GiB short of the 20 GiB loop mode needs`. The
 reserve is what the root keeps beside the loop file for the system, container logs, BuildKit's cache with the Builds
-role, and containerd's image store (`/var/lib/fastploy/containerd`), which grows with every pull: the preallocated
-loop file counts as used on the root, so the Agent's image collection follows the reserve, never a share of
-the disk, and growth never takes it.
+role, and containerd's image store (`/var/lib/fastploy/containerd`), which grows with every pull; the Agent's image
+collection follows it, and Volumes never grow into it.
+
+**The keeper.** The loop file takes of the root only what the volume filesystem uses, and a write inside it still never
+finds the root full, which XFS would see as an I/O error. The Agent's keeper (`volumes.Keeper`, a pass every second)
+holds the blocks nothing uses in one file of the volume filesystem, `held`, allocated there and never written, and
+punches those blocks, and no others, out of the loop file: every block a Volume could be given is allocated on the root
+first. It keeps between 2 and 8 GiB of such blocks free (a thirty-second of the filesystem) and up to twice that after a
+release, more while Volumes fill fast, takes them from `held` before they run out, and gives them back above three times
+the mark. It releases into the root's reserve only half way. When everything held is released and the root still has
+room, it makes the loop file larger under the mounted filesystem (`fallocate`, `losetup --set-capacity`, `xfs_growfs`),
+up to the root's size less the reserve, so a larger disk is used without anyone asking; a named device's filesystem grows
+to its device the same way. Holes are made only after `held`'s allocation is on disk, and a release fills the hole before
+`held` lets go of it, so a crash at any point leaves a block allocated twice at most, never one missing; the first pass
+after a start and one an hour compare the two and settle the rest. What the Agent reports as the filesystem's size and
+free space (`volumes.Space`) is what Volumes may fill: `held` and the room the root could still give count as free.
 
 **Attaching.** `losetup --nooverlap --direct-io=on --sector-size 4096`; losetup falls back to buffered I/O without
 saying so, so step 6 and boot read `/sys/block/loopN/loop/dio` and `queue/logical_block_size` after attaching and
 refuse, detaching it, a loop device without direct I/O or 4,096-byte sectors. They also set its
-`queue/discard_max_bytes` to 0, so a trim never punches holes in the loop file (a container's sysfs is read-only:
-there boot's refill does it). The loop device is found by `losetup --associated`, which matches the file's device and
+`queue/discard_max_bytes` to 0, so a trim never punches holes in the loop file: the keeper alone does. The loop device is found by `losetup --associated`, which matches the file's device and
 inode, never another container's file at the same path; where two loop devices back the file, the mounted one is used.
 
 **Never formatted twice.** `/etc/fastploy/volumes.json` records the device, the Builds role and a phase: `making`
@@ -1514,21 +1546,13 @@ loop file, nothing on the Server names the device: repair asks to run the instal
 
 **At boot.** `fastploy-volumes.service` (oneshot, `fastploy-agent boot volumes`, `Before=fastploy-agent.service
 fastploy-containerd.service`, which require nothing of it, so a storage fault stops only volume Apps and the hello
-reports it) waits up to 90 seconds for a named device's link, fills any hole a trim punched in the loop file
-(`fallocate` over its whole length) when the root has the room (else it mounts all the same, and the hello warns),
-attaches it, turns its discards off and mounts the filesystem. It never formats anything. Step 6 writes this unit and
+reports it) waits up to 90 seconds for a named device's link, attaches it, turns its discards off and mounts the filesystem. It never formats anything. Step 6 writes this unit and
 nothing else outside its record; uninstall removes it, unmounts the filesystem and detaches its loop device, and erases
 it only with `--erase-data`. A boot that could not mount it tries again every 10 seconds, as `fastploy-mesh.service` does
 for `wg0`. The Agent waits on the kernel's mount table (`poll` on `/proc/self/mountinfo`, `Images.Watch`): as soon as
 the filesystem is mounted, every Replica with a Volume whose start failed is started at once, whatever its wait had
 grown to, and a storage report follows. It also reads the table every 5 seconds, since some kernels raise no event for
 some of the mounts made outside the Agent's own mount namespace.
-
-**Growth.** `volumes.grow` runs `fastploy-agent volumes grow [--size <bytes>]` outside the sandbox in a transient
-unit `fastploy-volumes-grow-<work ID>`, so a second delivery waits for the first to end rather than run beside it: a
-loop file grows to a whole number of GiB, never smaller, and never into the reserve on the root, by `fallocate`,
-`losetup --set-capacity` and `xfs_growfs`; a named device's filesystem grows to the device's size with `xfs_growfs`,
-and takes no size. A size already reached grows nothing.
 
 **fsync.** Each fdatasync inside a volume crosses both loop layers: spike S3 measured its p99 at 4 to 10 times the
 root's on the test bed's virtual disks, whatever the loop settings, so on such a disk a Server that holds databases'
@@ -1564,6 +1588,20 @@ mounted as it must be; before install step 6, or when boot could not mount it, e
   image still counts against the filesystem.
 - `volume.return` moves a volume restored on another Server while this one was away to `returned/`, kept for download
   and never mounted ("After a Server loss" below).
+
+**Growth** (capability `volume.growth`). `workloads.desired` lists `volumes`, the Server's that may grow by themselves,
+each with its largest size (`AppVolume.maxSize`). The Agent grows them, not the control plane: an import fills a small
+volume in seconds. Five times a second it reads how full each staged one is (`volumes.Growth`), and grows it as
+`volume.resize` does, by half its size and at least a GiB, once under a fifth of it or 512 MiB is free or it fills so
+fast that the rest would last under four seconds. Its speed is measured over a second, so a burst does not promise it
+several times what it holds. Where the Server has less room than the step, it takes what is left; with none left, it is
+tried again a minute later.
+The storage report that follows each growth carries the new size, which the control plane keeps
+(`volumeService.recordGrowth`) with an event on the App.
+
+**Space given back.** An hourly pass trims (`FITRIM`) each staged volume whose image takes 512 MiB, or a quarter of what
+the volume holds when that is more, beyond what its files use, so what a database deleted returns to the volume
+filesystem and, through the keeper, to the root.
 
 **Snapshots** (capability `volume.snapshots`) are copies of a volume's image kept beside it,
 `s/<snapshot>.img` with its record:
@@ -1603,24 +1641,33 @@ removed when the Agent starts, before each storage report and before the room fo
 still locked belongs to another process, such as `fastploy-agent repair`: it stays and counts against the filesystem at
 its full size, as does a volume or a returned copy whose record is still to be written.
 
-**Copies between Servers** (`volumes.copy`, capability `volumes`; `copy.go`) stream a volume's files from
-one Server to another over `wg0` for a move. The control plane sends both sides at once, each with the same one-time
-token sealed to its Server, and answers each item's end. The receiver makes the volume (`volume.create` at the
-payload's size; a volume that already holds files is refused), mounts it at `/run/fastploy/volume-copies/<volume>`,
-and listens on its `wg0` address at the copy port (9850, inbound `wg0` is trusted), taking one connection from the
-peer's address only whose first line is the token (compared in constant time) within 10 minutes. The sender mounts its
-volume read-only in the same directory, refused while anything else mounts it (its Apps are stopped first, and a
-running task or download is in the way), dials the receiver until it takes the token (10 minutes), and streams the
-volume as the backup runner's `VOLUME` engine archives one (`agent/internal/volumes/archive`, copied from
-`backup-runner/internal/volumearchive`): a tar of every file, directory, symlink and hard link with owners, modes,
-times and extended attributes, sparse files kept sparse, ending with a manifest that names each entry with its
-SHA-256, all through zstd. A socket, pipe or device fails the copy. The receiver writes every entry, checks each against
-the manifest, unmounts the volume (which writes it out), and answers one JSON line with the SHA-256 of the manifest it
-read, or why it failed; both sides' results (`result.volumes.copy.json`) then name the manifest's SHA-256 and the
-files, directories, links and bytes it carried, and the control plane swaps the volume only when both are the same.
-The item answers `RUNNING` at once and its end later; a copy is bounded to 24 hours. An Agent restart answers a copy
-under way `FAILED`, "interrupted", and unmounts what the copy directory holds before the image store opens; a receiver
-that failed leaves its volume for the control plane to delete.
+**Copies between Servers** (`volumes.copy`, capability `volume.copy`; `copy.go`, `copy_images.go` and the package
+`blocks`) send a volume's image from one Server to another over `wg0` for a move, block by block. The control plane
+sends both sides at once, each with the same one-time token sealed to its Server, and answers each item's end. The
+receiver listens on its `wg0` address at the copy port (9850, inbound `wg0` is trusted) and takes one connection from
+the peer's address only whose first line is the token (compared in constant time) within 10 minutes; the sender dials
+it until it takes the token. What follows is in rounds, through zstd:
+
+- `live` sends the volume while its containers keep writing. The sender writes out what is still in memory (`syncfs`),
+  takes a reflink snapshot of the image without freezing it, and sends every written block. Then it takes the next
+  snapshot and sends only the blocks the two do not share, which their extents say (`FIEMAP`: a write to a shared block
+  goes to a new one), until a round carries at most 64 MiB or hardly less than the one before, at most 12 rounds. After
+  the second round both sides read their whole image and compare a SHA-256 of it. Its last snapshot
+  (`<copy>.move-<round>`) stays on the sender. It needs 5% of the volume filesystem free, and gives up below 2%.
+- `final` waits until nothing mounts the volume (1 minute), sends the blocks that differ from that snapshot, and deletes
+  it. The receiver reads what it wrote back from its disk, mounts the volume once, read-only, and only then lets it be
+  mounted: until then its record says `incoming` and everything that would mount it is refused. Then the record names the
+  Volume (`appVolume`, capability `volume.copyAppVolume`), which the storage report repeats as `moved`.
+- `whole` is one round of every written block, for a volume whose containers are stopped throughout.
+
+The receiver writes each round out before it answers it. A frame outside the volume, a round whose SHA-256 differs, a
+round that does not follow the one the image holds, and an image deleted meanwhile (its move was cancelled) end the
+copy, on both sides with the reason. Both results (`result.volumes.copy.json`) name the same SHA-256 over the rounds,
+their number, and the bytes of all and of the last; the control plane goes on only when both are the same. The item
+answers `RUNNING` at once and its end later; a copy is bounded to 24 hours, and an Agent restart answers one under way
+`FAILED`, "interrupted". A live copy that starts again starts from an empty image. `volume.snapshotDelete` with the
+copy's name deletes the snapshots of a move that ended otherwise, and the Agent deletes those older than 26 hours.
+During a copy the receiver sends a storage report every 5 seconds, which the dashboard's progress reads.
 
 **Staging.** A container's volumes (`volumes` in its runtime spec: the volume, the path in the container, read-only or
 not) are mounted once each at `/run/fastploy/volumes/<volume>`: the image attached to a loop device with `losetup
@@ -1637,7 +1684,7 @@ Pod's `fsGroup` does; one that holds files is left alone. Nothing copies the ima
 bind hides what the image has at that path. A Server whose Agent cannot open the volume filesystem fails every
 container that binds a volume, with the reason.
 
-**The storage report** (`POST /v1/reports/storage`, `report.storage.json`) is sent after the first welcome, every 5
+**The storage report** (`POST /v1/reports/storage`, `report.storage.json`) is sent after each welcome, every 5
 minutes, and soon after each volume operation, each time a volume is staged or unstaged and when a copy lets go of
 its volume, whether it failed or not: the volume filesystem (loop file or device, the device, size, used and
 free bytes, reflink, and a loop device's direct I/O), every image with its size, the bytes it takes, its snapshots and
@@ -1857,7 +1904,8 @@ before it verifies. The control plane never holds the key.
    `POST /v1/installed` (every 10 seconds until one is accepted); a confirmation that fails is tried again every 10
    seconds. It writes `confirmed-<version>` and the item `SUCCEEDED` with `Agent <version> confirmed through the
    session.` or `…through HTTPS.`.
-5. Without a confirmation in 90 seconds, or when the new Agent could not be started at all, the supervisor copies the
+5. Without a confirmation in 90 seconds, once the new Agent crashed four times (systemd's `NRestarts`, about 25 seconds,
+   before the control plane would declare the Server lost), or when it could not be started at all, the supervisor copies the
    previous binary back, records why and restarts it; that Agent reports `ROLLED_BACK` with the reason (`Agent <v> did
    not confirm within 90 seconds, so Agent <previous> was restored.`). The confirmation and this decision take one
    lock (`update.lock`), so a confirmation lands before the rollback, or after it and is refused: a confirmation is
