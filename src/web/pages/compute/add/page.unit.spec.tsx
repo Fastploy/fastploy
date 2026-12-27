@@ -63,7 +63,7 @@ beforeEach(() => {
 describe("Add Server", () => {
     it("says what one more Server does to each Compute, and makes the command for the roles chosen", async () => {
         const api = renderPage([summary("fsn", "Falkenstein", 3), summary("rack", "Office rack", 1)]);
-        expect(await screen.findByText("3 Servers → 4 · survives losing 2 Servers")).toBeTruthy();
+        expect(await screen.findByText("3 Servers → 4 · more room when a Server is lost")).toBeTruthy();
         expect(screen.getByText("1 Server → 2 · gains failover")).toBeTruthy();
         expect(screen.getByText("No Servers → 1 · no failover until a second Server")).toBeTruthy();
         expect(screen.getByText("for Apps · Databases · Web traffic on Compute Falkenstein")).toBeTruthy();

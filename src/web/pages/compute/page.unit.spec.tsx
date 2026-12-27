@@ -62,6 +62,7 @@ const summary = (id: string, name: string, overrides: Record<string, unknown> = 
 const computePage = (id: string, name: string, servers: unknown[] | null, status = "READY") => ({
     compute: { id, name, status },
     servers,
+    shortestRoom: null,
     lifecycleNodes: [],
     environmentCount: 1,
     appCount: 13,

@@ -50,6 +50,7 @@ const page = (overrides: Record<string, unknown> = {}) => ({
         publicIpv4: "203.0.113.10",
     },
     servers: [server("server-1")],
+    shortestRoom: null,
     lifecycleNodes: [{ name: "old-server", status: "REMOVING", attempts: 0, lastError: null }],
     environmentCount: 1,
     appCount: 2,

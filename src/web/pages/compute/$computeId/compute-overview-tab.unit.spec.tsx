@@ -52,6 +52,7 @@ function server(name: string, connected = true, diskUsed = 40) {
 const page = (overrides: Partial<ComputePage> = {}): ComputePage => ({
     compute: { id: "compute-1", name: "Frankfurt", status: "READY" },
     servers: [server("fra-1", true, 41), server("fra-2", true, 63)],
+    shortestRoom: null,
     lifecycleNodes: [],
     environmentCount: 2,
     appCount: 5,
@@ -79,7 +80,7 @@ afterEach(cleanup);
 it("lists the Servers and says how many it survives losing under them", async () => {
     renderTab(page());
     expect(await screen.findByText("Servers: fra-1,fra-2")).toBeTruthy();
-    expect(screen.getByText(/^Survives losing 1 Server: Replicas spread across the 2 Servers/)).toBeTruthy();
+    expect(screen.getByText(/^Survives losing 1 Server: If a Server is lost, its Replicas are replaced/)).toBeTruthy();
     expect(screen.queryByText("No failover")).toBeNull();
 });
 

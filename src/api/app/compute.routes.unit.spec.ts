@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
     install: vi.fn(),
     publishEntrances: vi.fn(),
     lifecycleNodes: vi.fn(),
+    shortestRoom: vi.fn(),
     decommission: {
         deleteByIdForOrganization: vi.fn(),
         getRemovalContext: vi.fn(),
@@ -46,6 +47,7 @@ vi.mock("@/server/adapters/db.client", () => ({
 vi.mock("@/server/compute/compute.service", () => ({
     default: { getAllForOrganization: mocks.computes, create: mocks.create },
 }));
+vi.mock("@/server/runtime/placement.service", () => ({ default: { shortestRoom: mocks.shortestRoom } }));
 vi.mock("@/server/projects/project.service", () => ({ default: { getAll: mocks.projects } }));
 vi.mock("@/server/compute/compute-server.service", () => ({
     default: {
@@ -222,6 +224,7 @@ describe("the Compute page", () => {
         mocks.serverInfo.mockResolvedValue([server("server-1")]);
         mocks.resources.mockResolvedValue([]);
         mocks.volumes.mockResolvedValue({ _count: { _all: 3 }, _sum: { size: 15_360 } });
+        mocks.shortestRoom.mockResolvedValue({ server: "server-1", apps: ["shop"] });
         mocks.lifecycleNodes.mockResolvedValue([
             { name: "old-server", status: "REMOVING", lastError: null, cleanupTask: null },
         ]);
@@ -233,6 +236,7 @@ describe("the Compute page", () => {
         expect(page.body).toMatchObject({
             compute: { id: "compute-1", name: "Production", status: "READY" },
             servers: [{ name: "server-1" }],
+            shortestRoom: { server: "server-1", apps: ["shop"] },
             lifecycleNodes: [{ name: "old-server", attempts: 0 }],
             environmentCount: 1,
             appCount: 2,

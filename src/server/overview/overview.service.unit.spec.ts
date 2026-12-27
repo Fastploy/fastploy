@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
     computes: vi.fn(),
     serverInfo: vi.fn(),
     serverUsage: vi.fn(),
+    shortestRoom: vi.fn(),
 }));
 vi.mock("@/server/projects/project.service", () => ({ default: { getAll: mocks.projects } }));
 vi.mock("@/server/deployments/app-deployment.service", () => ({
@@ -17,6 +18,7 @@ vi.mock("@/server/compute/compute.service", () => ({ default: { getAllForOrganiz
 vi.mock("@/server/compute/compute-server.service", () => ({
     default: { getServerInfo: mocks.serverInfo, getServerResourceUsage: mocks.serverUsage },
 }));
+vi.mock("@/server/runtime/placement.service", () => ({ default: { shortestRoom: mocks.shortestRoom } }));
 
 import type { UserSession } from "@/shared/model/sim-session.model";
 import overviewService from "./overview.service";

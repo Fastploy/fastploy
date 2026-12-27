@@ -15,6 +15,7 @@ import {
     relocations,
     type TaskOwner,
     taskServers,
+    withoutRoom,
 } from "./placement.utils";
 
 const GB = 1_000_000_000;
@@ -708,5 +709,29 @@ describe("a database's Server", () => {
         ]);
         expect(servers.map(({ refusal }) => refusal === null)).toEqual([false, true, true]);
         expect(servers[1]?.freeMemoryBytes).toBeGreaterThan(0);
+    });
+});
+
+describe("withoutRoom", () => {
+    const apps = server("apps", { roles: ["general"] });
+
+    it("names the Apps that fit nowhere else, and none of those that keep a Replica", () => {
+        const servers = [apps, server("small", { roles: ["general"], memoryBytes: 2 * GB })];
+        const large = { cpuMillis: 100, memoryBytes: 4 * GB };
+        const replicas = [
+            replica("large", "apps", { claim: large }),
+            replica("web-1", "apps", { appId: "web", claim: large }),
+            replica("web-2", "small", { appId: "web" }),
+            replica("tiny", "apps"),
+        ];
+        expect(withoutRoom("apps", servers, replicas)).toEqual(["app-of-large"]);
+        expect(withoutRoom("small", servers, replicas)).toEqual([]);
+    });
+
+    it("counts a database's data as restored, and needs a Server that runs databases", () => {
+        const database = replica("db", "data", { movable: false, database: true });
+        const data = server("data", { roles: ["database"] });
+        expect(withoutRoom("data", [data, apps], [database])).toEqual(["app-of-db"]);
+        expect(withoutRoom("data", [data, server("both", { roles: ["general", "database"] })], [database])).toEqual([]);
     });
 });

@@ -77,6 +77,7 @@ beforeEach(() => {
         appContracts.getAppVolumeUsage,
         settingRoute((_body, appId) => mocks.usage(appId)),
     );
+    api.answer(appContracts.getDatabaseSpace, null);
     api.answer(appContracts.deleteVolume, async ({ params }) => {
         await mocks.remove(params.volumeId);
         return { appId: "demo-app", detached: false };
@@ -121,6 +122,12 @@ it("shows the size a Volume grew to, what it may grow to, and its usage", async 
     renderList(false, createTestApp({ appVolumes: [volume({ imageSize: 125, maxSize: 1024 })] }));
     expect(await screen.findByText("25 MB used (20%)")).toBeTruthy();
     expect(screen.getByText(/125 MB, grows to 1 GB/)).toBeTruthy();
+});
+
+it("splits a database's used space into its data, its engine's logs and the rest", async () => {
+    api.answer(appContracts.getDatabaseSpace, { volumeId: "own", dataBytes: 5_242_880, logBytes: 19_922_944 });
+    renderList(false, { ...createApp(), appType: "POSTGRES" });
+    expect(await screen.findByText("Data 5 MB · database logs 19 MB · other 1 MB")).toBeTruthy();
 });
 
 it("only offers downloads to readers", async () => {

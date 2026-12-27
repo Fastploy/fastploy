@@ -23,6 +23,7 @@ import systemUpdateService from "@/server/compute/system-update.service";
 import objectStorageConnectionService from "@/server/connections/object-storage-connection.service";
 import { ParamService } from "@/server/platform/param.service";
 import projectService from "@/server/projects/project.service";
+import placementService from "@/server/runtime/placement.service";
 import { computeContracts as contracts } from "@/shared/contracts/app/compute";
 import { BUILD_RESOURCE_DEFAULTS, type BuildSettingsModel } from "@/shared/model/build-settings.model";
 import { countComputeWorkloads, toComputeSummary } from "@/shared/model/compute-management.model";
@@ -89,20 +90,23 @@ async function computePage(organizationId: string, compute: Compute) {
         return {
             compute: identity,
             servers: null,
+            shortestRoom: null,
             lifecycleNodes: [],
             publicAddresses: [],
             ...workloads,
         };
     }
-    const [serverInfo, resources, lifecycleNodes] = await Promise.all([
+    const [serverInfo, resources, lifecycleNodes, shortestRoom] = await Promise.all([
         computeServerService.getServerInfo(compute.id),
         unlessUnreachable(() => computeServerService.getServerResourceUsage(compute.id), "Compute resources"),
         computeNodeService.getAllForCompute(organizationId, compute.id),
+        placementService.shortestRoom(compute.id),
     ]);
     const servers = withServerResources(serverInfo, resources);
     return {
         compute: identity,
         servers,
+        shortestRoom,
         lifecycleNodes: lifecycleNodes.map(toLifecycleNode),
         publicAddresses: compute.entranceAddresses,
         ...workloads,

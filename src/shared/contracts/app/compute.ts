@@ -73,6 +73,8 @@ const computePage = z.object({
     }),
     /** Null while the Compute cannot answer. */
     servers: z.array(serverInfoZodModel.extend({ resources: serverResourceZodModel.optional() })).nullable(),
+    /** The Server whose loss would leave Apps without room on the others, and those Apps. */
+    shortestRoom: z.object({ server: z.string(), apps: z.array(z.string()) }).nullable(),
     lifecycleNodes: z.array(lifecycleNode),
     environmentCount: z.number(),
     appCount: z.number(),

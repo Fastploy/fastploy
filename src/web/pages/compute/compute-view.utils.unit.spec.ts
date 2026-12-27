@@ -72,7 +72,11 @@ describe("failover", () => {
     it("says what losing a Server would do", () => {
         expect(failover([up("rack-01")]).text).toBe("No failover: 1 Server");
         expect(failover([up("a"), up("b"), up("c")]).text).toBe("Survives losing 1 Server");
-        expect(failover([up("a"), up("b"), up("c"), up("d")]).text).toBe("Survives losing 2 Servers");
+        expect(failover([up("a"), up("b")], { server: "a", apps: ["shop", "db"] })).toEqual({
+            tone: "warn",
+            text: "No room to lose a Server",
+            detail: "If a is lost, shop and db would not fit on the other Servers. Add a Server, or lower what your Apps reserve.",
+        });
         expect(failover([up("a"), up("fsn-2", false), up("c")])).toMatchObject({
             tone: "warn",
             text: "Failover used up until fsn-2 is back",
@@ -92,7 +96,6 @@ describe("addOutcome", () => {
     it("says what one more Server does to a Compute", () => {
         expect(addOutcome(0)).toBe("No Servers → 1 · no failover until a second Server");
         expect(addOutcome(1)).toBe("1 Server → 2 · gains failover");
-        expect(addOutcome(2)).toBe("2 Servers → 3 · still survives losing 1 Server");
-        expect(addOutcome(3)).toBe("3 Servers → 4 · survives losing 2 Servers");
+        expect(addOutcome(2)).toBe("2 Servers → 3 · more room when a Server is lost");
     });
 });

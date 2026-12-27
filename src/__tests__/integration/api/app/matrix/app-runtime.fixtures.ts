@@ -45,6 +45,7 @@ export function appRuntimeFixtures(ids: OrganizationIds) {
         deleteRestorePoint: { params: { snapshotId: ids.snapshotId } },
         restoreRestorePoint: { params: { snapshotId: ids.snapshotId } },
         getAppVolumeUsage: app,
+        getDatabaseSpace: app,
         getShareableVolumes: app,
         getServerLoss: app,
         restoreOnAnotherServer: { ...app, body: { serverId: "server-of-no-one" } },

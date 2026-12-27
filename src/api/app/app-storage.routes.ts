@@ -1,6 +1,7 @@
 import { bind } from "@/api/bind";
 import dataAccess from "@/server/adapters/db.client";
 import appService from "@/server/apps/app.service";
+import databaseSpaceService from "@/server/apps/database-space.service";
 import backupPolicyService from "@/server/backups/backup-policy.service";
 import { auditRestoreRequest } from "@/server/backups/restore-audit.utils";
 import volumeRestoreService from "@/server/backups/volume-restore.service";
@@ -166,6 +167,7 @@ export const appStorageRoutes = [
         const compute = await computeService.getComputeForEnvironment(app.environmentId);
         return volumeService.usageOfApp(app.id, await usageSamplerService.volumeUsed([compute.id]));
     }),
+    bind(appStorageContracts.getDatabaseSpace, ({ resolved: { app } }) => databaseSpaceService.of(app.id)),
     bind(appStorageContracts.getShareableVolumes, ({ resolved: { app } }) =>
         appService.getShareableVolumesByEnvironmentId(app.environmentId, app.id),
     ),

@@ -279,6 +279,16 @@ export const appStorageContracts = {
         response: z.array(z.object({ volumeId: z.string(), usedBytes: z.number() })),
         access: readApp,
     }),
+    getDatabaseSpace: defineContract({
+        surface: "app",
+        method: "GET",
+        path: "/apps/:appId/database-space",
+        summary: "How much of a database's Volume is its data and how much its engine's own logs",
+        params: appParams,
+        /** Null for an App, an engine that keeps no such logs, and a database that does not answer. */
+        response: z.object({ volumeId: z.string(), dataBytes: z.number(), logBytes: z.number() }).nullable(),
+        access: readApp,
+    }),
     getShareableVolumes: defineContract({
         surface: "app",
         method: "GET",

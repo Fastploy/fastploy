@@ -15,6 +15,7 @@ import {
     type ReplicaRequest,
     type Sealed,
     type Spread,
+    withoutRoom,
 } from "./placement.utils";
 import volumeService from "./volume.service";
 import { imageBytes } from "./volume.utils";
@@ -56,6 +57,24 @@ class PlacementService {
             ]);
             return work(transaction, { servers, replicas });
         });
+    }
+
+    /** The Server whose loss would leave the most Apps without room; null when each one's Apps fit on the others. */
+    async shortestRoom(computeId: string): Promise<{ server: string; apps: string[] } | null> {
+        const [servers, replicas] = await Promise.all([
+            this.servers(dataAccess.client, computeId),
+            this.holding(dataAccess.client, computeId),
+        ]);
+        const [worst] = servers
+            .map(({ id, name }) => ({ name, appIds: withoutRoom(id, servers, replicas) }))
+            .sort((a, b) => b.appIds.length - a.appIds.length || a.name.localeCompare(b.name));
+        if (!worst?.appIds.length) return null;
+        const apps = await dataAccess.client.app.findMany({
+            where: { id: { in: worst.appIds } },
+            select: { name: true },
+            orderBy: { name: "asc" },
+        });
+        return { server: worst.name, apps: apps.map(({ name }) => name) };
     }
 
     async requestFor(
@@ -270,6 +289,7 @@ class PlacementService {
             memoryUsedBytes: role === "APP" ? memoryUsed.get(app.id) : undefined,
             priority: priorityOf(app),
             movable: movable(app),
+            database: app.appType !== "APP",
             entrance: app._count.publicPorts > 0,
             sealed: deploymentId ? sealed.get(deploymentId) : undefined,
             spread: app.availabilityMode as Spread,

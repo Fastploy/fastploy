@@ -377,7 +377,7 @@ function ComputeSection({
     const count = servers?.length ?? compute.serverCount;
     // A Compute without Servers has no failover or state to name: its list says so.
     const known = servers?.length ? servers : undefined;
-    const fo = known && failover(known);
+    const fo = known && failover(known, page?.shortestRoom);
     const state = known && rollup(known.map(serverView), levels);
     return (
         <section className="cp-cmp" aria-label={compute.name}>

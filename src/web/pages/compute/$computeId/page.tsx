@@ -273,7 +273,7 @@ function HeadLine({ page, levels }: { page: ComputePage; levels: UsageLevels }) 
     ].join(" · ");
     if (servers.length === 0) return <span>{counts}</span>;
     const state = rollup(servers.map(serverView), levels);
-    const fo = failover(servers);
+    const fo = failover(servers, page.shortestRoom);
     const parts = [
         <span key="counts">{counts}</span>,
         <span key="state" className={cn("status", state.tone === "danger" && "danger-text")}>

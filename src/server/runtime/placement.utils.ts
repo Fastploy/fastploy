@@ -53,6 +53,8 @@ export interface PlacedReplica {
     sealed?: Sealed;
     /** Its App's setting; unset spreads, as the default does. */
     spread?: Spread;
+    /** It needs a Server with the Databases role. */
+    database?: boolean;
 }
 
 export interface ReplicaRequest {
@@ -335,6 +337,7 @@ const movedRequest = (replica: PlacedReplica): ReplicaRequest => ({
     priority: replica.priority,
     entrance: replica.entrance,
     sealed: replica.sealed,
+    database: replica.database,
 });
 
 /** The lowest class and the largest first, on the Server where the fewest stop. They come back once capacity frees. */
@@ -666,4 +669,22 @@ export function relocations(
         state = [...after, { ...replica, movable: false }, moved];
     }
     return { moves, room, stuck };
+}
+
+/**
+ * The Apps that would stop with a Server and find no room on the others, their data back from a Backup or not needed.
+ * One that also runs elsewhere keeps serving.
+ */
+export function withoutRoom(
+    serverId: string,
+    servers: readonly PlacementServer[],
+    replicas: readonly PlacedReplica[],
+): string[] {
+    const lost = replicas.map((replica) => (replica.serverId === serverId ? { ...replica, movable: true } : replica));
+    const others = servers.filter(({ id }) => id !== serverId);
+    const { stuck } = relocations(lost, { all: new Set([serverId]), entrance: new Set() }, others, new Set());
+    const elsewhere = new Set(
+        replicas.filter((replica) => replica.serverId !== serverId).map((replica) => replica.appId),
+    );
+    return [...new Set(stuck.map(({ appId }) => appId))].filter((appId) => !elsewhere.has(appId));
 }

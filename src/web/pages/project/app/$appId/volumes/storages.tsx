@@ -11,6 +11,7 @@ import {
     IconCircleXFilled as Unlink,
 } from "@tabler/icons-react";
 import React from "react";
+import type { OutputOf } from "@/shared/api/client";
 import { appContracts } from "@/shared/contracts/app";
 import { BYTES_PER_MEGABYTE, formatBytes, formatMegabytes, formatPercent } from "@/shared/format/number";
 import { splitDetail } from "@/shared/model/alert.model";
@@ -43,16 +44,25 @@ type AppVolumeWithCapacity = AppVolume & {
     usedBytes?: number;
     capacityBytes?: number;
     usedPercentage?: number;
+    /** A database's Volume: how much is its data, and how much its engine's own logs. */
+    space?: DatabaseSpace;
 };
+type DatabaseSpace = NonNullable<OutputOf<typeof appContracts.getDatabaseSpace>>;
 
 export default function StorageList({ app, readonly }: { app: AppExtendedModel; readonly: boolean }) {
     const guarded = useFileGuardedSave(app.id);
     const [isLoading, setIsLoading] = React.useState(false);
     const usage = useVolumeUsage(app.id);
-    // The rows follow the App's Volumes at once; usage joins them when the Compute reports it.
-    const volumesWithStorage = app.appVolumes.map((volume) =>
-        withUsage(volume as AppVolume, usage.get(volume.sharedVolumeId || volume.id)),
+    const { data: space } = useApiQuery(
+        appContracts.getDatabaseSpace,
+        { params: { appId: app.id } },
+        { enabled: app.appType !== "APP" },
     );
+    // The rows follow the App's Volumes at once; usage joins them when the Compute reports it.
+    const volumesWithStorage = app.appVolumes.map((volume) => ({
+        ...withUsage(volume as AppVolume, usage.get(volume.sharedVolumeId || volume.id)),
+        space: space?.volumeId === volume.id ? space : undefined,
+    }));
 
     const openDialog = useConfirmDialog((state) => state.openConfirmDialog);
     const openInputDialog = useConfirmDialog((state) => state.openInputDialog);
@@ -186,6 +196,7 @@ function VolumeRow({ volume, children }: { volume: AppVolumeWithCapacity; childr
                     {volume.usedPercentage !== undefined && <span className="@3xl:hidden">{usedWords(volume)} · </span>}
                     {mountedByLabel(volume)}
                 </p>
+                <VolumeSpace volume={volume} />
             </div>
             <VolumeUsage volume={volume} />
             {children}
@@ -195,6 +206,16 @@ function VolumeRow({ volume, children }: { volume: AppVolumeWithCapacity; childr
 
 function usedWords({ usedBytes, usedPercentage }: AppVolumeWithCapacity) {
     return `${formatBytes(required(usedBytes))} used (${formatPercent(required(usedPercentage))})`;
+}
+
+/** The rest is the engine's settings and what the file system needs for itself. */
+function VolumeSpace({ volume: { space, usedBytes } }: { volume: AppVolumeWithCapacity }) {
+    if (!space) return null;
+    const { dataBytes, logBytes } = space;
+    const other = Math.max(0, (usedBytes ?? 0) - dataBytes - logBytes);
+    const parts = [`Data ${formatBytes(dataBytes)}`, `database logs ${formatBytes(logBytes)}`];
+    if (other > 0) parts.push(`other ${formatBytes(other)}`);
+    return <p className="truncate text-copy-13 text-muted-foreground tabular-nums">{parts.join(" · ")}</p>;
 }
 
 /** In a narrow panel the row's second line says it instead. */
