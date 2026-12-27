@@ -228,6 +228,9 @@ func Run(ctx context.Context, config Config) error {
 	}
 	recorder := &fpruntime.Recorder{Journal: events, Observe: reconciler.Status, Synced: reconciler.Synced}
 	reconciler.OnChange = recorder.Changed
+	// revised asks for a heartbeat once another document was applied.
+	revised := make(chan struct{}, 1)
+	reconciler.OnRevision = func() { kick(revised) }
 	// The lease and its mesh failsafe: renewed by the heartbeats' answers, vouched for over wg0.
 	lease := &fpruntime.Lease{Self: server.ServerID, Clock: fpruntime.BootClock, Boot: fpruntime.BootID(),
 		Directory: filepath.Join(filepath.Dir(config.JournalDirectory), "lease"), Owned: reconciler.Ownership,
@@ -239,7 +242,7 @@ func Run(ctx context.Context, config Config) error {
 		Directory: filepath.Join(filepath.Dir(config.JournalDirectory), "cron")}
 	tasks.Admit = cron.Admit
 	reconciler.Released = cron.Released
-	reporter := &fpruntime.Reporter{Journal: events, Recorder: recorder, Lease: lease, Runs: cron, Revised: reconciler.Revised(),
+	reporter := &fpruntime.Reporter{Journal: events, Recorder: recorder, Lease: lease, Runs: cron, Revised: revised,
 		Post: func(ctx context.Context, body []byte) ([]byte, error) {
 			return client.SignedPost(ctx, id, server.ServerID, runtimeReportPath, body)
 		}}

@@ -64,6 +64,9 @@ type Reconciler struct {
 	// OnChange is told each time a Replica's container changes, or its supervisor comes or goes: the event journal's
 	// Recorder.Changed. It must not block.
 	OnChange func(replica string)
+	// OnRevision is told that a document of another revision was applied: a rollout waits for the report that names it,
+	// and a document that changes no container makes no event. It must not block.
+	OnRevision func()
 	// Released is told each document once it is kept, before the document is acknowledged, and returns once every Run
 	// of a Cron job the document no longer gives this Server ended (Cron.Released): a job moves to another Server only
 	// after this one acknowledged a document without it. Nil when the Agent fires no Cron jobs.
@@ -93,8 +96,6 @@ type Reconciler struct {
 	// leaving are those supervisors, whose status still names the container's address and Environment.
 	leaving map[*supervisor]bool
 	kick    chan struct{}
-	// revised tells the Reporter that another document was applied.
-	revised chan struct{}
 	once    sync.Once
 }
 
@@ -104,7 +105,6 @@ func (r *Reconciler) init() {
 		r.retiring = map[string]chan struct{}{}
 		r.leaving = map[*supervisor]bool{}
 		r.kick = make(chan struct{}, 1)
-		r.revised = make(chan struct{}, 1)
 		if r.Now == nil {
 			r.Now = time.Now
 		}
@@ -264,24 +264,14 @@ func (r *Reconciler) Apply(applied Applied) error {
 	revised := r.applied == nil || r.applied.Revision != applied.Revision
 	r.applied = &applied
 	r.mu.Unlock()
-	if revised {
-		select {
-		case r.revised <- struct{}{}:
-		default:
-		}
+	if revised && r.OnRevision != nil {
+		r.OnRevision()
 	}
 	select {
 	case r.kick <- struct{}{}:
 	default:
 	}
 	return nil
-}
-
-// Revised receives after a document of another revision was applied: a rollout waits for the report that names it, and
-// a document that changes no container makes no event.
-func (r *Reconciler) Revised() <-chan struct{} {
-	r.init()
-	return r.revised
 }
 
 // Run applies the document on disk, then keeps the containers as the documents say until ctx ends. The containers

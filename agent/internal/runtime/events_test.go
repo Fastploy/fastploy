@@ -344,10 +344,12 @@ func TestReporterSendsEventsSnapshotsAndHeartbeats(t *testing.T) {
 
 func TestAnotherDocumentGoesOutWithAHeartbeatAtOnce(t *testing.T) {
 	reconciler := newTestReconciler(t, newFakeRuntime())
+	revised := make(chan struct{}, 1)
+	reconciler.OnRevision = func() { revised <- struct{}{} }
 	journal := openJournal(t, t.TempDir(), nil)
 	beats := make(chan string, 10)
 	reporter := &Reporter{Journal: journal, Recorder: &Recorder{Journal: journal, Observe: reconciler.Status},
-		Every: time.Hour, Revised: reconciler.Revised(),
+		Every: time.Hour, Revised: revised,
 		Post: func(_ context.Context, body []byte) ([]byte, error) {
 			var report v1.RuntimeReport
 			if err := v1.Decode(body, &report); err != nil {

@@ -124,7 +124,7 @@ func (r *Recorder) Sync() v1.RuntimeContainers {
 
 // Reporter sends report.runtime: the journal's events as they come, a heartbeat every 15 seconds, whenever a Cron
 // run waits for a fresh round trip (Lease.RoundTripWanted), whenever one started or ended (CronRuns.Moved) and whenever
-// another document was applied (Reconciler.Revised), and a snapshot when the control plane answers 409 (a gap or an epoch it does not hold), asks for one, or the journal lost
+// another document was applied (Reconciler.OnRevision), and a snapshot when the control plane answers 409 (a gap or an epoch it does not hold), asks for one, or the journal lost
 // events.
 type Reporter struct {
 	Journal  *Journal
@@ -142,7 +142,7 @@ type Reporter struct {
 	Lease *Lease
 	// Runs are the Runs of Cron jobs each heartbeat carries until the control plane took them (Cron); nil sends none.
 	Runs CronRuns
-	// Revised receives after another document was applied (Reconciler.Revised); nil never does.
+	// Revised receives after another document was applied (Reconciler.OnRevision); nil never does.
 	Revised <-chan struct{}
 
 	snapshotWanted bool
