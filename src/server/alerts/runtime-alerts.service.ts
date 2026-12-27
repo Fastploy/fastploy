@@ -138,6 +138,10 @@ function appAlert(app: AlertApp, kind: AlertKind, detail: string, tab: string): 
     };
 }
 
+/** Its Agent checks in from the install's first steps on, minutes before the install starts what runs its Apps. */
+const INSTALL_MS = 10 * 60_000;
+const installing = (createdAt: Date, now: Date) => now.getTime() - createdAt.getTime() < INSTALL_MS;
+
 /** Nothing here reads a Compute. */
 class RuntimeAlertsService {
     /** Nothing is judged before `offlineJudged`, or every Server would read offline and the Alerts resolve. */
@@ -149,6 +153,7 @@ class RuntimeAlertsService {
                 id: true,
                 name: true,
                 lastSeenAt: true,
+                createdAt: true,
                 computeId: true,
                 compute: { select: { name: true, organizationId: true } },
                 agentSessions: { where: { closedAt: null }, select: { id: true }, take: 1 },
@@ -194,6 +199,7 @@ class RuntimeAlertsService {
                 server.eventCursor &&
                 serverHealthDetail({
                     ...server.eventCursor,
+                    runtimeHealthy: installing(server.createdAt, now) ? null : server.eventCursor.runtimeHealthy,
                     firewallWorks: !unprotected.has(server.id),
                     diskPressure: staysShort.has(server.id),
                 });

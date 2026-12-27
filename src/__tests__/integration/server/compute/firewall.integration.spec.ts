@@ -380,6 +380,12 @@ describe("A Server's firewall", () => {
         expect(await computeServerService.getServerInfo(fake.computeId)).toMatchObject([
             { firewallOk: false, runtimeHealthy: false },
         ]);
+        // A Server still being installed runs no Apps yet, which is no problem to alert about.
+        expect(await unhealthy()).toEqual([]);
+        await db().computeNode.update({
+            where: { id: server.id },
+            data: { createdAt: new Date(Date.now() - 60 * 60_000) },
+        });
         expect(await unhealthy()).toMatchObject([
             {
                 subjectId: server.id,
