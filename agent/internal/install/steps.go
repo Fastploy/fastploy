@@ -480,7 +480,7 @@ func (r *installation) waitForLockdown(ctx context.Context) (string, error) {
 }
 
 func (r *installation) uninstallFirewall(ctx context.Context) error {
-	return r.Firewall.Uninstall(ctx, r.Host)
+	return errors.Join(r.Firewall.Uninstall(ctx, r.Host), hostpolicy.Remove(ctx, r.Host))
 }
 
 // Step 10. fastploy-proxy's unit, on every Server: every Server is an entrance. Its binary comes with the Server

@@ -112,6 +112,9 @@ reads, so a cloud image cannot turn password sign-in back on. The Agent checks t
 removes the drop-in if OpenSSH refuses it. While no account has an SSH key, the lockdown keeps password
 sign-in on and says so, because turning it off would lock everyone out of SSH.
 
+Uninstalling Fastploy from a Server undoes the lockdown as Off does, so a Server that leaves with Strict has its SSH
+back.
+
 The lockdown and the firewall are desired state. For each Server, the control plane computes what it should
 apply and a revision that changes with any part of it: the lockdown, the rules, the Compute's App Port
 Exposures and public database ports, and **Re-apply**, which only moves the revision. The Agent receives each revision as a `security.desired` work item

@@ -392,3 +392,27 @@ func TestAutomaticUpdatesReportAFailedInstall(t *testing.T) {
 		t.Fatal("turned updates on without the package")
 	}
 }
+
+// A Server that leaves Fastploy with Strict would otherwise keep its SSH off, with nothing left to turn it on again.
+func TestRemoveUndoesTheLockdownOfAServerThatLeaves(t *testing.T) {
+	host := serverWithKey()
+	host.outputs["systemctl is-enabled ssh.socket"] = "enabled"
+	strict := standard
+	strict.Lockdown = LockdownStrict
+	Apply(context.Background(), host, strict, recordFirewall)
+	host.ran = nil
+
+	if err := Remove(context.Background(), host); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, path := range []string{sshDropIn, sshDisabledMarker, sysctlFile} {
+		if _, ok := host.files[path]; ok {
+			t.Errorf("%s left behind", path)
+		}
+	}
+	if !host.ranCommand("systemctl unmask ssh.socket ssh.service") ||
+		!host.ranCommand("systemctl enable --now ssh.socket") {
+		t.Errorf("OpenSSH stays off: %v", host.ran)
+	}
+}

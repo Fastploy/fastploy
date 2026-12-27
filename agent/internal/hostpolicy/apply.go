@@ -161,3 +161,11 @@ func Apply(ctx context.Context, host Host, desired Desired, firewall Firewall) R
 	result.Error = strings.Join(problems, "; ")
 	return result
 }
+
+// Remove undoes the lockdown's part outside the firewall as its Server leaves Fastploy: nobody could turn OpenSSH on
+// again from the Security tab then.
+func Remove(ctx context.Context, host Host) error {
+	err := errors.Join(removeSSH(ctx, host), host.Remove(sysctlFile))
+	_ = host.Remove(filepath.Dir(sshDisabledMarker))
+	return err
+}
