@@ -283,7 +283,8 @@ func (r *installation) binaryChanged() (bool, error) {
 }
 
 // unitContent is fastploy-agent.service: `fastploy-agent run`, sandboxed; its privileged work runs in transient units
-// outside the sandbox.
+// outside the sandbox. It starts again a second after a crash, however often: until then nothing answers the containers'
+// DNS queries.
 func (r *installation) unitContent() string {
 	environment := ""
 	if r.SignedHost != "" {
@@ -293,11 +294,12 @@ func (r *installation) unitContent() string {
 Description=Fastploy Agent
 Wants=network-online.target
 After=network-online.target fastploy-firewall.service fastploy-mesh.service
+StartLimitIntervalSec=0
 [Service]
 Type=simple
 ExecStart=` + r.Paths.Binary + ` run
 ` + environment + `Restart=always
-RestartSec=5
+RestartSec=1
 RuntimeDirectory=fastploy-agent
 NoNewPrivileges=true
 PrivateTmp=true
