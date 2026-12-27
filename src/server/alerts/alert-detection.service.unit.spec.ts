@@ -520,7 +520,7 @@ describe("Volume checks", () => {
                 subjectId: "s-1",
                 subjectName: "Server s-1 on Compute Production",
                 path: "/compute/c-1?server=s-1",
-                detail: "8% of this Server's Volume space is free (8 GB of 100 GB). Below 20%, Volume Backups and restore points of its Volumes cannot be taken; below 10%, Fastploy deletes its restore points, oldest first, and below that its Volumes' writes may fail. Delete Volumes or restore points it no longer needs, or move a Volume to another Server.",
+                detail: "8% of this Server's Volume space is free (8 GB of 100 GB). Below 20%, Volume Backups and restore points of its Volumes cannot be taken; below 10%, no new database or Volume is placed there, and Fastploy deletes its restore points, oldest first. Move a database or Volume to another Server, add a Server, or delete Volumes and restore points it no longer needs.",
                 computeId: "c-1",
             },
         ]);

@@ -206,7 +206,7 @@ describe("the volume model", () => {
         );
 
         await expect(volumeService.assertRoom(db(), app.id, { size: 8 * 1024 }, volume)).rejects.toThrow(
-            "only has room for 3 GB more of Volumes, and this needs 7 GB. Choose a smaller size, or delete Volumes on that Server.",
+            "only has room for 3 GB more of Volumes, and this needs 7 GB. Choose a smaller size, move a Volume to another Server, or delete Volumes there.",
         );
         await expect(volumeService.assertRoom(db(), app.id, { size: 3 * 1024 }, volume)).resolves.toBeUndefined();
 

@@ -75,6 +75,12 @@ export function serverView(server: ComputeServerModel): ServerView {
     };
 }
 
+/** "26 of 289 GB disk used" over every Server that reports its disk. */
+export function diskLine(servers: ComputeServerModel[]) {
+    const { used, capacity } = diskUsage(...servers.flatMap(({ resources }) => resources ?? []));
+    return capacity > 0 ? `${formatBytesOf(used, capacity)} disk used` : undefined;
+}
+
 /** "11.2 of 32 GB" or "0.43 of 8 CPU" beside a measure, from what the Server reports. */
 export function amountOf(server: ComputeServerModel, measure: Measure) {
     const { resources } = server;

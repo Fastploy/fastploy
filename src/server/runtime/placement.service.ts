@@ -232,16 +232,17 @@ class PlacementService {
                 agentSessions: { where: { closedAt: null }, select: { capabilities: true }, take: 1 },
             },
         });
-        const rooms = await volumeService.roomsOn(
-            transaction,
-            rows.map(({ id }) => id),
-        );
+        const ids = rows.map(({ id }) => id);
+        const [rooms, spares] = await Promise.all([
+            volumeService.roomsOn(transaction, ids),
+            volumeService.sparesOn(transaction, ids),
+        ]);
         return rows.map(({ agentSessions: [session], memoryBytes, lostAt, ...server }) => ({
             ...server,
             connected: !!session && !lostAt,
             capabilities: session?.capabilities ?? [],
             memoryBytes: memoryBytes === null ? null : Number(memoryBytes),
-            volumeRoomBytes: rooms.get(server.id) ?? null,
+            volumeRoomBytes: newVolumeRoom(rooms.get(server.id), spares.get(server.id)),
         }));
     }
 
@@ -275,6 +276,10 @@ class PlacementService {
         }));
     }
 }
+
+/** No new Volume goes to a Server low on disk, however much of it is still unpromised. */
+const newVolumeRoom = (room: number | null = null, spare: number | null = null) =>
+    room === null || spare === null ? null : Math.min(room, spare);
 
 /** Long enough that a quiet minute does not make room for one more App, short enough to follow a new version. */
 const MEMORY_WINDOW_MS = 15 * 60_000;

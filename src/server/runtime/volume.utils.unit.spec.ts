@@ -155,7 +155,7 @@ describe("unknownImages", () => {
 describe("words", () => {
     it("says why a Volume does not fit, then the fix", () => {
         expect(noRoomWords("srv-1", GIB, 2 * GIB)).toBe(
-            "srv-1 has room for 1 GB more of Volumes, and this needs 2 GB. Choose a smaller size, or delete Volumes on that Server.",
+            "srv-1 has room for 1 GB more of Volumes, and this needs 2 GB. Choose a smaller size, move a Volume to another Server, or delete Volumes there.",
         );
         expect(noRoomWords("srv-1", -GIB, GIB)).toContain("room for 0");
     });

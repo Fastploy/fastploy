@@ -21,6 +21,7 @@ import { cn } from "@/web/lib/utils/utils";
 import { RoleChips, useForgetServer } from "./$computeId/compute-servers";
 import {
     amountOf,
+    diskLine,
     downLine,
     failover,
     MEASURE_NAMES,
@@ -349,18 +350,19 @@ function SetupActions({ compute }: { compute: ComputeSummary }) {
     );
 }
 
-/** A Compute: its head line, then its Servers as rows. */
 /**
- * "1 Server · 2 Apps" under a Compute's name. A Compute named as one of its Servers, as the first Server's often is,
+ * "1 Server · 2 Apps · 26 of 289 GB disk used" under a Compute's name. A Compute named as one of its Servers, as the first Server's often is,
  * starts with "Compute", so the head and that Server's row read apart.
  */
 function headCounts(compute: ComputeSummary, servers: ComputePage["servers"] | undefined, count: number | undefined) {
     const kind = servers?.some(({ name }) => name === compute.name) ? "Compute" : undefined;
-    return [kind, count === undefined ? undefined : serversWord(count), plural(compute.appCount, "App")]
+    const disk = servers && diskLine(servers);
+    return [kind, count === undefined ? undefined : serversWord(count), plural(compute.appCount, "App"), disk]
         .filter(Boolean)
         .join(" · ");
 }
 
+/** A Compute: its head line, then its Servers as rows. */
 function ComputeSection({
     compute,
     page,
@@ -524,7 +526,9 @@ export function FleetLine({
         0,
     );
     const apps = computes.reduce((sum, { appCount }) => sum + appCount, 0);
-    const counts = <span>{[serversWord(servers), plural(apps, "App")].join(" · ")}</span>;
+    const counts = (
+        <span>{[serversWord(servers), plural(apps, "App"), diskLine(all)].filter(Boolean).join(" · ")}</span>
+    );
     if (!loaded || all.length === 0) return counts;
     const state = rollup(all.map(serverView), levels);
     const parts = [

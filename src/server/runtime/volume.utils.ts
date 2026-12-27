@@ -104,7 +104,7 @@ export const unknownImages = (report: StorageReport, known: ReadonlySet<string>)
 const readable = (bytes: number) => formatBytes(Math.max(bytes, 0));
 
 export const noRoomWords = (server: string, room: number, needed: number) =>
-    `${server} has room for ${readable(room)} more of Volumes, and this needs ${readable(needed)}. Choose a smaller size, or delete Volumes on that Server.`;
+    `${server} has room for ${readable(room)} more of Volumes, and this needs ${readable(needed)}. Choose a smaller size, move a Volume to another Server, or delete Volumes there.`;
 
 /** Below this share of a Server's volume filesystem free, it is low on Volume space. */
 export const VOLUME_SPACE_LOW_BELOW = 0.25;
@@ -118,7 +118,7 @@ export function snapshotRefusal(report: StorageReport | null): string | undefine
 
 export function volumeSpaceWords(filesystem: { sizeBytes: number; freeBytes: number }) {
     const percent = Math.floor((filesystem.freeBytes / filesystem.sizeBytes) * 100);
-    return `${percent}% of this Server's Volume space is free (${readable(filesystem.freeBytes)} of ${readable(filesystem.sizeBytes)}). Below 20%, Volume Backups and restore points of its Volumes cannot be taken; below 10%, Fastploy deletes its restore points, oldest first, and below that its Volumes' writes may fail. Delete Volumes or restore points it no longer needs, or move a Volume to another Server.`;
+    return `${percent}% of this Server's Volume space is free (${readable(filesystem.freeBytes)} of ${readable(filesystem.sizeBytes)}). Below 20%, Volume Backups and restore points of its Volumes cannot be taken; below 10%, no new database or Volume is placed there, and Fastploy deletes its restore points, oldest first. Move a database or Volume to another Server, add a Server, or delete Volumes and restore points it no longer needs.`;
 }
 
 export function quarantineWords(report: StorageReport) {

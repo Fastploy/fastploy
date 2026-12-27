@@ -104,7 +104,7 @@ describe("the Compute page", () => {
         renderPage();
         const section = await screen.findByRole("region", { name: "Falkenstein" });
         expect(await within(section).findByText("fsn-1")).toBeTruthy();
-        expect(within(section).getByText("3 Servers · 13 Apps")).toBeTruthy();
+        expect(within(section).getByText("3 Servers · 13 Apps · 166 of 300 GB disk used")).toBeTruthy();
         expect(within(section).getByRole("button", { name: "Survives losing 1 Server" })).toBeTruthy();
         expect(within(section).getAllByText("fsn-3 disk 86%")[0]).toBeTruthy();
         expect(within(section).getByText("Disk 86%")).toBeTruthy();
@@ -113,7 +113,7 @@ describe("the Compute page", () => {
         const row = within(section).getByText("fsn-2").closest("a");
         expect(row?.getAttribute("href")).toBe("/compute/fsn?server=fsn-2");
         expect(screen.getByRole("link", { name: "Add Server" }).getAttribute("href")).toBe("/compute/add");
-        expect(screen.getByText("3 Servers · 13 Apps", { selector: ".sub span" })).toBeTruthy();
+        expect(screen.getByText("3 Servers · 13 Apps · 166 of 300 GB disk used", { selector: ".sub span" })).toBeTruthy();
     });
 
     it("names a Server in full on hover, as a Server, so one cut short or named like its Compute reads apart", async () => {
@@ -124,7 +124,7 @@ describe("the Compute page", () => {
             "Server Falkenstein203.0.113.10 · Ubuntu 26.04 · amd64",
         );
         // The head says it is the Compute, where a Server shares its name; one named apart needs no word.
-        expect(within(section).getByText("Compute · 1 Server · 13 Apps")).toBeTruthy();
+        expect(within(section).getByText("Compute · 1 Server · 13 Apps · 40 of 100 GB disk used")).toBeTruthy();
     });
 
     it("shows a lost Server without meters, and lets it be forgotten once it may be", async () => {
