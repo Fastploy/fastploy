@@ -24,8 +24,10 @@ import serverStorageService from "@/server/compute/server-storage.service";
 import appDeploymentService from "@/server/deployments/app-deployment.service";
 import deploymentCancelService from "@/server/deployments/deployment-cancel.service";
 import volumeService from "@/server/runtime/volume.service";
+import type { StorageReport } from "@/server/runtime/volume.utils";
 import volumeSnapshotService from "@/server/runtime/volume-snapshot.service";
 import { closeListenConnection } from "@/server/signals/notify";
+import type { AgentCapability } from "@/shared/agent-protocol/v1/capabilities";
 import { ServiceException } from "@/shared/model/service.exception.model";
 import { mysqlAppTemplate } from "@/shared/templates/databases/mysql.template";
 
@@ -80,8 +82,11 @@ describe("database updates", { timeout: 90_000 }, () => {
     });
 
     /** A MySQL database on this release, running on the FakeAgent's Server, with a Backup schedule of its series. */
-    async function seed(release: string) {
-        fake = await startFakeAgent({ servers: 1, capabilities: ["workloads", "volume.images", "volume.snapshots"] });
+    async function seed(release: string, more: AgentCapability[] = []) {
+        fake = await startFakeAgent({
+            servers: 1,
+            capabilities: ["workloads", "volume.images", "volume.snapshots", ...more],
+        });
         await db().computeNode.updateMany({
             where: { computeId: fake.computeId },
             data: { cpuMillis: 4000, memoryBytes: BigInt(8 * GIB), storageReport: storageReport([]) },
@@ -299,6 +304,54 @@ describe("database updates", { timeout: 90_000 }, () => {
         await refuses("9.7.4.1", "the database also has one at /var/log/mysql");
         await db().appVolume.delete({ where: { id: other.id } });
         expect(await db().databaseUpgrade.count({ where: { appId } })).toBe(0);
+    });
+
+    it("needs no second room on a Server whose Agent counts the Volume and its copy once", async () => {
+        const { appId, server, volume } = await seed("9.7.4", ["volume.cloneReplaces"]);
+        const sizeBytes = GIB * 1.5;
+        const reports = async (freeBytes: number) => {
+            const report = storageReport([volume.handle], freeBytes);
+            const filesystem = { ...report.filesystem, sizeBytes } as StorageReport["filesystem"];
+            await db().computeNode.update({
+                where: { id: server.id },
+                data: { storageReport: { ...report, filesystem } },
+            });
+        };
+        await reports(GIB / 2);
+        await expect(databaseUpgradeService.start(appId, "9.7.4.1", null)).rejects.toThrow(
+            "has 512 MB of Volume space free, and the upgrade may write the database's data once more, which takes 1 GB",
+        );
+        expect(await runs(appId, server)).toHaveLength(1);
+
+        await reports(GIB * 1.2);
+        const room = async () => (await volumeService.roomsOn(db(), [server.id])).get(server.id);
+        const before = await room();
+        const { id } = await databaseUpgradeService.start(appId, "9.7.4.1", null);
+        await agentApplies(server);
+        await databaseUpgradeService.reconcile(id);
+        const seen = new Set<string>();
+        await succeed(server, await next(server, "volume.snapshot", seen), { sizeBytes: GIB, blockedMicroseconds: 9 });
+        const clone = await next(server, "volume.clone", seen);
+        expect(clone.payload).toMatchObject({ replaces: volume.handle });
+        expect(await room()).toBe(before);
+        await succeed(server, clone);
+        expect(await room()).toBe(before);
+        await settle(appId, server);
+        await databaseUpgradeService.reconcileOpen();
+        expect(await upgradeOf(id)).toMatchObject({ status: "COMPLETED" });
+
+        await db().volumeDeletion.deleteMany({ where: { serverId: server.id } });
+        const { handle } = await volumeOf(volume.id);
+        await db().computeNode.update({
+            where: { id: server.id },
+            data: { storageReport: storageReport([handle], GIB * 1.2) },
+        });
+        const undo = await databaseUpgradeService.undo(appId, null);
+        const back = await next(server, "volume.clone", seen);
+        expect(back.payload).toMatchObject({ volume: undo.replacementHandle, replaces: handle });
+        await succeed(server, back);
+        await settle(appId, server);
+        expect(await upgradeOf(undo.id)).toMatchObject({ kind: "UNDO", status: "COMPLETED" });
     });
 
     it("refuses a stopped database, which would end its update without ever starting the release", async () => {

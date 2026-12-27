@@ -108,6 +108,9 @@ func Open(config Config) (*Store, error) {
 type Source struct {
 	Snapshot string
 	Volume   string
+	// Replaces is the volume the copy takes the place of. Only one of the two is written at a time, so they are
+	// promised that room once.
+	Replaces string
 }
 
 func (s Source) String() string {
@@ -199,10 +202,15 @@ func (s *Store) CreateVolume(ctx context.Context, volume string, size Size, from
 	if err != nil {
 		return Volume{}, err
 	}
-	if err := s.reserve(sizeBytes, unrecorded); err != nil {
+	record := Volume{Name: volume, SizeBytes: sizeBytes, Created: time.Now().UTC(), Source: from.String(),
+		Replaces: from.Replaces}
+	shared, err := s.shared(record, source.image)
+	if err != nil {
 		return Volume{}, err
 	}
-	record := Volume{Name: volume, SizeBytes: sizeBytes, Created: time.Now().UTC(), Source: from.String()}
+	if err := s.reserve(sizeBytes, unrecorded+shared); err != nil {
+		return Volume{}, err
+	}
 	return record, s.writeImage(image, func(temporary string) error {
 		if source.image == "" {
 			return s.makeImage(ctx, temporary, sizeBytes, format)
@@ -215,6 +223,34 @@ func (s *Store) CreateVolume(ctx context.Context, volume string, size Size, from
 		}
 		return nil
 	}, func() error { return writeRecord(s.files.volumeRecord(volume), record) })
+}
+
+// shared is the room a copy of image takes over from the volume it replaces; none when that one is gone. The copy shares
+// its blocks until they are written, and may write each again beside the original's, so that much must be free.
+func (s *Store) shared(copy Volume, image string) (int64, error) {
+	if copy.Replaces == "" {
+		return 0, nil
+	}
+	volumes, err := readRecords[Volume](s.files.volumeRecordDirectory())
+	if err != nil {
+		return 0, err
+	}
+	shared := allocatedBytes(volumes) + copy.SizeBytes - allocatedBytes(append(volumes, copy))
+	if shared == 0 {
+		return 0, nil
+	}
+	written, err := allocatedOf(image)
+	if err != nil {
+		return 0, err
+	}
+	total, free, err := filesystemSpace(s.files.root)
+	if err != nil {
+		return 0, err
+	}
+	if free < written {
+		return 0, noRoomToRewrite(written, free, total)
+	}
+	return shared, nil
 }
 
 // writeImage makes image through a temporary file, so a failure or a crash never leaves a partial image under its
@@ -240,7 +276,8 @@ func (s *Store) writeImage(image string, write func(temporary string) error, rec
 }
 
 // reserve refuses a volume that would take the sum of volume sizes past the filesystem; size is the new size and
-// current the bytes the volume already holds, for a growth.
+// current the bytes already promised to it: what the volume holds, for a growth, or what a copy shares with the volume
+// it replaces.
 func (s *Store) reserve(size, current int64) error {
 	total, _, err := filesystemSpace(s.files.root)
 	if err != nil {
@@ -256,8 +293,8 @@ func (s *Store) reserve(size, current int64) error {
 	return nil
 }
 
-// allocated is the space promised on the filesystem: the full size of every volume, every quarantined image and every
-// returned copy, of those whose record is still to be written, and of what clearLeftovers cannot remove yet.
+// allocated is the space promised on the filesystem: the size of every volume (allocatedBytes), every quarantined image
+// and every returned copy, of those whose record is still to be written, and of what clearLeftovers cannot remove yet.
 func (s *Store) allocated() (int64, error) {
 	sum, err := s.clearLeftovers()
 	if err != nil {

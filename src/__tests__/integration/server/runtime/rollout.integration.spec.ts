@@ -1493,18 +1493,35 @@ describe("rollouts on the runtime", { timeout: 60_000 }, () => {
         expect(await serving(appId)).toBe(2);
     });
 
-    it("alerts on an App that keeps its data on a lost Server, and resolves it once the Server is back", async () => {
+    it("alerts on an App that keeps its data on a lost Server Fastploy does not restart, until it is back", async () => {
         const { appId, lost, other } = await spread();
         await db().appVolume.create({
             data: { appId, containerMountPath: "/data", size: 100, serverId: lost.id, state: "READY" },
         });
+        const { computeId } = await db().computeNode.findUniqueOrThrow({ where: { id: lost.id } });
+        const restart = await db().systemUpdateRun.create({
+            data: {
+                computeId,
+                trigger: "WINDOW",
+                steps: { create: { nodeId: lost.id, position: 0, action: "RESTART", state: "RESTARTING" } },
+            },
+        });
         const health = await detector();
         await silence(lost, 50_000);
+        const open = () => db().alert.findMany({ where: { kind: "STUCK_ON_LOST_SERVER", resolvedAt: null } });
+
+        // Fastploy restarts it, so it comes back by itself, unless it takes longer than a restart does.
+        await health.tick();
+        expect(await lostAt(lost)).toEqual(expect.any(Date));
+        expect(await open()).toEqual([]);
+        await db().systemUpdateStep.updateMany({
+            where: { runId: restart.id },
+            data: { phaseStartedAt: new Date(Date.now() - 11 * 60_000) },
+        });
 
         await health.tick();
         // Its Replica stays on the Server that holds its data.
         expect(await runningOn(appId)).toContain(lost.id);
-        const open = () => db().alert.findMany({ where: { kind: "STUCK_ON_LOST_SERVER", resolvedAt: null } });
         expect(await open()).toEqual([
             expect.objectContaining({ appId, detail: expect.stringContaining("keeps its data on fake-server-1") }),
         ]);

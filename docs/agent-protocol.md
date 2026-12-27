@@ -139,7 +139,7 @@ below say what the Agent does with them:
 A capability may gate an optional field rather than a kind (`requiredCapabilities` in
 `src/shared/agent-protocol/v1/index.ts`): `security.desired` needs `security.blocking` while it blocks and
 `security.countryRanges` while it blocks countries, and `security.operation` needs `kernel.choice` for
-`SET_BOOT_KERNEL`. A route's `stopped` in `proxy.config` never holds the document back: the control plane writes it only
+`SET_BOOT_KERNEL`, and `volume.clone` needs `volume.cloneReplaces` for `replaces`. A route's `stopped` in `proxy.config` never holds the document back: the control plane writes it only
 for an Agent that names `proxy.stopped` (`src/server/runtime/proxy-config.service.ts`).
 
 **Results** are `{workId, attempt, state, output, error, data}`; `state` is `RUNNING`, `SUCCEEDED`, `FAILED`,
@@ -999,7 +999,8 @@ document it is sent now (which no longer holds the replaced Replicas, so its Age
 snapshot; only then do its Replicas count again. Once all three signals of ADR 0031 hold (no session, no WireGuard
 handshake with a peer in 4 minutes, and the outside probe, TCP 80 and 443 at the address Cloudflare saw, reaching
 nothing), the Alert `STUCK_ON_LOST_SERVER` opens for each App that keeps its data there and for each Cron job or
-database whose move `serverLossVerdict` blocks; it resolves when the Server is back. Once the verdict says "move", the
+database whose move `serverLossVerdict` blocks; it resolves when the Server is back, and does not open in the first 10
+minutes of a restart a system update makes. Once the verdict says "move", the
 lost Server's Cron jobs go to members of its takeover set (`cronJobPlacementService.takeOverFromLost`), and so do its
 Continuous PostgreSQL databases (`volumeRelocationService.relocateLost`, "Volumes", "After a Server loss"). A Server that
 still owns a fenceable workload cannot be forgotten: deleting its row would drop the ownership and place the work
@@ -1582,7 +1583,12 @@ mounted as it must be; before install step 6, or when boot could not mount it, e
 - `volume.snapshotDelete` removes a snapshot; one a task still has staged is refused, one that does not exist is
   already deleted.
 - `volume.clone` makes a new volume from a snapshot of this Server, as `volume.create` would, at least the snapshot's
-  size: a restore's new image from a restore point or from the copy a restore saved first.
+  size: a restore's new image from a restore point or from the copy a restore saved first, or a database update's.
+  With `replaces` (capability `volume.cloneReplaces`) it takes that volume's place, and only one of the two is written
+  at a time: they count as the larger of the two until one is deleted, so an update or its Undo needs no second room. A
+  volume shares its room with one clone, and a clone that shares it with none of its own. The clone shares the
+  snapshot's blocks until it writes them, so it is refused when what the snapshot holds could not be written once more
+  in the filesystem's free space, even where the room promised to the Volumes would allow it.
 
 A task binds a snapshot read-only (`snapshot` on the task spec's volume): it is mounted `ro` at
 `/run/fastploy/volumes/<snapshot>` and never changes. `GET /v1/runtime/volumes/{volume}/archive?path=` serves a

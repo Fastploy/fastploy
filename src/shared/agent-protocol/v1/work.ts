@@ -189,6 +189,8 @@ export const volumeCloneZodModel = z.strictObject({
     volume: volumeNameZodModel,
     snapshot: volumeNameZodModel,
     sizeBytes: byteCountZodModel,
+    /** The volume it takes the place of, whose size is not counted beside its own; only for volume.cloneReplaces. */
+    replaces: volumeNameZodModel.optional(),
 });
 export const volumeResultZodModel = z.strictObject({ sizeBytes: byteCountZodModel });
 

@@ -88,6 +88,12 @@ func noRoom(size, allocated, total int64) error {
 		ErrNoRoom, readableBytes(allocated), readableBytes(total))
 }
 
+// noRoomToRewrite is a copy whose data, written again whole, the filesystem has no free blocks for.
+func noRoomToRewrite(written, free, total int64) error {
+	return fmt.Errorf("a copy of a Volume that holds %s %w: only %s of %s are free", readableBytes(written), ErrNoRoom,
+		readableBytes(free), readableBytes(total))
+}
+
 // readableBytes is a size as the dashboard writes one: in units of 1024, with at most two decimals, "10.94 GB".
 func readableBytes(bytes int64) string {
 	units := []string{"B", "KB", "MB", "GB", "TB"}

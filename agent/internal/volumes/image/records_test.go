@@ -43,6 +43,30 @@ func TestRecordsRoundTrip(t *testing.T) {
 	}
 }
 
+func TestACopyAndTheVolumeItReplacesShareTheirRoom(t *testing.T) {
+	at := func(minute int) time.Time { return time.Date(2026, 11, 25, 12, minute, 0, 0, time.UTC) }
+	database := Volume{Name: "m", SizeBytes: 5 * gib, Created: at(0)}
+	updated := Volume{Name: "z", SizeBytes: 5 * gib, Created: at(1), Replaces: "m"}
+	larger := Volume{Name: "z", SizeBytes: 6 * gib, Created: at(1), Replaces: "m"}
+	second := Volume{Name: "a", SizeBytes: 5 * gib, Created: at(2), Replaces: "m"}
+	undone := Volume{Name: "a", SizeBytes: 5 * gib, Created: at(2), Replaces: "z"}
+	for name, test := range map[string]struct {
+		volumes []Volume
+		want    int64
+	}{
+		"a copy beside its volume":              {[]Volume{database, updated}, 5 * gib},
+		"a larger copy":                         {[]Volume{database, larger}, 6 * gib},
+		"a copy whose volume is gone":           {[]Volume{updated}, 5 * gib},
+		"a second copy of one volume":           {[]Volume{second, database, updated}, 10 * gib},
+		"a copy of a copy that shares its room": {[]Volume{undone, database, updated}, 10 * gib},
+		"a copy of a copy on its own":           {[]Volume{undone, updated}, 5 * gib},
+	} {
+		if got := allocatedBytes(test.volumes); got != test.want {
+			t.Errorf("%s: allocatedBytes = %d, want %d", name, got, test.want)
+		}
+	}
+}
+
 func TestSnapshotsOf(t *testing.T) {
 	snapshots := []Snapshot{{Name: "a", SourceVolume: "v1"}, {Name: "b", SourceVolume: "v2"}, {Name: "c", SourceVolume: "v1"}}
 	if snapshotsOf(snapshots, "v1") != 2 || snapshotsOf(snapshots, "v9") != 0 {

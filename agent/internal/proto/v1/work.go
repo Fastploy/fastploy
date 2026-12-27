@@ -320,6 +320,9 @@ type VolumeClone struct {
 	Volume    string `json:"volume"`
 	Snapshot  string `json:"snapshot"`
 	SizeBytes int64  `json:"sizeBytes"`
+	// Replaces is the volume the clone takes the place of, whose size is not counted beside the clone's. Sent only to
+	// an Agent that names volume.cloneReplaces, so an item for an Agent without it stays one it decodes.
+	Replaces string `json:"replaces,omitempty"`
 }
 
 // VolumeResult is the data of a volume.create or volume.resize result (result.volume.create.json): the volume's size

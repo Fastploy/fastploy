@@ -87,6 +87,10 @@ const deletionSource = (handle: string, inUseAt: Date | null) =>
 const heldBytes = ({ size, imageSize }: { size: number; imageSize: number | null }) =>
     imageBytes(Math.max(size, imageSize ?? 0));
 
+/** Whether a Server's Agent counts a Volume and the copy that takes its place once. */
+export const countsCopyOnce = ({ capabilities }: { capabilities: string[] }) =>
+    capabilities.includes("volume.cloneReplaces");
+
 /**
  * An image Fastploy does not know is quarantined, never deleted. A Volume attached from another App (`sharedVolumeId`)
  * has no image of its own.
@@ -263,6 +267,23 @@ class VolumeService {
         if (spare < needed.writtenBytes)
             return { server: server.name, roomBytes: spare, neededBytes: needed.writtenBytes };
         return undefined;
+    }
+
+    /**
+     * What keeps a copy that takes a Volume's place from being written whole: it shares the Volume's blocks until then,
+     * and the room promised to the Volume is its own. Nothing while the Server has not reported its room.
+     */
+    async rewriteShortage(client: Client, serverId: string, handle: string) {
+        const [allocated, spares, server] = await Promise.all([
+            this.allocatedOn(client, [serverId]),
+            this.sparesOn(client, [serverId], 0),
+            client.computeNode.findUniqueOrThrow({ where: { id: serverId }, select: { name: true } }),
+        ]);
+        const spare = spares.get(serverId) ?? null;
+        const neededBytes = allocated.get(handle) ?? 0;
+        return spare === null || spare >= neededBytes
+            ? undefined
+            : { server: server.name, roomBytes: spare, neededBytes };
     }
 
     /** By its last storage report, whether a Server has less than `share` of its volume filesystem free. */
@@ -714,7 +735,14 @@ class VolumeService {
                 select: {
                     replacementHandle: true,
                     previousHandle: true,
-                    volume: { select: { serverId: true, size: true, imageSize: true } },
+                    volume: {
+                        select: {
+                            serverId: true,
+                            size: true,
+                            imageSize: true,
+                            server: { select: { capabilities: true } },
+                        },
+                    },
                 },
             }),
             this.testImagesOn(client, serverIds),
@@ -730,11 +758,11 @@ class VolumeService {
                 handle: targetHandle,
                 bytes: Number(sizeBytes),
             })),
-            // Once the Volume took the copy, its own image is the one no Volume names.
+            // Once the Volume took the copy, its own image is the one no Volume names. The two share the Volume's room.
             ...upgrades.map(({ replacementHandle, previousHandle, volume }) => ({
                 serverId: volume.serverId,
                 handle: previousHandle ?? replacementHandle,
-                bytes: heldBytes(volume),
+                bytes: volume.server && countsCopyOnce(volume.server) ? 0 : heldBytes(volume),
             })),
             ...testRestores,
         ];

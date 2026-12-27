@@ -5,7 +5,7 @@ import dataAccess from "../adapters/db.client";
 import postgresImageMirrorService from "../apps/postgres-image-mirror.service";
 import { signalNodeWork } from "../compute/node-work-signal.utils";
 import placementService from "../runtime/placement.service";
-import { taskServers } from "../runtime/placement.utils";
+import { isClosedForNow, taskServers } from "../runtime/placement.utils";
 import taskService from "../runtime/task.service";
 import volumeService from "../runtime/volume.service";
 import { verificationChanged } from "./backup-live.utils";
@@ -38,6 +38,8 @@ const OLD_SERVERS =
 /** What the wait of a Test restore nobody asked for says: an update of the Servers ends it, which the schedule outlasts. */
 const WAITS_FOR_SERVER =
     "Waiting for a Server to test this Backup on: none with the Apps role is connected and open to new Replicas.";
+const WAITS_FOR_ROOM =
+    "Waiting for a Server that is closed or not connected now: the others lack the free Volume space to test this Backup.";
 const WAITS_FOR_UPDATE =
     "Waiting for a Fastploy OS update: the Servers of this Compute can't test this Backup until they run a newer version.";
 
@@ -151,13 +153,18 @@ class BackupVerificationService {
                     where: { id: test.id, status: "PENDING", serverId: null },
                     data: { serverId: chosen.serverId, volumeBytes: BigInt(neededBytes), errorMessage: null },
                 });
-            if ("refusal" in chosen && !asked && able.length < open.length) return { wait: WAITS_FOR_UPDATE };
-            return "wait" in chosen ? { ...chosen, until: test.updatedAt.getTime() + WAIT_TIMEOUT_MS } : chosen;
+            const until = test.updatedAt.getTime() + WAIT_TIMEOUT_MS;
+            if ("wait" in chosen) return { ...chosen, until, expired: ROOM_TAKEN };
+            if ("serverId" in chosen || asked) return chosen;
+            if (able.length < open.length) return { wait: WAITS_FOR_UPDATE };
+            return state.servers.some(isClosedForNow)
+                ? { wait: WAITS_FOR_ROOM, until, expired: chosen.refusal }
+                : chosen;
         });
         if ("refusal" in choice) return choice.refusal;
         if ("wait" in choice) {
             if (test.errorMessage !== choice.wait) await this.keepWait(test.id, choice.wait);
-            else if ("until" in choice && choice.until < Date.now()) return ROOM_TAKEN;
+            else if ("until" in choice && choice.until < Date.now()) return choice.expired;
             return undefined;
         }
         verificationChanged(test.id);
