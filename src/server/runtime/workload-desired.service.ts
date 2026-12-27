@@ -196,20 +196,9 @@ class WorkloadDesiredService {
         });
     }
 
-    /** One whose document can't be built waits for its next pass, and the others, maybe another Compute's, get theirs. */
-    async publish(serverIds: string[]): Promise<void> {
-        const servers = await dataAccess.client.computeNode.findMany({
-            where: { id: { in: serverIds } },
-            select: { id: true, workloadsAppliedRevision: true },
-        });
-        for (const { id, workloadsAppliedRevision } of servers) {
-            try {
-                const { revision } = await this.desiredFor(id);
-                if (revision !== workloadsAppliedRevision) signalNodeWork(id);
-            } catch (error) {
-                console.error(`[Runtime] Server ${id}'s workloads document was not built.`, error);
-            }
-        }
+    /** Its document is compared with what the Server applied as its work is made. */
+    publish(serverIds: string[]) {
+        for (const id of new Set(serverIds)) signalNodeWork(id);
     }
 }
 

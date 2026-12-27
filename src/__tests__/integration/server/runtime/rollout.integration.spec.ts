@@ -865,6 +865,25 @@ describe("rollouts on the runtime", { timeout: 60_000 }, () => {
         });
     });
 
+    it("stops a database at once, without waiting for the entrances", async () => {
+        const { appId } = await seed(1);
+        await appService.buildAndDeploy(appId);
+        await settle(appId, () => healthy);
+        await db().app.update({ where: { id: appId }, data: { appType: "REDIS" } });
+        const changed = vi.spyOn(endpointsPort, "changed");
+        const told = vi.spyOn(endpointsPort, "tell");
+        onTestFinished(() => {
+            changed.mockRestore();
+            told.mockRestore();
+        });
+        await rolloutService.stopAll(appId);
+        expect(await db().replica.findMany({ where: { appId }, select: { desiredState: true } })).toEqual([
+            { desiredState: "STOP" },
+        ]);
+        expect(changed).not.toHaveBeenCalled();
+        expect(told).toHaveBeenCalledOnce();
+    });
+
     it("never leaves an App marked stopped while its Replicas serve, nor running once they left, when a Stop fails", async () => {
         const { appId } = await seed(2);
         await appService.buildAndDeploy(appId);

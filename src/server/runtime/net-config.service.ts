@@ -7,7 +7,7 @@ import dataAccess from "../adapters/db.client";
 import { POOLER_PORTS } from "../apps/connection-pooler.utils";
 import { databasePort, isGatePort } from "../apps/public-database.utils";
 import { taskRole } from "../backups/backup-task.utils";
-import { signalNodeWork } from "../compute/node-work-signal.utils";
+import { ENDPOINT_WORK, signalNodeWork } from "../compute/node-work-signal.utils";
 import {
     freePrivateAddresses,
     type NetPlanCompute,
@@ -201,7 +201,8 @@ class NetConfigService {
         });
         if (servers.length === 0) return;
         const { revision } = await this.desiredFor(computeId);
-        for (const { id, netAppliedRevision } of servers) if (netAppliedRevision !== revision) signalNodeWork(id);
+        for (const { id, netAppliedRevision } of servers)
+            if (netAppliedRevision !== revision) signalNodeWork(id, ENDPOINT_WORK);
     }
 
     async publishForServer(serverId: string): Promise<void> {

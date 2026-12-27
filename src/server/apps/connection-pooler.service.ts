@@ -178,7 +178,7 @@ class ConnectionPoolerService {
     }
 
     private async publish(serverIds: string[], environmentId: string) {
-        if (serverIds.length > 0) await workloadDesiredService.publish([...new Set(serverIds)]);
+        if (serverIds.length > 0) workloadDesiredService.publish(serverIds);
         await netConfigService.publishForEnvironment(environmentId);
     }
 }

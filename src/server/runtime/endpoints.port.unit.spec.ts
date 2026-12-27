@@ -5,7 +5,10 @@ const mocks = vi.hoisted(() => ({
     proxy: vi.fn(),
 }));
 vi.mock("../adapters/db.client", () => ({ default: { client: { computeNode: { findMany: mocks.servers } } } }));
-vi.mock("../compute/node-work-signal.utils", () => ({ signalNodeWork: mocks.signal }));
+vi.mock("../compute/node-work-signal.utils", () => ({
+    ENDPOINT_WORK: ["net.config", "proxy.config"],
+    signalNodeWork: mocks.signal,
+}));
 vi.mock("./net-config.service", () => ({ default: { desiredFor: mocks.net } }));
 vi.mock("./proxy-config.service", () => ({ default: { desiredFor: mocks.proxy } }));
 
@@ -52,7 +55,10 @@ describe("EndpointsPort", () => {
             [row("b", { proxyAppliedRevision: "proxy-new-b", netAppliedRevision: "net-new" })],
         );
         await expect(endpointsPort.changed("compute-1")).resolves.toEqual([]);
-        expect(mocks.signal.mock.calls).toEqual([["a"], ["b"]]);
+        expect(mocks.signal.mock.calls).toEqual([
+            ["a", ["net.config", "proxy.config"]],
+            ["b", ["net.config", "proxy.config"]],
+        ]);
         expect(mocks.servers).toHaveBeenNthCalledWith(
             1,
             expect.objectContaining({
@@ -133,7 +139,10 @@ describe("EndpointsPort", () => {
             [],
         );
         await expect(endpointsPort.changed("compute-1")).resolves.toEqual([]);
-        expect(mocks.signal.mock.calls).toEqual([["net-only"], ["leaving"]]);
+        expect(mocks.signal.mock.calls).toEqual([
+            ["net-only", ["net.config", "proxy.config"]],
+            ["leaving", ["net.config", "proxy.config"]],
+        ]);
     });
 
     it("leaves the network document out for a Compute whose entrances do not take it", async () => {

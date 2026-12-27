@@ -89,7 +89,7 @@ export class ReplicaSpreadService {
             return this.start(tx, move, state);
         });
         if (touched.length === 0) return;
-        await workloadDesiredService.publish([...new Set(touched)]);
+        workloadDesiredService.publish(touched);
         liveChanges.publish({ topic: "compute", id: computeId });
     }
 
