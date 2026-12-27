@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 
 	"golang.org/x/sys/unix"
 
@@ -87,6 +89,23 @@ func (systemHost) DisableDiscard(device string) error {
 	path := "/sys/block/" + filepath.Base(device) + "/queue/discard_max_bytes"
 	err := os.WriteFile(path, []byte("0\n"), 0o644)
 	if errors.Is(err, unix.EROFS) {
+		return nil
+	}
+	return err
+}
+
+func (systemHost) ForgetLoop(device string) error {
+	number, err := strconv.Atoi(strings.TrimPrefix(filepath.Base(device), "loop"))
+	if err != nil {
+		return fmt.Errorf("%s is no loop device", device)
+	}
+	control, err := os.OpenFile("/dev/loop-control", os.O_RDWR, 0)
+	if err != nil {
+		return err
+	}
+	defer control.Close()
+	err = unix.IoctlSetInt(int(control.Fd()), unix.LOOP_CTL_REMOVE, number)
+	if errors.Is(err, unix.EBUSY) || errors.Is(err, unix.ENODEV) {
 		return nil
 	}
 	return err

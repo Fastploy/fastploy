@@ -70,6 +70,9 @@ func (v Volumes) detachLoops(ctx context.Context) error {
 		if _, err := v.Host.Run(ctx, "losetup", "--detach", device.Name); err != nil && !image.LoopGone(err) {
 			return err
 		}
+		if err := v.Host.ForgetLoop(device.Name); err != nil {
+			return err
+		}
 	}
 	return nil
 }

@@ -32,6 +32,9 @@ type Host interface {
 	// Volumes may write (Keeper). A container's sysfs is read-only, where it does nothing, and the keeper fills the
 	// holes instead.
 	DisableDiscard(device string) error
+	// ForgetLoop removes a detached loop device from the kernel, which otherwise keeps its number's discards off for
+	// the next file attached to it: a Volume there could give nothing back. One in use again stays.
+	ForgetLoop(device string) error
 	// WatchMounts calls look at first, after each change to the mounted filesystems and now and then, until ctx ends.
 	WatchMounts(ctx context.Context, look func()) error
 }

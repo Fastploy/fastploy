@@ -1574,7 +1574,9 @@ mounted as it must be; before install step 6, or when boot could not mount it, e
 each with its largest size (`AppVolume.maxSize`). The Agent grows them, not the control plane: an import fills a small
 volume in seconds. Five times a second it reads how full each staged one is (`volumes.Growth`), and grows it as
 `volume.resize` does, by half its size and at least a GiB, once under a fifth of it or 512 MiB is free or it fills so
-fast that the rest would last under four seconds. A volume its Server has no room to grow is tried again a minute later.
+fast that the rest would last under four seconds. Its speed is measured over a second, so a burst does not promise it
+several times what it holds. Where the Server has less room than the step, it takes what is left; with none left, it is
+tried again a minute later.
 The storage report that follows each growth carries the new size, which the control plane keeps
 (`volumeService.recordGrowth`) with an event on the App.
 

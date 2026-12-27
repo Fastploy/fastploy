@@ -2,6 +2,7 @@ package volumes
 
 import (
 	"testing"
+	"time"
 
 	"github.com/fastploy/fastploy/agent/internal/volumes/image"
 )
@@ -25,5 +26,30 @@ func TestTheNextSizeOfAVolume(t *testing.T) {
 				t.Fatalf("%s, want %s", Gibs(got), Gibs(test.want))
 			}
 		})
+	}
+}
+
+func TestABurstIsNoSpeed(t *testing.T) {
+	start := time.Now()
+	at := func(ms int, free int64) look { return look{start.Add(time.Duration(ms) * time.Millisecond), free} }
+	fill := func(looks ...look) (kept []look) {
+		for _, each := range looks {
+			kept = recent(append(kept, each), each.at)
+		}
+		return kept
+	}
+	for name, test := range map[string]struct {
+		looks []look
+		want  int64
+	}{
+		"one look":                    {fill(at(0, 4*GiB)), 0},
+		"half a GiB at once":          {fill(at(0, 4*GiB), at(200, 4*GiB-GiB/2)), GiB / 2},
+		"a GiB in every half second":  {fill(at(0, 9*GiB), at(500, 8*GiB), at(1000, 7*GiB), at(1500, 6*GiB)), 2 * GiB},
+		"a burst over a second ago":   {fill(at(0, 4*GiB), at(200, 3*GiB), at(1200, 3*GiB)), 0},
+		"files deleted, none written": {fill(at(0, GiB), at(200, 3*GiB)), 0},
+	} {
+		if got := bytesPerSecond(test.looks); got != test.want {
+			t.Errorf("%s: %s a second, want %s", name, Gibs(got), Gibs(test.want))
+		}
 	}
 }

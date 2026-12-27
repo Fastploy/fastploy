@@ -4,6 +4,7 @@ package volumes
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -70,4 +71,28 @@ func allocatedIn(t *testing.T, store *image.Store) int64 {
 		t.Fatalf("usage %+v, %v", usage, err)
 	}
 	return usage.Volumes[0].AllocatedBytes
+}
+
+// On a Server without room for the whole step, a volume takes what is left instead of filling up beside it.
+func TestAVolumeGrowsIntoTheLastRoom(t *testing.T) {
+	_, store, _ := kept(t)
+	ctx := context.Background()
+	if _, err := store.CreateVolume(ctx, "small", image.Size{Required: GiB}, image.Source{}, image.Format{}); err != nil {
+		t.Fatal(err)
+	}
+	largest, err := store.LargestSize("small")
+	if err != nil {
+		t.Fatal(err)
+	}
+	others := image.Size{Required: largest - GiB - GiB/2}
+	if _, err := store.CreateVolume(ctx, "others", others, image.Source{}, image.Format{}); err != nil {
+		t.Fatal(err)
+	}
+	grown, err := grow(ctx, store, "small", GiB, 3*GiB)
+	if err != nil || grown.SizeBytes != GiB+GiB/2 {
+		t.Fatalf("grown to %s, %v", Gibs(grown.SizeBytes), err)
+	}
+	if _, err := grow(ctx, store, "small", grown.SizeBytes, 3*GiB); !errors.Is(err, image.ErrNoRoom) {
+		t.Fatalf("a full Server: %v", err)
+	}
 }

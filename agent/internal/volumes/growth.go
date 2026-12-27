@@ -2,6 +2,7 @@ package volumes
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"time"
 
@@ -12,6 +13,9 @@ import (
 const (
 	// growthEvery is short because a fast disk writes over a GiB a second, all a small volume has.
 	growthEvery = 200 * time.Millisecond
+	// speedOver is how long a volume's writes are measured over. A database writes in bursts, and one burst read as its
+	// speed would promise the volume several times what it holds.
+	speedOver = time.Second
 	// smallestFree is the free space a small volume grows at.
 	smallestFree = 512 << 20
 	// growthRetry is how long a volume its Server had no room to grow waits for the next try.
@@ -27,9 +31,31 @@ type Growth struct {
 	Limits func() []v1.VolumeLimit
 	Now    func() time.Time
 
-	free   map[string]int64
-	looked time.Time
-	retry  map[string]time.Time
+	looks map[string][]look
+	retry map[string]time.Time
+}
+
+// look is how much of a volume was free at a time.
+type look struct {
+	at   time.Time
+	free int64
+}
+
+// bytesPerSecond is how fast the volume filled since the first of its looks, over speedOver at least.
+func bytesPerSecond(looks []look) int64 {
+	if len(looks) == 0 {
+		return 0
+	}
+	first, last := looks[0], looks[len(looks)-1]
+	return int64(float64(max(first.free-last.free, 0)) / max(last.at.Sub(first.at), speedOver).Seconds())
+}
+
+// recent are the looks of the last speedOver, with the one before them, which their speed is measured from.
+func recent(looks []look, now time.Time) []look {
+	for len(looks) > 1 && now.Sub(looks[1].at) >= speedOver {
+		looks = looks[1:]
+	}
+	return looks
 }
 
 // Run looks at them until ctx ends.
@@ -72,18 +98,14 @@ func (g *Growth) Pass(ctx context.Context) {
 		return
 	}
 	now := g.Now()
-	free, retry := make(map[string]int64, len(limits)), map[string]time.Time{}
+	looks, retry := make(map[string][]look, len(limits)), map[string]time.Time{}
 	for _, limit := range limits {
 		fill, mounted, err := store.Fill(limit.Volume)
 		if err != nil || !mounted {
 			continue
 		}
-		free[limit.Volume] = fill.FreeBytes
-		perSecond := int64(0)
-		if before, known := g.free[limit.Volume]; known && now.After(g.looked) {
-			perSecond = int64(float64(max(before-fill.FreeBytes, 0)) / now.Sub(g.looked).Seconds())
-		}
-		size := nextVolumeSize(fill, perSecond, limit.MaxBytes)
+		looks[limit.Volume] = recent(append(g.looks[limit.Volume], look{now, fill.FreeBytes}), now)
+		size := nextVolumeSize(fill, bytesPerSecond(looks[limit.Volume]), limit.MaxBytes)
 		if size == fill.SizeBytes {
 			continue
 		}
@@ -91,16 +113,31 @@ func (g *Growth) Pass(ctx context.Context) {
 			retry[limit.Volume] = until
 			continue
 		}
-		if _, err := store.ResizeVolume(ctx, limit.Volume, size); err != nil {
+		grown, err := grow(ctx, store, limit.Volume, fill.SizeBytes, size)
+		if err != nil {
 			slog.Warn("a volume did not grow", "volume", limit.Volume, "error", err)
 			retry[limit.Volume] = g.Now().Add(growthRetry)
 			continue
 		}
 		slog.Info("a volume grew before it was full", "volume", limit.Volume, "from", Gibs(fill.SizeBytes), "to",
-			Gibs(size))
+			Gibs(grown.SizeBytes))
+		delete(looks, limit.Volume)
 		g.Images.Changed()
 	}
-	g.free, g.looked, g.retry = free, now, retry
+	g.looks, g.retry = looks, retry
+}
+
+// grow grows a volume from a size to another, or to what its Server has room for when that is less.
+func grow(ctx context.Context, store *image.Store, volume string, from, size int64) (image.Volume, error) {
+	grown, err := store.ResizeVolume(ctx, volume, size)
+	if !errors.Is(err, image.ErrNoRoom) {
+		return grown, err
+	}
+	largest, roomErr := store.LargestSize(volume)
+	if roomErr != nil || largest <= from {
+		return grown, errors.Join(err, roomErr)
+	}
+	return store.ResizeVolume(ctx, volume, largest)
 }
 
 // nextVolumeSize is half as large again, at least a GiB more, once under a fifth of the volume or 512 MiB is free, or

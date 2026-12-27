@@ -31,6 +31,8 @@ func (systemHost) AllocatedBytes(string) (int64, error) { return 0, errLinuxOnly
 
 func (systemHost) DisableDiscard(string) error { return errLinuxOnly }
 
+func (systemHost) ForgetLoop(string) error { return errLinuxOnly }
+
 func (systemHost) Preallocate(string, int64) error { return errLinuxOnly }
 
 func (systemHost) Rename(string, string) error { return errLinuxOnly }

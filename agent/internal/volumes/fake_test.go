@@ -229,6 +229,13 @@ func (h *fakeServer) DeviceNumber(path string) (string, error) {
 	return "", fmt.Errorf("%s: no such device", path)
 }
 
+func (h *fakeServer) ForgetLoop(device string) error {
+	h.mutex.Lock()
+	defer h.mutex.Unlock()
+	h.ran = append(h.ran, "forget "+device)
+	return nil
+}
+
 func (h *fakeServer) DisableDiscard(device string) error {
 	h.mutex.Lock()
 	defer h.mutex.Unlock()

@@ -46,14 +46,14 @@ func sizedRoot(t *testing.T, size string) Volumes {
 	if err := os.MkdirAll(filepath.Dir(paths.LoopFile), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	volumes := Volumes{Host: SystemHost(), Paths: paths}
 	t.Cleanup(func() {
 		_ = exec.Command("umount", paths.Mount).Run()
-		_ = exec.Command("sh", "-c", "losetup --associated "+paths.LoopFile+" --list --noheadings --output NAME | "+
-			"xargs -r -n1 losetup --detach").Run()
+		_ = volumes.detachLoops(context.Background())
 		_ = exec.Command("umount", "--detach-loop", root).Run()
 		_ = os.RemoveAll(directory)
 	})
-	return Volumes{Host: SystemHost(), Paths: paths}
+	return volumes
 }
 
 func space(t *testing.T, path string) Space {

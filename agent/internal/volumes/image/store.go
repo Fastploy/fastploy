@@ -372,6 +372,25 @@ func (s *Store) GrowVolume(volume string, required int64) (Volume, error) {
 	return record, writeRecord(s.files.volumeRecord(record.Name), record)
 }
 
+// LargestSize is the size a volume could grow to: its own and what the filesystem has not promised to another.
+func (s *Store) LargestSize(volume string) (int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	record, err := s.volume(volume)
+	if err != nil {
+		return 0, err
+	}
+	total, _, err := s.config.Space()
+	if err != nil {
+		return 0, err
+	}
+	allocated, err := s.allocated()
+	if err != nil {
+		return 0, err
+	}
+	return max(availableBytes(total, allocated-record.SizeBytes)/sizeStep*sizeStep, record.SizeBytes), nil
+}
+
 // DeleteVolume removes a volume's image and record, or its returned copy once the control plane stopped
 // offering it. A mounted volume is refused; a loop device left attached without a mount (by a crash) is detached
 // first, since it would keep the file's blocks. A volume that does not exist is already deleted.
