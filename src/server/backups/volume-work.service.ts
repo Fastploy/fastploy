@@ -1,3 +1,4 @@
+import { CatchUtils } from "@/shared/utils/catch.utils";
 import dataAccess from "../adapters/db.client";
 import databaseUpgradeService, { type UpgradeImageWork } from "../apps/database-upgrade.service";
 import { signalNodeWork } from "../compute/node-work-signal.utils";
@@ -62,7 +63,9 @@ class VolumeWorkService {
     async recordResult(serverId: string, work: { kind: string; payload: unknown }, outcome: Outcome) {
         if (work.kind === "volumes.copy") {
             const moveId = await volumeMoveCopyService.record(serverId, work, outcome);
-            if (moveId) await volumeMoveService.reconcile(moveId);
+            // Its next step stops the Apps, which waits until this same Server applies that they stopped: the Agent
+            // sends that only once this result is answered. The worker's job retries a step that failed.
+            if (moveId) CatchUtils.detach(volumeMoveService.reconcile(moveId), `[VolumeMove] Move ${moveId}`);
             return;
         }
         if (work.kind === "volume.return")

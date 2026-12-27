@@ -7,6 +7,7 @@ import {
 } from "@/__tests__/prisma-test.utils";
 import { handleAgentV1Request } from "@/api/agent/v1";
 import serverEnrollmentService from "@/server/compute/server-enrollment.service";
+import { replicaSignal } from "@/server/signals/replica.signal";
 import type { AgentContainerStatus, AgentRuntimeReport } from "@/shared/agent-protocol/v1/runtime";
 
 /**
@@ -206,6 +207,19 @@ describe("report.runtime", () => {
             200,
             { sequence: 44, snapshot: false, lease: renewal },
         ]);
+    });
+
+    it("lets the rollouts of a Server go on once its heartbeat names another document, and only then", async () => {
+        const { serverId, post } = await serverWithReplicas();
+        await post(at(heartbeatFixture.sequence));
+        const signalled = vi.spyOn(replicaSignal, "publish").mockResolvedValue(undefined);
+        const applied = (workloads: string) => post({ ...heartbeat(), revisions: { workloads } });
+
+        await applied(`sha256:${"a".repeat(64)}`);
+        expect(signalled).toHaveBeenCalledExactlyOnceWith({ serverId, replicaIds: [], complete: false });
+
+        await applied(`sha256:${"a".repeat(64)}`);
+        expect(signalled).toHaveBeenCalledTimes(1);
     });
 
     it("refuses events that are not consecutive up to the report's sequence", async () => {

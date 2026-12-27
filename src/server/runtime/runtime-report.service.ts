@@ -19,7 +19,13 @@ import serverLeaseService from "./server-lease.service";
 
 type Transaction = Prisma.TransactionClient;
 type LeaseRenewal = Awaited<ReturnType<typeof serverLeaseService.answer>>;
-type Cursor = { epoch: string; sequence: bigint; digest: string | null; snapshotWanted: boolean };
+type Cursor = {
+    epoch: string;
+    sequence: bigint;
+    digest: string | null;
+    snapshotWanted: boolean;
+    workloadsRevision: string | null;
+};
 
 type RuntimeReportOutcome =
     | { status: 200; sequence: number; snapshot: boolean; lease: LeaseRenewal | null }
@@ -111,10 +117,13 @@ class RuntimeReportService {
     async record(serverId: string, report: AgentRuntimeReport): Promise<RuntimeReportOutcome> {
         const problem = inconsistency(report);
         if (problem) return { status: 400, error: problem };
-        const { outcome, changed, runs, renewed } = await dataAccess.client.$transaction(async (transaction) => {
-            const cursor = await this.lockCursor(transaction, serverId);
-            return this.apply(transaction, serverId, cursor, report);
-        });
+        const { outcome, changed, runs, renewed, revised } = await dataAccess.client.$transaction(
+            async (transaction) => {
+                const cursor = await this.lockCursor(transaction, serverId);
+                const applied = await this.apply(transaction, serverId, cursor, report);
+                return { ...applied, revised: report.revisions.workloads !== cursor.workloadsRevision };
+            },
+        );
         if (runs?.length)
             void appJobRunService.afterCronRuns(serverId, runs).catch((error: unknown) => {
                 console.warn(`[Runtime] The runs of Cron jobs Server ${serverId} reported were not completed:`, error);
@@ -123,7 +132,7 @@ class RuntimeReportService {
         const networkChanged = runs?.some(({ network }) => network) ?? false;
         // A heartbeat that renewed nothing, as one held up too long, answers none.
         if (outcome.status === 200 && renewed) outcome.lease = await serverLeaseService.answer(serverId);
-        if (changed.length) await this.announce(serverId, changed);
+        if (changed.length || (revised && outcome.status === 200)) await this.announce(serverId, changed, revised);
         if (changed.length || networkChanged)
             await netConfigService.publishForServer(serverId).catch((error: unknown) => {
                 console.warn(`[Runtime] The network document of Server ${serverId} was not published:`, error);
@@ -136,7 +145,7 @@ class RuntimeReportService {
             INSERT INTO "server_event_cursor" ("serverId", "epoch", "sequence", "updatedAt")
             VALUES (${serverId}, '', 0, now()) ON CONFLICT ("serverId") DO NOTHING`;
         const [cursor] = await transaction.$queryRaw<Cursor[]>`
-            SELECT "epoch", "sequence", "digest", "snapshotWanted" FROM "server_event_cursor"
+            SELECT "epoch", "sequence", "digest", "snapshotWanted", "workloadsRevision" FROM "server_event_cursor"
             WHERE "serverId" = ${serverId} FOR UPDATE`;
         if (!cursor) throw new Error(`The event cursor of Server ${serverId} is missing.`);
         return cursor;
@@ -250,12 +259,14 @@ class RuntimeReportService {
         });
     }
 
-    private async announce(serverId: string, replicaIds: string[]) {
+    /** Another document applied lets every rollout go on that waited for it on this Server, changed Replicas or not. */
+    private async announce(serverId: string, replicaIds: string[], revised: boolean) {
         await replicaSignal.publish({
             serverId,
             replicaIds: replicaIds.slice(0, MAX_SIGNALLED_REPLICAS),
-            complete: replicaIds.length <= MAX_SIGNALLED_REPLICAS,
+            complete: !revised && replicaIds.length <= MAX_SIGNALLED_REPLICAS,
         });
+        if (replicaIds.length === 0) return;
         const apps = await dataAccess.client.replica.findMany({
             where: { id: { in: replicaIds } },
             select: { appId: true },

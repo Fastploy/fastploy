@@ -239,7 +239,7 @@ func Run(ctx context.Context, config Config) error {
 		Directory: filepath.Join(filepath.Dir(config.JournalDirectory), "cron")}
 	tasks.Admit = cron.Admit
 	reconciler.Released = cron.Released
-	reporter := &fpruntime.Reporter{Journal: events, Recorder: recorder, Lease: lease, Runs: cron,
+	reporter := &fpruntime.Reporter{Journal: events, Recorder: recorder, Lease: lease, Runs: cron, Revised: reconciler.Revised(),
 		Post: func(ctx context.Context, body []byte) ([]byte, error) {
 			return client.SignedPost(ctx, id, server.ServerID, runtimeReportPath, body)
 		}}

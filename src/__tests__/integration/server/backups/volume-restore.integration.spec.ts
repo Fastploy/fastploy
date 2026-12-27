@@ -143,8 +143,8 @@ describe("A Volume restore", () => {
             appIds: [app.id],
             preRestoreSnapshotId: null,
         });
-        expect(mocks.stopAll).toHaveBeenCalledWith(app.id);
         await volumeRestoreService.reconcile(restore.id);
+        expect(mocks.stopAll).toHaveBeenCalledWith(app.id);
         expect(await restoreRun(restore.id)).toMatchObject({ volumePhase: "STOPPING", preRestoreSnapshotId: null });
 
         await db().replica.updateMany({ data: { phase: "STOPPED", desiredState: "STOP" } });
@@ -396,8 +396,8 @@ describe("A Volume restore", () => {
             taskId: null,
             preRestoreSnapshotId: null,
         });
-        expect(mocks.stopAll).toHaveBeenCalledWith(app.id);
         await volumeRestoreService.reconcile(restore.id);
+        expect(mocks.stopAll).toHaveBeenCalledWith(app.id);
         expect(await db().task.count()).toBe(0);
 
         const { saved, task, payload } = await savedAndRestoring(restored);

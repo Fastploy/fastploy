@@ -341,3 +341,49 @@ func TestReporterSendsEventsSnapshotsAndHeartbeats(t *testing.T) {
 		t.Fatalf("a differing digest made %d snapshots", plane.snapshots)
 	}
 }
+
+func TestAnotherDocumentGoesOutWithAHeartbeatAtOnce(t *testing.T) {
+	reconciler := newTestReconciler(t, newFakeRuntime())
+	journal := openJournal(t, t.TempDir(), nil)
+	beats := make(chan string, 10)
+	reporter := &Reporter{Journal: journal, Recorder: &Recorder{Journal: journal, Observe: reconciler.Status},
+		Every: time.Hour, Revised: reconciler.Revised(),
+		Post: func(_ context.Context, body []byte) ([]byte, error) {
+			var report v1.RuntimeReport
+			if err := v1.Decode(body, &report); err != nil {
+				return nil, err
+			}
+			revision := "none"
+			if report.Revisions.Workloads != nil {
+				revision = *report.Revisions.Workloads
+			}
+			beats <- revision
+			return v1.Encode(v1.RuntimeRecorded{Sequence: report.Sequence})
+		}}
+	welcomed := make(chan struct{})
+	close(welcomed)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		reporter.Run(ctx, welcomed)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		<-done
+	})
+	// The heartbeat period is an hour: after the first, only another document asks for one.
+	names := func(want string) {
+		t.Helper()
+		eventually(t, "a heartbeat", func() bool { return len(beats) > 0 })
+		if got := <-beats; got != want {
+			t.Fatalf("a heartbeat named %s, not %s", got, want)
+		}
+	}
+	names("none")
+	apply(t, reconciler, "1")
+	names("1")
+	apply(t, reconciler, "1")
+	apply(t, reconciler, "2")
+	names("2")
+}

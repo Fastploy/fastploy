@@ -160,9 +160,13 @@ describe("A Volume move", () => {
         return move;
     }
 
-    /** The Agent's copy ended: with the digest of what it carried, or failed. */
+    /**
+     * The Agent's copy ended: with the digest of what it carried, or failed. The answer comes before the move's next
+     * step, which this waits for.
+     */
     async function ended(server: FakeServer, item: { id: string }, digest: string | { error: string }) {
         const failed = typeof digest !== "string";
+        const next = vi.spyOn(volumeMoveService, "reconcile");
         const answer = await server.sendResult({
             workId: item.id,
             attempt: 1,
@@ -172,6 +176,8 @@ describe("A Volume move", () => {
             data: failed ? null : { sha256: digest, rounds: 3, bytes: 4096, lastBytes: 512 },
         });
         expect(answer.status).toBe(200);
+        await Promise.allSettled(next.mock.results.map(({ value }) => value));
+        next.mockRestore();
     }
 
     async function state(volumeId: string) {
