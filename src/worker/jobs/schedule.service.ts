@@ -9,6 +9,19 @@ type ScheduledJob = { run: (slot: Date) => Promise<void>; timer?: NodeJS.Timeout
 /** The longest wait one timer takes; a slot further off takes several. */
 const MAX_TIMER_MS = 2 ** 31 - 1;
 
+/** Less than the half minute at which some jobs with seconds have their turn. */
+const SPREAD_SECONDS = 25;
+
+/**
+ * How long after its slot a job starts. Those scheduled to the minute would otherwise all start in its first second,
+ * and the others wait for them; one job's delay is always the same.
+ */
+function delayOf(jobName: string, cronExpression: string): number {
+    if (cronExpression.trim().split(/\s+/).length !== 5) return 0;
+    const sum = [...jobName].reduce((hash, letter) => (hash * 31 + letter.charCodeAt(0)) >>> 0, 0);
+    return (sum % SPREAD_SECONDS) * 1000;
+}
+
 type JobRun = { startedAt: number; maxRunMs?: number };
 
 /** The worker's heartbeat reports those past their limit. */
@@ -19,7 +32,8 @@ class ScheduleService {
     readonly jobs = new Map<string, ScheduledJob>();
 
     /**
-     * The schedule is UTC and may start with seconds. One run at a time: a turn that comes while the last run is still
+     * The schedule is UTC and may start with seconds; one without them starts within its minute's first half (delayOf),
+     * still given the slot itself. One run at a time: a turn that comes while the last run is still
      * going is skipped. A job with `maxRunMs` logs every skipped turn past that and counts as overdue for health. A
      * failed run is logged; the job keeps its schedule. A schedule without a next turn is logged and its job dropped,
      * so one bad schedule never stops the others.
@@ -31,7 +45,8 @@ class ScheduleService {
         };
         this.cancelJob(jobName);
         this.jobs.set(jobName, job);
-        this.waitForNext(jobName, job, cronExpression, new Date());
+        // Scheduled again between its slot and its start, as a changed Backup schedule is, it keeps that turn.
+        this.waitForNext(jobName, job, cronExpression, new Date(Date.now() - delayOf(jobName, cronExpression)));
         if (this.jobs.has(jobName)) console.log(`[${ScheduleService.name}] Job scheduled with cron ${cronExpression}`);
     }
 
@@ -45,8 +60,9 @@ class ScheduleService {
             this.jobs.delete(jobName);
             return;
         }
+        const startsAt = slot.getTime() + delayOf(jobName, cronExpression);
         const wait = () => {
-            const left = slot.getTime() - Date.now();
+            const left = startsAt - Date.now();
             job.timer = setTimeout(left > MAX_TIMER_MS ? wait : fire, Math.min(left, MAX_TIMER_MS));
         };
         const fire = () => {

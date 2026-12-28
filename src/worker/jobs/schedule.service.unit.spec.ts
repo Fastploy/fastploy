@@ -48,8 +48,41 @@ describe("ScheduleService", () => {
 
         await vi.advanceTimersByTimeAsync(Date.parse("2026-12-31T23:59:59Z") - Date.now());
         expect(callback).not.toHaveBeenCalled();
-        await vi.advanceTimersByTimeAsync(1_000);
+        await vi.advanceTimersByTimeAsync(30_000);
         expect(callback).toHaveBeenCalledExactlyOnceWith(new Date("2027-01-01T00:00:00Z"));
+    });
+
+    it("spreads the jobs of one minute over its first half, each at the same second every time", async () => {
+        vi.useFakeTimers({ now: new Date("2026-10-13T00:00:59Z") });
+        const names = ["agent-sessions", "server-mesh", "compute-registry", "runtime-deployments"];
+        const starts: string[] = [];
+        for (const name of names)
+            scheduleService.scheduleJob(name, "* * * * *", (slot) => {
+                starts.push(`${name} ${slot.toISOString().slice(14, 19)} ${new Date().getSeconds()}`);
+            });
+
+        await vi.advanceTimersByTimeAsync(2 * 60_000);
+
+        const secondsAt = (slot: string) =>
+            names.map((name) => Number(starts.find((start) => start.startsWith(`${name} ${slot}`))?.split(" ")[2]));
+        expect(secondsAt("01:00")).toEqual([8, 19, 1, 20]);
+        expect(secondsAt("02:00")).toEqual(secondsAt("01:00"));
+    });
+
+    it("keeps the turn of a job scheduled again between its slot and its start", async () => {
+        vi.useFakeTimers({ now: new Date("2026-10-13T02:59:59Z") });
+        const callback = vi.fn();
+        const schedule = () => scheduleService.scheduleJob("backup-policy-1", "0 3 * * *", callback);
+        schedule();
+        await vi.advanceTimersByTimeAsync(1_500);
+        expect(callback).not.toHaveBeenCalled();
+
+        schedule();
+        await vi.advanceTimersByTimeAsync(30_000);
+        schedule();
+        await vi.advanceTimersByTimeAsync(60_000);
+
+        expect(callback).toHaveBeenCalledExactlyOnceWith(new Date("2026-10-13T03:00:00Z"));
     });
 
     it("logs a schedule it cannot read and drops its job, also the one it replaces", () => {
