@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.96.0](https://github.com/Fastploy/fastploy/compare/v0.95.1...v0.96.0) (2026-12-28)
+
+### Features
+
+* **dashboard:** polish the dashboard and choose PostgreSQL extensions before the first deploy ([#215](https://github.com/Fastploy/fastploy/issues/215)) ([4d74cf0](https://github.com/Fastploy/fastploy/commit/4d74cf093f7774693a0f386b3df6b2e6f1a61984))
+
 ## [0.95.1](https://github.com/Fastploy/fastploy/compare/v0.95.0...v0.95.1) (2026-12-28)
 
 ### Bug Fixes
