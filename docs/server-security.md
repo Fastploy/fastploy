@@ -194,8 +194,8 @@ it opens, so a blocked country cannot reach public database ports or App public 
 keeps set elements, so the file flushes each set on its own and refills it; removing every block empties them.
 Connections that were open before a block keep running until they close.
 
-TCP 80 stays open to blocked visitors because the proxy's plain HTTP listener only redirects to HTTPS or answers
-ACME HTTP-01 challenges, so certificates keep renewing while, say, the United States is blocked.
+TCP 80 stays open to blocked visitors because the proxy's plain HTTP listener only redirects to HTTPS. Certificates
+are issued and renewed through DNS, so blocking a country never affects them.
 
 Never blocked: the Compute's own Servers (public and private addresses), private, loopback and link-local
 ranges, Cloudflare's edge (the proxy checks those visitors), and the control plane's own public IPv4 address,
@@ -228,8 +228,8 @@ wakes them again, so Cloudflare's current ranges arrive and expired addresses le
 
 **Only Cloudflare.** Web traffic (80, 443) opens only to Cloudflare's ranges, the Compute's Servers and the
 control plane. Generated domains, tools and Environment Previews on them, and domains Cloudflare does not proxy
-stop answering, and so do HTTP-01 certificate checks for those domains; the Security tab lists them and asks for
-confirmation. Public databases and App public ports are not affected.
+stop answering; the Security tab lists them and asks for confirmation. Their certificates keep renewing. Public
+databases and App public ports are not affected.
 
 **Counts.** Each Server's security report reads the firewall's drop counters with
 `nft -j reset counters table inet fastploy`, so each report carries the packets dropped since the last
@@ -248,7 +248,7 @@ network ACL. Fastploy cannot change those, so allow these ports there:
 
 | Port | Protocol | From | For |
 | --- | --- | --- | --- |
-| 80, 443 | TCP | Anywhere | Web traffic and HTTPS certificates |
+| 80, 443 | TCP | Anywhere | Web traffic |
 | 51820 | UDP | The Compute's other Servers | The private network (`wg0`) |
 | Each public database's port | TCP | Anywhere, or the clients' addresses | Public access to databases |
 | Each App public port | TCP or UDP | Anywhere, or the clients' addresses | App public ports |

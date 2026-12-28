@@ -94,7 +94,14 @@ class BackupPolicyService {
     async getForApp(organizationId: string, appId: string, now = new Date()) {
         const policies = await dataAccess.client.backupPolicy.findMany({
             where: { organizationId, appId, deletedAt: null },
-            omit: { encryptedRecoveryKey: true, walGeneration: true, walGenerationAt: true, byDefault: true },
+            omit: {
+                encryptedRecoveryKey: true,
+                walGeneration: true,
+                walGenerationAt: true,
+                byDefault: true,
+                storageClearedAt: true,
+                storageProblem: true,
+            },
             include: {
                 runs: {
                     orderBy: { createdAt: "desc" },
@@ -498,7 +505,7 @@ class BackupPolicyService {
                 include: { appVolumes: true, appPorts: true, environment: true },
             }),
             client.objectStorageConnection.findFirst({
-                where: { id: input.storageConnectionId, organizationId },
+                where: { id: input.storageConnectionId, organizationId, deletedAt: null },
             }),
             input.id
                 ? client.backupPolicy.findFirst({ where: { id: input.id, organizationId, deletedAt: null } })

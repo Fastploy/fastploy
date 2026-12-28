@@ -284,6 +284,20 @@ describe("db create", () => {
         });
         expect(calls.some(({ contract }) => contract === "deployApp")).toBe(true);
         expect(result.text).toContain("Added PostgreSQL (PostgreSQL 19) to");
+        expect(result.text).toMatch(/fastploy logs PostgreSQL --deployment\.$/);
+    });
+
+    it("names the Environment in the command it suggests", async () => {
+        const server = fakeApi({
+            ...DASHBOARD_PROJECT,
+            "POST /api/v1/environments/environment/databases": { appId: "app-pg", name: "orders", version: null },
+            "POST /api/v1/apps/app-pg/deploy": { deploymentId: "deployment-1", status: "PENDING" },
+        });
+        const context = testContext({ cwd: tempFolder(), fetch: server.fetch });
+        const named = ["--project", "Shop", "--environment", "production"];
+        expect((await run(dbCreate, context, "postgres", ...named)).text).toMatch(
+            /fastploy logs orders --deployment --project Shop --environment production\.$/,
+        );
     });
 
     it("sends the version and only the size asked for, CPU in millicores and sizes in MB", async () => {

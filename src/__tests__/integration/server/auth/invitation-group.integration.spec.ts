@@ -13,6 +13,7 @@ const password = "a-long-enough-password-1234";
 describe("Invitations through Better Auth on PostgreSQL", () => {
     const ctx = createPrismaTestContext("invitation-group");
     let auth: typeof import("@/server/auth/better-auth").auth;
+    let handleAuthRequest: typeof import("@/api/raw/auth").handleAuthRequest;
     let organizationInvitationService: typeof import("@/server/auth/organization-invitation.service").default;
     let nextIp = 1;
 
@@ -25,6 +26,7 @@ describe("Invitations through Better Auth on PostgreSQL", () => {
         // Have I Been Pwned knows none of these passwords.
         vi.stubGlobal("fetch", async () => new Response("0000000000000000000000000000000000A:0"));
         ({ auth } = await import("@/server/auth/better-auth"));
+        ({ handleAuthRequest } = await import("@/api/raw/auth"));
         ({ default: organizationInvitationService } = await import("@/server/auth/organization-invitation.service"));
     });
     afterAll(() => {
@@ -82,6 +84,40 @@ describe("Invitations through Better Auth on PostgreSQL", () => {
             where: { organizationId: owner.organization.id, userId: developer.user.id },
         });
         expect(member.userGroupId).toBe(developers.id);
+    });
+
+    it("declines an invitation through the API's auth route, and the team no longer lists it", async () => {
+        const owner = await signedIn("declined-owner@example.com");
+        const db = ctx.getDataAccess().client;
+        const organizationId = owner.organization.id;
+        const group = await userGroupService.getMemberGroup(organizationId);
+        await organizationInvitationService.invite(
+            organizationId,
+            "decliner@example.com",
+            group.id,
+            headersOf(owner.cookie),
+        );
+        const invitation = await db.invitation.findFirstOrThrow({ where: { email: "decliner@example.com" } });
+        const lifetime = (invitation.expiresAt?.getTime() ?? 0) - Date.now();
+        expect(lifetime).toBeGreaterThan(47 * 60 * 60_000);
+        expect(lifetime).toBeLessThanOrEqual(48 * 60 * 60_000);
+        const decliner = await signedIn("decliner@example.com");
+
+        const headers = headersOf(decliner.cookie);
+        headers.set("content-type", "application/json");
+        const declined = await handleAuthRequest(
+            new Request(`${base}/api/auth/organization/reject-invitation`, {
+                method: "POST",
+                headers,
+                body: JSON.stringify({ invitationId: invitation.id }),
+            }),
+        );
+        expect(declined.status).toBe(200);
+        expect(await db.invitation.findUniqueOrThrow({ where: { id: invitation.id } })).toMatchObject({
+            status: "rejected",
+        });
+        expect(await userService.pendingInvitations("decliner@example.com")).toEqual([]);
+        expect(await db.member.count({ where: { organizationId, userId: decliner.user.id } })).toBe(0);
     });
 
     function headersOf(cookie: string) {

@@ -8,8 +8,11 @@ import { newDatabaseDefaults, replacesDescription } from "./backup-view.utils";
 import { ReplaceConfirmation, RestoreDialogFrame } from "./restore-dialog-frame";
 import type { DatabaseRestoreTarget, NewDatabase } from "./use-backup-actions";
 
-/** A database a Backup can restore into: the same database type, in any Project, Environment or Compute. */
-export type RestoreDatabase = { id: string; name: string; place: string; engine: string };
+/**
+ * A database a Backup can restore into: the same database type, in any Project, Environment or Compute. Without a
+ * Database schedule that is on, `canSave` is false and the restore would be refused.
+ */
+export type RestoreDatabase = { id: string; name: string; place: string; engine: string; canSave: boolean };
 
 /** A Backup the dialog offers when it opens on a schedule rather than on one Backup. */
 type BackupChoice = { artifactId: string; label: string };
@@ -94,7 +97,7 @@ function RestoreChoices({
         <RestoreDialogFrame
             open={open}
             title="Restore database"
-            description={replaced ? replacesDescription(replaced.name) : NEW_DESCRIPTION}
+            description={replaced ? replacesDescription(replaced.name, policy.kind) : NEW_DESCRIPTION}
             canRestore={canRestore}
             replaces={Boolean(replaced)}
             backup={target}
@@ -115,13 +118,23 @@ function RestoreChoices({
                     <SelectContent>
                         <SelectItem value={NEW}>A new database</SelectItem>
                         {sameType.map((database) => (
-                            <SelectItem key={database.id} value={database.id}>
+                            <SelectItem key={database.id} value={database.id} disabled={!database.canSave}>
                                 {database.name}
-                                <span className="text-muted-foreground"> · {database.place}</span>
+                                <span className="text-muted-foreground">
+                                    {" "}
+                                    · {database.place}
+                                    {!database.canSave && " · needs a Database backup schedule"}
+                                </span>
                             </SelectItem>
                         ))}
                     </SelectContent>
                 </Select>
+                {sameType.some(({ canSave }) => !canSave) && (
+                    <p className="text-copy-13 text-muted-foreground">
+                        Fastploy saves a database before it replaces its data. To restore into one that needs a Database
+                        backup schedule, add one or turn it on under its Backups.
+                    </p>
+                )}
             </div>
             {replaced ? (
                 <ReplaceConfirmation

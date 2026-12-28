@@ -3,10 +3,10 @@ import { toast } from "sonner";
 import { keys } from "@/shared/api/keys";
 import { appContracts } from "@/shared/contracts/app";
 import { Button } from "@/web/components/ui/button";
-import { authClient } from "@/web/lib/auth-client";
 import { useInputDialog } from "@/web/lib/states/zustand.states";
 import { Actions } from "@/web/lib/utils/actions.utils";
 import TotpCreateDialog from "./totp-create-dialog";
+import { turnOffTwoFactor } from "./two-factor.utils";
 
 /** Two-factor authentication: on or off, then set it up, or replace the authenticator or turn it off. */
 export default function ToTpSettings({ totpEnabled }: { totpEnabled: boolean }) {
@@ -23,9 +23,10 @@ export default function ToTpSettings({ totpEnabled }: { totpEnabled: boolean }) 
             destructive: true,
         });
         if (!password) return;
-        const { error } = await authClient.twoFactor.disable({ password });
-        if (error) {
-            toast.error(error.message ?? "Couldn't turn it off. Check your password and try again.");
+        try {
+            await turnOffTwoFactor(password);
+        } catch (error) {
+            toast.error(error instanceof Error ? error.message : "Couldn't turn it off. Try again.");
             return;
         }
         toast.success("Two-factor authentication turned off");

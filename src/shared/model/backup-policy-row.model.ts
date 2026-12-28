@@ -104,6 +104,10 @@ export const backupPolicyRowZodModel = z.object({
     /** A Continuous PostgreSQL schedule: the time until which its latest passed Test restore held every write. */
     restorableUpTo: z.string().optional(),
     storageName: z.string(),
+    /** Kept in Fastploy Backups, not in a Storage Connection of the Organization's own. */
+    managedStorage: z.boolean(),
+    /** Its latest Test restore, while it failed and the schedule still tests its Backups. */
+    failedTest: z.object({ at: z.string(), errorMessage: z.string().nullable() }).optional(),
     /** When its schedule takes the next Backup; none while it is paused or deleted. */
     nextRunAt: z.string().optional(),
     runs: z.array(runRowZodModel),

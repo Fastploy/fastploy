@@ -449,7 +449,7 @@ const unknown = "Not reported yet";
 const STATUS_FACT: Record<ServerView["state"], { text: string; tone: string }> = {
     online: { text: "Connected", tone: "ok" },
     offline: { text: "Not connected", tone: "warn" },
-    lost: { text: "Lost: its Apps run on other Servers until it is back", tone: "danger" },
+    lost: { text: "Lost: its Apps without a Volume run on other Servers", tone: "danger" },
 };
 
 /** A fact as the Agent reports it, such as a kernel version, in mono; one it has not reported, in words. */
@@ -525,7 +525,7 @@ function advice(
             tone: "warn",
             what: `Fastploy can't reach ${server.name}`,
             next: othersUp
-                ? "If it stays quiet, it counts as lost, and its Replicas start on the other Servers."
+                ? "If it stays quiet, it counts as lost, and its Apps without a Volume start on the other Servers."
                 : "If it stays quiet, it counts as lost. No other Server is up to take its Replicas.",
         };
     if (lifecycle?.lastError) return { tone: "danger", what: "Removal stopped", next: lifecycle.lastError };

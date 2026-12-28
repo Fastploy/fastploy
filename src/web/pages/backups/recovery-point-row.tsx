@@ -30,6 +30,7 @@ import {
     recoveryPointFacts,
     recoveryPointWait,
     retentionLabel,
+    stopRestoreWords,
 } from "./backup-view.utils";
 import type { BackupActions } from "./use-backup-actions";
 
@@ -180,7 +181,13 @@ function RowActions({ policy, run, actions }: { policy: BackupPolicyRow; run: Ba
                 <CancelButton
                     label="Cancel restore"
                     disabled={actions.busy}
-                    onClick={Actions.handler(() => actions.cancel("restore", cancellableRestore.id))}
+                    onClick={Actions.handler(() =>
+                        actions.cancel(
+                            "restore",
+                            cancellableRestore.id,
+                            stopRestoreWords(policy.kind, cancellableRestore),
+                        ),
+                    )}
                 />
             )}
             {restorable && (

@@ -932,6 +932,7 @@ class AppService {
         if (existingVolume.sharedVolumes.length > 0)
             throw new ServiceException("Detach shared Volume consumers before deleting this Volume.");
         try {
+            await this.removeVolumeBackups(id);
             await dataAccess.client.appVolume.delete({
                 where: {
                     id,
@@ -942,6 +943,12 @@ class AppService {
         } finally {
             invalidateAppCache(existingVolume.app);
         }
+    }
+
+    /** As `removeBackups` does for a whole App. */
+    private async removeVolumeBackups(volumeId: string) {
+        await backupPolicyRemovalService.remove({ volumeId });
+        await dataAccess.client.backupPolicy.updateMany({ where: { volumeId }, data: { volumeId: null } });
     }
 
     async saveFileMount(

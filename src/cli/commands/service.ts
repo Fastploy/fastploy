@@ -61,9 +61,13 @@ function rollbackTarget(name: string, history: Deployment[], wanted?: string) {
     );
 }
 
+const choice = ({ id, commitSha, finishedAt }: StackDeploymentStatus) => ({ id, commitSha, finishedAt });
 const releaseName = ({ commitSha, id }: StackDeploymentStatus) => commitSha?.slice(0, 7) ?? id;
 
-/** Otherwise the newest finished one of another commit than the one that runs now. */
+/**
+ * Otherwise the newest finished one of another commit than the one that runs now. Deployments of one commit differ only
+ * in their images, so those are named by ID.
+ */
 function environmentTarget(name: string, history: StackDeploymentStatus[], wanted?: string) {
     const [current, ...older] = history.filter(({ status }) => status === "DEPLOYED");
     const earlier = older.filter(
@@ -71,16 +75,23 @@ function environmentTarget(name: string, history: StackDeploymentStatus[], wante
             commitSha !== current?.commitSha && all.findIndex((item) => item.commitSha === commitSha) === index,
     );
     const target = wanted
-        ? earlier.find(({ id, commitSha }) => id === wanted || (wanted.length >= 7 && !!commitSha?.startsWith(wanted)))
+        ? (older.find(({ id }) => id === wanted) ??
+          earlier.find(({ commitSha }) => wanted.length >= 7 && !!commitSha?.startsWith(wanted)))
         : earlier[0];
     if (target) return target;
-    if (!wanted || !earlier.length)
-        throw new CliError(`${name} has no earlier deployment to roll back to.`, "not_found");
+    if (!older.length) throw new CliError(`${name} has no earlier deployment to roll back to.`, "not_found");
+    if (!earlier.length)
+        throw new CliError(
+            `Every earlier deployment of ${name} is of the commit that runs now. Choose one by its ID with --to: ${older.map(({ id }) => id).join(", ")}.`,
+            "not_found",
+            1,
+            { choices: older.map(choice) },
+        );
     throw new CliError(
         `No earlier deployment of ${name} matches ${wanted}. Choose one of: ${earlier.map(releaseName).join(", ")}.`,
         "not_found",
         1,
-        { choices: earlier.map(({ id, commitSha, finishedAt }) => ({ id, commitSha, finishedAt })) },
+        { choices: earlier.map(choice) },
     );
 }
 

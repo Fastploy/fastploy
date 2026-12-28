@@ -38,7 +38,7 @@ describe("Team access", () => {
     it("says what each access allows", () => {
         expect(accessDescription("admin", groups)).toMatch(/^Can do everything/);
         expect(accessDescription("g-member", groups)).toBe(
-            "Reads and deploys every Project. Can't change Compute, Domains, Integrations or the Team.",
+            "Changes and deploys the Apps of every Project. Can't add or delete Apps, apply fastploy.yaml, open Backups, or change Compute, Domains, Integrations or the Team.",
         );
         expect(accessDescription("g-dev", groups)).toBe("Has the permissions of the Developers group.");
         expect(accessDescription("gone", groups)).toBe("Choose their access.");

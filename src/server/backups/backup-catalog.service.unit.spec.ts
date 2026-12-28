@@ -30,7 +30,10 @@ const replayedTo = {
     select: { completeUntil: true },
 };
 
-beforeEach(() => mocks.findTest.mockResolvedValue(null));
+beforeEach(() => {
+    mocks.findTest.mockResolvedValue(null);
+    mocks.findRuns.mockResolvedValue([]);
+});
 
 describe("Backup catalog restore availability", () => {
     beforeEach(() => {
@@ -55,6 +58,38 @@ describe("Backup catalog restore availability", () => {
         ]);
         expect(mocks.findTest).toHaveBeenCalledTimes(1);
         expect(mocks.findTest).toHaveBeenCalledWith(replayedTo);
+    });
+    it("names the latest Test restore of a schedule where it failed, and which schedules use Fastploy Backups", async () => {
+        mocks.findPolicies.mockResolvedValue(
+            ["failed", "passed", "manual"].map((id) => ({
+                id,
+                kind: "DATABASE_LOGICAL",
+                verificationMode: id === "manual" ? "MANUAL" : "AFTER_BACKUP",
+                storageConnection: { name: "Storage", managed: id === "failed" },
+                runs: [],
+            })),
+        );
+        const tested = (policyId: string, status: string) => ({
+            policyId,
+            artifact: {
+                verifications: [
+                    { status, createdAt: new Date("2026-09-10T03:10:00Z"), errorMessage: "A table is missing." },
+                ],
+            },
+        });
+        mocks.findRuns.mockResolvedValue([tested("failed", "FAILED"), tested("passed", "COMPLETED")]);
+
+        const rows = await backupCatalogService.getRows("organization-1");
+
+        expect(rows.map(({ failedTest }) => failedTest)).toEqual([
+            { at: "2026-09-10T03:10:00.000Z", errorMessage: "A table is missing." },
+            undefined,
+            undefined,
+        ]);
+        expect(rows.map(({ managedStorage }) => managedStorage)).toEqual([true, false, false]);
+        expect(mocks.findRuns).toHaveBeenCalledWith(
+            expect.objectContaining({ where: expect.objectContaining({ policyId: { in: ["failed", "passed"] } }) }),
+        );
     });
     it("names no Stack for a schedule the file leaves to the dashboard, or for a Volume's", async () => {
         const membership = (managedFields: string[]) => [

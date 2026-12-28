@@ -143,7 +143,7 @@ function RestorePointRow({
         const confirmed = await openDialog({
             title: `Restore ${volume.containerMountPath} to ${when}?`,
             description:
-                "The App stops, Fastploy saves the Volume as it is now, and the App starts on the Volume as it was then. Undo restore on the Backups page brings back everything the App wrote until it stopped.",
+                "The App stops, Fastploy saves the Volume as it is now, and the App starts on the Volume as it was then. Undo restore on the Backups page brings back everything the App wrote until it stopped, for up to 7 days, or less if the Server runs short of space.",
             okButton: "Restore Volume",
             destructive: true,
         });

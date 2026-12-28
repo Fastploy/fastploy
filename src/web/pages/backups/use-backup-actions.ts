@@ -5,6 +5,7 @@ import type { BackupPolicyRow } from "@/shared/model/backup-policy-row.model";
 import { useApiMutation } from "@/web/lib/api/use-api";
 import { useConfirmDialog } from "@/web/lib/states/zustand.states";
 import { Toast } from "@/web/lib/utils/toast.utils";
+import { SAVED_VOLUME_KEPT } from "./backup-view.utils";
 
 export type PhysicalRestoreMode = "RECOVERY_POINT" | "LATEST" | "POINT_IN_TIME";
 export type PhysicalRestoreTarget = { policy: BackupPolicyRow; artifactId: string; latestBlockedReason?: string };
@@ -114,7 +115,7 @@ export function useBackupActions() {
     const restoreVolume = async (policy: BackupPolicyRow, artifactId: string, volumeId: string) => {
         const confirmed = await openConfirmDialog({
             title: "Restore this Volume?",
-            description: `This replaces the Volume's data in ${policy.appName}. The App stops, Fastploy saves the Volume as it is now, and the App starts on the Backup's data. Undo restore brings back everything the App wrote until it stopped.`,
+            description: `This replaces the Volume's data in ${policy.appName}. The App stops, Fastploy saves the Volume as it is now, and the App starts on the Backup's data. Undo restore brings back everything the App wrote until it stopped, ${SAVED_VOLUME_KEPT}.`,
             okButton: "Restore Volume",
             destructive: true,
         });
@@ -155,11 +156,11 @@ export function useBackupActions() {
         return mutations.cancelVerification.mutateAsync({ params: { verificationId: id } });
     };
 
-    const cancel = async (operation: CancellableOperation, id: string) => {
+    const cancel = async (operation: CancellableOperation, id: string, description = "Finished Backups are kept.") => {
         const { noun, stopped } = cancellations[operation];
         const confirmed = await openConfirmDialog({
             title: `Stop this ${noun}?`,
-            description: "Finished Backups are kept.",
+            description,
             okButton: `Stop ${noun}`,
         });
         if (confirmed) await guarded(() => Toast.fromMutation(() => stop(operation, id), stopped, "Stopping…"));

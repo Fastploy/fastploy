@@ -114,7 +114,7 @@ An App's main button says what it will do. **Deploy changes** deploys the settin
 
 While a deployment runs, the button turns into **Cancel deployment**. A deployment still queued or building never rolls out, and the previous version keeps running. One already rolling out stops, and the previous version runs again; a first deployment leaves the App not running. The same option is on the deployment's row in the App's Deployments, and a Stack's page cancels its whole deployment. `fastploy deploy cancel` does the same from a terminal.
 
-Each row in Deployments says what started it and who, such as "Redeployed by Ana", "Push to main by ana" or "fastploy.yaml apply", and a cancelled one says who cancelled it. The deployment that put the previous version back after a cancel says "Previous version back after cancel", and shows a build time only when it built. For an App in a fastploy.yaml Stack, an open deployment names the keys of its service's block in the file and links to that line on GitHub, at the commit that applied them.
+Each row in Deployments says what started it and who, such as "Redeploy by Ana", "Push to main by ana" or "fastploy.yaml apply", and a cancelled one says who cancelled it. The deployment that put the previous version back after a cancel says "Rollback after cancel", and shows a build time only when it built. For an App in a fastploy.yaml Stack, an open deployment names the keys of its service's block in the file and links to that line on GitHub, at the commit that applied them.
 
 ## Shell
 

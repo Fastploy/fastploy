@@ -119,7 +119,7 @@ function BackupsContent({
             />
             <BackupsTable
                 data={rows}
-                databases={restoreDatabasesOf(apps)}
+                databases={restoreDatabasesOf(apps, rows)}
                 environments={environments}
                 canChange={canChange}
                 apps={appsById}
@@ -144,7 +144,7 @@ function BackupsHead({ title, description, actions }: { title: string; descripti
 
 /**
  * The line under the title: when the last Backup was, how many schedules run, and the schedules failing now, each with
- * why on hover. A failure a later Backup made up for is not one.
+ * why on hover. A failure a later Backup or Test restore made up for is not one.
  */
 function BackupsSummary({ rows }: { rows: BackupPolicyRow[] }) {
     const latest = rows
@@ -173,9 +173,9 @@ function BackupsSummary({ rows }: { rows: BackupPolicyRow[] }) {
                         </button>
                     </TooltipTrigger>
                     <TooltipContent>
-                        {failing.map(({ policy, run }) => (
+                        {failing.map(({ policy, reason }) => (
                             <span key={policy.id} className="block">
-                                {policy.appName} ({policy.projectName}) · {run.errorMessage?.split("\n")[0] ?? "Failed"}
+                                {policy.appName} ({policy.projectName}) · {reason?.split("\n")[0] ?? "Failed"}
                             </span>
                         ))}
                     </TooltipContent>

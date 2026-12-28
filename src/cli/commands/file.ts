@@ -19,7 +19,7 @@ export function issueText({ line, path: at, message }: FastployFileIssue) {
 export const validate: Command = {
     name: "validate",
     changes: false,
-    summary: "Check fastploy.yaml offline, exactly as Fastploy does",
+    summary: "Check the keys and values of fastploy.yaml offline; plan checks the rest",
     usage: "[file]",
     async run(context, input) {
         const file = path.resolve(

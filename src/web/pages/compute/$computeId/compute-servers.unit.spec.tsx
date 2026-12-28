@@ -468,7 +468,7 @@ it("says nothing of containers on a Server whose install has not set them up yet
     expect((await openDetails("new-1")).queryByText("Containers not answering")).toBeNull();
 });
 
-it("says a lost Server's Replicas run on other Servers until it is back, or that its Apps are down with none up", async () => {
+it("says a lost Server's Apps without a Volume run on other Servers, or that its Apps are down with none up", async () => {
     render(
         <Servers
             computeId="compute-1"
@@ -478,9 +478,7 @@ it("says a lost Server's Replicas run on other Servers until it is back, or that
             lifecycleNodes={[]}
         />,
     );
-    expect(
-        within(card("app-2")).getByText("Its Replicas are replaced on the other Servers until it is back."),
-    ).toBeTruthy();
+    expect(within(card("app-2")).getByText(/^Its Apps without a Volume run on the other Servers\./)).toBeTruthy();
     const details = await openDetails("app-2");
     expect(details.getByText("app-2 is lost")).toBeTruthy();
     cleanup();

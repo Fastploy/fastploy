@@ -99,7 +99,7 @@ describe("where a Compute's consumers write", () => {
             key: { accessKeyId: "plain:key", secretAccessKey: "plain:secret" },
         });
         expect(mocks.findConnection).toHaveBeenCalledWith({
-            where: { id: "connection-1", organizationId: "org-1", managed: false },
+            where: { id: "connection-1", organizationId: "org-1", managed: false, deletedAt: null },
         });
         mocks.setting.mockResolvedValueOnce("internal-registry-location");
         mocks.findConnection.mockResolvedValueOnce(null);

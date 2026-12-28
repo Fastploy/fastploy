@@ -76,6 +76,7 @@ describe("Environment Previews", () => {
         });
     });
     afterAll(() => registry.close());
+    afterEach(() => vi.unstubAllEnvs());
     beforeEach(() => {
         vi.clearAllMocks();
         github.file = file;
@@ -240,6 +241,39 @@ describe("Environment Previews", () => {
         const [reserved, ...others] = await client.appDeployment.findMany({ where: { appId: previewWeb.id } });
         expect(others).toEqual([]);
         expect(decodeAppDeploymentSnapshot(reserved.encryptedApp).variables).toMatchObject({ NODE_ENV: "test" });
+    });
+
+    it("puts a preview behind Team login, and one that is open already at its next push", async () => {
+        vi.stubEnv("FP_PLATFORM_DOMAIN", "fastploy.test");
+        github.file =
+            "version: 1\nservices:\n  web:\n    image: acme/whoami:v1.11.0\n    port: 80\n    protection: none\n";
+        const client = ctx.getDataAccess().client;
+        const { environment, installation, project, web } = await production();
+        const deliver = (deliveryId: string, action: string) =>
+            githubWebhookService.handle({
+                deliveryId,
+                event: "pull_request",
+                payload: pullRequest(installation.installationId, action),
+            });
+        await deliver("opened-team", "opened");
+        const previewWeb = () =>
+            client.app.findFirstOrThrow({
+                where: { projectId: project.id, name: "web", environment: { type: "PREVIEW" } },
+                include: { domains: true },
+            });
+        const opened = await previewWeb();
+        expect(opened.domains).toHaveLength(1);
+        expect(opened.protection).toBe("TEAM");
+        expect((await client.app.findUniqueOrThrow({ where: { id: web.id } })).protection).toBe("NONE");
+
+        await client.app.update({ where: { id: opened.id }, data: { protection: "NONE" } });
+        const running = { environmentId: { not: environment.id } };
+        await client.appDeployment.updateMany({ where: { app: running }, data: { status: "APPLIED" } });
+        await client.stackDeployment.updateMany({ where: { stack: running }, data: { status: "DEPLOYED" } });
+        await client.stack.updateMany({ where: running, data: { lifecycleStatus: "RUNNING" } });
+        github.head = "d".repeat(40);
+        await deliver("synchronize-team", "synchronize");
+        expect((await previewWeb()).protection).toBe("TEAM");
     });
 
     it("gives forks no preview, and turning previews off deletes the open ones", async () => {

@@ -5,11 +5,11 @@ import dataAccess from "../adapters/db.client";
 import taskService from "../runtime/task.service";
 import { ACTIVE_RESTORE_STATUSES } from "./backup-artifact-fence.utils";
 import { backupRunChanged } from "./backup-live.utils";
-import backupStorageService from "./backup-storage.service";
+import backupStorageService, { policyPrefix } from "./backup-storage.service";
 
 const OPEN_RUNS = ["PENDING", "RUNNING"];
-/** How long own storage is cleared again after a schedule is deleted: what a failed deletion or a late upload left. */
-const OWN_STORAGE_RETRY_MS = 7 * 24 * 60 * 60 * 1000;
+/** How long own storage is cleared again after a schedule is deleted, for what a late upload left. */
+const LATE_UPLOADS_MS = 7 * 24 * 60 * 60 * 1000;
 
 export const RESTORE_STILL_NEEDS_BACKUPS =
     "A restore still needs these Backups. Delete them once it ends, or once its database holds new data.";
@@ -36,6 +36,9 @@ export const restoresUsing = (policy: Prisma.BackupPolicyWhereInput, deletingApp
         },
     }) satisfies Prisma.RestoreRunWhereInput;
 
+type StoredPolicy = Prisma.BackupPolicyGetPayload<{ select: typeof storedPolicy }>;
+const storedPolicy = { id: true, organizationId: true, storageConnectionId: true } satisfies Prisma.BackupPolicySelect;
+
 /**
  * A deleted schedule's row stays, so a database whose schedule a person deleted gets no new default one and the
  * Fastploy Backups sweep knows its objects are no one's. Its Backups go at once; what its storage keeps after a failed
@@ -47,7 +50,7 @@ class BackupPolicyRemovalService {
     async remove(where: Prisma.BackupPolicyWhereInput): Promise<number> {
         const policies = await dataAccess.client.backupPolicy.findMany({
             where: { ...where, deletedAt: null },
-            select: { id: true, organizationId: true, storageConnectionId: true },
+            select: storedPolicy,
         });
         if (policies.length === 0) return 0;
         const policyId = { in: policies.map(({ id }) => id) };
@@ -88,28 +91,55 @@ class BackupPolicyRemovalService {
 
     /**
      * Fastploy Backups' sweep clears what is left in its own bucket; a person's own storage, which nothing else lists,
-     * is cleared again daily for a week, for a deletion that failed or a WAL segment uploaded as the stream stopped.
+     * is cleared again daily until that worked, and for a week, for a WAL segment uploaded as the stream stopped.
      */
     async clearOwnStorage(now = new Date()): Promise<number> {
         const policies = await dataAccess.client.backupPolicy.findMany({
             where: {
-                deletedAt: { gte: new Date(now.getTime() - OWN_STORAGE_RETRY_MS) },
-                storageConnection: { managed: false },
+                deletedAt: { not: null },
+                OR: [{ storageClearedAt: null }, { deletedAt: { gte: new Date(now.getTime() - LATE_UPLOADS_MS) } }],
+                storageConnection: { managed: false, deletedAt: null },
             },
-            select: { id: true, organizationId: true, storageConnectionId: true },
+            select: storedPolicy,
         });
         await this.removeStored(policies);
         return policies.length;
     }
 
-    private async removeStored(policies: Array<{ id: string; organizationId: string; storageConnectionId: string }>) {
-        await mapConcurrent(policies, 4, (policy) =>
-            backupStorageService
-                .removePolicy(policy)
-                .catch((error) =>
-                    console.error("[Backups] A deleted schedule's Backups could not be deleted.", policy.id, error),
-                ),
-        );
+    /**
+     * A last try for the deleted schedules whose Backups own storage still holds, before its keys or their Compute go.
+     * Answers the folders it could not delete.
+     */
+    async clearBeforeDeletion(of: { storageConnectionId: string } | { computeId: string }): Promise<string[]> {
+        const policies = await dataAccess.client.backupPolicy.findMany({
+            where: {
+                ...of,
+                deletedAt: { not: null },
+                storageClearedAt: null,
+                storageConnection: { managed: false, deletedAt: null },
+            },
+            select: storedPolicy,
+        });
+        const cleared = await this.removeStored(policies);
+        return policies.filter((_, index) => !cleared[index]).map(policyPrefix);
+    }
+
+    /** Whether each one's storage deleted all it held. */
+    private async removeStored(policies: StoredPolicy[]): Promise<boolean[]> {
+        return mapConcurrent(policies, 4, async (policy) => {
+            const problem = await backupStorageService.removePolicy(policy).then(
+                () => null,
+                (error: unknown) => {
+                    console.error("[Backups] A deleted schedule's Backups could not be deleted.", policy.id, error);
+                    return error instanceof Error ? error.message : String(error);
+                },
+            );
+            await dataAccess.client.backupPolicy.updateMany({
+                where: { id: policy.id },
+                data: { storageClearedAt: problem === null ? new Date() : null, storageProblem: problem },
+            });
+            return problem === null;
+        });
     }
 }
 

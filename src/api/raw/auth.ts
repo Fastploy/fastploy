@@ -6,7 +6,11 @@ import { MAX_BODY_BYTES } from "../same-origin";
  * Fastploy changes Organizations, members and invitations through its own routes, which keep its rules, such as the
  * last owner or admin.
  */
-const ORGANIZATION_CHANGES = new Set(["/api/auth/organization/set-active", "/api/auth/organization/accept-invitation"]);
+const ORGANIZATION_CHANGES = new Set([
+    "/api/auth/organization/set-active",
+    "/api/auth/organization/accept-invitation",
+    "/api/auth/organization/reject-invitation",
+]);
 
 export async function handleAuthRequest(request: Request): Promise<Response> {
     const { pathname } = new URL(request.url);

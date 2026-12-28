@@ -175,6 +175,39 @@ describe("Stack routes", () => {
         });
     });
 
+    it("deletes services only with a full key and the right to delete Apps, and applies nothing otherwise", async () => {
+        mocks.getPlan.mockResolvedValue({ id: PLAN, stackId: STACK });
+        mocks.apply.mockResolvedValue({ stackDeploymentId: "run", waitingForSecrets: false, changed: [] });
+        const remove = () => request("POST", `/plans/${PLAN}/apply`, { deleteOrphans: ["old", "cache"] });
+
+        mocks.identity.mockResolvedValue(key("DEPLOY"));
+        const withDeployKey = await remove();
+        expect(withDeployKey.status).toBe(403);
+        expect((await withDeployKey.json()).detail).toBe(
+            "Deleting old, cache needs an API key with full access. Nothing was applied.",
+        );
+
+        const permission = { projectId: "p-1", createApps: true, deleteApps: false, writeApps: true, readApps: true };
+        const session = {
+            organizationId: "org-1",
+            organizationRole: "member",
+            userGroup: { roleProjectPermissions: [{ ...permission, roleAppPermissions: [] }] },
+        };
+        mocks.identity.mockResolvedValue({ ...key("FULL"), session });
+        const withoutRight = await remove();
+        expect(withoutRight.status).toBe(403);
+        expect((await withoutRight.json()).detail).toContain("You may not delete old, cache");
+        expect(mocks.apply).not.toHaveBeenCalled();
+
+        mocks.identity.mockResolvedValue(key("FULL"));
+        expect((await remove()).status).toBe(200);
+        expect(mocks.apply).toHaveBeenCalledWith(
+            "org-1",
+            PLAN,
+            expect.objectContaining({ deleteOrphans: ["old", "cache"] }),
+        );
+    });
+
     it("lists deployments by commit, idempotency key and limit", async () => {
         mocks.deployments.mockResolvedValue([]);
         await request("GET", `/stacks/${STACK}/deployments?idempotencyKey=ci-7&limit=50`);

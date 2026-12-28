@@ -119,10 +119,23 @@ function parameters(schema: z.ZodType | undefined, location: "path" | "query") {
     }));
 }
 
+const PROBLEMS = {
+    400: "Bad Request",
+    401: "Unauthorized",
+    403: "Forbidden",
+    404: "Not Found",
+    409: "Conflict",
+    413: "Payload Too Large",
+    415: "Unsupported Media Type",
+    422: "Unprocessable Entity",
+    426: "Upgrade Required",
+    429: "Too Many Requests",
+    500: "Internal Server Error",
+    503: "Service Unavailable",
+};
+
 function openApiDocument() {
-    const problem = {
-        content: { "application/problem+json": { schema: toJsonSchema(problemResponseSchema) } },
-    };
+    const problem = (status: keyof typeof PROBLEMS) => ({ [status]: { $ref: `#/components/responses/${status}` } });
     const paths: Record<string, Record<string, unknown>> = {};
     const contracts: Contract[] = Object.values(v1Contracts);
     for (const route of contracts) {
@@ -144,11 +157,17 @@ function openApiDocument() {
                         description: "OK",
                         content: { "application/json": { schema: toJsonSchema(route.response) } },
                     },
-                    400: { description: "Bad Request", ...problem },
-                    401: { description: "Unauthorized", ...problem },
-                    404: { description: "Not Found", ...problem },
-                    422: { description: "Unprocessable Entity", ...problem },
-                    500: { description: "Internal Server Error", ...problem },
+                    ...problem(400),
+                    ...problem(401),
+                    ...problem(403),
+                    ...problem(404),
+                    ...problem(409),
+                    ...(route.body && { ...problem(413), ...problem(415) }),
+                    ...problem(422),
+                    ...problem(426),
+                    ...problem(429),
+                    ...problem(500),
+                    ...problem(503),
                 },
             },
         };
@@ -156,7 +175,19 @@ function openApiDocument() {
     return {
         openapi: "3.1.0",
         info: { title: "Fastploy REST API", version: "1.0.0" },
-        components: { securitySchemes: { bearerAuth: { type: "http", scheme: "bearer" } } },
+        components: {
+            securitySchemes: { bearerAuth: { type: "http", scheme: "bearer" } },
+            schemas: { Problem: toJsonSchema(problemResponseSchema) },
+            responses: Object.fromEntries(
+                Object.entries(PROBLEMS).map(([status, description]) => [
+                    status,
+                    {
+                        description,
+                        content: { "application/problem+json": { schema: { $ref: "#/components/schemas/Problem" } } },
+                    },
+                ]),
+            ),
+        },
         paths,
     };
 }

@@ -152,7 +152,7 @@ describe("Fastploy Backups", () => {
             objectStorageConnectionService.save("organization-1", { ...edit, id: undefined, name: "Fastploy Backups" }),
         ).rejects.toThrow("cannot be edited");
         mocks.findFirst.mockResolvedValue({ managed: true, _count: { backupPolicies: 0 } });
-        await expect(objectStorageConnectionService.deleteById("organization-1", "fastploy")).rejects.toThrow(
+        await expect(objectStorageConnectionService.deleteById("organization-1", "fastploy", vi.fn())).rejects.toThrow(
             "Fastploy Backups cannot be deleted.",
         );
         mocks.findUnique.mockResolvedValue(managed);

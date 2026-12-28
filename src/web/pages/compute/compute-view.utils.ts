@@ -93,13 +93,13 @@ export function amountOf(server: ComputeServerModel, measure: Measure) {
 }
 
 /**
- * What a lost or offline Server's absence means. A lost Server's Replicas start on the others, if any is up; an
- * offline one has gone quiet, and counts as lost if it stays so.
+ * What a lost or offline Server's absence means. The Replicas of Apps without a Volume start on the others, if any is up;
+ * an offline Server has gone quiet, and counts as lost if it stays so.
  */
 export function downLine(state: "lost" | "offline", othersUp: boolean) {
     if (state === "offline") return "Fastploy hasn't heard from it. If it stays quiet, it counts as lost.";
     return othersUp
-        ? "Its Replicas are replaced on the other Servers until it is back."
+        ? "Its Apps without a Volume run on the other Servers. Those with one, and databases, wait for it or come back from a Backup."
         : "Its Apps are down until it is back: no other Server is up to take them.";
 }
 

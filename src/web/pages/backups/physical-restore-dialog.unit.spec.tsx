@@ -48,7 +48,7 @@ it("replaces the database's data only once the person confirms it for this Backu
     const { rerender } = render(dialog(target));
     expect(
         screen.getByText(
-            "This deletes the data in orders and replaces it with the Backup. Fastploy saves a copy first, so Undo restore brings it back.",
+            "This deletes the data in orders and replaces it with the Backup. Fastploy saves a copy first, and Undo restore brings it back for up to 7 days, or less if its Server runs short of space.",
         ),
     ).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Restore database" })).toBeNull();

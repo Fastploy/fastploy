@@ -40,6 +40,7 @@ const RESTORE_STARTED = ["RUNNING", "FINALIZING", "CANCELLING"];
 /** A sign-in Alert lists the sign-ins of this long, and closes once none is this recent. */
 const SIGN_IN_ALERT_MS = 24 * 60 * 60_000;
 const SIGN_INS_PER_ALERT = 3;
+const OLD_BACKUPS_GRACE_MS = 24 * 60 * 60_000;
 /** The Servers tab lists the rest. */
 const FINDINGS_PER_ALERT = 2;
 
@@ -95,6 +96,13 @@ const FIRST_RUN = {
     take: 1,
     select: { createdAt: true },
 } satisfies Prisma.App$deploymentsArgs;
+
+const leftBackups = (now: Date) =>
+    ({
+        deletedAt: { lt: new Date(now.getTime() - OLD_BACKUPS_GRACE_MS) },
+        storageClearedAt: null,
+        storageProblem: { not: null },
+    }) satisfies Prisma.BackupPolicyWhereInput;
 
 type BackupSubject = {
     id: string;
@@ -243,6 +251,7 @@ class AlertDetectionService {
             () => runtimeAlertsService.checkServers(),
             () => runtimeAlertsService.checkReplicas(),
             () => this.checkBackups(),
+            () => this.checkOldBackups(),
             () => this.checkCertificates(),
             () => this.checkServerSecurity(),
             () => this.checkServerSignIns(),
@@ -408,6 +417,30 @@ class AlertDetectionService {
                       ]
                     : [];
             }),
+        );
+    }
+
+    /** Of deleted schedules, on a person's own storage; a day's grace leaves the first failure to the next daily try. */
+    async checkOldBackups(now = new Date()): Promise<void> {
+        const connections = await dataAccess.client.objectStorageConnection.findMany({
+            where: { managed: false, deletedAt: null, backupPolicies: { some: leftBackups(now) } },
+            select: {
+                id: true,
+                name: true,
+                organizationId: true,
+                backupPolicies: { where: leftBackups(now), select: { name: true, storageProblem: true } },
+            },
+        });
+        await alertService.reconcile(
+            "BACKUP_CLEANUP_FAILED",
+            connections.map(({ id, name, organizationId, backupPolicies }) => ({
+                organizationId,
+                kind: "BACKUP_CLEANUP_FAILED",
+                subjectId: id,
+                subjectName: name,
+                path: "/settings/integrations",
+                detail: `This storage still holds Backups of ${backupPolicies.length === 1 ? "a deleted schedule" : `${backupPolicies.length} deleted schedules`}, because Fastploy could not delete them. Check that the storage is reachable and that its key may delete.\n${backupPolicies[0].storageProblem}`,
+            })),
         );
     }
 

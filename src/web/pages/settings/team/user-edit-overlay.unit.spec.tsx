@@ -52,7 +52,7 @@ describe("UserEditOverlay", () => {
         expect(screen.getByText("Access")).toBeTruthy();
         expect(
             screen.getByText(
-                "Reads and deploys every Project. Can't change Compute, Domains, Integrations or the Team.",
+                "Changes and deploys the Apps of every Project. Can't add or delete Apps, apply fastploy.yaml, open Backups, or change Compute, Domains, Integrations or the Team.",
             ),
         ).toBeTruthy();
         fireEvent.change(screen.getByRole("textbox", { name: "Email" }), { target: { value: "new@example.com" } });

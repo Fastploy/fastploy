@@ -1,4 +1,4 @@
-import { authorize as authorizeAccess } from "@/api/authorize";
+import { authorize as authorizeAccess, authorizeServiceDeletion } from "@/api/authorize";
 import { bind } from "@/api/bind";
 import appSourceOwnershipService from "@/server/apps/app-source-ownership.service";
 import githubAppService from "@/server/connections/github-app.service";
@@ -127,7 +127,8 @@ export const stackRoutes = [
     bind(stackContracts.getPlan, async ({ params, identity }) => {
         return fileStackService.getPlan(identity.session.organizationId, params.planId);
     }),
-    bind(stackContracts.applyPlan, async ({ params, body, identity }) => {
+    bind(stackContracts.applyPlan, async ({ params, body, identity, resolved }) => {
+        authorizeServiceDeletion(identity, resolved.plan.stack, body.deleteOrphans);
         const plan = await fileStackService.getPlan(identity.session.organizationId, params.planId);
         return fileStackService.apply(identity.session.organizationId, plan.id, {
             deleteOrphans: body.deleteOrphans,

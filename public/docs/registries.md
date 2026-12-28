@@ -56,13 +56,14 @@ services:
 
 ## Checked before every deploy
 
-Before an image deploys, Fastploy resolves its tag with the credentials that will pull it, the way a Server would. `fastploy plan`, `fastploy deploy`, Deploy in the dashboard and the Deploy hook all run this check, so a pull that would fail stops at once instead of leaving a Replica waiting for an image. When Fastploy cannot reach the registry, as one on your own network, a Server of the Compute that runs Apps checks it instead, those already running the App first. The credentials reach that Server sealed to its key, and the plan says "checked from Server NAME".
+Before an image deploys, Fastploy resolves its tag with the credentials that will pull it, the way a Server would. `fastploy plan`, `fastploy deploy`, Deploy in the dashboard and the Deploy hook all run this check, so a pull that would fail stops at once instead of leaving a Replica waiting for an image. When Fastploy cannot reach the registry, as one on your own network, a Server of the Compute that runs Apps checks it instead. A deploy asks those already running the App first. The credentials reach that Server sealed to its key, and the plan says "checked from Server NAME".
 
 | Message | What it means | Fix |
 | --- | --- | --- |
 | Fastploy can't pull `IMAGE`. It is private or doesn't exist | No connection covers the image, and the registry refused to serve it without one | Check the name, or add a Registry connection for its registry |
 | `REGISTRY` rejected the token of Registry connection `NAME` for `IMAGE` | The image doesn't exist, or the token is wrong, expired, revoked or cannot read that repository. Registries such as GHCR answer a missing repository like a private one. | Check the image name, then update the token or give it access to the repository |
 | Fastploy can't pull `IMAGE`: it doesn't exist, or the token of Registry connection `NAME` has no access to `REPOSITORY` | The registry knows the token but refuses the repository, which may not exist | Check the image name, or give the token access to the repository |
+| `IMAGE` doesn't exist, or the token of Registry connection `NAME` can't see `REPOSITORY` | The registry found no such image. Some registries say so too when the token may not see it. | Check the image name and tag; if they are right, give the token access to the repository |
 | `IMAGE` doesn't exist. Check the image name and tag | The registry has no such tag | Push the tag, or fix the name |
 | Neither Fastploy nor the Compute's Servers could reach `REGISTRY` to check `IMAGE` | The registry did not answer Fastploy or the Servers that run Apps | Check that the Servers reach the registry, then deploy again |
 | Fastploy couldn't reach `REGISTRY` to check `IMAGE`, and no Server of the Compute that runs Apps is connected to check it instead | No Server could be asked | Deploy again once a Server is connected |
@@ -77,7 +78,11 @@ When a tag such as `latest` moves, the next `fastploy deploy` notices the new di
 
 ## Rotating a token
 
-Edit the connection and enter the new token. Fastploy signs in with it, then rewrites the pull credentials of every running App that pulls with the connection, in every Environment, so Replicas that restart before the next deploy already use it.
+1. Edit the connection and enter the new token. Fastploy signs in with it before it saves it.
+2. Deploy each App that pulls with the connection, in every Environment. A running App keeps the old token until its next deploy.
+3. Revoke the old token at the registry.
+
+If you revoke it earlier, a Server that has to pull the image again before the next deploy cannot.
 
 ## Deleting a connection
 

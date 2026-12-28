@@ -260,7 +260,7 @@ export const resolvers = {
     },
     storageConnection: {
         load: async ({ organizationId, id }) =>
-            own(await db().objectStorageConnection.findFirst({ where: { id, organizationId } })),
+            own(await db().objectStorageConnection.findFirst({ where: { id, organizationId, deletedAt: null } })),
     },
     /** Another member's key is not found, as a foreign one is. */
     restApiKey: {

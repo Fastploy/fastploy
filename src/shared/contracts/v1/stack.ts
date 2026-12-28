@@ -133,7 +133,8 @@ export const stackContracts = {
         surface: "v1",
         method: "POST",
         path: "/plans/:planId/apply",
-        summary: "Apply a stored plan and deploy what changed",
+        summary:
+            "Apply a stored plan and deploy what changed; deleting services with deleteOrphans needs a full-role key and the right to delete Apps in the Project",
         params: z.object({ planId: z.string().uuid() }),
         body: applyRequestZodModel,
         response: applyResultZodModel,

@@ -3,7 +3,7 @@ import path from "node:path";
 import type { OutputOf } from "@/shared/api/client";
 import { v1Contracts } from "@/shared/contracts/v1";
 import { dateFormat } from "@/shared/format/date";
-import { type FilePlan, planNeedsReview, type ServicePlan } from "@/shared/model/fastploy-plan.model";
+import { type FilePlan, planIsSafe, planNeedsReview, type ServicePlan } from "@/shared/model/fastploy-plan.model";
 import type { FileStackSummary, StackDeploymentStatus } from "@/shared/model/stack-api.model";
 import { describeStatus } from "@/shared/status/registry";
 import { type Api, api } from "../api";
@@ -75,6 +75,16 @@ function secretsHelp(plan: Pick<Plan, "missingSecrets" | "secretSource">, enviro
         plan.secretSource === "vault"
             ? `${service}: ${names.join(", ")}. Add them to the linked Zeeli Vault environment with zeeli-vault set.`
             : `${service}: ${names.join(", ")}. Run fastploy env request ${names.join(" ")} --service ${service}${environment} and send the link to a person, or set each at a terminal with fastploy env set NAME --service ${service}${environment}.`,
+    );
+}
+
+function secretsMissing(plan: Plan, heading: string, environment: string) {
+    const { missingSecrets, secretSource } = plan;
+    return new CliError(
+        `${heading}\n${secretsHelp(plan, environment).join("\n")}\nThen run fastploy deploy${environment} again.`,
+        "missing_secrets",
+        1,
+        { missingSecrets, secretSource },
     );
 }
 
@@ -321,12 +331,7 @@ async function applyPlan(
         { retry: true },
     );
     if (applied.waitingForSecrets)
-        throw new CliError(
-            `The services exist now but wait for secrets:\n${secretsHelp(result, environment).join("\n")}\nThen run fastploy deploy${environment} again.`,
-            "missing_secrets",
-            1,
-            { missingSecrets: result.missingSecrets, secretSource: result.secretSource },
-        );
+        throw secretsMissing(result, "The services exist now but wait for secrets:", environment);
     return applied;
 }
 
@@ -573,7 +578,7 @@ type ServiceRun = {
     errorMessage?: string;
     failedStage?: string;
 };
-const RUN_ENDED = new Set(["DEPLOYED", "SHUTDOWN", "ERROR"]);
+const RUN_ENDED = new Set(["DEPLOYED", "SHUTDOWN", "ERROR", "CANCELLED"]);
 
 /** A service whose history cannot be read counts as not having one. */
 async function serviceRuns(client: Api, stack: FileStackSummary, sha: string): Promise<ServiceRun[]> {
@@ -590,8 +595,9 @@ async function serviceRuns(client: Api, stack: FileStackSummary, sha: string): P
 }
 
 /** Exit 0 once each ran, the stage's code when one failed. */
-function serviceRunsResult(sha: string, runs: ServiceRun[]) {
+function serviceRunsResult(sha: string, runs: ServiceRun[], environment: string) {
     const failed = runs.find(({ status }) => status === "ERROR");
+    const cancelled = runs.filter(({ status }) => status === "CANCELLED").map(({ service }) => service);
     const pending = runs.some(({ status }) => !RUN_ENDED.has(status));
     const services = runs.map(({ service }) => service).join(", ");
     const how =
@@ -599,8 +605,14 @@ function serviceRunsResult(sha: string, runs: ServiceRun[]) {
     if (failed)
         return {
             data: { commit: sha, deployment: null, services: runs },
-            text: `${short(sha)} failed in ${failed.service}: ${failed.errorMessage ?? "it ended with an error."} fastploy logs ${failed.service} --deployment-id ${failed.deploymentId} shows its log.`,
+            text: `${short(sha)} failed in ${failed.service}: ${failed.errorMessage ?? "it ended with an error."} fastploy logs ${failed.service} --deployment-id ${failed.deploymentId}${environment} shows its log.`,
             exitCode: stageExitCode(failed.failedStage),
+        };
+    if (cancelled.length)
+        return {
+            data: { commit: sha, deployment: null, services: runs },
+            text: `The deployment of ${short(sha)} was cancelled in ${cancelled.join(", ")}.`,
+            exitCode: 1,
         };
     return {
         data: { commit: sha, deployment: null, services: runs },
@@ -613,6 +625,42 @@ function deploymentsOf(client: Api, stack: FileStackSummary, sha: string) {
     return client.call(v1Contracts.listStackDeployments, { params: { stackId: stack.id }, query: { commit: sha } });
 }
 
+const EXPLAIN_EVERY_MS = 60_000;
+
+/**
+ * Why a push will not deploy by itself, once the webhook had a minute to start it: its plan is not safe, or the branch
+ * has moved on. Nothing while it is queued, or when this key may not plan.
+ */
+async function whyNotDeployed(client: Api, { id }: FileStackSummary, sha: string, environment: string) {
+    try {
+        const stack = await client.call(v1Contracts.getStack, { params: { stackId: id } });
+        if (!stack.autoDeploy || stack.queuedCommitSha?.startsWith(sha)) return undefined;
+        const head: Plan = await client.call(v1Contracts.planStack, { params: { stackId: id }, body: {} });
+        if (!head.commitSha) return undefined;
+        if (!head.commitSha.startsWith(sha))
+            return new CliError(
+                `${short(sha)} was not deployed: ${stack.repository.branch} is at ${short(head.commitSha)} on GitHub, and Fastploy deploys its newest push. Follow that one with fastploy status --commit ${short(head.commitSha)} --wait${environment}.`,
+                "not_deployed",
+            );
+        if (planIsSafe(head)) return undefined;
+        return planFailure(head) ?? secretsMissing(head, `${short(sha)} waits for secrets:`, environment);
+    } catch (error) {
+        if (error instanceof CliError) return undefined;
+        throw error;
+    }
+}
+
+/** Fails the wait with that reason, asked for at most once a minute. */
+function explainer(context: CliContext, client: Api, stack: FileStackSummary, sha: string, environment: string) {
+    let next = context.now() + EXPLAIN_EVERY_MS;
+    return async () => {
+        if (context.now() < next) return;
+        const reason = await whyNotDeployed(client, stack, sha, environment);
+        if (reason) throw reason;
+        next = context.now() + EXPLAIN_EVERY_MS;
+    };
+}
+
 async function waitForCommit(
     context: CliContext,
     client: Api,
@@ -622,24 +670,26 @@ async function waitForCommit(
 ): Promise<StackDeploymentStatus | ServiceRun[]> {
     const minutes = timeout(input);
     const deadline = context.now() + minutes * 60_000;
+    const environment = environmentFlag(wantedEnvironment(input), stack);
+    const explain = explainer(context, client, stack, sha, environment);
     for (let first = true; ; first = false) {
         const [deployment] = await deploymentsOf(client, stack, sha);
         const left = Math.max((deadline - context.now()) / 60_000, 0);
-        if (deployment)
-            return follow(context, client, deployment.id, left, environmentFlag(wantedEnvironment(input), stack));
+        if (deployment) return follow(context, client, deployment.id, left, environment);
         const runs = await serviceRuns(client, stack, sha);
         if (runs.length > 0 && runs.every(({ status }) => RUN_ENDED.has(status))) return runs;
         if (first && !stack.autoDeploy && runs.length === 0)
             context.log(`${stack.environment.name} applies plans on request: someone must deploy ${short(sha)}.`);
         if (context.now() > deadline)
             throw new CliError(`${short(sha)} was not deployed within ${minutes} minutes.`, "timeout");
+        if (runs.length === 0) await explain();
         await context.sleep(POLL_MS);
     }
 }
 
 async function notDeployed(client: Api, stack: FileStackSummary, sha: string, environment: string) {
     const runs = await serviceRuns(client, stack, sha);
-    if (runs.length > 0) return serviceRunsResult(sha, runs);
+    if (runs.length > 0) return serviceRunsResult(sha, runs, environment);
     return {
         data: { commit: sha, deployment: null },
         text: `${short(sha)} has not been deployed. ${notDeployedHint(stack, environment)}`,
@@ -697,7 +747,7 @@ export const status: Command = {
         if (flag(input, "wait")) {
             const outcome = await waitForCommit(context, client, stack, sha, input);
             return Array.isArray(outcome)
-                ? serviceRunsResult(sha, outcome)
+                ? serviceRunsResult(sha, outcome, environment)
                 : deploymentResult(client, outcome, stack.environment.name, environment);
         }
         const [deployment] = await deploymentsOf(client, stack, sha);

@@ -12,7 +12,7 @@ db:
   resources: { cpu: 0.5, memory: 1GB }
 
 web:
-  build: .
+  build: { root: . }
   env:
     DATABASE_URL: ${{db.DATABASE_URL}}
 ```

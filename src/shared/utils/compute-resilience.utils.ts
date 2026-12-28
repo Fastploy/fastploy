@@ -44,7 +44,7 @@ export function computeResilience(reported: ReportedServer[], shortestRoom: Shor
             detail:
                 up === 0
                     ? "No Server answers, so the Apps on this Compute are down until one is back."
-                    : "Their Replicas are replaced on the Servers that are up. The Compute survives no further loss until they are back.",
+                    : "Their Apps without a Volume run on the Servers that are up. Those with one, and databases, wait for their Server or come back from a Backup. The Compute survives no further loss until they are back.",
             tone: up === 0 ? "danger" : "warning",
         };
     }

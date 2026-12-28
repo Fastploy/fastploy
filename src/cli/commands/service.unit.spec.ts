@@ -98,6 +98,11 @@ describe("rollback of the Environment", () => {
         expect((await run(rollback, context, "--to", "before", "--dry-run")).data).toMatchObject({
             rollBackTo: "before",
         });
+        // The same commit as now, with the images it ran then.
+        expect((await run(rollback, context, "--to", "restart", "--dry-run")).data).toMatchObject({
+            rollBackTo: "restart",
+        });
+        await expect(run(rollback, context, "--to", "now", "--dry-run")).rejects.toMatchObject({ code: "not_found" });
         expect(server.calls.some(({ method }) => method === "POST")).toBe(false);
     });
 
@@ -109,6 +114,10 @@ describe("rollback of the Environment", () => {
         });
         const fresh = setup({ "GET /api/v1/stacks/stack/deployments?limit=50": [RELEASES[0], RELEASES[2]] });
         await expect(run(rollback, fresh.context)).rejects.toThrow(
+            "Every earlier deployment of Production is of the commit that runs now. Choose one by its ID with --to: restart.",
+        );
+        const first = setup({ "GET /api/v1/stacks/stack/deployments?limit=50": [RELEASES[0]] });
+        await expect(run(rollback, first.context)).rejects.toThrow(
             "Production has no earlier deployment to roll back to.",
         );
     });

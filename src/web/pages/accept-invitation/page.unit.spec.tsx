@@ -66,9 +66,7 @@ it("names the inviting Organization and lets the invited person accept", async (
     renderPage("inv-1");
     expect(await screen.findByText("accept inv-1")).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Join Acme" })).toBeTruthy();
-    expect(
-        screen.getByText("Olivia Owner invited you to collaborate on Acme's Projects, Compute, and Deployments."),
-    ).toBeTruthy();
+    expect(screen.getByText("Olivia Owner invited you to join Acme.")).toBeTruthy();
     expect(screen.getByText("Role: Member · 4 teammates · 1 Project")).toBeTruthy();
     expect(api.calls.find(({ contract }) => contract === appContracts.getInvitation)?.query).toEqual({ id: "inv-1" });
 });
@@ -102,9 +100,7 @@ it("offers someone signed in to another account a way to switch", async () => {
 it("names a teammate for an inviter without a name", async () => {
     api.answer(appContracts.getInvitation, invitation({ invitedBy: null }));
     renderPage("inv-6");
-    expect(
-        await screen.findByText("A teammate invited you to collaborate on Acme's Projects, Compute, and Deployments."),
-    ).toBeTruthy();
+    expect(await screen.findByText("A teammate invited you to join Acme.")).toBeTruthy();
 });
 
 it("says an expired invitation needs resending, from nothing but that it expired", async () => {

@@ -52,7 +52,7 @@ export function PhysicalRestoreDialog({
         <RestoreDialogFrame
             open={Boolean(target)}
             title="Restore database"
-            description={replacesDescription(name)}
+            description={replacesDescription(name, "POSTGRES_PHYSICAL")}
             canRestore={!busy && confirmed && !(mode === "POINT_IN_TIME" && !moment)}
             replaces
             backup={target}

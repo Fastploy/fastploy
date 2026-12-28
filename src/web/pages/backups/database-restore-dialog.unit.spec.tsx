@@ -9,7 +9,7 @@ const policy = {
     databaseEngine: "POSTGRESQL",
     runs: [],
 } as unknown as BackupPolicyRow;
-const databases = [{ id: "app-1", name: "orders", place: "Shop / Production", engine: "POSTGRESQL" }];
+const databases = [{ id: "app-1", name: "orders", place: "Shop / Production", engine: "POSTGRESQL", canSave: true }];
 const backups = [
     { artifactId: "artifact-new", label: "Today" },
     { artifactId: "artifact-old", label: "Last week" },
@@ -50,4 +50,25 @@ it("asks again before replacing data once the person picks another Backup", asyn
     );
     fireEvent.click(replace());
     expect(onRestore).not.toHaveBeenCalled();
+});
+
+it("offers no database without a Database schedule that is on, and says what to turn on", async () => {
+    const staging = { id: "app-2", name: "cart", place: "Shop / Staging", engine: "POSTGRESQL", canSave: false };
+    render(
+        <DatabaseRestoreDialog
+            open
+            target={{ policy, artifactId: "artifact-new" }}
+            databases={[...databases, staging]}
+            environments={[]}
+            busy={false}
+            onClose={vi.fn()}
+            onRestore={vi.fn()}
+            onRestoreNew={vi.fn()}
+        />,
+    );
+    expect(screen.getByText(/add one or turn it on under its Backups/)).toBeTruthy();
+    fireEvent.keyDown(screen.getByRole("combobox", { name: "Restore into" }), { key: "ArrowDown" });
+    const refused = await screen.findByRole("option", { name: /^cart.*needs a Database backup schedule/ });
+    expect(refused.getAttribute("aria-disabled")).toBe("true");
+    expect(screen.getByRole("option", { name: /^orders/ }).getAttribute("aria-disabled")).toBeNull();
 });

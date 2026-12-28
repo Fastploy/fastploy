@@ -153,7 +153,7 @@ export function describeLastRun(
     return { label: "Backed up", tone: "default", at };
 }
 
-export const isDatabasePolicy = (policy: Pick<BackupPolicyRow, "kind">) =>
+const isDatabasePolicy = (policy: Pick<BackupPolicyRow, "kind">) =>
     ["DATABASE_LOGICAL", "POSTGRES_PHYSICAL"].includes(policy.kind);
 
 const QUEUED_OR_RUNNING = new Set(["PENDING", "RUNNING"]);
@@ -202,14 +202,27 @@ export function newDatabaseDefaults(
     };
 }
 
-/** Any database a person may change can take a Backup of its engine, wherever it runs. */
+/**
+ * Any database a person may change can take a Backup of its engine, wherever it runs, once a Database schedule of its
+ * own is on: the restore saves its data there first.
+ */
 export function restoreDatabasesOf(
     apps: { id: string; name: string; appType: string; project: { name: string }; environment: { name: string } }[],
+    rows: Pick<BackupPolicyRow, "appId" | "kind" | "enabled">[],
 ) {
+    const saving = new Set(rows.flatMap((row) => (row.kind === "DATABASE_LOGICAL" && row.enabled ? row.appId : [])));
     return apps.flatMap((app) => {
         const engine = BACKUP_ENGINE_BY_APP_TYPE[app.appType];
         return engine
-            ? [{ id: app.id, name: app.name, place: `${app.project.name} / ${app.environment.name}`, engine }]
+            ? [
+                  {
+                      id: app.id,
+                      name: app.name,
+                      place: `${app.project.name} / ${app.environment.name}`,
+                      engine,
+                      canSave: saving.has(app.id),
+                  },
+              ]
             : [];
     });
 }
@@ -228,9 +241,27 @@ export function restorableBackups(policy: BackupPolicyRow, formatDateTime: (date
     );
 }
 
-/** What a restore that replaces `name`'s data says before it starts. */
-export const replacesDescription = (name: string) =>
-    `This deletes the data in ${name} and replaces it with the Backup. Fastploy saves a copy first, so Undo restore brings it back.`;
+/** How long a Volume saved before a restore can come back. */
+export const SAVED_VOLUME_KEPT = "for up to 7 days, or less if its Server runs short of space";
+
+/**
+ * What a restore that replaces `name`'s data says before it starts. A Continuous PostgreSQL one saves the Volume;
+ * any other saves a Backup, kept as its schedule keeps it.
+ */
+export const replacesDescription = (name: string, kind: string) =>
+    `This deletes the data in ${name} and replaces it with the Backup. Fastploy saves a copy first, and Undo restore brings it back ${kind === "POSTGRES_PHYSICAL" ? SAVED_VOLUME_KEPT : "while that copy is kept with its Backups"}.`;
+
+/** What stopping a restore under way does to the data, by how far it came and what it restores into. */
+export function stopRestoreWords(kind: string, restore: { status: string; newDatabaseName?: string }): string {
+    if (restore.newDatabaseName) return `${restore.newDatabaseName} stays, with only what was restored so far.`;
+    if (kind !== "DATABASE_LOGICAL" || restore.status !== "RUNNING")
+        return "Nothing was replaced yet: the data stays as it is.";
+    return "If its data was already deleted, Fastploy puts back the copy it saved first.";
+}
+
+/** Only Backups in a person's own storage can be restored without Fastploy. */
+export const hasRecoveryPackage = (policy: Pick<BackupPolicyRow, "kind" | "managedStorage">) =>
+    isDatabasePolicy(policy) && !policy.managedStorage;
 
 type RunTick = "ok" | "fail" | "busy" | "none";
 
@@ -273,12 +304,12 @@ function cronEveryMs(schedule: string): number | undefined {
 }
 
 /**
- * A schedule someone should look at: its latest Backup failed or was cancelled, or its last finished Backup is
- * older than two of its intervals, as when the Server stopped taking them.
+ * A schedule someone should look at: its latest Backup failed or was cancelled, its latest Test restore failed, or its
+ * last finished Backup is older than two of its intervals, as when the Server stopped taking them.
  */
 export function needsAttention(policy: BackupPolicyRow, now = Date.now()): boolean {
     const latest = policy.runs[0]?.status;
-    if (latest === "FAILED" || latest === "CANCELLED") return true;
+    if (latest === "FAILED" || latest === "CANCELLED" || policy.failedTest) return true;
     const every = policy.enabled ? cronEveryMs(policy.schedule) : undefined;
     const done = policy.runs.find(({ status }) => status === "COMPLETED");
     return Boolean(every && done && now - Date.parse(done.createdAt) > 2 * every + DAY_MS / 24);
@@ -309,8 +340,8 @@ export function backupsHeadline(
 }
 
 /**
- * The schedules whose latest finished Backup failed, newest failure first: a failure a later Backup made up for is
- * over. Copies saved before a restore, and cancelled Backups, count as neither.
+ * The schedules whose latest finished Backup or Test restore failed, newest failure first, each with why: a failure a
+ * later Backup or test made up for is over. Copies saved before a restore, and cancelled Backups, count as neither.
  */
 export function failingSchedules(rows: BackupPolicyRow[]) {
     return rows
@@ -318,9 +349,11 @@ export function failingSchedules(rows: BackupPolicyRow[]) {
             const run = policy.runs.find(
                 (item) => ["COMPLETED", "FAILED"].includes(item.status) && !isSafetyBackup(policy, item),
             );
-            return run?.status === "FAILED" ? [{ policy, run }] : [];
+            if (run?.status === "FAILED") return [{ policy, at: run.createdAt, reason: run.errorMessage }];
+            const { failedTest } = policy;
+            return failedTest ? [{ policy, at: failedTest.at, reason: failedTest.errorMessage }] : [];
         })
-        .sort((a, b) => Number(b.run.createdAt > a.run.createdAt) - Number(b.run.createdAt < a.run.createdAt));
+        .sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
 }
 
 /** Activity shows two weeks; older Backups that still restore stay on their schedule. */

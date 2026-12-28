@@ -8,6 +8,7 @@ import { AGENTS, detectedAgents, selectAgents } from "../agents";
 import { type Api, api } from "../api";
 import { type Command, flag, type Input, text } from "../command";
 import { CLI_VERSION, type CliContext } from "../context";
+import { CliError } from "../errors";
 import {
     addToPath,
     binDir,
@@ -26,7 +27,6 @@ import {
     environmentFlag,
     git,
     githubRepository,
-    linkedStack,
     readLink,
     readText,
     repositoryRoot,
@@ -111,6 +111,14 @@ function tidiedText(context: CliContext, { removed, failed, path: onPathResult, 
     ].filter((line): line is string => typeof line === "string");
 }
 
+function assertNotOlder(context: CliContext, version: string, moving: boolean) {
+    if (newerVersion(version, CLI_VERSION) || (moving && !newerVersion(CLI_VERSION, version))) return;
+    throw new CliError(
+        `The signed release at ${context.origin} is ${version}, which is not newer than this CLI ${CLI_VERSION}; nothing was installed.`,
+        "older_release",
+    );
+}
+
 export const update: Command = {
     name: "update",
     changes: true,
@@ -119,9 +127,12 @@ export const update: Command = {
     options: { check: { type: "boolean" } },
     help: { check: "Only say whether an update exists" },
     async run(context, input) {
-        // Comparing versions needs no signature; installing reads the signed manifest.
-        const release = await latestRelease(context);
+        const offered = await latestRelease(context);
         const moving = !runsFromInstallDir(context, context.cliDir);
+        // A copy in Node's global folder installs the CLI into its own directory even when it is current.
+        const updated = !flag(input, "check") && (newerVersion(offered.version, CLI_VERSION) || moving);
+        // Installing takes the version from the signed manifest too, so an old signed release can't pass for a new one.
+        const release = updated ? await signedLatestRelease(context) : offered;
         const status = {
             current: CLI_VERSION,
             latest: release.version,
@@ -140,9 +151,10 @@ export const update: Command = {
                 ].join("\n"),
             };
         }
-        // A copy in Node's global folder installs the CLI into its own directory even when it is current.
-        const updated = status.updateAvailable || moving;
-        if (updated) await installRelease(context, await signedLatestRelease(context));
+        if (updated) {
+            assertNotOlder(context, release.version, moving);
+            await installRelease(context, release);
+        }
         const { removed, failed } = await removeOldCopies(context);
         const tidied: Tidied = {
             removed,
@@ -387,6 +399,15 @@ async function planChecks(client: Api, stack: FileStackSummary, environment: str
     const plan = await client
         .call(v1Contracts.planStack, { params: { stackId: stack.id }, body: {} })
         .catch((error: Error) => error);
+    if (plan instanceof CliError && plan.code === "forbidden")
+        return [
+            {
+                name: "plan",
+                status: "warn",
+                message: `Skipped planning ${stack.environment.name}, which needs deploy access: ${plan.message}`,
+                fix: "Log in again and allow deploying, or use a key that may deploy",
+            },
+        ];
     if (plan instanceof Error)
         return [
             { name: "plan", status: "fail", message: `Planning ${stack.environment.name} failed: ${plan.message}` },
@@ -503,10 +524,18 @@ async function environmentChecks(context: CliContext, input: Input, linked?: Fil
     const wanted = wantedEnvironment(input);
     const another = wanted.project ?? wanted.environment;
     const found = another
-        ? await linkedStack(context, client, wanted).catch((error: Error) => error)
-        : { stack: linked };
+        ? await targetEnvironment(context, client, wanted).catch((error: Error) => error)
+        : { stack: linked, environment: undefined };
     if (found instanceof Error) return [{ name: "environment", status: "fail", message: found.message }];
     const { stack } = found;
+    if (!stack && found.environment)
+        return [
+            {
+                name: "environment",
+                status: "ok",
+                message: `${found.environment.name} does not follow a fastploy.yaml, or your group does not cover the whole Project.`,
+            },
+        ];
     if (!stack) return [];
     const environment = environmentFlag(wanted, stack);
     return [
@@ -531,14 +560,20 @@ export const doctor: Command = {
             CLI_VERSION.includes("-") ? undefined : installCheck(context),
             loginCheck(context),
         ]);
-        const { check: link, stack, folderOnly } = await linkCheck(context, root, login.status === "ok");
+        // --project names an Environment without the folder, so a folder that is not linked has nothing to check.
+        const elsewhere = !!text(input, "project") && !(await readLink(root));
+        const {
+            check: link,
+            stack,
+            folderOnly,
+        } = elsewhere ? { folderOnly: true } : await linkCheck(context, root, login.status === "ok");
         const checks = [
             cli,
             ...(install ? [install] : []),
             login,
             // Nothing deploys from a folder linked without a file.
             ...(folderOnly ? [] : [repositoryCheck(root)]),
-            link,
+            ...(link ? [link] : []),
             ...(folderOnly ? [] : [await fileCheck(root, stack?.repository.path ?? DEFAULT_FILE)]),
             await skillCheck(context, root),
             ...(login.status === "ok" ? await environmentChecks(context, input, stack) : []),

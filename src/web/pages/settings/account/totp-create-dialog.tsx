@@ -22,6 +22,19 @@ import {
 import { Form } from "@/web/components/ui/form";
 import { authClient } from "@/web/lib/auth-client";
 import { Actions } from "@/web/lib/utils/actions.utils";
+import { enrollAuthenticator, turnOffTwoFactor } from "./two-factor.utils";
+
+const STEPS = {
+    setUp: {
+        password: "Enter your password to start.",
+        code: "Scan the code with your authenticator app, then enter the code it shows.",
+    },
+    replace: {
+        password:
+            "Enter your password to start. This turns two-factor authentication off until you enter a code from the new authenticator.",
+        code: "Two-factor authentication is off until you finish. Scan the code with your new authenticator, then enter the code it shows.",
+    },
+};
 
 /** Sets up an authenticator, or replaces the one in use when `replace` is set. */
 export default function TotpCreateDialog({
@@ -35,6 +48,8 @@ export default function TotpCreateDialog({
     const [isOpen, setIsOpen] = React.useState(false);
     const [isLoading, setIsLoading] = React.useState(false);
     const [totpQrCode, setTotpQrCode] = React.useState<string | null>(null);
+    /** Kept from when the dialog opened: `replace` turns false once two-factor is off, halfway through. */
+    const [replacing, setReplacing] = React.useState(replace);
     const [backupCodes, setBackupCodes] = React.useState<string[]>([]);
 
     const form = useForm<TotpModel>({
@@ -51,20 +66,14 @@ export default function TotpCreateDialog({
         setBackupCodes([]);
     };
 
+    const readTwoFactorAgain = () => queryClient.invalidateQueries({ queryKey: keys.prefix(appContracts.getMe) });
+
     const startEnrollment = async (data: TotpModel) => {
         setIsLoading(true);
         try {
-            const { data: enrollment, error } = await authClient.twoFactor.enable({
-                password: data.password,
-                issuer: "Fastploy",
-                method: "totp",
-            });
-            if (error) {
-                throw new Error(error.message ?? "Couldn't start setup. Try again.");
-            }
-            if (enrollment.method !== "totp") {
-                throw new Error("Couldn't start setup. Try again.");
-            }
+            // The settings behind the dialog read Off from here on, so closing it halfway leaves them right.
+            if (replace) await turnOffTwoFactor(data.password).finally(readTwoFactorAgain);
+            const enrollment = await enrollAuthenticator(data.password);
             const { toDataURL } = await import("qrcode");
             setTotpQrCode(await toDataURL(enrollment.totpURI));
             setBackupCodes(enrollment.backupCodes);
@@ -89,11 +98,10 @@ export default function TotpCreateDialog({
             if (error) {
                 throw new Error(error.message ?? "That code didn't work. Try the next one.");
             }
-            toast.success(replace ? "Authenticator replaced" : "Two-factor authentication is on");
+            toast.success(replacing ? "Authenticator replaced" : "Two-factor authentication is on");
             setIsOpen(false);
             resetDialog();
-            // Two-factor sign-in shows from /me.
-            await queryClient.invalidateQueries({ queryKey: keys.prefix(appContracts.getMe) });
+            await readTwoFactorAgain();
         } catch (error) {
             toast.error(error instanceof Error ? error.message : "That code didn't work. Try the next one.");
         } finally {
@@ -106,17 +114,18 @@ export default function TotpCreateDialog({
             open={isOpen}
             onOpenChange={(open) => {
                 setIsOpen(open);
-                if (!open) resetDialog();
+                if (open) setReplacing(replace);
+                else resetDialog();
             }}
         >
             <DialogTrigger asChild>{children}</DialogTrigger>
             <DialogContent size="md">
                 <DialogHeader>
-                    <DialogTitle>{replace ? "Replace authenticator" : "Set up two-factor authentication"}</DialogTitle>
+                    <DialogTitle>
+                        {replacing ? "Replace authenticator" : "Set up two-factor authentication"}
+                    </DialogTitle>
                     <DialogDescription>
-                        {totpQrCode
-                            ? "Scan the code with your authenticator app, then enter the code it shows."
-                            : "Enter your password to start."}
+                        {STEPS[replacing ? "replace" : "setUp"][totpQrCode ? "code" : "password"]}
                     </DialogDescription>
                 </DialogHeader>
                 <Form {...form}>

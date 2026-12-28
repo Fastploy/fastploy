@@ -5,7 +5,7 @@ import { formatBytes, formatPercent } from "@/shared/format/number";
 import { Button } from "@/web/components/ui/button";
 import { DialogBody, DialogFooter } from "@/web/components/ui/dialog";
 import { Progress } from "@/web/components/ui/progress";
-import { useApiMutation } from "@/web/lib/api/use-api";
+import { useApiMutation, useApiQuery } from "@/web/lib/api/use-api";
 import { useDateFormat } from "@/web/lib/hooks/use-date-format";
 
 /** What the move under way does, and what its Apps do meanwhile. */
@@ -16,6 +16,12 @@ function phaseWords({ phase, live, targetName }: VolumeMove) {
             ? `Copying the last changes. Its Apps start on ${targetName} right after.`
             : `Copying to ${targetName} while its Apps are stopped. They start there right after.`;
     return `Copying to ${targetName}. Its Apps keep running, and stop briefly at the end for the last changes.`;
+}
+
+/** What the move under way does, for a tooltip that opens beside a Volume. */
+export function MoveWords({ volumeId }: { volumeId: string }) {
+    const { data } = useApiQuery(appContracts.getVolumeMoveOptions, { params: { volumeId } });
+    return <>{data?.move ? phaseWords(data.move) : "It is being copied to another Server."}</>;
 }
 
 /** A move under way, or one that waits for its time, each with Cancel: until it ends the Volume is where it was. */

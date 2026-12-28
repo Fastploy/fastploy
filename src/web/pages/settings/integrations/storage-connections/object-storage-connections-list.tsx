@@ -122,7 +122,8 @@ function OwnStorageRow({
     const [editing, setEditing] = useState(false);
     const host = endpointHost(connection.endpoint);
     const remove = useDeleteCredential(appContracts.deleteStorageConnection, connection, {
-        description: "Remove its Backup schedules first.",
+        description:
+            "Remove the Backup schedules and Compute images that use it first. Fastploy then forgets its keys; other files in the bucket stay.",
         deleted: ({ warning }) => (warning ? `Storage Connection deleted. ${warning}` : "Storage Connection deleted"),
     });
     return (

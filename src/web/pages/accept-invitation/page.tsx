@@ -125,10 +125,7 @@ function PendingStep({ id, invitation, me }: { id: string; invitation: PendingIn
         );
     return (
         <>
-            <PublicTitle
-                title={`Join ${organization}`}
-                lede={`${invitedBy} invited you to collaborate on ${organization}'s Projects, Compute, and Deployments.`}
-            />
+            <PublicTitle title={`Join ${organization}`} lede={`${invitedBy} invited you to join ${organization}.`} />
             <div className="pb-org-banner">
                 <span className="pb-org-tile" aria-hidden="true">
                     {organization.slice(0, 1).toUpperCase()}

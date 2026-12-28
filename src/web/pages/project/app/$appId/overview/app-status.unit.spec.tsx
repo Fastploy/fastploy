@@ -130,6 +130,24 @@ describe("AppStatusSummary", () => {
         expect(screen.getByText("None")).toBeTruthy();
     });
 
+    it.each([
+        [[], "If a Server is lost, its Replicas start again on the others."],
+        [
+            [{ id: "volume-1", containerMountPath: "/data" }],
+            "It runs where its Volume is. If that Server is lost, it waits for it or comes back from a Backup.",
+        ],
+    ])("says what a Server loss does to an App with the Volumes %j", async (appVolumes, words) => {
+        render(
+            <AppStatusSummary
+                app={createTestApp({ appType: "APP", appVolumes: appVolumes as never })}
+                everDeployed
+                connectsTo={[]}
+            />,
+        );
+        fireEvent.focus(screen.getByRole("button", { name: "About Replicas" }));
+        expect((await screen.findAllByText(words)).length).toBeGreaterThan(0);
+    });
+
     it("shows Replicas, the first domain with TLS and a chip for the rest, and the last Deployment that opens its log", () => {
         mocks.appStatus.set(
             "demo-app",

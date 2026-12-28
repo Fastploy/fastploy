@@ -27,12 +27,12 @@ export function serverAlert(server: ServerRow, kind: AlertKind, detail: string):
 }
 
 /**
- * Without another Server online the Compute's Apps can't be reached; with one, Apps keep serving from their Replicas
+ * Without another Server online the Compute's Apps may be down, or still serve while only the Agent is cut off; with one, Apps keep serving from their Replicas
  * there.
  */
 export function offlineDetail(lastSeenAt: Date | null, othersOnline: boolean) {
     const heard = `Fastploy has not heard from this Server since ${formatDateTime(lastSeenAt) || "it was added"}.`;
-    if (!othersOnline) return `${heard} Its Compute's Apps can't be reached until a Server is back.`;
+    if (!othersOnline) return `${heard} No other Server of its Compute is connected, so its Apps may be down.`;
     return `${heard} Apps with Replicas on other Servers keep serving from them; its own Replicas read Unknown until it is back.`;
 }
 

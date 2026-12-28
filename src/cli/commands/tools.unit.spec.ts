@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { RELEASE_PUBLIC_KEYS } from "../../../integrations/deploy-action/release-signature.mjs";
 import {
     DASHBOARD_PROJECT,
     deployedService,
@@ -281,6 +282,53 @@ describe("doctor", () => {
         });
     });
 
+    it("checks an Environment named with --project from a folder that is not linked, and nothing about the folder", async () => {
+        const named = ["--project", "Shop", "--environment", "production"];
+        const cwd = tempFolder();
+        const server = fakeApi({
+            ...DASHBOARD_PROJECT,
+            "GET /api/v1/whoami": whoami,
+            "GET /api/v1/environments/environment/stack": stackSummary(),
+            "POST /api/v1/stacks/stack/plan": readyPlan,
+        });
+        const result = await run(doctor, testContext({ cwd, fetch: server.fetch }), ...named);
+        expect(result.exitCode).toBe(0);
+        expect(result.data).toMatchObject({
+            ok: true,
+            checks: [
+                { name: "cli" },
+                { name: "login" },
+                { name: "skill" },
+                { name: "plan", status: "ok" },
+                { name: "deployment", fix: "fastploy deploy --project Shop --environment production" },
+                { name: "addresses" },
+                { name: "alerts" },
+            ],
+        });
+
+        const withoutFile = fakeApi({ ...DASHBOARD_PROJECT, "GET /api/v1/whoami": whoami });
+        const plain = await run(doctor, testContext({ cwd, fetch: withoutFile.fetch }), ...named);
+        expect(plain.data).toMatchObject({
+            ok: true,
+            checks: [{}, {}, {}, { name: "environment", status: "ok", message: expect.stringMatching(/^Production /) }],
+        });
+    });
+
+    it("skips the plan with a warning for a login that may only read", async () => {
+        const { root } = tempRepository(LINK);
+        const server = fakeApi({
+            "GET /api/v1/whoami": { ...whoami, key: { ...whoami.key, role: "READ" } },
+            "GET /api/v1/environments/environment/stack": stackSummary(),
+            "POST /api/v1/stacks/stack/plan": () =>
+                Response.json({ detail: "This API key can only read." }, { status: 403 }),
+        });
+        const result = await run(doctor, testContext({ cwd: root, fetch: server.fetch }));
+        expect(result.exitCode).toBe(0);
+        expect(result.text).toContain(
+            "warn  Skipped planning Production, which needs deploy access: This API key can only read.",
+        );
+    });
+
     it("warns about an outdated CLI and an invalid file", async () => {
         const { root } = tempRepository();
         await writeFile(path.join(root, "fastploy.yaml"), "version: 2\n");
@@ -408,6 +456,32 @@ describe("skill and update commands", () => {
         await expect(run(update, testContext({ fetch: unsigned.fetch, exec }))).rejects.toThrow(
             "not signed with Fastploy's release key",
         );
+    });
+
+    it("never installs an older signed release, whatever version the unsigned manifest claims", async () => {
+        const exec = vi.fn(() => 0);
+        const older = { ...release, version: "0.1.0", file: `fastploy-0.1.0-${sha256}.tgz` };
+        vi.stubEnv("FASTPLOY_CLI_VERSION", "0.5.0");
+        vi.resetModules();
+        const trusted = await import("../../../integrations/deploy-action/release-signature.mjs");
+        trusted.RELEASE_PUBLIC_KEYS.push(...RELEASE_PUBLIC_KEYS.slice(-1));
+        const released = await import("./tools");
+        const signed = signedReleaseRoutes(older);
+        let reads = 0;
+        const replayed = fakeApi({
+            ...signed,
+            "GET /cli/latest.json": () => (reads++ === 0 ? Response.json(release) : signed["GET /cli/latest.json"]()),
+            [`GET /cli/${older.file}`]: () => new Response(tarball),
+        });
+        await expect(run(released.update, testContext({ fetch: replayed.fetch, exec }))).rejects.toMatchObject({
+            code: "older_release",
+            message: expect.stringContaining("is 0.1.0, which is not newer than this CLI 0.5.0"),
+        });
+
+        const offered = fakeApi({ ...signed, [`GET /cli/${older.file}`]: () => new Response(tarball) });
+        const moving = testContext({ fetch: offered.fetch, exec, cliDir: "/usr/lib/node_modules/fastploy" });
+        await expect(run(released.update, moving)).rejects.toMatchObject({ code: "older_release" });
+        expect(exec).not.toHaveBeenCalled();
     });
 
     it("checks where the CLI is installed: its own directory, on PATH, without older copies", async () => {

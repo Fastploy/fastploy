@@ -91,6 +91,7 @@ const opensSecurity = (path: string) => queryOf(path).get("tabName") === "securi
 /** The main action's words: where `path` leads, by what the Alert is about. */
 export function openLabel(alert: AlertRow) {
     const subject = splitSubject(alert);
+    if (alert.kind === "BACKUP_CLEANUP_FAILED") return "Open Integrations";
     if (alert.kind.startsWith("BACKUP_")) return "Open Backups";
     if (!onCompute(alert.kind)) return `Open ${subject.name}`;
     if (opensSecurity(alert.path)) return "Open Security";
@@ -100,10 +101,11 @@ export function openLabel(alert: AlertRow) {
 }
 
 const RESOLVES_WHEN: Partial<Record<AlertKind, string>> = {
+    BACKUP_CLEANUP_FAILED: "Fastploy tries again every day, and closes this once they are deleted.",
     SERVER_SIGN_IN: "Closes 24 hours after the last sign-in.",
     SERVER_WORK_FAILED: "Closes after a day without a failed work item.",
     DEPLOYMENT_FAILED: "Resolves when the next one succeeds.",
-    BACKUP_FAILED: "Resolves when the next one succeeds.",
+    BACKUP_FAILED: "Resolves when the next Backup, or after a failed Test restore the next test, succeeds.",
     CRON_JOB_FAILED: "Resolves when the next one succeeds.",
 };
 

@@ -123,7 +123,8 @@ export default function StackPlan({ stack, canWrite }: { stack: FileStackWorkspa
                 )}
                 {orphans.length > 0 && (
                     <p className="text-copy-13 text-muted-foreground">
-                        Removed from the file. Still running until you delete them.
+                        Removed from the file. Applying unlinks them, and they keep running with their data until you
+                        delete them.
                     </p>
                 )}
             </CardContent>

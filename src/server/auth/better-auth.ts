@@ -119,6 +119,8 @@ export const auth = betterAuth({
         haveIBeenPwned({ customPasswordCompromisedMessage: COMPROMISED_PASSWORD_MESSAGE }),
         organization({
             requireEmailVerificationOnInvitation: requireEmailVerification,
+            // The invitation email says it works for 48 hours.
+            invitationExpiresIn: 48 * 60 * 60,
             // Its stock route deletes the rows that hold Compute, Projects and Apps without tearing down what runs.
             disableOrganizationDeletion: true,
             schema: {
@@ -128,6 +130,7 @@ export const auth = betterAuth({
                 afterAddMember: async ({ member }) => membersChanged(member.organizationId),
                 afterRemoveMember: async ({ member }) => membersChanged(member.organizationId),
                 afterUpdateMemberRole: async ({ member }) => membersChanged(member.organizationId),
+                afterRejectInvitation: async ({ invitation }) => membersChanged(invitation.organizationId),
                 // A member joins the group they were invited to, or Member when it is gone. The person has joined
                 // either way, so a failure here is logged.
                 afterAcceptInvitation: async ({ invitation, member }) => {

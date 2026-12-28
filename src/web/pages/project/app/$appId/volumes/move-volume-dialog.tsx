@@ -26,11 +26,15 @@ import { MoveVolumeProgress } from "./move-volume-progress";
 /** How often a page asks how far a move is. */
 export const MOVE_REFRESH_MS = 3_000;
 const WHEN = "volume-move-when";
+const MOVES = {
+    live: "It keeps running while it is copied, then stops briefly for the last changes. ",
+    stopped: "It stops while it is copied, then starts on the other Server. ",
+};
 
 /**
  * Moves a Volume to another Server of its Compute, now or at a set time. It moves with every Volume its Apps keep or
- * attach, since an App runs where its Volumes are; the Apps keep running while it is copied, stop for the last changes,
- * and start on the other Server. While it moves, the dialog shows how far it is.
+ * attach, since an App runs where its Volumes are; the Apps keep running while it is copied and stop for the last changes,
+ * or stop for the whole copy on an almost full Server, and start on the other one. While it moves, the dialog shows how far it is.
  */
 export function MoveVolumeDialog({
     volumeId,
@@ -51,12 +55,22 @@ export function MoveVolumeDialog({
     const picked = usePickedMoment();
     const startsAt = (later && picked.moment) || null;
     const { formatDateTime } = useDateFormat();
+    // What the open dialog's body last read.
+    const { data: options } = useApiQuery(
+        appContracts.getVolumeMoveOptions,
+        { params: { volumeId } },
+        { enabled: false },
+    );
+    const live = options?.move?.live ?? options?.live;
     const move = useApiForm(appContracts.moveVolume, {
         form,
         input: (body) => ({ params: { volumeId }, body: { ...body, startsAt } }),
         onSuccess: () => {
             if (startsAt) toast.success("Move planned", { description: `It moves at ${formatDateTime(startsAt)}.` });
-            else toast.success(`Moving ${name}`, { description: "It keeps running while it is copied." });
+            else
+                toast.success(`Moving ${name}`, {
+                    description: live ? "It keeps running while it is copied." : "It is stopped until the move ends.",
+                });
         },
     });
     const close = () => setOpen(false);
@@ -76,7 +90,7 @@ export function MoveVolumeDialog({
             className="contents"
             trigger={children}
             title={`Move ${name}`}
-            description="It keeps running while it is copied, then stops briefly for the last changes. If anything goes wrong, it stays where it is."
+            description={`${live === undefined ? "" : MOVES[live ? "live" : "stopped"]}If anything goes wrong, it stays where it is.`}
         >
             {open && (
                 <MoveVolumeBody volumeId={volumeId} form={form} onClose={close} ready={!later || startsAt !== null}>

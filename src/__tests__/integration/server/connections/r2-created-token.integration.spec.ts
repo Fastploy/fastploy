@@ -25,11 +25,21 @@ describe("An R2 Storage Connection whose token Fastploy created, with PostgreSQL
         expect(row.encryptedAccessKeyId).not.toContain("created-token-id");
         expect(row.encryptedSecretKey).not.toContain("derived-secret");
 
-        await expect(objectStorageConnectionService.deleteById(organization.id, saved.id)).resolves.toEqual({
+        await expect(
+            objectStorageConnectionService.deleteById(organization.id, saved.id, async () => []),
+        ).resolves.toEqual({
             bucketName: "backups",
             createdToken: { accountId: "account-1", tokenId: "created-token-id" },
+            used: [],
         });
-        await expect(dataAccess.client.objectStorageConnection.count({ where: { id: saved.id } })).resolves.toBe(0);
+        await expect(
+            dataAccess.client.objectStorageConnection.findUniqueOrThrow({ where: { id: saved.id } }),
+        ).resolves.toMatchObject({
+            encryptedAccessKeyId: "",
+            encryptedSecretKey: "",
+            cloudflareTokenAccountId: null,
+            deletedAt: expect.any(Date),
+        });
     });
 
     it("knows which created tokens of an account a Storage Connection still uses", async () => {
@@ -76,9 +86,12 @@ describe("An R2 Storage Connection whose token Fastploy created, with PostgreSQL
             accessKeyId: "own-key",
             secretKey: "own-secret",
         });
-        await expect(objectStorageConnectionService.deleteById(organization.id, saved.id)).resolves.toEqual({
+        await expect(
+            objectStorageConnectionService.deleteById(organization.id, saved.id, async () => []),
+        ).resolves.toEqual({
             bucketName: "backups",
             createdToken: undefined,
+            used: [],
         });
     });
 });

@@ -70,6 +70,7 @@ export const accountContracts = {
         summary: "Change the signed-in person's password, which signs out their other devices",
         body: profilePasswordChangeZodModel,
         response: z.undefined(),
+        rateLimit: { key: "identity", max: 5, windowSeconds: 60 },
         access: { kind: "signedIn", withoutOrganization: true },
     }),
     requestEmailChange: defineContract({
@@ -79,6 +80,7 @@ export const accountContracts = {
         summary: "Send the approval of a new email address to the current inbox",
         body: emailChangeZodModel,
         response: z.object({ message: z.string() }),
+        rateLimit: { key: "identity", max: 3, windowSeconds: 60 },
         access: { kind: "signedIn", withoutOrganization: true },
     }),
     createApiKey: defineContract({

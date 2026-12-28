@@ -17,7 +17,7 @@ import { type Command, type Input, text } from "../command";
 import { type CliContext, type Env, token } from "../context";
 import { CliError } from "../errors";
 import { startedData, waiting } from "../service-deployment";
-import { ENVIRONMENT_OPTION, linkedService, targetEnvironment, wantedEnvironment } from "../workspace";
+import { ENVIRONMENT_OPTION, environmentFlag, linkedService, targetEnvironment, wantedEnvironment } from "../workspace";
 
 /** It never reaches the output. */
 type Connection = OutputOf<typeof v1Contracts.getTunnelConnection>;
@@ -227,7 +227,9 @@ export const dbCreate: Command = {
     async run(context, input) {
         const request = databaseRequest(input);
         const client = api(context);
-        const { environment } = await targetEnvironment(context, client, wantedEnvironment(input));
+        const wanted = wantedEnvironment(input);
+        const target = await targetEnvironment(context, client, wanted);
+        const { environment } = target;
         const created = await client.call(v1Contracts.createDatabase, {
             params: { environmentId: environment.id },
             body: {
@@ -243,7 +245,7 @@ export const dbCreate: Command = {
         const version = created.version ? ` (${created.version.label})` : "";
         return {
             data: { ...created, deploymentId: started.deploymentId, ...startedData(started) },
-            text: `Added ${created.name}${version} to ${environment.name} and started it.${waiting(started)} Follow it with fastploy logs ${created.name} --deployment.`,
+            text: `Added ${created.name}${version} to ${environment.name} and started it.${waiting(started)} Follow it with fastploy logs ${created.name} --deployment${environmentFlag(wanted, target)}.`,
         };
     },
 };

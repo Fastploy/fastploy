@@ -55,7 +55,7 @@ function ScheduleRestoreDialog({ policyId, onClose }: { policyId: string; onClos
             target={policy && artifactId ? { policy, artifactId } : undefined}
             backups={backups}
             onBackupChange={setPicked}
-            databases={restoreDatabasesOf(list.data?.apps ?? [])}
+            databases={restoreDatabasesOf(list.data?.apps ?? [], list.data?.rows ?? [])}
             environments={list.data?.environments ?? []}
             busy={actions.busy}
             onClose={onClose}

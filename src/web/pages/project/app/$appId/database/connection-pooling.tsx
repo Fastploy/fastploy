@@ -56,7 +56,7 @@ export default function ConnectionPooling({ app, readonly }: AppSettingsProps) {
                         <FormItem>
                             <FieldLabel
                                 file={POOLER.connectionPoolSize}
-                                hint="Connections each pooler keeps open. About 20 per CPU core works well."
+                                hint="The most database connections each pooler opens. About 20 per CPU core works well."
                             >
                                 Pool size
                             </FieldLabel>

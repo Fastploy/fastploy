@@ -21,7 +21,7 @@ async function providerConnections(transaction: Prisma.TransactionClient): Promi
         transaction.cloudflareConnection.findMany({ select: { accountIds: true, organization } }),
         // A managed connection is Fastploy's own bucket and holds no keys; the platform's R2 key is rotated apart.
         transaction.objectStorageConnection.findMany({
-            where: { managed: false },
+            where: { managed: false, deletedAt: null },
             select: { name: true, bucketName: true, endpoint: true, organization },
         }),
         transaction.containerRegistryConnection.findMany({ select: { name: true, registryHost: true, organization } }),

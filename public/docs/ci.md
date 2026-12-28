@@ -6,7 +6,7 @@ A pipeline uses the CLI with a key instead of a login. It can deploy, or it can 
 
 In the dashboard, open Settings, then Account and security, and under API keys create a key:
 
-- **Role:** Deploy only. It can plan, apply, deploy and set variables, but cannot change the Organization.
+- **Role:** Deploy only. It can plan, deploy, promote, roll back and restart, set a service's variables, run commands with the App's secrets, start backups, and connect to the databases. It cannot delete services, restore backups, link repositories or change the Organization. Whoever has the key can read the App's secrets and data, so keep it as safe as they are.
 - **Projects:** only those the pipeline deploys. A key reaches every Environment of its Projects, Production included, so store the key of a pipeline that may deploy Production behind a GitHub Environment with required reviewers.
 
 Store it as a secret of your CI, such as a GitHub Actions repository secret named `FASTPLOY_TOKEN`. The CLI reads `FASTPLOY_TOKEN` and uses it instead of a login.
@@ -89,7 +89,7 @@ When the workflow builds and pushes an image, deploy exactly that image with `--
 
 ## Deploy without a key: the Deploy hook
 
-A pipeline that cannot run the CLI, such as GitLab CI, Bitbucket Pipelines or Jenkins, deploys an App by calling its [Deploy hook](deploy-hooks.md) with `curl -sS --fail-with-body -X POST "$FASTPLOY_DEPLOY_HOOK_WEB"`. It builds the newest commit of the App's branch, or deploys the image tag added with `&tag=`, and answers with the `deploymentId` at once instead of waiting. Turn it on in the App's Settings, Deploy, under Deploy hook, where the URL is shown once, or with `fastploy deploy-hook web --print | gh secret set FASTPLOY_DEPLOY_HOOK_WEB`.
+A pipeline that cannot run the CLI, such as GitLab CI, Bitbucket Pipelines or Jenkins, deploys an App by calling its [Deploy hook](deploy-hooks.md) with `curl -sS --fail-with-body -X POST "$FASTPLOY_DEPLOY_HOOK_WEB"`. It builds the newest commit of the App's branch, or deploys the image tag added with `&tag=`, and answers with the `deploymentId` at once instead of waiting. Turn it on in the App's Settings, Deploy, under Deploy hook, where the URL is shown once, or with `fastploy deploy-hook web --print | gh secret set FASTPLOY_DEPLOY_HOOK_WEB` from a login with full access.
 
 ## Verify a push that deploys itself
 
@@ -101,7 +101,7 @@ Every Environment deploys on push unless it was linked with `--no-auto-deploy`. 
           FASTPLOY_TOKEN: ${{ secrets.FASTPLOY_TOKEN }}
 ```
 
-It exits 0 once the commit runs in every service, with the code of the stage it stopped at when the deployment fails (`4`, `5` or `6`, otherwise `1`), and `7` when it has not finished within 30 minutes (`--timeout` changes that). A commit that deployed and that a later push already replaced exits 0 too, with `replacedBy` naming the commit that runs now.
+It exits 0 once the commit runs in every service, with the code of the stage it stopped at when the deployment fails (`4`, `5` or `6`, otherwise `1`), and `7` when it has not finished within 30 minutes (`--timeout` changes that). A push that cannot deploy fails the job with the reason after a minute or so: its plan is blocked or misses a secret, or a newer push took its place. A commit that deployed and that a later push already replaced exits 0 too, with `replacedBy` naming the commit that runs now.
 
 ## Run a command
 
@@ -111,7 +111,7 @@ It exits 0 once the commit runs in every service, with the code of the stage it 
           FASTPLOY_TOKEN: ${{ secrets.FASTPLOY_TOKEN }}
 ```
 
-`run` runs the command once in a new container of `web`'s current Deployment, with its variables and secrets, prints its output in the job's log, and exits with the command's exit code, so the step fails when the command does. A Deploy key can run commands. Migrations that must finish before a Deployment starts belong in `predeploy` in `fastploy.yaml` instead. [The CLI](cli.md#run-a-command) has the options.
+`run` runs the command once in a new container of `web`'s current Deployment, with its variables and secrets, prints its output in the job's log, and exits with the command's exit code, so the step fails when the command does. A Deploy key can run commands. The image needs a shell (`sh`). Migrations that must finish before a Deployment starts belong in `predeploy` in `fastploy.yaml` instead. [The CLI](cli.md#run-a-command) has the options.
 
 ## Check the file in pull requests
 

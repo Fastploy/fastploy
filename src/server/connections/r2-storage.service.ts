@@ -4,6 +4,7 @@ import type { ObjectStorageConnection } from "@prisma/client";
 import { type R2StorageConnectionModel, r2TokenName } from "@/shared/model/cloudflare.model";
 import { ServiceException } from "@/shared/model/service.exception.model";
 import cloudflareApiAdapter, { CloudflareApiError } from "../adapters/cloudflare-api.adapter";
+import backupPolicyRemovalService from "../backups/backup-policy-removal.service";
 import s3Service, { R2_NOT_ENABLED } from "./aws-s3.service";
 import cloudflareConnectionService from "./cloudflare-connection.service";
 import objectStorageConnectionService, {
@@ -26,6 +27,9 @@ export function r2SecretKey(tokenValue: string) {
 function credentialsOf(organizationId: string, connection: object) {
     return { ...connection, organizationId, storageClass: null } as ObjectStorageCredentials;
 }
+
+const leftBackupsWarning = (bucketName: string, folders: string[]) =>
+    `Old Backups are still in the bucket ${bucketName}, and Fastploy could not delete them. Delete ${folders.length === 1 ? "this folder" : "these folders"} there yourself: ${folders.join(", ")}`;
 
 /**
  * R2's S3 keys are an API token: the access key is the token's ID and the secret the SHA-256 of its value. With the
@@ -84,13 +88,18 @@ class R2StorageService {
     }
 
     /**
-     * Deletes the Storage Connection, then the R2 API token Fastploy created for it. A token that could not be deleted
-     * is named in `warning`, to delete in Cloudflare by hand: the connection is gone either way.
+     * Deletes the Storage Connection, then the R2 API token Fastploy created for it. What Fastploy could not delete is
+     * named in `warning`, to delete by hand: the connection is gone either way.
      */
     async deleteConnection(organizationId: string, id: string): Promise<{ warning: string | null }> {
-        const { bucketName, createdToken } = await objectStorageConnectionService.deleteById(organizationId, id);
-        if (!createdToken) return { warning: null };
-        return { warning: await this.deleteCreatedToken(organizationId, bucketName, createdToken) };
+        const { bucketName, createdToken, used } = await objectStorageConnectionService.deleteById(
+            organizationId,
+            id,
+            () => backupPolicyRemovalService.clearBeforeDeletion({ storageConnectionId: id }),
+        );
+        const left = used.length > 0 && leftBackupsWarning(bucketName, used);
+        const token = createdToken && (await this.deleteCreatedToken(organizationId, bucketName, createdToken));
+        return { warning: [left, token].filter(Boolean).join(" ") || null };
     }
 
     /**

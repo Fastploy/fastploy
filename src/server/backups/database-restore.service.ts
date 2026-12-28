@@ -101,7 +101,9 @@ class DatabaseRestoreService {
             select: { id: true },
         });
         if (!safetyPolicy) {
-            throw new ServiceException("Enable a database Backup schedule before restoring this App.");
+            throw new ServiceException(
+                `${targetApp.name} needs a Database backup schedule that is on, as Fastploy saves its data before it replaces it. Add one or turn it on under its Backups, then restore again.`,
+            );
         }
         let restore = await this.createRestore(organizationId, artifact.id, targetApp);
         try {

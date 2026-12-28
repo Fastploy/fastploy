@@ -91,18 +91,18 @@ export const logs: Command = {
     },
     help: {
         ...ENVIRONMENT_OPTION.help,
-        lines: "How many recent lines (200)",
-        since: "Only lines since then: 10m, 2h, 1d, or a date and time",
+        lines: "How many recent lines of each Replica, up to 5000 (200)",
+        since: "Only lines since then: 10m, 2h, 1d, or a date and time; still at most --lines of each Replica",
         follow: "Keep printing new lines until interrupted; with --json, one JSON document per line",
         deployment: "The log of the latest deployment instead: its build, pre-deploy step and rollout",
         "deployment-id": "The log of this earlier Deployment, by the ID fastploy status or rollback --dry-run names",
-        run: "The whole output of one run of a cron job or command, by the ID fastploy cron runs lists; kept 7 days",
+        run: "The output of one run of a cron job or command, by the ID fastploy cron runs lists: its last 5,000 lines while it runs, its last 512 KB once it ended; kept 7 days",
     },
     async run(context, input) {
         const { client, service: picked, environment } = await linkedService(context, input);
         const count = lineCount(input);
         const run = text(input, "run");
-        if (run) return runLog(client, picked.name, picked.appId, run);
+        if (run) return runLog(client, picked, run, environment);
         const wanted = text(input, "deployment-id");
         if (flag(input, "deployment") || wanted) return deploymentLog(client, picked.name, picked.appId, count, wanted);
         const since = sinceOf(text(input, "since"), context.now());

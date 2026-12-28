@@ -87,7 +87,7 @@ const SETTINGS: Record<string, [label: string, format?: Format]> = {
     healthCheckTcpPort: ["Health check TCP port"],
     healthCheckPeriodSeconds: ["Health check interval", seconds],
     healthCheckTimeoutSeconds: ["Health check timeout", seconds],
-    healthCheckFailureThreshold: ["Failures before restart"],
+    healthCheckFailureThreshold: ["Health check retries"],
     healthCheckStartPeriodSeconds: ["Start period", seconds],
     healthCheckStartIntervalSeconds: ["Start period interval", seconds],
     inboundTraffic: ["Inbound traffic", TRAFFIC],
