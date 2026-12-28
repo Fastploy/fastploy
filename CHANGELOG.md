@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.95.1](https://github.com/Fastploy/fastploy/compare/v0.95.0...v0.95.1) (2026-12-28)
+
+### Bug Fixes
+
+* **worker:** keep a busy control plane from giving up on placement ([#213](https://github.com/Fastploy/fastploy/issues/213)) ([40b464f](https://github.com/Fastploy/fastploy/commit/40b464f9f4e4b725f6ce5ac0b23a6a198cb75da3))
+
+### Performance Improvements
+
+* **compute:** shorten the time a database is away while it moves ([#212](https://github.com/Fastploy/fastploy/issues/212)) ([2c9fc6a](https://github.com/Fastploy/fastploy/commit/2c9fc6a1a490326dd80b8e107b218b8aee3ca4f2))
+
 ## [0.95.0](https://github.com/Fastploy/fastploy/compare/v0.94.1...v0.95.0) (2026-12-27)
 
 ### ⚠ BREAKING CHANGES
