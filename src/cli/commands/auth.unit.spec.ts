@@ -1,3 +1,4 @@
+import { hostname } from "node:os";
 import { fakeApi, ORIGIN, run, testContext } from "../cli-test.fixture";
 import { readAccount } from "../context";
 import { login, logout, whoami } from "./auth";
@@ -41,7 +42,7 @@ describe("login", () => {
             email: "ada@example.com",
             organization: "Acme",
         });
-        expect(server.calls[0].body).toMatchObject({ deviceName: expect.stringMatching(/^CLI on /) });
+        expect(server.calls[0].body).toMatchObject({ deviceName: hostname() });
     });
 
     it("stops when the person denies it or the code expires", async () => {

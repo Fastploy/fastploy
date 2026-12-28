@@ -36,6 +36,12 @@
         "description": "Declare every service, database, domain, cron job and backup of an application in one file."
     },
     {
+        "slug": "databases",
+        "title": "Databases",
+        "group": "Guides",
+        "description": "Disks that grow by themselves, CPU and memory, the Server a database runs on, and what an agent can do."
+    },
+    {
         "slug": "secrets",
         "title": "Variables and secrets",
         "group": "Guides",

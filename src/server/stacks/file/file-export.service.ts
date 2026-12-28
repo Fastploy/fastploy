@@ -120,7 +120,9 @@ export function exportService(app: CurrentService): { service: FastployService }
 async function installedExtensions(appId: string) {
     try {
         const extensions = await postgresExtensionService.list(appId);
-        return extensions.filter(({ installedVersion }) => installedVersion).map(({ name }) => name);
+        return extensions
+            .filter(({ installedVersion, planned, waiting }) => installedVersion || planned || waiting)
+            .map(({ name }) => name);
     } catch {
         return undefined;
     }

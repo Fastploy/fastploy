@@ -22,7 +22,7 @@ import {
     useRegistryConnectionChoices,
     useRegistryRepositories,
 } from "@/web/pages/settings/integrations/registries/use-image-picker";
-import { LoadingRow, Row } from "./menu-rows";
+import { LoadingRow, MenuRow } from "./menu-rows";
 
 type QuickSource = InputOf<typeof appContracts.createAppFromQuickSource>["body"]["source"];
 /** Adds an App to the canvas from its source; `key` shows its row busy meanwhile, and `label` names it in the toast. */
@@ -161,7 +161,7 @@ function AddImage({
     const missing = inspection.value?.problem === "not_found";
     return (
         <>
-            <Row
+            <MenuRow
                 value={`image:${image}`}
                 icon={Image}
                 label={image}
@@ -211,7 +211,7 @@ function RegistryRows({
     return (
         <CommandGroup heading={choices.length ? "Browse a registry" : "Private images"}>
             {choices.map((choice) => (
-                <Row
+                <MenuRow
                     key={choice.id}
                     value={`registry:${choice.id}`}
                     icon={Connect}
@@ -222,11 +222,11 @@ function RegistryRows({
                 />
             ))}
             {canAdd && (
-                <Row
+                <MenuRow
                     value="registry:connect"
                     icon={Plus}
                     label="Connect a registry"
-                    hint={choices.length ? undefined : "GHCR, Docker Hub, GitLab and others"}
+                    detail={choices.length ? undefined : "GHCR, Docker Hub, GitLab and others"}
                     onSelect={connect}
                 />
             )}
@@ -248,14 +248,14 @@ function RepositoryRows({
     const repositories = useRegistryRepositories(connection.id);
     return (
         <>
-            <Row value="back" icon={Back} label={connection.name} detail="All registries" onSelect={back} />
+            <MenuRow value="back" icon={Back} label={connection.name} detail="All registries" onSelect={back} />
             <Listing
                 lookup={repositories}
                 search={search}
                 loading="Loading repositories"
                 empty={`${connection.name} lists no repositories. Type the image name instead.`}
                 render={(repository) => (
-                    <Row
+                    <MenuRow
                         key={repository}
                         value={`repository:${repository}`}
                         icon={Image}
@@ -284,14 +284,21 @@ function TagRows({
     const tags = useImageTags(browse.repository, browse.connection.id);
     return (
         <>
-            <Row value="back" icon={Back} label={browse.repository} mono detail="All repositories" onSelect={back} />
+            <MenuRow
+                value="back"
+                icon={Back}
+                label={browse.repository}
+                mono
+                detail="All repositories"
+                onSelect={back}
+            />
             <Listing
                 lookup={tags}
                 search={search}
                 loading="Loading tags"
                 empty={`${browse.repository} has no tags.`}
                 render={(tag) => (
-                    <Row key={tag} value={`tag:${tag}`} icon={Tag} label={tag} mono onSelect={() => pick(tag)} />
+                    <MenuRow key={tag} value={`tag:${tag}`} icon={Tag} label={tag} mono onSelect={() => pick(tag)} />
                 )}
             />
         </>

@@ -32,6 +32,8 @@ const apps = ["web", "api", "worker"].map((name) => ({
     name,
     environmentId: "env-1",
     environmentName: "Production",
+    appType: "APP",
+    iconSource: null,
 }));
 
 function data(overrides: Partial<OverviewData> = {}): OverviewData {
@@ -50,6 +52,7 @@ function data(overrides: Partial<OverviewData> = {}): OverviewData {
                 status: "ERROR",
                 source: "0123456",
                 title: "Listen on 8080",
+                image: null,
                 errorMessage: "The App listens on port 80, not 8080.",
                 createdAt: new Date().toISOString(),
             },
@@ -187,21 +190,29 @@ it("leads with a failure: the title, why it failed, and where it sits in its Pro
     expect(within(deployments).getByText("0123456")).toBeTruthy();
 });
 
-it("names an image Deployment's tag once, and keeps the short tag beside an image that has a long one", () => {
+it("names an image Deployment once, its long tag shortened, with the whole reference on hover", () => {
     const [deployment] = data().deployments;
     const long = "7f3c9e0b1a2d4c5e6f708192a3b4c5d6e7f80912";
     renderDashboard(
         data({
             deployments: [
-                { ...deployment, id: "d1", status: "APPLIED", title: "nginx:1.29", source: "1.29" },
-                { ...deployment, id: "d2", status: "APPLIED", title: `ghcr.io/acme/web:${long}`, source: "7f3c9e0" },
+                { ...deployment, id: "d1", status: "APPLIED", title: null, image: "nginx:1.29", source: "1.29" },
+                {
+                    ...deployment,
+                    id: "d2",
+                    status: "APPLIED",
+                    title: null,
+                    image: `ghcr.io/acme/web:${long}`,
+                    source: "7f3c9e0",
+                },
             ],
         }),
     );
     const recent = screen.getByRole("heading", { name: "Recent Deployments" }).closest("section") as HTMLElement;
     expect(within(recent).getByText("nginx:1.29")).toBeTruthy();
     expect(within(recent).queryByText("1.29")).toBeNull();
-    expect(within(recent).getByText("7f3c9e0")).toBeTruthy();
+    expect(within(recent).getByText("web:7f3c9e0").title).toBe(`ghcr.io/acme/web:${long}`);
+    expect(within(recent).queryByText("7f3c9e0")).toBeNull();
 });
 
 it("says Apps on an unreachable Compute cannot be reached instead of checking them forever", () => {
@@ -243,7 +254,7 @@ it("names a failing App once in Needs attention, worst reason first, with its lo
                 {
                     id: "shop",
                     name: "Shop",
-                    apps: [{ id: "api", name: "api", environmentId: "env-1", environmentName: "staging" }],
+                    apps: [{ ...apps[1], environmentName: "staging" }],
                 },
             ],
         }),
@@ -285,7 +296,9 @@ it("keeps a Volume's mount path in its own row, and folds raw text under Technic
                 {
                     id: "shop",
                     name: "Shop",
-                    apps: [{ id: "db", name: "PostgreSQL", environmentId: "env-1", environmentName: "staging" }],
+                    apps: [
+                        { ...apps[0], id: "db", name: "PostgreSQL", environmentName: "staging", appType: "POSTGRES" },
+                    ],
                 },
             ],
         }),
@@ -387,6 +400,7 @@ it("shows each Server's use when a Compute has several, and one push's Apps on o
         status: "APPLIED",
         source: "b59c7bf",
         title: null,
+        image: null,
         errorMessage: null,
         createdAt: at,
     });

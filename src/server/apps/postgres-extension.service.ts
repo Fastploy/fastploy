@@ -4,6 +4,7 @@ import type { AppExecutionModel } from "@/shared/model/app-extended.model";
 import {
     isHiddenPostgresExtension,
     managedExtensionField,
+    POSTGRES_EXTENSION_COMMENTS,
     type PostgresExtensionModel,
     postgresExtensionLabel,
 } from "@/shared/model/postgres-database.model";
@@ -26,6 +27,7 @@ import {
     managedPostgresSpec,
     postgresExtensionImages,
 } from "./managed-postgres.utils";
+import plannedExtensionService, { catalogNamesOf } from "./planned-extension.service";
 import postgresExecService from "./postgres-exec.service";
 import postgresImageMirrorService from "./postgres-image-mirror.service";
 import { isManagedPostgresImage } from "./postgres-images";
@@ -78,33 +80,54 @@ async function runningDeployment(appId: string) {
 
 /** Mounting a catalog extension needs no restart, except one PostgreSQL has to preload (pg_cron, pgaudit). */
 class PostgresExtensionService {
+    /** Before the first deploy, what the database can start with; none for an image that isn't Fastploy's. */
     async list(appId: string): Promise<PostgresExtensionModel[]> {
         const app = await appService.getExtendedForExecution(appId);
+        if (await plannedExtensionService.neverRan(appId))
+            return this.managed(app) ? plannedExtensionService.list(appId) : [];
+        const [offered, waiting] = await Promise.all([this.listRunning(app), plannedExtensionService.waiting(appId)]);
+        return offered.map((extension) => {
+            const problem = waiting.get(extension.name);
+            if (problem === undefined || extension.installedVersion) return extension;
+            return { ...extension, waiting: true, ...(problem && { problem }) };
+        });
+    }
+
+    private async listRunning(app: AppExecutionModel): Promise<PostgresExtensionModel[]> {
         const available = listedExtensions
             .parse(JSON.parse(await this.run(app, LIST_SQL)))
             .filter(({ name }) => !isHiddenPostgresExtension(name));
         const postgres = this.managed(app);
         if (!postgres) return available;
-        const mounted = (await runningDeployment(appId).catch(() => undefined))?.postgresExtensions ?? [];
+        const mounted = (await runningDeployment(app.id).catch(() => undefined))?.postgresExtensions ?? [];
         const offered = new Set(available.map(({ name }) => name));
         // PostGIS's other extensions appear once it is mounted.
         const notMounted = POSTGRES_CATALOG_EXTENSIONS.map(({ sql }) => sql[0])
             .filter((name) => !offered.has(name))
-            .map((name) => ({ name, defaultVersion: "", comment: "" }));
+            .map((name) => ({ name, defaultVersion: "", comment: POSTGRES_EXTENSION_COMMENTS[name] ?? "" }));
         return [...available, ...notMounted]
             .map((extension) => ({ ...extension, ...this.restartNote(extension, mounted) }))
             .sort((a, b) => a.name.localeCompare(b.name));
     }
 
-    /** CASCADE installs what the extension needs, such as cube for earthdistance. */
+    /**
+     * CASCADE installs what the extension needs, such as cube for earthdistance. Before the first deploy it is a
+     * choice the database starts with.
+     */
     async install(appId: string, name: string): Promise<void> {
         const app = await appService.getExtendedForExecution(appId);
+        if (await plannedExtensionService.neverRan(appId)) {
+            if (!this.managed(app))
+                throw new ServiceException("Deploy the database first: its own image decides which extensions it has.");
+            return plannedExtensionService.choose(appId, name);
+        }
         const catalog = catalogExtensionOf(name);
         const postgres = this.managed(app);
         if (catalog && postgres) await this.mount(app, postgres, catalog.name);
-        else if (!(await this.list(appId)).some((item) => item.name === name))
+        else if (!(await this.listRunning(app)).some((item) => item.name === name))
             throw new ServiceException(`This database's image doesn't include ${name}.`);
         await this.run(app, `CREATE EXTENSION IF NOT EXISTS "${name}" CASCADE`, name);
+        await plannedExtensionService.settle(appId, name);
     }
 
     /**
@@ -113,14 +136,16 @@ class PostgresExtensionService {
      */
     async remove(appId: string, name: string): Promise<void> {
         await appSourceOwnershipService.assertUnmanaged(dataAccess.client, appId, [managedExtensionField(name)]);
+        if (await plannedExtensionService.neverRan(appId)) return plannedExtensionService.leaveOut(appId, name);
         const app = await appService.getExtendedForExecution(appId);
+        await plannedExtensionService.settle(appId, name);
         await this.run(app, `DROP EXTENSION IF EXISTS "${name}"`, name);
         const catalog = catalogExtensionOf(name);
         if (catalog && this.managed(app)) await this.unmountUnused(app);
     }
 
     async enableAtNextDeploy(appId: string, names: string[]): Promise<void> {
-        const wanted = withRequiredExtensions(names.flatMap((name) => catalogExtensionOf(name)?.name ?? []));
+        const wanted = catalogNamesOf(names);
         if (wanted.length === 0) return;
         const app = await dataAccess.client.app.findUniqueOrThrow({
             where: { id: appId },

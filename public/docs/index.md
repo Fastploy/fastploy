@@ -17,7 +17,7 @@ Use Fastploy Cloud at [app.fastploy.com](https://app.fastploy.com), where Fastpl
 3. [Concepts](concepts.md): the words the dashboard and these docs use.
 4. [When a deployment fails](troubleshooting.md): what each failure says and how to fix it.
 
-Then, as you need them: [Variables and secrets](secrets.md) for references, shared variables and secrets, and [Custom domains](domains.md) to serve Apps on your own domain.
+Then, as you need them: [Databases](databases.md) for disks that grow by themselves and what an agent can change, [Variables and secrets](secrets.md) for references, shared variables and secrets, and [Custom domains](domains.md) to serve Apps on your own domain.
 
 ## Give this to your agent
 

@@ -140,6 +140,7 @@
 
     /* Size */
     --h-xs: 24px;
+    --row-gap: 4px; /* between rows that light up: menus, lists to pick from, the sidebar */
     --h-sm: 28px;
     --h-md: 32px;
     --h-lg: 36px;

@@ -4,6 +4,8 @@ import type { App, Environment, Prisma, Project } from "@prisma/client";
 export const projectAppSummarySelect = {
     id: true,
     name: true,
+    appType: true,
+    iconSource: true,
     environmentId: true,
     replicas: true,
     autoscalingEnabled: true,

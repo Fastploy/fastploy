@@ -1,5 +1,5 @@
 import { templateOptions } from "@/shared/templates/all.templates";
-import { recommendedVersion, templateDetail, versionLabel } from "./template-detail.utils";
+import { recommendedVersion, versionLabel, versionsHint } from "./template-detail.utils";
 
 const option = (name: string) => {
     const found = templateOptions.find((template) => template.name === name);
@@ -7,10 +7,10 @@ const option = (name: string) => {
     return found;
 };
 
-describe("templateDetail", () => {
-    it("names every version a database is offered on beside what it is for", () => {
-        expect(templateDetail(option("MySQL"))).toBe("Version 9.7 or 8.4 · Relational SQL database");
-        expect(templateDetail({ ...option("Redis"), versions: [] })).toBe(option("Redis").description);
+describe("versionsHint", () => {
+    it("names every version a database is offered on, and nothing without any", () => {
+        expect(versionsHint(option("MySQL"))).toBe("Version 9.7 or 8.4");
+        expect(versionsHint({ versions: [] })).toBeUndefined();
     });
 });
 

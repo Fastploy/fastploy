@@ -6,7 +6,7 @@ import type { GitHubInstallationViewModel, GitHubRepositoryViewModel } from "@/s
 import { CommandEmpty, CommandGroup } from "@/web/components/ui/command";
 import { Input } from "@/web/components/ui/input";
 import { useApiQuery } from "@/web/lib/api/use-api";
-import { LoadingRow, Row } from "./menu-rows";
+import { LoadingRow, MenuRow } from "./menu-rows";
 import { branchBusyKey } from "./new-menu";
 
 export type PickedRepository = { installation: GitHubInstallationViewModel; repository: GitHubRepositoryViewModel };
@@ -83,13 +83,13 @@ export function RepositoryBranchPage({
             ) : (
                 <CommandGroup heading={`Branch of ${repository.fullName}`}>
                     {names.map((branch) => (
-                        <Row
+                        <MenuRow
                             key={branch}
                             value={branch}
                             icon={Branch}
                             label={branch}
                             mono
-                            detail={branch === repository.defaultBranch ? "default branch" : undefined}
+                            hint={branch === repository.defaultBranch ? "default branch" : undefined}
                             busy={busy === branchBusyKey(repository, branch)}
                             disabled={rootInvalid}
                             onSelect={() => pick(branch)}

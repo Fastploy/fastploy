@@ -253,7 +253,7 @@ function StackLifecycleMenu({
                     <MoreHorizontal />
                 </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-52">
+            <DropdownMenuContent align="end" className="min-w-52">
                 <DropdownMenuItem disabled={workloadsDisabled} onClick={onRestart}>
                     <Restart /> Restart Apps
                 </DropdownMenuItem>

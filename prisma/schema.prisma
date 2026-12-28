@@ -1431,6 +1431,7 @@ model App {
   jobRuns              AppJobRun[]
   tasks                Task[]
   appBasicAuths        AppBasicAuth[]
+  plannedExtensions    PlannedPostgresExtension[]
   appGitSshKey         AppGitSshKey?
   roleAppPermissions   RoleAppPermission[]
   backupPolicies       BackupPolicy[]
@@ -2820,6 +2821,21 @@ model AppBasicAuth {
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+}
+
+/// An extension chosen for a PostgreSQL App before its first deploy, by its SQL name. The worker creates it once the
+/// database runs and then deletes the row (src/worker/jobs/planned-extensions.service.ts).
+model PlannedPostgresExtension {
+  appId     String
+  app       App       @relation(fields: [appId], references: [id], onDelete: Cascade)
+  name      String
+  /// Why the last try to create it failed
+  problem   String?
+  triedAt   DateTime?
+  createdAt DateTime  @default(now())
+
+  @@id([appId, name])
+  @@map("planned_postgres_extension")
 }
 
 // Shared variables of an Environment, referenced by its Apps as ${{environment.NAME}}. A table of

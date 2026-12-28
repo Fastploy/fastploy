@@ -108,3 +108,7 @@ it("opens a log that has ended at its top, with nothing to jump to", () => {
     scrollTo(100);
     expect(jump()).toBeNull();
 });
+
+it("is positioned, so the hidden words of its lines scroll with it instead of making the page taller", () => {
+    expect(renderLog().log.className.split(" ")).toContain("relative");
+});

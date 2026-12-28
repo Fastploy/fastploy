@@ -13,6 +13,7 @@ import deploymentImageCopyService from "./jobs/deployment-image-copy.service";
 import maintenanceService from "./jobs/maintenance.service";
 import metricsCollectorService from "./jobs/metrics-collector.service";
 import nodeCleanupReconcilerService from "./jobs/node-cleanup-reconciler.service";
+import plannedExtensionsService from "./jobs/planned-extensions.service";
 import pooledDatabasesService from "./jobs/pooled-databases.service";
 import runtimeReconcilerService from "./jobs/runtime-reconciler.service";
 import scheduleService from "./jobs/schedule.service";
@@ -86,6 +87,7 @@ function configureSchedules() {
     controlPlaneHealthService.configure();
     runtimeReconcilerService.configure();
     pooledDatabasesService.configure();
+    plannedExtensionsService.configure();
     autoscalerService.configure();
     buildRunnerService.configure();
     deploymentImageCopyService.configure();

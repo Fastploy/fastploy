@@ -6,7 +6,6 @@ import {
 } from "@tabler/icons-react";
 import type React from "react";
 import { useState } from "react";
-import EmptyState from "@/web/components/custom/empty-state";
 import { Button } from "@/web/components/ui/button";
 import {
     Dialog,
@@ -25,8 +24,8 @@ import {
     DropdownMenuSeparator,
     DropdownMenuTrigger,
 } from "@/web/components/ui/dropdown-menu";
-import { HelpHint } from "@/web/components/ui/help-hint";
 import { cn } from "@/web/lib/utils/utils";
+import { SetSection } from "../settings-parts";
 
 /**
  * A service Fastploy acts in for the Organization (the design's `.svc` row): its mark, name and state on one line,
@@ -120,67 +119,49 @@ export function ServiceState({
 }
 
 /**
- * A kind of credential Fastploy keeps for the Organization (the design's `.cred-block`): its name and count, Add,
- * then one row each, or what an empty one is for.
+ * A kind of credential Fastploy keeps for the Organization, as a section of the page: one row each, then a last row
+ * that says what one more is for and adds it, so an empty kind takes one quiet line.
  */
-export function CredentialBlock({
+export function CredentialSection({
+    id,
     title,
-    hint,
-    count,
+    description,
+    note,
     addLabel,
     add,
-    empty,
-    emptyIcon,
     children,
 }: {
+    id: string;
     title: string;
-    /** What the credentials are for, behind a help dot beside the name. */
-    hint: string;
-    count: number;
+    description: string;
+    /** What one more would be for, on the last row. */
+    note: string;
     /** The Add button's name for a screen reader, such as "Add Git Connection". */
     addLabel: string;
     /** The Add control: a dialog's trigger, or a menu of kinds. */
     add: (button: React.ReactElement) => React.ReactNode;
-    /** Why one would add the first, shown while there is none. */
-    empty?: { title: string; description: React.ReactNode };
-    emptyIcon?: React.ComponentType<{ className?: string }>;
+    /** Its rows; none while there is none. */
     children?: React.ReactNode;
 }) {
-    const button = (
-        <Button variant="ghost" size="xs" aria-label={addLabel}>
-            <PlusIcon aria-hidden /> Add
-        </Button>
-    );
     return (
-        <div className="st-cred-block" data-credentials={title}>
-            <div className="st-sub-head">
-                <span className="inline-flex items-center gap-1">
-                    {title}
-                    <HelpHint label={`About ${title}`}>{hint}</HelpHint>
-                </span>
-                {count > 0 && <span className="count">{count}</span>}
-                <span>{add(button)}</span>
-            </div>
-            {count > 0 ? (
-                children
-            ) : empty ? (
-                <EmptyState
-                    className="st-cred-empty"
-                    icon={emptyIcon}
-                    title={empty.title}
-                    description={empty.description}
-                />
-            ) : (
-                <div className="list-group">
-                    <p className="row text-copy-13 text-ink-3">None yet.</p>
+        <SetSection id={id} title={title} description={description}>
+            <div className="list-group st-creds" data-credentials={title}>
+                {children}
+                <div className="row st-cred-add">
+                    <span className="grow">{note}</span>
+                    {add(
+                        <Button variant="outline" size="sm" aria-label={addLabel}>
+                            <PlusIcon aria-hidden /> Add
+                        </Button>,
+                    )}
                 </div>
-            )}
-        </div>
+            </div>
+        </SetSection>
     );
 }
 
 /** The rows of a service's accounts or a kind of credential, in one bordered list. */
-export function IntegrationRows({ children }: { children: React.ReactNode }) {
+function IntegrationRows({ children }: { children: React.ReactNode }) {
     return <div className="list-group st-acct-list">{children}</div>;
 }
 
@@ -235,7 +216,7 @@ export function IntegrationMenu({ label, children }: { label: string; children: 
                     <MoreIcon />
                 </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-56">
+            <DropdownMenuContent align="end" className="min-w-56">
                 {children}
             </DropdownMenuContent>
         </DropdownMenu>

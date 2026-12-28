@@ -55,7 +55,7 @@ To build another branch or root directory later, change them under **Source**, *
 
 ## Databases
 
-A database is private to its Environment. Its credentials are generated when it is added, and in Production every database except Redis is backed up every day. Its **Connect** tab shows the credentials and the reference variable other Apps use.
+A database is private to its Environment. Its credentials are generated when it is added, and in Production every database except Redis is backed up every day. Its **Connect** tab shows the credentials and the reference variable other Apps use. Its disk grows by itself; see [Databases](databases.md).
 
 ### Updating a database
 

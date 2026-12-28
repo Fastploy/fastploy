@@ -516,7 +516,7 @@ function DeploymentMenu({ deploymentId, rollBack }: { deploymentId: string; roll
                     <More />
                 </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-56">
+            <DropdownMenuContent align="end" className="min-w-56">
                 {rollBack && (
                     <DropdownMenuItem disabled={Boolean(rollBack.unavailable)} onSelect={rollBack.run}>
                         <RollBack />

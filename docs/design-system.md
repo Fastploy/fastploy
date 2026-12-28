@@ -169,6 +169,11 @@ and offsets (`w-*`, `h-*`, `size-*`, `top-*`) are not spacing and keep the full 
 | `--container-content`   | `max-w-content`     | 1200px, the content column's maximum        |
 | `--container-aside`     | `w-aside`, `var(--container-aside)` | 352px, the side column beside it (the Overview's Compute) |
 
+**Rows that light up never touch.** Two neighbouring rows that show hover or selection (menu items, the
+sidebar, a searched list) keep `--row-gap` (4px, `globals.css`) between them, so the row under the pointer and
+the chosen one read as two. It is the product's one gap for this: a new list takes the variable, never a
+number of its own. Rows divided by a line, as in `ListRowGroup` and `.data-table`, have no gap.
+
 **Breakpoints** are mobile first from 390px: `md` 768px, `lg` 1024px and `desktop` 1440px.
 Tailwind's `sm` (640px) and `xl` (1280px) are removed from the theme and refused by the lint, so
 a layout changes at three widths only. Screens are designed and checked at 390 and 1440px, the
@@ -537,6 +542,9 @@ their live state, then Recent Deployments beside Compute and Busiest Apps. See "
 - Side-by-side fields align to the top (`items-start`), so their labels share a line even when
   one shows an error.
 - Explain a label with `HelpHint` (a muted 14 px "?"), not a filled icon.
+- A number field shows its unit inside, at its end ("1 GB", "0.5 cores"), and its label names only the
+  setting: "Max memory", not "Max memory (GB)". `MegabytesInput` and `CoresInput`
+  (`custom/resource-inputs.tsx`) do this.
 - Page actions for a list (Invite, Create…) go in the table's `toolbar` slot beside View, never
   loose under the table.
 
@@ -585,6 +593,10 @@ Loading keeps the layout: `SkeletonRows` (three rows in a bordered list) for a l
 `Loader` is for a button, a chip, a dialog, or an overlay, not the middle of an empty card.
 
 ## Settings sections
+
+A card of short settings, each one line of words and a control, is a `SettingRows` with a `SettingRow` per
+setting (`custom/setting-rows.tsx`): its name and what it does at the start, its control at the end, under
+them on a phone. A setting that needs a wide control, such as a script or a table, stays a labelled field.
 
 Every page or tab that is a stack of settings is one `SettingsSections`: each section hangs off
 the vertical rail with its icon (an element, such as `<IconWorld />`, so server pages can pass

@@ -1,4 +1,8 @@
-import { IconMaximize as Expand, IconTerminal2Filled as ShellIcon } from "@tabler/icons-react";
+import {
+    IconMaximize as Expand,
+    IconFileTextFilled as LogsIcon,
+    IconTerminal2Filled as ShellIcon,
+} from "@tabler/icons-react";
 import { useMemo, useState } from "react";
 import type { AppExtendedModel } from "@/shared/model/app-extended.model";
 import { type ReplicaInfoModel, replicaLabel } from "@/shared/model/replica-info.model";
@@ -58,7 +62,14 @@ export default function Logs({ app, role }: { app: AppExtendedModel; role: RoleP
                 ) : (
                     <Skeleton role="status" aria-label="Loading logs" className="h-40 w-full" />
                 ))}
-            {replicas && replicas.length === 0 && <EmptyState size="sm" title="No running Replicas" />}
+            {replicas && replicas.length === 0 && (
+                <EmptyState
+                    size="sm"
+                    icon={LogsIcon}
+                    title="No logs yet"
+                    description="Logs show here while the App runs."
+                />
+            )}
             {/* The console stays mounted under the fullscreen dialog, which its bar opens, but streams nothing then. */}
             {sources.length > 0 && (
                 <div data-logs-console className="flex min-h-96 flex-1 flex-col">

@@ -1,5 +1,5 @@
 import { CatchNotFound } from "@tanstack/react-router";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { createTestApi, testMe } from "@/__tests__/api-test-client";
 import { createTestApp } from "@/__tests__/app-test.utils";
@@ -7,6 +7,7 @@ import { createTestRouter } from "@/__tests__/router-test.utils";
 import { keys } from "@/shared/api/keys";
 import { ApiProblem } from "@/shared/api/problem";
 import { appContracts } from "@/shared/contracts/app";
+import { useDeleteApp } from "@/web/lib/hooks/use-delete-app";
 import ProjectCanvas from "./project-canvas";
 
 const mocks = vi.hoisted(() => ({ search: "", overview: vi.fn(), toastError: vi.fn() }));
@@ -160,6 +161,29 @@ describe("ProjectCanvas", () => {
         );
         expect(mocks.overview).not.toHaveBeenCalled();
         expect(mocks.toastError).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        ["leaves an App deleted on this page without saying it isn't here", undefined, 0],
+        ["says an App isn't here when deleting it on this page was refused", new ApiProblem(409, {}), 1],
+    ])("%s", async (_name, answer, toasts) => {
+        const shown = [canvas(), canvas({ apps: [] })];
+        const api = renderCanvas(() => shown.shift() ?? canvas({ apps: [] }), testMe(), {
+            environmentId: "production",
+            appId: "api",
+        });
+        expect(await screen.findByText("Production with panel")).toBeTruthy();
+        api.answer(appContracts.deleteApp, answer);
+        const { result } = renderHook(() => useDeleteApp(), { wrapper: api.wrapper });
+        // The canvas is read again without the App before whoever deleted it can close its panel.
+        await act(async () => {
+            await result.current("api").catch(() => undefined);
+            await api.queryClient.invalidateQueries({ queryKey: canvasKey });
+        });
+        await waitFor(() =>
+            expect(routing.navigate).toHaveBeenCalledWith(expect.objectContaining({ to: "/project-1/production" })),
+        );
+        expect(mocks.toastError).toHaveBeenCalledTimes(toasts);
     });
 
     it("reads the canvas again while an App or a Stack is being deleted", async () => {

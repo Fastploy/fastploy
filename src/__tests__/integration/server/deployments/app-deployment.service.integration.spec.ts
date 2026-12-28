@@ -338,6 +338,20 @@ describe("durable App deployment ordering", () => {
         });
     });
 
+    it("names the commit of a Deployment reserved at it, as fastploy.yaml's are, and never pins another", async () => {
+        const id = randomUUID();
+        app.sourceType = "GIT";
+        await reserve(id);
+        const pinned = () => ctx.getDataAccess().client.appDeployment.findUniqueOrThrow({ where: { id } });
+        await ctx.getDataAccess().client.appDeployment.update({ where: { id }, data: { gitCommitHash: "commit-a" } });
+
+        await service.pinRevision(id, "commit-b", "another");
+        expect(await pinned()).toMatchObject({ gitCommitHash: "commit-a", gitCommitMessage: null });
+        await service.pinRevision(id, "commit-a", "Add the cart");
+        await service.pinRevision(id, "commit-a", "Reworded");
+        expect(await pinned()).toMatchObject({ gitCommitHash: "commit-a", gitCommitMessage: "Add the cart" });
+    });
+
     it("applies build completions from immutable input and fences them after direct image deployment", async () => {
         const buildId = randomUUID();
         app.sourceType = "GIT";

@@ -12,6 +12,9 @@ export const overviewAppSchema = z.object({
     name: z.string(),
     environmentId: z.string(),
     environmentName: z.string(),
+    /** What its logo is drawn from. */
+    appType: z.string(),
+    iconSource: z.string().nullable(),
 });
 
 export const overviewDeploymentSchema = z.object({
@@ -24,8 +27,10 @@ export const overviewDeploymentSchema = z.object({
     environmentName: z.string(),
     status: z.string(),
     source: z.string().nullable(),
-    /** The commit's first line, or the image it ran. */
+    /** The commit's first line. */
     title: z.string().nullable(),
+    /** The image it ran, for an App that runs a ready-made one. */
+    image: z.string().nullable(),
     errorMessage: z.string().nullable(),
     createdAt: z.string(),
 });

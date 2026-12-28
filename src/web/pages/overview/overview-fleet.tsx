@@ -13,6 +13,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/web/components/ui/too
 import { type AppState, cellLayout, cellState } from "@/web/lib/utils/app-state.utils";
 import { SUMMARY_ROWS } from "@/web/lib/utils/list-limit.utils";
 import { cn } from "@/web/lib/utils/utils";
+import { NodeMark } from "@/web/pages/project/$projectId/node-mark";
 import {
     appsByEnvironment,
     type OverviewApp,
@@ -197,6 +198,7 @@ function AppCellOf({
             environmentName={environmentName}
             cell={cellState(facts.stateOf(app.id), facts.lastDeployFailed(app.id))}
             status={facts.statusOf(app.id)}
+            mark={<NodeMark app={app} />}
         />
     );
 }

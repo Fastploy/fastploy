@@ -19,6 +19,12 @@ const postgresExtension = z.object({
     comment: z.string(),
     /** Turning it on restarts the database once, to preload it. */
     restarts: z.boolean().optional(),
+    /** Before the first deploy: whether the database starts with it. */
+    planned: z.boolean().optional(),
+    /** Chosen before the first deploy, and not created since. */
+    waiting: z.boolean().optional(),
+    /** Why the last try to create it failed; the next one is a minute later. */
+    problem: z.string().optional(),
 });
 
 export const appDatabaseContracts = {

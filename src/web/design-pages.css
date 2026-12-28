@@ -15,7 +15,7 @@
 .page-head {
     display: flex;
     flex-wrap: wrap;
-    align-items: flex-end;
+    align-items: flex-start;
     gap: 16px;
     margin-bottom: 24px;
     min-height: 36px;
@@ -3727,6 +3727,9 @@ button.stat[aria-selected="true"] .stat-label {
     --cols: 1;
     max-width: 420px;
 }
+.compute .cp-res.two {
+    --cols: 2;
+}
 .compute .cp-res.many {
     --cols: 4;
 }
@@ -3991,10 +3994,35 @@ button.stat[aria-selected="true"] .stat-label {
     margin-top: 4px;
     font-size: var(--t-13);
 }
-/* A form's width, as on the Settings pages (`.set-body`) */
 .compute .cp-set-body {
     min-width: 0;
-    max-width: 560px;
+}
+.compute .cp-pick {
+    width: 240px;
+    max-width: 100%;
+}
+/* One end of a range: its caption, then its field */
+.compute .cp-range {
+    display: grid;
+    grid-template-columns: auto 124px;
+    align-items: center;
+    gap: 4px 8px;
+}
+.compute .cp-range > span {
+    color: var(--ink-3);
+    font-size: var(--t-12);
+    white-space: nowrap;
+}
+.compute .cp-range > p {
+    grid-column: 1 / -1;
+}
+@media (max-width: 767px) {
+    /* Each caption stands over its field, so the two fields share the width */
+    .compute .cp-range {
+        flex: 1 1 0;
+        min-width: 0;
+        grid-template-columns: minmax(0, 1fr);
+    }
 }
 
 /* Add Server: what you decide or do on the left, what the Server needs or what the installer is doing on the right */
@@ -4494,6 +4522,7 @@ button.stat[aria-selected="true"] .stat-label {
         text-align: left;
     }
     .compute .cp-res,
+    .compute .cp-res.two,
     .compute .cp-res.many {
         --cols: 1;
     }
@@ -7319,11 +7348,10 @@ button.stat[aria-selected="true"] .stat-label {
     font-variant-numeric: tabular-nums;
 }
 .deployment .step .line {
-    position: absolute;
-    top: 19px;
-    left: calc(100% + 2px);
-    width: 8px;
+    flex: 1;
+    min-width: 8px;
     height: 1px;
+    margin: 0 -12px 0 4px;
     background: var(--line-strong);
 }
 .deployment .step:last-child .line {
@@ -7405,6 +7433,11 @@ button.stat[aria-selected="true"] .stat-label {
 .deployment .side h2 {
     font-size: var(--t-14);
     font-weight: 600;
+}
+.deployment .side h2 {
+    display: flex;
+    align-items: center;
+    min-height: 32px;
 }
 .deployment .log-head h2 {
     flex: none;

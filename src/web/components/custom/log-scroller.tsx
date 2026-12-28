@@ -91,7 +91,8 @@ export function LogScroller({
             ref={ref}
             onScroll={onScroll}
             style={style}
-            className={cn("focus-visible:focus-ring-inset", className)}
+            // Positioned, so the lines' screen reader words scroll with them instead of making the page taller.
+            className={cn("relative focus-visible:focus-ring-inset", className)}
             role="log"
             aria-label={label}
             // biome-ignore lint/a11y/noNoninteractiveTabindex: the keyboard scrolls a log it can focus.

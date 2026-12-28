@@ -548,7 +548,7 @@ function ConnectDatabase({ app, databases }: { app: AppExtendedModel; databases:
                     <IconCirclePlusFilled /> Connect a database
                 </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-56">
+            <DropdownMenuContent align="end" className="min-w-56">
                 {databases.map((database) => (
                     <DropdownMenuItem key={database.id} onSelect={() => choose(database)}>
                         {database.name}

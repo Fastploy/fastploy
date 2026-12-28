@@ -106,7 +106,7 @@ const screens: Screen[] = [
         name: "settings-integrations",
         role: "owner",
         path: () => "/settings/integrations",
-        ready: (page) => [page.getByText("No Storage Connections", { exact: true })],
+        ready: (page) => [page.getByText("Your own bucket: Cloudflare R2, AWS S3, MinIO and others")],
     },
     {
         name: "settings-cli",

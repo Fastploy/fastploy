@@ -43,7 +43,7 @@ export const login: Command = {
     async run(context, input) {
         const started = await readResponse<DeviceCode>(
             context,
-            await postPublic(context, "/api/cli/device/code", { deviceName: `CLI on ${hostname()}` }),
+            await postPublic(context, "/api/cli/device/code", { deviceName: hostname() }),
         );
         context.log(`Open ${started.verification_uri_complete}`);
         context.log(`and check that it shows ${started.user_code}. Waiting for approval…`);

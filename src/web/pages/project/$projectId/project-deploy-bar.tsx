@@ -198,7 +198,7 @@ function DeployRunStatus({
                         <IconChevronDown className="size-3.5" aria-hidden="true" />
                     </button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-72">
+                <DropdownMenuContent align="end" className="min-w-72">
                     {run.entries.map((entry, index) => (
                         <RunEntryItem
                             key={entry.appId ?? entry.name}

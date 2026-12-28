@@ -102,7 +102,7 @@ describe("App Logs replica refresh", () => {
     it("discovers a first Replica that appears after the final status refresh without reloading", async () => {
         render(<Logs app={app} role={RolePermissionEnum.READWRITE} />);
         await tick(0);
-        expect(screen.getByText("No running Replicas")).toBeTruthy();
+        expect(screen.getByText("No logs yet")).toBeTruthy();
         act(() => {
             for (const listener of mocks.listeners) listener(changed, unchanged);
         });

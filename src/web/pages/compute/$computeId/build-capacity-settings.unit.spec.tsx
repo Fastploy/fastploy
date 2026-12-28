@@ -45,11 +45,13 @@ afterEach(() => {
 
 it("shows memory in GB and CPU in cores, and saves them as MB and millicores", async () => {
     const { saved } = await renderSettings(null);
-    expect(screen.queryByText(/How much CPU and memory each build gets/)).toBeNull();
+    expect(screen.getByText("The cores each build is sure to get, and the most it may use.")).toBeTruthy();
+    expect(screen.getAllByText("At least")).toHaveLength(2);
+    expect(screen.getAllByText("Up to")).toHaveLength(2);
     expect(screen.getAllByText("Automatic").length).toBeGreaterThan(0);
     expect(screen.queryByText("Automatic scheduling")).toBeNull();
     const memoryLimit = screen.getByLabelText("Max memory") as HTMLInputElement;
-    const cpuReservation = screen.getByLabelText("Guaranteed CPU (cores)") as HTMLInputElement;
+    const cpuReservation = screen.getByLabelText("Guaranteed CPU") as HTMLInputElement;
     expect([memoryLimit.value, cpuReservation.value]).toEqual(["6", "1"]);
 
     fireEvent.change(memoryLimit, { target: { value: "8" } });

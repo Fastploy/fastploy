@@ -31,6 +31,12 @@ export type PostgresExtensionModel = {
     schema?: string;
     comment: string;
     restarts?: boolean;
+    /** Before the first deploy: whether the database starts with it. */
+    planned?: boolean;
+    /** Chosen before the first deploy, and not created since. */
+    waiting?: boolean;
+    /** Why the last try to create it failed. */
+    problem?: string;
 };
 
 type ExtensionDetails = {
@@ -148,72 +154,60 @@ export function isHiddenPostgresExtension(name: string) {
 }
 
 /**
- * Extensions the database template's image ships (infra/app-postgres), so fastploy.yaml can be checked
- * offline. Update the list with the image:
- * `docker run --rm --entrypoint sh IMAGE -c 'ls /usr/share/postgresql/18/extension/*.control'`.
+ * The extensions people can create that the database template's image ships (infra/app-postgres), each with
+ * PostgreSQL's own comment, so fastploy.yaml is checked and a new database's are chosen before anything runs. Update
+ * the list with the image:
+ * `docker run --rm --entrypoint sh IMAGE -c 'grep ^comment /usr/share/postgresql/18/extension/*.control'`.
  */
-const POSTGRES_IMAGE_EXTENSIONS = [
-    "address_standardizer",
-    "address_standardizer_data_us",
-    "amcheck",
-    "autoinc",
-    "bloom",
-    "btree_gin",
-    "btree_gist",
-    "citext",
-    "cube",
-    "dblink",
-    "dict_int",
-    "dict_xsyn",
-    "earthdistance",
-    "file_fdw",
-    "fuzzystrmatch",
-    "hstore",
-    "hypopg",
-    "insert_username",
-    "intagg",
-    "intarray",
-    "isn",
-    "lo",
-    "ltree",
-    "moddatetime",
-    "pageinspect",
-    "pgaudit",
-    "pg_buffercache",
-    "pg_cron",
-    "pgcrypto",
-    "pg_freespacemap",
-    "pg_logicalinspect",
-    "pg_partman",
-    "pg_prewarm",
-    "pg_repack",
-    "pgrouting",
-    "pgrowlocks",
-    "pg_stat_statements",
-    "pgstattuple",
-    "pg_surgery",
-    "pg_trgm",
-    "pg_visibility",
-    "pg_walinspect",
-    "plpgsql",
-    "postgis",
-    "postgis_raster",
-    "postgis_sfcgal",
-    "postgis_tiger_geocoder",
-    "postgis_topology",
-    "postgres_fdw",
-    "refint",
-    "seg",
-    "sslinfo",
-    "tablefunc",
-    "tcn",
-    "tsm_system_rows",
-    "tsm_system_time",
-    "unaccent",
-    "uuid-ossp",
-    "vector",
-    "xml2",
-];
+export const POSTGRES_EXTENSION_COMMENTS: Record<string, string> = {
+    address_standardizer: "Parse addresses into constituent elements (street name, number, etc)",
+    address_standardizer_data_us: "Address Standardizer US dataset example",
+    autoinc: "functions for autoincrementing fields",
+    bloom: "bloom access method - signature file based index",
+    btree_gin: "support for indexing common datatypes in GIN",
+    btree_gist: "support for indexing common datatypes in GiST",
+    citext: "data type for case-insensitive character strings",
+    cube: "data type for multidimensional cubes",
+    dblink: "connect to other PostgreSQL databases from within a database",
+    dict_int: "text search dictionary template for integers",
+    dict_xsyn: "text search dictionary template for extended synonym processing",
+    earthdistance: "calculate great-circle distances on the surface of the Earth",
+    fuzzystrmatch: "determine similarities and distance between strings",
+    hstore: "data type for storing sets of (key, value) pairs",
+    hypopg: "Hypothetical indexes for PostgreSQL",
+    insert_username: "functions for tracking who changed a table",
+    intarray: "functions, operators, and index support for 1-D arrays of integers",
+    isn: "data types for international product numbering standards",
+    ltree: "data type for hierarchical tree-like structures",
+    moddatetime: "functions for tracking last modification time",
+    pgaudit: "provides auditing functionality",
+    pg_cron: "Job scheduler for PostgreSQL",
+    pgcrypto: "cryptographic functions",
+    pg_partman: "Extension to manage partitioned tables by time or ID",
+    pg_prewarm: "prewarm relation data",
+    pg_repack: "Reorganize tables in PostgreSQL databases with minimal locks",
+    pgrouting: "pgRouting Extension",
+    pgrowlocks: "show row-level locking information",
+    pg_stat_statements: "track planning and execution statistics of all SQL statements executed",
+    pgstattuple: "show tuple-level statistics",
+    pg_trgm: "text similarity measurement and index searching based on trigrams",
+    postgis: "PostGIS geometry and geography spatial types and functions",
+    postgis_raster: "PostGIS raster types and functions",
+    postgis_sfcgal: "PostGIS SFCGAL functions",
+    postgis_tiger_geocoder: "PostGIS tiger geocoder and reverse geocoder",
+    postgis_topology: "PostGIS topology spatial types and functions",
+    postgres_fdw: "foreign-data wrapper for remote PostgreSQL servers",
+    refint: "functions for implementing referential integrity (obsolete)",
+    seg: "data type for representing line segments or floating-point intervals",
+    sslinfo: "information about SSL certificates",
+    tablefunc: "functions that manipulate whole tables, including crosstab",
+    tcn: "Triggered change notifications",
+    tsm_system_rows: "TABLESAMPLE method which accepts number of rows as a limit",
+    tsm_system_time: "TABLESAMPLE method which accepts time in milliseconds as a limit",
+    unaccent: "text search dictionary that removes accents",
+    "uuid-ossp": "generate universally unique identifiers (UUIDs)",
+    vector: "vector data type and ivfflat and hnsw access methods",
+};
 
 /** How a Stack member's managed fields record an extension fastploy.yaml created. */
 export const managedExtensionField = (name: string) => `extensions.${name}`;
@@ -223,7 +217,7 @@ export function managedExtensionName(field: string) {
 }
 
 /** The extensions people can create, in the dashboard or from fastploy.yaml. */
-export const OFFERED_POSTGRES_EXTENSIONS = POSTGRES_IMAGE_EXTENSIONS.filter((name) => !isHiddenPostgresExtension(name));
+export const OFFERED_POSTGRES_EXTENSIONS = Object.keys(POSTGRES_EXTENSION_COMMENTS);
 
 export function postgresExtensionLabel(name: string) {
     return POSTGRES_EXTENSION_DETAILS[name]?.label ?? name;

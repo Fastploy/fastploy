@@ -1,4 +1,3 @@
-import { IconGitBranch as GitIcon } from "@tabler/icons-react";
 import { type ReactNode, useState } from "react";
 import type { OutputOf } from "@/shared/api/client";
 import type { appContracts } from "@/shared/contracts/app";
@@ -32,7 +31,7 @@ import CloudflareCard, { CloudflareCardLoading } from "./cloudflare-card";
 import { GitConnectionDialog } from "./git-connections/git-connection-dialog";
 import { GitConnectionsList } from "./git-connections/git-connections-list";
 import GitHubInstallationsCard from "./github-installations-card";
-import { CredentialBlock } from "./integration-card";
+import { CredentialSection } from "./integration-card";
 import { RegistryConnectionDialog } from "./registries/registry-connection-dialog";
 import { RegistryConnectionsList } from "./registries/registry-connections-list";
 import ObjectStorageConnectionEditOverlay from "./storage-connections/object-storage-connection-edit-overlay";
@@ -73,68 +72,55 @@ export default function IntegrationsContent({
                 </div>
             </SetSection>
 
-            <SetSection id="credentials" title="Credentials" description="For code, images and Backups.">
-                <CredentialBlock
-                    title="Git Connections"
-                    hint="Access tokens for GitLab and other Git hosts"
-                    count={gitConnections.length}
-                    addLabel="Add Git Connection"
-                    add={(button) => <GitConnectionDialog>{button}</GitConnectionDialog>}
-                    emptyIcon={GitIcon}
-                    empty={{
-                        title: "No Git Connections",
-                        description:
-                            "GitHub repositories come through the GitHub service. Add one for GitLab or another Git host.",
-                    }}
-                >
-                    <GitConnectionsList connections={gitConnections} />
-                </CredentialBlock>
-
-                <CredentialBlock
-                    title="Container Registries"
-                    hint="Pull private images from Docker Hub, GitHub, GitLab or any registry"
-                    count={registryConnections.length}
-                    addLabel="Add Container Registry"
-                    add={(button) => (
-                        <RegistryConnectionDialog githubUsername={personalGitHubLogin(githubInstallations)}>
-                            {button}
-                        </RegistryConnectionDialog>
-                    )}
-                    emptyIcon={ProductIcon.containerRegistry}
-                    empty={{
-                        title: "No Container Registries",
-                        description: "Public images need none. Add one to pull private images.",
-                    }}
-                >
-                    <RegistryConnectionsList connections={registryConnections} />
-                </CredentialBlock>
-
-                <CredentialBlock
-                    title="Storage Connections"
-                    hint="Where Backups and each Compute’s images are stored"
-                    count={storageConnections.length}
-                    addLabel="Add Storage Connection"
-                    add={(button) => (
-                        // Until Cloudflare answers, Add opens other storage; then it offers R2 buckets too.
-                        <AddStorageConnection
-                            button={button}
-                            r2Accounts={r2AccountsOf(cloudflare)}
-                            backupBucket={backupBucket}
-                        />
-                    )}
-                    emptyIcon={ProductIcon.storageConnection}
-                    empty={{
-                        title: "No Storage Connections",
-                        description: "Add a bucket to keep Backups in your own storage.",
-                    }}
-                >
+            <CredentialSection
+                id="storage"
+                title="Storage Connections"
+                description="Where Backups and images are kept."
+                note="Your own bucket: Cloudflare R2, AWS S3, MinIO and others"
+                addLabel="Add Storage Connection"
+                add={(button) => (
+                    // Until Cloudflare answers, Add opens other storage; then it offers R2 buckets too.
+                    <AddStorageConnection
+                        button={button}
+                        r2Accounts={r2AccountsOf(cloudflare)}
+                        backupBucket={backupBucket}
+                    />
+                )}
+            >
+                {storageConnections.length > 0 && (
                     <StorageConnectionsList
                         connections={storageConnections}
                         backupsUsage={backupsUsage}
                         computeStorage={computeStorage}
                     />
-                </CredentialBlock>
-            </SetSection>
+                )}
+            </CredentialSection>
+
+            <CredentialSection
+                id="registries"
+                title="Container Registries"
+                description="To pull private images."
+                note="For private images on Docker Hub, GitHub, GitLab or any registry"
+                addLabel="Add Container Registry"
+                add={(button) => (
+                    <RegistryConnectionDialog githubUsername={personalGitHubLogin(githubInstallations)}>
+                        {button}
+                    </RegistryConnectionDialog>
+                )}
+            >
+                {registryConnections.length > 0 && <RegistryConnectionsList connections={registryConnections} />}
+            </CredentialSection>
+
+            <CredentialSection
+                id="git"
+                title="Git Connections"
+                description="For code outside GitHub."
+                note="For code on GitLab or another Git host"
+                addLabel="Add Git Connection"
+                add={(button) => <GitConnectionDialog>{button}</GitConnectionDialog>}
+            >
+                {gitConnections.length > 0 && <GitConnectionsList connections={gitConnections} />}
+            </CredentialSection>
         </>
     );
 }
@@ -213,7 +199,7 @@ function AddStorageConnection({
         <>
             <DropdownMenu modal={false}>
                 <DropdownMenuTrigger asChild>{button}</DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-72">
+                <DropdownMenuContent align="end" className="min-w-72">
                     <DropdownMenuItem onSelect={() => setOpened("r2")}>
                         <CloudflareLogo alt="" className="h-auto w-4" />
                         <span className="flex flex-col">

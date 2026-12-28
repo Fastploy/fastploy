@@ -305,6 +305,17 @@ describe("fileExportService", () => {
         }
     });
 
+    it("writes the extensions a database will start with, or is still being given", async () => {
+        const extension = (name: string, state: object) => ({ name, defaultVersion: "", comment: "", ...state });
+        mocks.extensions.mockResolvedValue([
+            extension("pg_trgm", { planned: true }),
+            extension("postgis", { planned: false }),
+            extension("vector", { waiting: true, problem: "PostgreSQL refused." }),
+        ]);
+        const { file } = await exported(app("db", { appType: "POSTGRES" }));
+        expect(file.services.db).toEqual({ database: "postgres", extensions: ["pg_trgm", "vector"] });
+    });
+
     it("keeps the extensions the file created when the database cannot say which it has", async () => {
         mocks.extensions.mockRejectedValue(new Error("Start db and try again."));
         const { file, yaml } = await exported(

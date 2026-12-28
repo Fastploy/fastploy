@@ -123,6 +123,7 @@ const sourceInclude = {
     appFileMounts: true,
     cronJobs: true,
     appBasicAuths: true,
+    plannedExtensions: true,
     appGitSshKey: true,
 } as const satisfies Prisma.AppInclude;
 
@@ -209,6 +210,7 @@ class EnvironmentCopyService {
                     passwordVariable,
                 })),
             },
+            plannedExtensions: { create: app.plannedExtensions.map(({ name }) => ({ name })) },
             // The Git host already trusts this key for the repository.
             appGitSshKey: app.appGitSshKey
                 ? {

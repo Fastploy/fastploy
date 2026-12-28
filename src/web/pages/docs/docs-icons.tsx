@@ -12,6 +12,7 @@ const GROUP_ICONS: Record<string, Icon> = {
 
 /** A page about one product concept carries that concept's icon above its title; the others carry their group's. */
 const PAGE_ICONS: Record<string, Icon> = {
+    databases: ProductIcon.database,
     domains: ProductIcon.domain,
     monitoring: ProductIcon.monitoring,
     notifications: ProductIcon.alert,

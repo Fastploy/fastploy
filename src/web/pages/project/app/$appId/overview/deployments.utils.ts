@@ -99,17 +99,17 @@ function phaseElapsed(id: string, item: DeploymentInfoModel, elapsed: number) {
 }
 
 /**
- * The image an image Deployment ran, as the App's header names it, else the commit's first line, else what the App
- * runs. An image service of a Stack carries the Stack's commit too, which says nothing about the image it ran.
+ * The image an image Deployment ran, as the App's header names it, else the commit's first line, else what started it,
+ * such as "Push to main", else what the App runs. An image service of a Stack carries the Stack's commit too, which says nothing about the image it ran.
  */
 export function deploymentTitle(
     item: DeploymentInfoModel,
-    app: Pick<AppExtendedModel, "sourceType" | "containerImageSource">,
+    app: Pick<AppExtendedModel, "sourceType" | "containerImageSource"> & { gitBranch?: string | null },
 ) {
     if (item.image) return shortImageLabel(item.image);
     const firstLine = item.gitCommitMessage?.split("\n")[0];
     if (firstLine) return firstLine;
-    if (app.sourceType !== "CONTAINER") return "Deploy";
+    if (app.sourceType !== "CONTAINER") return deploymentOrigin({ trigger: item.trigger }, app.gitBranch) ?? "Deploy";
     return app.containerImageSource ? shortImageLabel(app.containerImageSource) : "Container image";
 }
 
