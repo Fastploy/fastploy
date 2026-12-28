@@ -184,7 +184,7 @@ class DrainService {
                 stuck: plan.stuck.map((entry) => ({ ...entry, serverId: serverOf.get(entry.replicaId) ?? "" })),
             };
         });
-        if (touched.length > 0) await workloadDesiredService.publish([...new Set(touched)]);
+        if (touched.length > 0) workloadDesiredService.publish(touched);
         return stuck;
     }
 
@@ -236,7 +236,7 @@ class DrainService {
                 ],
             };
         });
-        if (result.touched.length > 0) await workloadDesiredService.publish([...new Set(result.touched)]);
+        if (result.touched.length > 0) workloadDesiredService.publish(result.touched);
         return result;
     }
 

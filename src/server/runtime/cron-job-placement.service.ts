@@ -76,14 +76,14 @@ class CronJobPlacementService {
                 return changed;
             }),
         );
-        await workloadDesiredService.publish([...touched]);
+        workloadDesiredService.publish([...touched]);
         for (const serverId of await this.finishMoves(computeId)) touched.add(serverId);
         const owners = await dataAccess.client.workloadOwnership.findMany({
             where: { workload: { startsWith: CRON }, server: { computeId } },
             select: { serverId: true },
             distinct: ["serverId"],
         });
-        await workloadDesiredService.publish([...new Set([...touched, ...owners.map(({ serverId }) => serverId)])]);
+        workloadDesiredService.publish([...touched, ...owners.map(({ serverId }) => serverId)]);
     }
 
     private async forgetGone(tx: Transaction, computeId: string, workloads: string[]) {
@@ -191,7 +191,7 @@ class CronJobPlacementService {
             return targets;
         });
         if (!moved) return { decision: "wait", reason: "NOT_LOST" };
-        await workloadDesiredService.publish(moved);
+        workloadDesiredService.publish(moved);
         return verdict;
     }
 

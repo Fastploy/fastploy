@@ -47,6 +47,11 @@ const ALERT_WINDOW_MS = 24 * 3_600_000;
 const EXPIRY_GRACE_MS = 10 * 60_000;
 const MAX_PENDING = 1000;
 /**
+ * A Server's sources are read together: one after another, a hundred reads would hold up every step that waits for its
+ * Server's work, such as a database's while it moves. The process's other reads keep half of the connections.
+ */
+const SOURCES_AT_ONCE = 5;
+/**
  * A reverted trial puts a pair's earlier document back, a rollout an App's earlier endpoints: each return is a new
  * item, `<source>#<n>`.
  */
@@ -170,6 +175,11 @@ function unapplied(row: WorkRow, now: Date) {
     return isFinalState(row.state);
 }
 
+function settled<T>(result: PromiseSettledResult<T>): T {
+    if (result.status === "rejected") throw result.reason;
+    return result.value;
+}
+
 function occurrenceOf(source: string) {
     const match = /#(\d+)$/.exec(source);
     return match ? Number(match[1]) : 0;
@@ -251,8 +261,14 @@ function withUnanswered(server: ServerRow, unfinished: WorkRow[]): ServerRow {
     return { ...server, ...Object.fromEntries(unanswered) };
 }
 
-/** The deliveries running in this process, by Server: `again` when one was asked for meanwhile. */
-const deliveries = new Map<string, { again: boolean }>();
+/** The kinds of work to read; undefined reads every kind. */
+type Kinds = readonly string[] | undefined;
+/** The deliveries running in this process, by Server, with what was asked for meanwhile. */
+const deliveries = new Map<string, { next?: { kinds: Kinds } }>();
+/** What answers both. */
+const together = (a: { kinds: Kinds } | undefined, kinds: Kinds) => ({
+    kinds: !a ? kinds : a.kinds && kinds ? [...new Set([...a.kinds, ...kinds])] : undefined,
+});
 const deliveryLease = (serverId: string) => `fastploy:agent-work:${serverId}`;
 
 class AgentWorkService {
@@ -284,20 +300,23 @@ class AgentWorkService {
      * the newer one would send the retired document last, and the Agent applies documents in the order they come, so a
      * Server would keep a removed block or an old password. A delivery asked for while one runs in this process returns
      * at once and the running one goes round again, so a burst of changes makes two deliveries rather than one each.
+     *
+     * With `kinds`, only their new work is made; everything unsent goes out either way.
      */
-    async deliver(serverId: string, retry = 0) {
+    async deliver(serverId: string, { kinds, retry = 0 }: { kinds?: Kinds; retry?: number } = {}) {
         const running = deliveries.get(serverId);
         if (running) {
-            running.again = true;
+            running.next = together(running.next, kinds);
             return;
         }
-        const delivery = { again: true };
+        const delivery: { next?: { kinds: Kinds } } = { next: { kinds } };
         deliveries.set(serverId, delivery);
         let reached = true;
         try {
-            while (delivery.again) {
-                delivery.again = false;
-                reached = await withLease(deliveryLease(serverId), () => this.deliverHeld(serverId));
+            while (delivery.next) {
+                const wanted = delivery.next.kinds;
+                delivery.next = undefined;
+                reached = await withLease(deliveryLease(serverId), () => this.deliverHeld(serverId, wanted));
             }
         } finally {
             deliveries.delete(serverId);
@@ -309,13 +328,13 @@ class AgentWorkService {
         const wait = this.redeliverAfterMs[retry];
         if (wait === undefined) return;
         const again = () =>
-            CatchUtils.detach(this.deliver(serverId, retry + 1), `[Agent work] Server ${serverId}'s work`);
+            CatchUtils.detach(this.deliver(serverId, { retry: retry + 1 }), `[Agent work] Server ${serverId}'s work`);
         setTimeout(again, wait).unref();
     }
 
     /** False when the open session did not answer. */
-    private async deliverHeld(serverId: string) {
-        await this.sync(serverId);
+    private async deliverHeld(serverId: string, kinds: Kinds) {
+        await this.sync(serverId, kinds);
         const session = await dataAccess.client.agentSession.findFirst({
             where: { serverId, closedAt: null },
             select: { gatewayUrl: true },
@@ -374,7 +393,7 @@ class AgentWorkService {
             data: result.data,
         });
         // What it should hold may have changed back meanwhile, which looked like nothing to send until this result.
-        if (isKeptDocument(row.kind) && isFinalState(result.state)) signalNodeWork(serverId);
+        if (isKeptDocument(row.kind) && isFinalState(result.state)) signalNodeWork(serverId, [row.kind]);
         return "recorded";
     }
 
@@ -488,7 +507,7 @@ class AgentWorkService {
     }
 
     /** A newer lockdown revision retires an older one; a request that expired or was answered otherwise ends. */
-    private async sync(serverId: string, now = new Date()) {
+    private async sync(serverId: string, kinds?: Kinds, now = new Date()) {
         const server = await dataAccess.client.computeNode.findUnique({
             where: { id: serverId },
             select: serverSelect,
@@ -508,11 +527,22 @@ class AgentWorkService {
         };
         const context = pendingContext(server, { now, unfinished, capable });
         const known = withUnanswered(server, unfinished);
-        for (const source of AGENT_WORK_SOURCES) {
+        const sources = AGENT_WORK_SOURCES.filter(
+            (source) => !kinds || source.kinds.some((kind) => kinds.includes(kind)),
+        );
+        const read = await mapConcurrent(sources, SOURCES_AT_ONCE, async (source) => {
+            const [candidates, kept] = await Promise.allSettled([
+                source.pending(known, context),
+                source.kept?.(server),
+            ]);
+            return { source, candidates, kept };
+        });
+        // Made in the sources' order, which is the order a Server gets it in.
+        for (const { source, ...answers } of read) {
             try {
-                const candidates = await source.pending(known, context);
+                const candidates = settled(answers.candidates);
                 await this.makeMissing(server, candidates, unfinished, now);
-                const kept = (await source.kept?.(server)) ?? [];
+                const kept = settled(answers.kept) ?? [];
                 const wanted = new Set([...candidates, ...kept].map(({ kind, source: key }) => `${kind} ${key}`));
                 const retired = unfinished.filter(
                     ({ kind, source: key }) =>

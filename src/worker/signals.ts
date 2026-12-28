@@ -74,7 +74,7 @@ export async function listenForSignals(): Promise<() => Promise<void>> {
         ),
         // New work for a protocol 1 Server goes through its session at once; Agents long-poll the API.
         nodeWorkSignal.listen(
-            ({ nodeId }) => agentWorkService.deliver(nodeId),
+            ({ nodeId, kinds }) => agentWorkService.deliver(nodeId, { kinds }),
             () => agentWorkService.reconcile(),
         ),
     ]);

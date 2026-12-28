@@ -189,7 +189,7 @@ class PostgresExtensionService {
                 where: { deploymentId: deployment.id },
                 select: { serverId: true },
             });
-            await workloadDesiredService.publish([...new Set(replicas.map(({ serverId }) => serverId))]);
+            workloadDesiredService.publish(replicas.map(({ serverId }) => serverId));
             return { extensions, restarts: enablingRestarts(name, running) };
         });
         if (mounted) await this.waitUntilOffered(app, name, preloadedLibraries(mounted.extensions), mounted.restarts);

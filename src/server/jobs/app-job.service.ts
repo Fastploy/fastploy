@@ -169,7 +169,7 @@ class AppJobService {
             source,
         );
         for (const run of running) await appJobRunService.cancel(run.id);
-        await workloadDesiredService.publish(servers);
+        workloadDesiredService.publish(servers);
     }
 
     /** fastploy.yaml's `jobs` refuse changes from anywhere but the file's apply. */

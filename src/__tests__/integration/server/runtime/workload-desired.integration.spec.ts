@@ -105,7 +105,7 @@ describe("the workloads documents", () => {
         });
     });
 
-    it("sends a Server a new revision only when its document changed, and wakes it only then", async () => {
+    it("sends a Server a new revision only when its document changed", async () => {
         const { server, serverId, app, environment, deploy } = await seed();
         const publish = vi.spyOn(nodeWorkSignal, "publish").mockResolvedValue(undefined);
         onTestFinished(() => publish.mockRestore());
@@ -115,7 +115,7 @@ describe("the workloads documents", () => {
         await db().replica.create({
             data: { id: "r-cache-1", appId: app.id, environmentId: environment.id, deploymentId, serverId },
         });
-        await workloadDesiredService.publish([serverId]);
+        workloadDesiredService.publish([serverId]);
         expect(publish).toHaveBeenCalledExactlyOnceWith({ nodeId: serverId });
 
         // The worker, woken, hands the revision to the Agent, which keeps it.
@@ -142,12 +142,13 @@ describe("the workloads documents", () => {
             },
         ]);
         expect(await workloadsItems(serverId)).toEqual([]);
+        // Woken again with nothing changed, it makes no second one.
+        await agentWorkService.deliver(serverId);
+        expect(server.documents("workloads.desired")).toHaveLength(1);
         publish.mockClear();
-        await workloadDesiredService.publish([serverId]);
-        expect(publish).not.toHaveBeenCalled();
 
         await db().replica.update({ where: { id: "r-cache-1" }, data: { desiredState: "STOP" } });
-        await workloadDesiredService.publish([serverId]);
+        workloadDesiredService.publish([serverId]);
         expect(publish).toHaveBeenCalledExactlyOnceWith({ nodeId: serverId });
         await agentWorkService.deliver(serverId);
         const next = server.latest("workloads.desired");

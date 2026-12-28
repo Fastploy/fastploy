@@ -273,7 +273,7 @@ class RolloutService {
             where: { id: { in: idsOf(due) }, desiredState: "DRAIN" },
             data: { desiredState: "STOP" },
         });
-        await workloadDesiredService.publish([...new Set(due.map(({ serverId }) => serverId))]);
+        workloadDesiredService.publish(due.map(({ serverId }) => serverId));
     }
 
     /**
@@ -307,19 +307,26 @@ class RolloutService {
         });
         if (gone.length === 0) return;
         await dataAccess.client.replica.deleteMany({ where: { id: { in: idsOf(gone) }, desiredState: "STOP" } });
-        await workloadDesiredService.publish([...new Set(gone.map(({ serverId }) => serverId))]);
+        workloadDesiredService.publish(gone.map(({ serverId }) => serverId));
     }
 
-    /** The Replicas leave every entrance's rotation first, so no new request reaches one, then stop. */
     /**
+     * The Replicas leave every entrance's rotation first, so no new request reaches one, then stop. A database's stop at
+     * once: no other Replica takes its connections, so leaving the rotation first only makes the time without it longer.
+     *
      * `appStopped` marks the App stopped in the same transaction that takes its Replicas out of rotation: never stopped
      * while they serve, never running once they left, and the proxy documents that take them out already say so. A
      * failure after it leaves a stopped App whose Replicas are on their way out, which a Stop again finishes. It is
      * stopped since the first of those Stops.
      */
     async stopAll(appId: string, { appStopped = false } = {}) {
-        const computeId = await computeOf(appId);
-        const drained = await placementService.withPlacement(computeId, async (tx) => {
+        const app = await dataAccess.client.app.findUniqueOrThrow({
+            where: { id: appId },
+            select: { appType: true, environment: { select: { computeId: true } } },
+        });
+        const { computeId } = app.environment;
+        const database = app.appType !== "APP";
+        const leaving = await placementService.withPlacement(computeId, async (tx) => {
             if (appStopped)
                 await tx.app.updateMany({
                     where: { id: appId, desiredState: { not: "STOPPED" } },
@@ -327,30 +334,18 @@ class RolloutService {
                 });
             const stopped = appStopped ? { desiredState: "STOPPED" } : {};
             await tx.app.update({ where: { id: appId }, data: { liveReplicas: 0, ...stopped } });
-            const serving = await tx.replica.findMany({
-                where: { appId, role: "APP", desiredState: "RUN" },
-                select: { id: true, serverId: true },
-            });
-            await tx.replica.updateMany({
-                where: { id: { in: serving.map(({ id }) => id) }, desiredState: "RUN" },
-                data: { desiredState: "DRAIN", drainingAt: new Date() },
-            });
-            return serving.map(({ serverId }) => serverId);
+            if (database) return haltReplicas(tx, appId);
+            return replicasTo(tx, { appId, desiredState: "RUN" }, { desiredState: "DRAIN", drainingAt: new Date() });
         });
         // The dashboard reads it stopping at once, not after the entrances applied it.
         liveChanges.publish({ topic: "app", id: appId });
-        if (drained.length > 0) await this.publish(computeId, drained, true);
-        const halted = await placementService.withPlacement(computeId, async (tx) => {
-            const running = await tx.replica.findMany({
-                where: { appId, role: "APP", desiredState: { not: "STOP" } },
-                select: { id: true, serverId: true },
-            });
-            await tx.replica.updateMany({
-                where: { id: { in: running.map(({ id }) => id) } },
-                data: { desiredState: "STOP" },
-            });
-            return running.map(({ serverId }) => serverId);
-        });
+        if (database) {
+            workloadDesiredService.publish(leaving);
+            await endpointsPort.tell(computeId);
+            return;
+        }
+        if (leaving.length > 0) await this.publish(computeId, leaving, true);
+        const halted = await placementService.withPlacement(computeId, (tx) => haltReplicas(tx, appId));
         if (halted.length > 0) await this.publish(computeId, halted, true);
     }
 
@@ -647,7 +642,7 @@ class RolloutService {
     }
 
     private async publish(computeId: string, serverIds: string[], endpointsMoved: boolean) {
-        if (serverIds.length > 0) await workloadDesiredService.publish([...new Set(serverIds)]);
+        if (serverIds.length > 0) workloadDesiredService.publish(serverIds);
         return endpointsMoved ? endpointsPort.changed(computeId) : [];
     }
 
@@ -758,6 +753,23 @@ class RolloutService {
         if (serverId) await this.publish(computeId, [serverId], false);
     }
 }
+
+/** Answers the Servers of those it changed. */
+async function replicasTo(
+    tx: Transaction,
+    where: Prisma.ReplicaWhereInput,
+    data: Prisma.ReplicaUpdateManyMutationInput,
+) {
+    const changed = await tx.replica.updateManyAndReturn({
+        where: { ...where, role: "APP" },
+        data,
+        select: { serverId: true },
+    });
+    return changed.map(({ serverId }) => serverId);
+}
+
+const haltReplicas = (tx: Transaction, appId: string) =>
+    replicasTo(tx, { appId, desiredState: { not: "STOP" } }, { desiredState: "STOP" });
 
 const YIELDED = { id: true, appId: true, deploymentId: true, environmentId: true, rolloutId: true } as const;
 

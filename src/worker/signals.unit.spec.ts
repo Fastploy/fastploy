@@ -101,9 +101,9 @@ describe("the worker's signals", () => {
         handlers(appDeletionSignal).reconnected();
         expect(mocks.reconcileDeletions).toHaveBeenCalledTimes(2);
 
-        handlers(nodeWorkSignal).handle({ nodeId: "server-1" });
+        handlers(nodeWorkSignal).handle({ nodeId: "server-1", kinds: ["net.config"] });
         handlers(nodeWorkSignal).reconnected();
-        expect(mocks.deliverWork).toHaveBeenCalledWith("server-1");
+        expect(mocks.deliverWork).toHaveBeenCalledWith("server-1", { kinds: ["net.config"] });
         expect(mocks.reconcileWork).toHaveBeenCalledOnce();
 
         handlers(systemUpdateSignal).handle({ computeId: "compute-1" });

@@ -537,8 +537,8 @@ class VolumeMoveService {
             }
         });
         // The receiver first, so it listens by the time the sender reaches it; the sender keeps trying anyway.
-        signalNodeWork(move.targetServerId);
-        signalNodeWork(move.sourceServerId);
+        signalNodeWork(move.targetServerId, ["volumes.copy"]);
+        signalNodeWork(move.sourceServerId, ["volumes.copy"]);
     }
 
     /** The restore points stay on the source, so they leave the Volume. */

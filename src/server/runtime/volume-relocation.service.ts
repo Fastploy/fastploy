@@ -843,7 +843,7 @@ class VolumeRelocationService {
             "RESTORED_ELSEWHERE",
             `Restored on ${target?.name ?? "another Server"}; it starts there.${data}${enlarged.join("")} The copy on ${swapped.lostServerName} is kept apart, never started again.`,
         );
-        await workloadDesiredService.publish([swapped.lostServerId, swapped.targetServerId]);
+        workloadDesiredService.publish([swapped.lostServerId, swapped.targetServerId]);
         await netConfigService.publish(swapped.computeId);
         signalNodeWork(swapped.lostServerId);
         this.changed(swapped.appIds, swapped.computeId);
@@ -1001,7 +1001,7 @@ class VolumeRelocationService {
                 await tx.returnedVolume.delete({ where: { handle } });
             }
         });
-        await workloadDesiredService.publish([lostServerId]);
+        workloadDesiredService.publish([lostServerId]);
         await netConfigService.publish(recovery.computeId);
         this.changed(recovery.appIds, recovery.computeId);
         return recovery;
@@ -1149,7 +1149,7 @@ class VolumeRelocationService {
             ),
         );
         const forgotten = await this.forgetGivenBack();
-        if (forgotten.length > 0) await workloadDesiredService.publish([...new Set(forgotten)]);
+        if (forgotten.length > 0) workloadDesiredService.publish(forgotten);
     }
 
     private async changeOwnership({ assigned, dropped }: OwnershipChanges) {
@@ -1163,7 +1163,7 @@ class VolumeRelocationService {
             ...assigned.flatMap(({ serverId, from }) => [serverId, from]),
             ...dropped.map((d) => d.serverId),
         ];
-        await workloadDesiredService.publish([...new Set(touched.filter((id) => id !== null))]);
+        workloadDesiredService.publish(touched.filter((id) => id !== null));
     }
 
     /** A Volume given back stays its Server's until it has another image, moves or is deleted. */

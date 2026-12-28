@@ -443,7 +443,7 @@ class PostgresWalStreamService {
 
     private async publish(serverIds: string[], environmentId: string) {
         if (serverIds.length === 0) return;
-        await workloadDesiredService.publish([...new Set(serverIds)]);
+        workloadDesiredService.publish(serverIds);
         await netConfigService.publishForEnvironment(environmentId);
     }
 }

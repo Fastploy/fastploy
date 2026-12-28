@@ -362,7 +362,25 @@ describe("Agent work", () => {
         await agentWorkService.record(server.id, result(item.id, "RUNNING"));
         expect(signalled).not.toHaveBeenCalled();
         await agentWorkService.record(server.id, result(item.id, "SUCCEEDED", { sshPasswordKept: false }));
-        expect(signalled).toHaveBeenCalledWith({ nodeId: server.id });
+        expect(signalled).toHaveBeenCalledWith({ nodeId: server.id, kinds: ["security.desired"] });
+    });
+
+    it("makes only the kinds a wake-up names, and everything when one asked for meanwhile names none", async () => {
+        const server = await enrolledServer();
+        const made = async () =>
+            (await db().agentWork.findMany({ where: { serverId: server.id }, select: { kind: true } })).map(
+                ({ kind }) => kind,
+            );
+        await requestKeyRemoval(server.id);
+        await agentWorkService.deliver(server.id, { kinds: ["security.keyRemoval"] });
+        expect(await made()).toEqual(["security.keyRemoval"]);
+
+        await Promise.all([
+            agentWorkService.deliver(server.id, { kinds: ["security.keyRemoval"] }),
+            agentWorkService.deliver(server.id),
+            agentWorkService.deliver(server.id, { kinds: ["net.config"] }),
+        ]);
+        expect((await made()).toSorted()).toEqual(["security.desired", "security.keyRemoval"]);
     });
 
     it("sends a Server bundle again ten minutes after the Server could not install it, or lost it", async () => {

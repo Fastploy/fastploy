@@ -1,7 +1,7 @@
 import { setTimeout as delay } from "node:timers/promises";
 import type { Prisma } from "@prisma/client";
 import dataAccess from "../adapters/db.client";
-import { signalNodeWork } from "../compute/node-work-signal.utils";
+import { ENDPOINT_WORK, signalNodeWork } from "../compute/node-work-signal.utils";
 import netConfigService from "./net-config.service";
 import proxyConfigService from "./proxy-config.service";
 
@@ -85,7 +85,7 @@ class EndpointsPort {
         const deadline = Date.now() + this.boundMs;
         const desired = new Desired();
         let waiting = await this.entrances({ computeId, status: "ACTIVE", lostAt: null });
-        for (const { id } of waiting) signalNodeWork(id);
+        for (const { id } of waiting) signalNodeWork(id, ENDPOINT_WORK);
         for (let poll = 0; ; poll++) {
             if (poll % POLLS_PER_DOCUMENT === 0 || desired.outdated(waiting)) await desired.refresh(computeId, waiting);
             waiting = waiting.filter((entrance) => desired.behind(entrance).length > 0);
@@ -93,6 +93,12 @@ class EndpointsPort {
             await delay(POLL_MS);
             waiting = await this.entrances({ id: { in: waiting.map(({ id }) => id) }, status: "ACTIVE", lostAt: null });
         }
+    }
+
+    /** Without waiting for them. */
+    async tell(computeId: string): Promise<void> {
+        for (const { id } of await this.entrances({ computeId, status: "ACTIVE", lostAt: null }))
+            signalNodeWork(id, ENDPOINT_WORK);
     }
 
     private async entrances(where: Prisma.ComputeNodeWhereInput): Promise<Entrance[]> {
