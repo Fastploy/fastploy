@@ -12,6 +12,15 @@ export function poolSizeOf(connectionString: string): number {
     return Number.isInteger(limit) && limit > 0 ? limit : PRISMA_POOL_SIZE;
 }
 
+/** How long a query, or a transaction before its first one, waits for a free connection until it fails. */
+const CONNECTION_WAIT_MS = 30_000;
+
+/**
+ * A transaction's time counts its wait for a lock others hold, and every query's way to PostgreSQL and back, so
+ * Prisma's 5 seconds end healthy ones on a control plane that is busy or whose machine is slow for a moment.
+ */
+const TRANSACTION_LIMITS = { maxWait: CONNECTION_WAIT_MS, timeout: 30_000 };
+
 const prismaClientSingleton = () => {
     if (!process.env.DATABASE_URL) {
         throw new Error("DATABASE_URL is not defined in environment variables");
@@ -19,10 +28,9 @@ const prismaClientSingleton = () => {
     const adapter = new PrismaPg({
         connectionString: process.env.DATABASE_URL,
         max: poolSizeOf(process.env.DATABASE_URL),
-        // A query waits this long for a free connection, then fails instead of hanging.
-        connectionTimeoutMillis: 30_000,
+        connectionTimeoutMillis: CONNECTION_WAIT_MS,
     });
-    return new PrismaClient({ adapter });
+    return new PrismaClient({ adapter, transactionOptions: TRANSACTION_LIMITS });
 };
 
 declare global {
