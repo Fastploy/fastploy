@@ -85,7 +85,15 @@ export default function ComputeServers({
 
     return (
         <>
-            <div className={cn("cp-res", count === 1 && "one", count > 6 && "many", folds && !shown && "folded")}>
+            <div
+                className={cn(
+                    "cp-res",
+                    count === 1 && "one",
+                    count === 2 && "two",
+                    count > 6 && "many",
+                    folds && !shown && "folded",
+                )}
+            >
                 {pending.map((node) =>
                     node.install ? (
                         <InstallColumn key={node.name} computeId={computeId} name={node.name} install={node.install} />

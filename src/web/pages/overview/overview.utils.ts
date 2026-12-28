@@ -13,6 +13,7 @@ import { formatPercent } from "@/shared/format/number";
 import { alertKindLabels } from "@/shared/model/alert.model";
 import { type DeploymentRecordStatus, describeStatus } from "@/shared/status/registry";
 import { appPath, deploymentPath } from "@/shared/utils/dashboard-paths.utils";
+import { shortImageLabel } from "@/web/lib/utils/app-source.utils";
 import type { AppState } from "@/web/lib/utils/app-state.utils";
 import { USAGE_LEVELS } from "@/web/lib/utils/usage-tone.utils";
 
@@ -364,9 +365,10 @@ export function groupDeployments(deployments: OverviewDeployment[]): DeploymentG
     return groups;
 }
 
-/** The commit or tag to show beside a Deployment's title; none when the title is an image that ends in that tag. */
-export function sourceBesideTitle({ source, title }: Pick<OverviewDeployment, "source" | "title">) {
-    return source && !title?.endsWith(`:${source}`) ? source : undefined;
+/** What a Deployment's row says it shipped: the commit's message and SHA, or the image, whose name already has its tag. */
+export function shippedChange({ source, title, image }: Pick<OverviewDeployment, "source" | "title" | "image">) {
+    if (title || !image) return { title: title ?? undefined, whole: title ?? undefined, source: source ?? undefined };
+    return { title: shortImageLabel(image), whole: image, source: undefined };
 }
 
 function sameChange([first, ...rest]: OverviewDeployment[], next: OverviewDeployment) {

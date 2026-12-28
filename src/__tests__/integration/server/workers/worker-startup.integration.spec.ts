@@ -46,6 +46,7 @@ const SCHEDULES = [
     "metrics-prune",
     "metrics-roll-up",
     "node-cleanup-reconciler",
+    "planned-extensions",
     "pooled-databases",
     "postgres-images",
     "queued-pushes",

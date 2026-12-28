@@ -1,6 +1,4 @@
 import {
-    IconArrowLeft as ArrowLeft,
-    IconChevronRight as ChevronRight,
     IconPuzzleFilled as Connect,
     IconDatabaseFilled as Database,
     IconPackageFilled as Docker,
@@ -16,7 +14,7 @@ import {
 } from "@tabler/icons-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { type ComponentType, type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import type { ApiClient } from "@/shared/api/client";
 import { appContracts } from "@/shared/contracts/app";
@@ -27,16 +25,8 @@ import type { GitHubInstallationViewModel, GitHubRepositoryViewModel } from "@/s
 import { appPath, environmentPath, stackPath } from "@/shared/utils/dashboard-paths.utils";
 import { looksLikeImageReference } from "@/shared/utils/image-reference.utils";
 import { Button } from "@/web/components/ui/button";
-import {
-    Command,
-    CommandEmpty,
-    CommandGroup,
-    CommandInput,
-    CommandItem,
-    CommandList,
-} from "@/web/components/ui/command";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/web/components/ui/dialog";
-import { Loader } from "@/web/components/ui/loader";
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandList } from "@/web/components/ui/command";
+import { Dialog, DialogContent } from "@/web/components/ui/dialog";
 import { Skeleton } from "@/web/components/ui/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/web/components/ui/tooltip";
 import { useApiContext } from "@/web/lib/api/api-provider";
@@ -46,23 +36,43 @@ import { Actions } from "@/web/lib/utils/actions.utils";
 import { resolveTemplateIconSource } from "@/web/lib/utils/app-icon.utils";
 import { installationSettingsUrl } from "@/web/lib/utils/github-installation.utils";
 import { Toast } from "@/web/lib/utils/toast.utils";
-import { cn } from "@/web/lib/utils/utils";
 import { type ConnectRegistry, ContainerImagePage, type QuickCreate, useConnectRegistry } from "./container-image-page";
 import { DatabaseVersionPage, type NewDatabase } from "./database-version-page";
+import { MenuHeader, MenuRow } from "./menu-rows";
 import { branchBusyKey, useNewMenuLink, useRegisterNewMenu } from "./new-menu";
 import { type AddFromBranch, type PickedRepository, RepositoryBranchPage } from "./repository-branch-page";
-import { templateDetail } from "./template-detail.utils";
+import { versionsHint } from "./template-detail.utils";
 
 type Page = "root" | "github" | "database" | "file" | "image" | "repository" | "version";
 /** The pages that list rows to search; a database's version is a choice of its own. */
 type ListPage = Exclude<Page, "version">;
 
-const PAGE_TITLES: Record<Exclude<ListPage, "root">, { title: string; placeholder: string }> = {
-    github: { title: "GitHub Repository", placeholder: "Search repositories…" },
-    database: { title: "Database", placeholder: "Search databases…" },
-    file: { title: "fastploy.yaml", placeholder: "Search repositories…" },
-    image: { title: "Container Image", placeholder: "Image name, like nginx:alpine or ghcr.io/acme/web:1.2" },
-    repository: { title: "Branch", placeholder: "Search branches…" },
+const PAGES: Record<Exclude<ListPage, "root">, { title: string; description: string; placeholder: string }> = {
+    github: {
+        title: "GitHub Repository",
+        description: "Fastploy builds the code and runs it.",
+        placeholder: "Search repositories…",
+    },
+    database: {
+        title: "Database",
+        description: "Pick one, then its version.",
+        placeholder: "Search databases…",
+    },
+    file: {
+        title: "fastploy.yaml",
+        description: "Pick a repository that has this file. Its Apps follow it.",
+        placeholder: "Search repositories…",
+    },
+    image: {
+        title: "Container Image",
+        description: "Type an image's name, or browse a registry.",
+        placeholder: "Image name, like nginx:alpine or ghcr.io/acme/web:1.2",
+    },
+    repository: {
+        title: "Branch",
+        description: "Pick the branch to build and run.",
+        placeholder: "Search branches…",
+    },
 };
 
 type RepositoryGroup = { installation: GitHubInstallationViewModel; repositories: GitHubRepositoryViewModel[] };
@@ -401,19 +411,14 @@ export default function CreateProjectActions({
             </TriggerTip>
             <Dialog open={open} onOpenChange={(next) => (next ? show() : close())}>
                 <DialogContent
-                    size="md"
-                    className="top-[14vh] translate-y-0 overflow-hidden"
+                    size="lg"
+                    className="add-menu top-[12vh] translate-y-0"
                     onEscapeKeyDown={(event) => {
                         if (onRoot) return;
                         event.preventDefault();
                         back();
                     }}
                 >
-                    <DialogTitle className="sr-only">{title}</DialogTitle>
-                    <DialogDescription className="sr-only">
-                        Search sources, databases and repositories. What you add waits on the canvas until you deploy
-                        it.
-                    </DialogDescription>
                     {page === "version" ? (
                         database && (
                             <DatabaseVersionPage
@@ -429,6 +434,7 @@ export default function CreateProjectActions({
                     ) : (
                         <MenuCommand
                             key={page}
+                            title={title}
                             page={page}
                             search={search}
                             setSearch={setSearch}
@@ -474,6 +480,7 @@ function useOpenFromCanvas(show: (start?: Page) => void, importCompose: () => Pr
 
 /** A page of the menu: its way back, its search, its rows and its keys. */
 function MenuCommand({
+    title,
     page,
     search,
     setSearch,
@@ -481,6 +488,8 @@ function MenuCommand({
     emptyMessage,
     children,
 }: {
+    /** The first page's. */
+    title: string;
     page: ListPage;
     search: string;
     setSearch: (search: string) => void;
@@ -488,27 +497,20 @@ function MenuCommand({
     emptyMessage: boolean;
     children: ReactNode;
 }) {
-    const pageInfo = page === "root" ? undefined : PAGE_TITLES[page];
+    const pageInfo = page === "root" ? undefined : PAGES[page];
     return (
-        <Command
-            shouldFilter={page !== "image"}
-            className="rounded-none bg-transparent [&_[cmdk-group-heading]]:px-3 [&_[cmdk-group-heading]]:pt-3"
-        >
-            {pageInfo && (
-                <div className="flex items-center gap-2 px-2 pt-2">
-                    <Button variant="ghost" size="sm" className="h-7 gap-2 px-2" onClick={back}>
-                        <ArrowLeft className="size-4" />
-                        {pageInfo.title}
-                    </Button>
-                </div>
-            )}
+        <Command shouldFilter={page !== "image"}>
+            <MenuHeader
+                title={pageInfo?.title ?? title}
+                description={pageInfo?.description ?? "It waits on the canvas until you press Deploy."}
+                back={pageInfo && back}
+            />
             {/* Each page mounts its own input; a click on a row would leave the focus on the dialog. */}
             <CommandInput
                 autoFocus
                 value={search}
                 onValueChange={setSearch}
                 placeholder={pageInfo?.placeholder ?? "Search databases, repositories…"}
-                className="h-12 text-copy-16"
                 onKeyDown={(event) => {
                     if (isBackKey(event.key, search, page)) {
                         event.preventDefault();
@@ -516,7 +518,7 @@ function MenuCommand({
                     }
                 }}
             />
-            <CommandList className="max-h-[min(440px,60vh)] p-2">
+            <CommandList className="max-h-[min(440px,56vh)] p-2">
                 {emptyMessage && <CommandEmpty>Nothing matches “{search}”.</CommandEmpty>}
                 {children}
             </CommandList>
@@ -660,16 +662,14 @@ function RootPage({
                     icon={GitHub}
                     label="GitHub Repository"
                     keywords={["git", "code", "repo"]}
+                    detail="Build and run your code"
                     onSelect={() => go("github")}
                     next
                 />
                 <MenuRow
                     icon={Database}
                     label="Database"
-                    hint={`${templates
-                        .slice(0, 3)
-                        .map(({ name }) => name)
-                        .join(", ")}…`}
+                    detail={templates.map(({ name }) => name).join(", ")}
                     keywords={["db", "sql", "storage"]}
                     onSelect={() => go("database")}
                     next
@@ -677,6 +677,7 @@ function RootPage({
                 <MenuRow
                     icon={Docker}
                     label="Container Image"
+                    detail="Run a ready-made image from any registry"
                     keywords={["docker", "image", "registry"]}
                     onSelect={() => go("image")}
                     next
@@ -684,7 +685,7 @@ function RootPage({
                 <MenuRow
                     icon={FileCode}
                     label="fastploy.yaml"
-                    hint="Apps defined in your repo"
+                    detail="Apps defined in your repository"
                     keywords={["infrastructure as code", "iac", "config", "yaml", "file", "stack", "stacks"]}
                     onSelect={() => go("file")}
                     next
@@ -692,12 +693,12 @@ function RootPage({
                 <MenuRow
                     icon={FileImport}
                     label="Import Compose"
-                    hint="Each service becomes an App"
+                    detail="Each service becomes an App"
                     keywords={["docker compose", "yaml", "stack"]}
                     busy={busy === "compose"}
                     onSelect={importCompose}
                 />
-                <MenuRow icon={Terminal} label="Empty App" hint="Choose its source later" {...addEmptyApp} />
+                <MenuRow icon={Terminal} label="Empty App" detail="Choose its source later" {...addEmptyApp} />
             </CommandGroup>
             {image && <TemplateRows heading="Databases" templates={templates} pickDatabase={pickDatabase} />}
             {image && (
@@ -839,7 +840,7 @@ function RepositoryAccessRows({
 function MenuKeys({ page }: { page: ListPage }) {
     const adds = page === "repository" || page === "image";
     return (
-        <div className="flex items-center gap-4 border-t px-4 py-3 text-label-12 text-muted-foreground">
+        <div className="flex items-center gap-4 border-t px-4 py-3 text-label-12 text-muted-foreground max-md:hidden">
             <span>
                 <Kbd>↑</Kbd>
                 <Kbd>↓</Kbd> to move
@@ -862,93 +863,6 @@ function Kbd({ children }: { children: ReactNode }) {
     );
 }
 
-function MenuRow({
-    icon: Icon,
-    image,
-    label,
-    detail,
-    hint,
-    value,
-    keywords,
-    next,
-    mono,
-    monoHint,
-    busy,
-    forceMount,
-    onSelect,
-}: {
-    icon?: ComponentType<{ className?: string }>;
-    image?: string;
-    label: string;
-    detail?: string;
-    hint?: string;
-    value?: string;
-    keywords?: string[];
-    next?: boolean;
-    mono?: boolean;
-    /** The hint is code, such as a branch name. */
-    monoHint?: boolean;
-    busy?: boolean;
-    forceMount?: boolean;
-    onSelect: () => void;
-}) {
-    return (
-        <CommandItem
-            value={value ?? label}
-            keywords={keywords}
-            forceMount={forceMount}
-            onSelect={onSelect}
-            className="group h-11 gap-3 rounded-lg px-3 text-label-14 data-[selected=true]:bg-surface-active"
-        >
-            <RowIcon icon={Icon} image={image} />
-            <RowText label={label} detail={detail} mono={mono} />
-            <span className="ml-auto flex shrink-0 items-center gap-2 text-label-12 text-muted-foreground">
-                <RowTrailing busy={busy} hint={hint} hintClassName={cn(monoHint && "font-mono")} next={next} />
-            </span>
-        </CommandItem>
-    );
-}
-
-/** The detail takes only the room the name leaves, so a short name such as PostgreSQL always shows whole. */
-function RowText({ label, detail, mono }: { label: string; detail?: string; mono?: boolean }) {
-    return (
-        <>
-            <span className={cn("min-w-0 truncate text-foreground", mono && "font-mono text-label-13")}>{label}</span>
-            {detail && <span className="min-w-0 flex-1 truncate text-copy-13 text-muted-foreground">{detail}</span>}
-        </>
-    );
-}
-
-function RowIcon({ icon: Icon, image }: { icon?: ComponentType<{ className?: string }>; image?: string }) {
-    if (image)
-        return (
-            <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-brand-mark p-1">
-                <img src={image} alt="" width={20} height={20} className="size-5 object-contain" />
-            </span>
-        );
-    return Icon ? <Icon className="text-muted-foreground" /> : null;
-}
-
-function RowTrailing({
-    busy,
-    hint,
-    hintClassName,
-    next,
-}: {
-    busy?: boolean;
-    hint?: string;
-    hintClassName?: string;
-    next?: boolean;
-}) {
-    if (busy) return <Loader />;
-    return (
-        <>
-            {hint && <span className={hintClassName}>{hint}</span>}
-            {next && <ChevronRight />}
-        </>
-    );
-}
-
 /** "1.2K deploys · 98% succeed", from the counts the server sends once a template has enough deploys. */
 const statsHint = (stats: TemplateOption["stats"]) =>
     stats && `${formatCount(stats.deploys)} deploys · ${formatPercent(stats.successRate * 100)} succeed`;
@@ -960,8 +874,8 @@ function TemplateRow({ template, onSelect }: { template: TemplateOption; onSelec
             image={resolveTemplateIconSource(template.iconName)}
             icon={Stack}
             label={template.name}
-            detail={templateDetail(template)}
-            hint={statsHint(template.stats)}
+            detail={[template.description, statsHint(template.stats)].filter(Boolean).join(" · ")}
+            hint={versionsHint(template)}
             keywords={[template.description, "database", ...template.versions.map(({ value }) => value)]}
             next
             onSelect={onSelect}

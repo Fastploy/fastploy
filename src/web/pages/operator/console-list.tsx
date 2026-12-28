@@ -130,7 +130,7 @@ function ColumnsMenu<T>({
                     View
                 </button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-48">
+            <DropdownMenuContent align="end" className="min-w-48">
                 <DropdownMenuLabel>Columns</DropdownMenuLabel>
                 {optional.map((c) => (
                     <DropdownMenuCheckboxItem

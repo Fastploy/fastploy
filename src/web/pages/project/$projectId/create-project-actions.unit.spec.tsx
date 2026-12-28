@@ -4,7 +4,7 @@ import type { GitHubInstallationViewModel } from "@/shared/model/github-app.mode
 import { templateOptions } from "@/shared/templates/all.templates";
 import CreateProjectActions, { type MenuTarget } from "./create-project-actions";
 import { NewMenuProvider } from "./new-menu";
-import { templateDetail } from "./template-detail.utils";
+import { versionsHint } from "./template-detail.utils";
 
 const mocks = vi.hoisted(() => ({
     invalidate: vi.fn(),
@@ -172,30 +172,33 @@ describe("CreateProjectActions", () => {
     it("lists the ways to add an App on its first page, and every database one step in", async () => {
         openMenu();
         expect(rowNames()).toEqual([
-            "GitHub Repository",
-            "DatabasePostgreSQL, MongoDB, MariaDB…",
-            "Container Image",
-            "fastploy.yamlApps defined in your repo",
+            "GitHub RepositoryBuild and run your code",
+            "DatabasePostgreSQL, MongoDB, MariaDB, MySQL, ClickHouse, Redis",
+            "Container ImageRun a ready-made image from any registry",
+            "fastploy.yamlApps defined in your repository",
             "Import ComposeEach service becomes an App",
             "Empty AppChoose its source later",
         ]);
 
         await act(async () => fireEvent.click(row(/^Database/)));
-        expect(screen.getByRole("button", { name: "Database" })).toBeTruthy();
-        expect(rowNames()).toEqual(templateOptions.map((template) => `${template.name}${templateDetail(template)}`));
+        expect(screen.getByRole("dialog", { name: "Database" })).toBeTruthy();
+        expect(screen.getByRole("button", { name: "Back" })).toBeTruthy();
+        expect(rowNames()).toEqual(
+            templateOptions.map((template) => `${template.name}${template.description}${versionsHint(template)}`),
+        );
         // The page title names them: they need no heading.
         expect(screen.queryByText("Databases")).toBeNull();
     });
 
-    it("cuts a database's description short before its name, so PostgreSQL shows whole", async () => {
+    it("puts a database's description on a line under its name and its versions at the end, so each shows whole", async () => {
         openMenu();
         await act(async () => fireEvent.click(row(/^Database/)));
         const name = screen.getByText("PostgreSQL", { selector: "span" });
         const detail = name.nextElementSibling;
-        expect(detail?.textContent).toMatch(/^Version /);
-        // The description starts from no width and takes only what the name leaves; the name keeps its own.
-        expect(detail?.className).toContain("flex-1");
-        expect(name.className).not.toContain("flex-1");
+        expect(detail?.textContent).toMatch(/^Relational SQL database/);
+        expect(name.parentElement?.className).toContain("stack-2");
+        const versions = within(row(/^PostgreSQL/)).getByText("Version 18 or 19");
+        expect(versions.parentElement?.className).toBe("add-row-end");
     });
 
     it("asks a database's version, the recommended one chosen, and adds it without deploying", async () => {
@@ -259,14 +262,14 @@ describe("CreateProjectActions", () => {
     it("goes back from a database's version to the search it was found in", async () => {
         openMenu();
         search("clickh");
-        expect(rowNames()).toEqual(["ClickHouseVersion 26.8 · Column-oriented database for analytics"]);
+        expect(rowNames()).toEqual(["ClickHouseColumn-oriented database for analyticsVersion 26.8"]);
         await act(async () => key("Enter"));
         expect(screen.getByRole("combobox", { name: "Version" })).toBeTruthy();
 
         fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
         expect((input() as HTMLInputElement).value).toBe("clickh");
         await act(async () => key("Enter"));
-        fireEvent.click(screen.getByRole("button", { name: "Database" }));
+        fireEvent.click(screen.getByRole("button", { name: "Back" }));
         expect((input() as HTMLInputElement).value).toBe("clickh");
         expect(mocks.template).not.toHaveBeenCalled();
     });
@@ -291,7 +294,7 @@ describe("CreateProjectActions", () => {
         key("Home");
         key("ArrowDown");
         await act(async () => key("Enter"));
-        expect(screen.getByRole("button", { name: "Database" })).toBeTruthy();
+        expect(screen.getByRole("dialog", { name: "Database" })).toBeTruthy();
     });
 
     it("offers to add an image typed in the first page's search, and opens the image page with it", async () => {
@@ -306,7 +309,7 @@ describe("CreateProjectActions", () => {
 
         await act(async () => key("Enter"));
 
-        expect(screen.getByRole("button", { name: "Container Image" })).toBeTruthy();
+        expect(screen.getByRole("dialog", { name: "Container Image" })).toBeTruthy();
         expect((input() as HTMLInputElement).value).toBe("nginx:alpine");
         await settle();
         expect(screen.getByText("Pulled without credentials. It exposes port 80.")).toBeTruthy();
@@ -660,8 +663,7 @@ describe("CreateProjectActions", () => {
             </NewMenuProvider>,
             { wrapper: routing.wrapper },
         );
-        const menu = screen.getByRole("dialog", { name: "Add to Production" });
-        expect(screen.getByRole("button", { name: "fastploy.yaml" })).toBeTruthy();
+        const menu = screen.getByRole("dialog", { name: "fastploy.yaml" });
         fireEvent.keyDown(menu, { key: "Escape" });
         expect(forget).not.toHaveBeenCalled();
         fireEvent.keyDown(screen.getByRole("dialog", { name: "Add to Production" }), { key: "Escape" });

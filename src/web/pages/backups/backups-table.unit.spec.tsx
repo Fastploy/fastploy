@@ -708,7 +708,7 @@ describe("Backup schedules", () => {
         mocks.tab = "activity";
     };
 
-    it("tells a database's two default schedules apart by their kind and what each backs up", () => {
+    it("tells a database's two default schedules apart by their names, with each whole schedule on hover", () => {
         const daily = { ...policy, id: "policy-daily", name: "Daily", kind: "DATABASE_LOGICAL", runs: [] };
         const continuous = { ...policy, name: "Streamed" };
         render(
@@ -720,15 +720,16 @@ describe("Backup schedules", () => {
             />,
         );
         const card = (name: string) => screen.getByRole("button", { name: `${name}, Database` });
-        // A plain database Backup goes unnamed; the continuous one leads its facts with its kind.
+        // Their facts read the same: the row's name and the whole schedule on hover tell them apart.
         const facts = (name: string) => card(name).querySelector(".bk-facts")?.textContent;
-        expect(facts("Daily")).toMatch(/^Every day at 02:00 UTC/);
-        expect(facts("Streamed")).toMatch(/^Continuous PostgreSQL · /);
-        expect(card("Daily").closest("li")?.textContent).toContain("Every day at 02:00 UTC · Keeps 14 Backups");
-        expect(card("Streamed").closest("li")?.textContent).toContain(
-            "Full Backup every day at 02:00 UTC · Keeps 14 Backups",
+        expect(facts("Daily")).toMatch(/^Every day · Keeps 14 Backups/);
+        expect(facts("Streamed")).toMatch(/^Every day · Keeps 14 Backups/);
+        const named = (name: string) => card(name).querySelector(".bk-schedule-name")?.textContent;
+        expect([named("Daily"), named("Streamed")]).toEqual(["Daily", "Streamed"]);
+        // The whole schedule, its time and restoring to any second included, on hover.
+        expect(card("Daily").querySelector(".bk-facts")?.getAttribute("title")).toBe(
+            "Every day at 02:00 UTC · Keeps 14 Backups",
         );
-        // The whole schedule, restoring to any second included, on hover.
         expect(card("Streamed").querySelector(".bk-facts")?.getAttribute("title")).toBe(
             "Restores to any second · Full Backup every day at 02:00 UTC · Keeps 14 Backups",
         );

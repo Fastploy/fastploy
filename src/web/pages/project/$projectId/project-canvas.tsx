@@ -14,6 +14,7 @@ import { CanvasSkeleton } from "@/web/components/custom/route-skeleton";
 import { Kbd } from "@/web/components/ui/kbd";
 import { presentFailure } from "@/web/lib/api/problem-ui";
 import { useApiQuery } from "@/web/lib/api/use-api";
+import { wasDeletedHere } from "@/web/lib/hooks/use-delete-app";
 import { useSearchParams } from "@/web/lib/hooks/use-search-params";
 import { usePermissions } from "@/web/lib/permissions/use-permissions";
 import { ProjectRedirect } from "../project-redirect";
@@ -212,10 +213,12 @@ function ProjectTrail({ project }: { project: { id: string; name: string } }) {
 
 /**
  * Says the App an address named isn't here as the canvas leaves it, as an old link to a deleted App's logs does; once,
- * as the toast's ID keeps a second render from stacking another.
+ * as the toast's ID keeps a second render from stacking another. Someone who just deleted it already reads that it is
+ * deleted.
  */
 function AppGoneToast({ appId }: { appId: string }) {
     useEffect(() => {
+        if (wasDeletedHere(appId)) return;
         toast.error("That App isn't here", {
             id: `app-gone:${appId}`,
             description: "It was deleted, or it's in another Environment.",

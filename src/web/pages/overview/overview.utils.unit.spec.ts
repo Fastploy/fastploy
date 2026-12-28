@@ -18,6 +18,7 @@ import {
     projectFacts,
     projectsByAttention,
     type StateCounts,
+    shippedChange,
     subjectParts,
 } from "./overview.utils";
 
@@ -60,6 +61,26 @@ it("answers whether anything is broken, failures first and never red while loadi
     });
 });
 
+it("says what a Deployment shipped: its commit's message and SHA, or its image, short with the whole one kept", () => {
+    expect(shippedChange({ title: "Add the cart", source: "0123456", image: null })).toEqual({
+        title: "Add the cart",
+        whole: "Add the cart",
+        source: "0123456",
+    });
+    const image = "ghcr.io/acme/web:7f3c9e0b1a2d4c5e6f708192a3b4c5d6e7f80912";
+    // Its name already has the tag.
+    expect(shippedChange({ title: null, source: "7f3c9e0", image })).toEqual({
+        title: "web:7f3c9e0",
+        whole: image,
+        source: undefined,
+    });
+    expect(shippedChange({ title: null, source: "0123456", image: null })).toEqual({
+        title: undefined,
+        whole: undefined,
+        source: "0123456",
+    });
+});
+
 it("merges what is wrong per App, worst first, and adds failed Apps that no Alert names", () => {
     const failure = {
         id: "d1",
@@ -77,6 +98,8 @@ it("merges what is wrong per App, worst first, and adds failed Apps that no Aler
             environmentName: "Production",
             projectId: "shop",
             projectName: "Shop",
+            appType: "APP" as const,
+            iconSource: null,
         },
         {
             id: "api",
@@ -85,6 +108,8 @@ it("merges what is wrong per App, worst first, and adds failed Apps that no Aler
             environmentName: "staging",
             projectId: "shop",
             projectName: "Shop",
+            appType: "APP" as const,
+            iconSource: null,
         },
     ];
     const alert = (
@@ -194,6 +219,8 @@ const project = (id: string, appIds: string[], environmentIds = ["env-1"]) => ({
         name: appId,
         environmentId: environmentIds[index % environmentIds.length],
         environmentName: environmentIds[index % environmentIds.length],
+        appType: "APP",
+        iconSource: null,
     })),
 });
 
@@ -262,7 +289,7 @@ it("groups a Project's Apps by Environment in the order they appear", () => {
         { id: "1", name: "web", environmentId: "env-1", environmentName: "Production" },
         { id: "2", name: "web", environmentId: "env-2", environmentName: "Staging" },
         { id: "3", name: "api", environmentId: "env-1", environmentName: "Production" },
-    ];
+    ].map((app) => ({ ...app, appType: "APP", iconSource: null }));
     expect(appsByEnvironment(apps)).toEqual([
         { environmentId: "env-1", environmentName: "Production", apps: [apps[0], apps[2]] },
         { environmentId: "env-2", environmentName: "Staging", apps: [apps[1]] },
@@ -286,6 +313,7 @@ it("puts one push's Apps on one row, and keeps apart other sources, statuses, re
         status: "APPLIED",
         source: "b59c7bf",
         title: null,
+        image: null,
         errorMessage: null,
         createdAt: at(30),
         ...overrides,

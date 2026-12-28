@@ -93,7 +93,7 @@ describe("GitHub connections card", () => {
         configure();
         expect(screen.getByText("Uninstalled")).toBeTruthy();
         openRowMenu();
-        expect(screen.queryByRole("menuitem", { name: /Manage on GitHub/ })).toBeNull();
+        expect(screen.queryByRole("menuitem", { name: /Choose repositories on GitHub/ })).toBeNull();
         expect(screen.getByRole("menuitem", { name: "Remove connection" }).getAttribute("aria-disabled")).toBeNull();
     });
     it("refreshes provider status when returning from GitHub", async () => {
@@ -101,9 +101,9 @@ describe("GitHub connections card", () => {
         render(<GitHubInstallationsCard configured initialInstallations={[connected]} />);
         await waitFor(() => expect(mocks.refresh).toHaveBeenCalledTimes(1));
         openRowMenu();
-        expect((await screen.findByRole("menuitem", { name: /Manage on GitHub/ })).getAttribute("href")).toBe(
-            connected.managementUrl,
-        );
+        expect(
+            (await screen.findByRole("menuitem", { name: /Choose repositories on GitHub/ })).getAttribute("href"),
+        ).toBe(connected.managementUrl);
         fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
         fireEvent.focus(window);
         await waitFor(() => expect(screen.getByText("Uninstalled")).toBeTruthy());

@@ -638,37 +638,31 @@
     align-items: center;
     gap: 12px;
 }
-.settings .st-sub-head {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin: 0 0 8px;
-    font-size: var(--t-12);
-    color: var(--ink-3);
-    font-weight: 500;
-    min-height: 24px;
-}
-.settings .st-sub-head > :last-child {
-    margin-left: auto;
-}
-.settings .st-sub-head .count {
-    color: var(--ink-4);
-    font-variant-numeric: tabular-nums;
-}
-.settings .st-cred-block + .st-cred-block {
-    margin-top: 20px;
-}
-.settings .st-cred-block .row > .stack-2,
-.settings .st-cred-block .row > .grow {
+.settings .st-creds .row > .grow {
     min-width: 0;
 }
-.settings .st-cred-block .stack-2 > * {
+.settings .st-creds .stack-2 > * {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
-.settings .st-cred-empty {
-    padding: 28px 20px;
+/* Its rows are few and their menu holds the only way to change them, so it stays in sight */
+.settings .st-creds .row .row-actions {
+    opacity: 1;
+}
+/* The last row: what one more is for, and Add */
+.settings .st-cred-add {
+    color: var(--ink-3);
+    font-size: var(--t-12);
+}
+/* What one Compute keeps in a bucket, at the end of its row */
+.settings .st-kept {
+    display: grid;
+    gap: 2px;
+    text-align: right;
+    font-size: var(--t-12);
+    color: var(--ink-3);
+    font-variant-numeric: tabular-nums;
 }
 .settings .st-usage {
     display: grid;
@@ -694,18 +688,20 @@
     .settings .st-svc {
         gap: 12px;
     }
-    .settings .st-usage {
-        width: 100%;
-    }
-    .settings .st-cred-block .row {
+    .settings .st-creds .row:not(.st-cred-add) {
         flex-wrap: wrap;
         row-gap: 8px;
     }
-    .settings .st-cred-block .row > .grow {
-        flex: 1 1 calc(100% - 80px);
+    .settings .st-creds .row:not(.st-cred-add) > .grow {
+        flex: 1 1 calc(100% - 120px);
     }
-    .settings .st-cred-block .row .row-actions {
-        opacity: 1;
+    /* On its own line, under the name: past the mark (28px) and its gap */
+    .settings .st-kept,
+    .settings .st-usage {
+        order: 1;
+        width: calc(100% - 40px);
+        margin-left: 40px;
+        text-align: left;
     }
 }
 

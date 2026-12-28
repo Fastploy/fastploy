@@ -12,6 +12,7 @@ import {
     retentionLabel,
     rowSchedule,
     runTicks,
+    scheduleLabel,
     scheduleSummary,
 } from "./backup-view.utils";
 
@@ -163,13 +164,20 @@ describe("a schedule's row", () => {
         keepMonthly: null,
         keepYearly: null,
     };
-    it("says when it runs and what it keeps, a Continuous PostgreSQL's full Backup included", () => {
+    it("says how often it runs and what it keeps, a Continuous PostgreSQL's full Backup included", () => {
         expect(rowSchedule({ ...facts, kind: "DATABASE_LOGICAL", schedule: "0 3 * * *" })).toBe(
-            "Every day at 03:00 UTC · Keeps 7 Backups",
+            "Every day · Keeps 7 Backups",
         );
         expect(rowSchedule({ ...facts, kind: "POSTGRES_PHYSICAL", schedule: "0 3 * * *" })).toBe(
-            "Full Backup every day at 03:00 UTC · Keeps 7 Backups",
+            "Every day · Keeps 7 Backups",
         );
+    });
+    it("names a schedule by what it adds to its database's own copy, else by the name someone gave it", () => {
+        const label = (name: string) => scheduleLabel({ kind: "DATABASE_LOGICAL", name, appName: "db" });
+        expect(label("db backups")).toBeUndefined();
+        expect(label("db continuous backups")).toBe("Continuous");
+        expect(label("db /data backups")).toBe("/data");
+        expect(label("Nightly")).toBe("Nightly");
     });
     it("names the next run's time within a day, its weekday within a week, else its date, in the zone picked", () => {
         const now = Date.parse("2026-12-16T10:00:00Z");

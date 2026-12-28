@@ -220,7 +220,7 @@ function RecoveryMenu({ verify, rollback }: { verify?: MenuAction; rollback?: Me
                     <More />
                 </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-56">
+            <DropdownMenuContent align="end" className="min-w-56">
                 {verify && (
                     <DropdownMenuItem disabled={verify.disabled} onSelect={verify.run}>
                         <Verify /> Test restore

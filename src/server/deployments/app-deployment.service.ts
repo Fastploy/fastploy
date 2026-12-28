@@ -425,9 +425,10 @@ export class AppDeploymentService {
         });
     }
 
+    /** A fastploy.yaml release reserves its Deployments with the commit, and learns its message only as each starts. */
     async pinRevision(id: string, gitCommitHash: string, gitCommitMessage: string) {
         await dataAccess.client.appDeployment.updateMany({
-            where: { id, gitCommitHash: null },
+            where: { id, OR: [{ gitCommitHash: null }, { gitCommitHash, gitCommitMessage: null }] },
             data: { gitCommitHash, gitCommitMessage },
         });
     }

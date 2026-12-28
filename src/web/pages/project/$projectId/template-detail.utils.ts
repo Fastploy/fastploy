@@ -2,11 +2,9 @@ import type { DatabaseVersionOption, TemplateOption } from "@/shared/model/app-t
 
 const eitherVersion = new Intl.ListFormat("en", { type: "disjunction" });
 
-/** "Version 18 or 19 · Relational SQL database", the New menu's line under a database's name. */
-export function templateDetail({ versions, description }: TemplateOption) {
-    return versions.length
-        ? `Version ${eitherVersion.format(versions.map(({ value }) => value))} · ${description}`
-        : description;
+/** "Version 18 or 19", at the end of a database's row in the New menu. */
+export function versionsHint({ versions }: Pick<TemplateOption, "versions">) {
+    return versions.length ? `Version ${eitherVersion.format(versions.map(({ value }) => value))}` : undefined;
 }
 
 /** Orders series by their numbers, so 8.10 comes after 8.4 and 19 after 18. */

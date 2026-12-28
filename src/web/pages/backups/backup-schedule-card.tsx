@@ -28,7 +28,6 @@ import { Actions } from "@/web/lib/utils/actions.utils";
 import { resolveAppIconSource } from "@/web/lib/utils/app-icon.utils";
 import { cn } from "@/web/lib/utils/utils";
 import {
-    BACKUP_KIND_LABELS,
     describeLastRun,
     isDatabasePolicy,
     latestSize,
@@ -37,6 +36,7 @@ import {
     retentionLabel,
     rowSchedule,
     runTicks,
+    scheduleLabel,
     scheduleSummary,
 } from "./backup-view.utils";
 import { RecoveryPointRow } from "./recovery-point-row";
@@ -104,11 +104,10 @@ export function BackupScheduleCard({
 /** The App, its Environment and the schedule's name, then the kind and the schedule's facts. */
 function ScheduleWhat({ policy, place }: { policy: BackupPolicyRow; place?: string }) {
     const { formatDateTime, timeZone } = useDateFormat();
-    // A database's own Backup is what a schedule is unless it says otherwise, so only the other kinds are named.
+    const label = scheduleLabel(policy);
     const details = [
-        policy.kind === "DATABASE_LOGICAL" ? undefined : (BACKUP_KIND_LABELS[policy.kind] ?? policy.kind),
-        rowSchedule(policy, timeZone),
-        `to ${policy.storageName}`,
+        rowSchedule(policy),
+        policy.storageName,
         policy.restorableUpTo ? `Restorable up to ${formatDateTime(policy.restorableUpTo)}` : undefined,
     ].filter(Boolean);
     return (
@@ -118,9 +117,11 @@ function ScheduleWhat({ policy, place }: { policy: BackupPolicyRow; place?: stri
                     {policy.appName}
                 </span>
                 {place && <span className="bk-muted">{place}</span>}
-                <span className="bk-muted bk-schedule-name" title={policy.name}>
-                    {policy.name}
-                </span>
+                {label && (
+                    <span className="bk-muted bk-schedule-name" title={policy.name}>
+                        {label}
+                    </span>
+                )}
                 {!policy.enabled && (
                     <StatusBadge tone="neutral" size="sm">
                         Paused
@@ -256,7 +257,7 @@ function ScheduleMenu({
                     <More />
                 </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-60">
+            <DropdownMenuContent align="end" className="min-w-60">
                 <DropdownMenuItem disabled={actions.busy} onSelect={Actions.handler(() => actions.backUpNow(policy))}>
                     <Play /> Back up now
                 </DropdownMenuItem>

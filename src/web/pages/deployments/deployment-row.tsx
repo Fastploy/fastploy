@@ -42,6 +42,7 @@ import { Loader } from "@/web/components/ui/loader";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/web/components/ui/tooltip";
 import { useElapsedSeconds } from "@/web/lib/hooks/use-elapsed-seconds";
 import { Actions } from "@/web/lib/utils/actions.utils";
+import { shortImageLabel } from "@/web/lib/utils/app-source.utils";
 import { cn } from "@/web/lib/utils/utils";
 import { deployStep, deploySteps, stoppedAt } from "./deployment-history.utils";
 import { cliLogsCommand, copyText, type DeploymentCommands } from "./deployment-row-actions";
@@ -59,15 +60,18 @@ function shipped(row: DeploymentListRow) {
     if (row.image) {
         const { tag, digest } = imageDeploymentSource(row.image, row.imageDigest);
         return {
-            title: row.image,
+            title: shortImageLabel(row.image),
+            whole: row.image,
             source: digest ?? tag,
             sourceTitle: digest ? "Image digest" : "Image",
             copy: row.image,
             copied: "Image",
         };
     }
+    const message = row.gitCommitMessage?.trim().split("\n")[0] || undefined;
     return {
-        title: row.gitCommitMessage?.trim().split("\n")[0] || undefined,
+        title: message,
+        whole: message,
         source: row.gitCommitHash?.slice(0, 7),
         sourceTitle: row.gitCommitHash ?? undefined,
         copy: row.gitCommitHash ?? undefined,
@@ -143,20 +147,15 @@ function Trigger({ row, className = "trig" }: { row: DeploymentListRow; classNam
     );
 }
 
-/** Who started it, as their face; its tooltip names them and what started it, and so does the screen reader. */
+/** Who started it, as their face, empty where nobody did: what started it says so beside it. Its tooltip names them and what started it, and so does the screen reader. */
 function Who({ row }: { row: DeploymentListRow }) {
+    if (!row.triggeredBy) return <span className="who" />;
     const said = [row.triggeredBy, originText(row)].filter(Boolean).join(" · ");
-    if (!said) return <span className="who" />;
-    const Icon = TRIGGER_ICONS[row.trigger] ?? ProductIcon.deployment;
     return (
         <Tooltip>
             <TooltipTrigger asChild>
                 <span className="who relative z-raised">
-                    {row.triggeredBy ? (
-                        <Avatar name={row.triggeredBy} size="sm" />
-                    ) : (
-                        <Icon className="size-3.5 text-ink-4" aria-hidden />
-                    )}
+                    <Avatar name={row.triggeredBy} size="sm" />
                     <span className="sr-only">{said}</span>
                 </span>
             </TooltipTrigger>
@@ -318,7 +317,7 @@ export const DeploymentListItem = memo(function DeploymentListItem(state: RowSta
     const { row } = state;
     const step = deployStep(row.status);
     const why = whyLine(row);
-    const { title, source, sourceTitle } = shipped(row);
+    const { title, whole, source, sourceTitle } = shipped(row);
     return (
         <li className="dep">
             <Glyph status={row.status} />
@@ -336,7 +335,7 @@ export const DeploymentListItem = memo(function DeploymentListItem(state: RowSta
                 </span>
             </span>
             <span className="msg">
-                {title && <span title={title}>{title}</span>}
+                {title && <span title={whole}>{title}</span>}
                 {why && (
                     <span className="why" title={why}>
                         {why}

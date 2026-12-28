@@ -45,12 +45,21 @@ export function scheduleSummary(policy: ScheduleFacts, timeZone?: string): strin
     return [...facts, retentionLabel(policy)].join(" · ");
 }
 
-/** A row's short schedule: when it runs and what it keeps, the rest of scheduleSummary on hover. */
-export function rowSchedule(policy: ScheduleFacts, timeZone?: string): string {
-    const when = formatCron(policy.schedule, timeZone);
-    const runs =
-        policy.kind === "POSTGRES_PHYSICAL" ? `Full Backup ${when.charAt(0).toLowerCase()}${when.slice(1)}` : when;
-    return `${runs} · ${retentionLabel(policy)}`;
+/**
+ * A row's short schedule: how often it runs, at the time its next run beside it tells, and what it keeps. The rest of
+ * scheduleSummary, with the UTC time it is set in, shows on hover.
+ */
+export function rowSchedule(policy: ScheduleFacts): string {
+    const often = formatCron(policy.schedule).replace(/ at \d\d:\d\d UTC$/, "");
+    return `${often} · ${retentionLabel(policy)}`;
+}
+
+/** What a schedule backs up beside its database's own copy: "Continuous" for a PostgreSQL's changes, a Volume's path. */
+export function scheduleLabel(policy: Pick<BackupPolicyRow, "kind" | "name" | "appName">): string | undefined {
+    const own = policy.name.startsWith(`${policy.appName} `) ? policy.name.slice(policy.appName.length + 1) : undefined;
+    if (own === "backups") return undefined;
+    if (own === "continuous backups") return "Continuous";
+    return own?.replace(/ backups$/, "") ?? policy.name;
 }
 
 /** When a schedule runs next, in the zone picked: the time within a day, the weekday within a week, else the date. */

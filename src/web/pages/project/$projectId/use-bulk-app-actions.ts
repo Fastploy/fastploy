@@ -4,9 +4,10 @@ import { appContracts } from "@/shared/contracts/app";
 import type { AppExtendedModel } from "@/shared/model/app-extended.model";
 import { isDeleting } from "@/shared/status/registry";
 import { useApiMutation } from "@/web/lib/api/use-api";
+import { useDeleteApp } from "@/web/lib/hooks/use-delete-app";
 import { useDeployApp } from "@/web/lib/hooks/use-deploy-app";
 import { usePermissions } from "@/web/lib/permissions/use-permissions";
-import { useConfirmDialog, useDeploymentActivity, useInputDialog } from "@/web/lib/states/zustand.states";
+import { useConfirmDialog, useInputDialog } from "@/web/lib/states/zustand.states";
 
 const appCount = (count: number) => `${count} ${count === 1 ? "App" : "Apps"}`;
 
@@ -28,8 +29,7 @@ const succeeded = (change: Promise<unknown>) =>
 function useBulkAppActions(projectId: string, onDone: () => void) {
     const openDialog = useConfirmDialog((state) => state.openConfirmDialog);
     const openInputDialog = useInputDialog((state) => state.openInputDialog);
-    const removeActivitiesForApp = useDeploymentActivity((state) => state.removeActivitiesForApp);
-    const deletion = useApiMutation(appContracts.deleteApp, { problems: "caller" });
+    const deleteApp = useDeleteApp();
     const starting = useApiMutation(appContracts.startApp, { problems: "caller" });
     const stopping = useApiMutation(appContracts.stopApp, { problems: "caller" });
     const deployApp = useDeployApp();
@@ -108,11 +108,8 @@ function useBulkAppActions(projectId: string, onDone: () => void) {
         );
         if (!confirmed) return;
         await runBulk(apps, "Deleted", async (item) => {
-            const deleted = await succeeded(deletion.mutateAsync({ params: { appId: item.id } }));
-            if (deleted) {
-                removeActivitiesForApp(item.id);
-                setRemoved((current) => new Set(current).add(item.id));
-            }
+            const deleted = await succeeded(deleteApp(item.id));
+            if (deleted) setRemoved((current) => new Set(current).add(item.id));
             return deleted;
         });
     };

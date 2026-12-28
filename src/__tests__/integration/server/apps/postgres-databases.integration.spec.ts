@@ -35,6 +35,7 @@ import { type AgentContainerStatus, workloadsDesiredZodModel } from "@/shared/ag
 import { postgresVersion } from "@/shared/postgres/postgres-catalog";
 import { postgreAppTemplate } from "@/shared/templates/databases/postgres.template";
 import deploymentImageCopyService from "@/worker/jobs/deployment-image-copy.service";
+import plannedExtensionsService from "@/worker/jobs/planned-extensions.service";
 
 const base: FakeImage = { ports: ["5432/tcp"], revision: 19 };
 /** Each extension's image, as ghcr.io serves it. */
@@ -302,6 +303,81 @@ describe("PostgreSQL databases on the runtime", () => {
         expect(await db().app.findUniqueOrThrow({ where: { id: appId } })).toMatchObject({
             postgresExtensions: ["pg_cron"],
         });
+    }, 60_000);
+
+    const planned = (appId: string) =>
+        db().plannedPostgresExtension.findMany({ where: { appId }, orderBy: { name: "asc" } });
+
+    it("starts with the extensions chosen before the first deploy, mounted by it and created once it answers", async () => {
+        const { appId, server } = await seed();
+        const chosen = async () =>
+            (await postgresExtensionService.list(appId))
+                .filter((extension) => extension.planned)
+                .map(({ name }) => name);
+        expect(await chosen()).toEqual([]);
+        // Two at once both count.
+        await Promise.all(["vector", "pg_trgm"].map((name) => postgresExtensionService.install(appId, name)));
+        await postgresExtensionService.install(appId, "pg_cron");
+        await postgresExtensionService.remove(appId, "pg_cron");
+        expect(await chosen()).toEqual(["pg_trgm", "vector"]);
+        expect(await db().app.findUniqueOrThrow({ where: { id: appId } })).toMatchObject({
+            postgresExtensions: ["vector"],
+        });
+        await expect(postgresExtensionService.install(appId, "timescaledb")).rejects.toThrow(
+            "Fastploy's PostgreSQL doesn't include timescaledb.",
+        );
+        // Nothing runs to create them in yet.
+        await plannedExtensionsService.createDue();
+        expect(statements).toEqual([]);
+
+        offered.add("vector");
+        const deploymentId = await deploy(appId, server);
+        const running = (await agentApplies(server)) as Replica;
+        expect(running.spec.imageMounts?.images.map(({ name }) => name)).toEqual(["vector"]);
+        const waiting = async () =>
+            (await postgresExtensionService.list(appId))
+                .filter((extension) => extension.waiting)
+                .map(({ name }) => name);
+        expect(await waiting()).toEqual(["pg_trgm", "vector"]);
+
+        await plannedExtensionsService.createDue();
+        expect(created).toEqual(new Set(["plpgsql", "pg_trgm", "vector"]));
+        expect(await planned(appId)).toEqual([]);
+        expect(dlog).toHaveBeenCalledWith(deploymentId, "Added the pgvector extension.");
+        expect(await waiting()).toEqual([]);
+    }, 60_000);
+
+    it("keeps an extension that could not be created with the reason, and tries it again a minute later", async () => {
+        const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+        onTestFinished(() => error.mockRestore());
+        const { appId, server } = await seed();
+        await postgresExtensionService.install(appId, "pg_trgm");
+        const deploymentId = await deploy(appId, server);
+        const exec = server.streams.exec;
+        server.streams.exec = (_replica, _request, output) => {
+            output.stderr("ERROR:  permission denied to create extension");
+            return { code: 1, signal: null, oomKilled: false, error: null };
+        };
+        const now = Date.now();
+        await plannedExtensionsService.createDue(now);
+
+        const problem = "PostgreSQL refused: permission denied to create extension.";
+        expect(await planned(appId)).toEqual([expect.objectContaining({ name: "pg_trgm", problem })]);
+        expect(dlog).toHaveBeenCalledWith(
+            deploymentId,
+            `Error: pg_trgm was not added: ${problem} It is tried again every minute.`,
+        );
+
+        server.streams.exec = exec;
+        expect((await postgresExtensionService.list(appId)).find(({ name }) => name === "pg_trgm")).toMatchObject({
+            waiting: true,
+            problem,
+        });
+        await plannedExtensionsService.createDue(now + 30_000);
+        expect(created.has("pg_trgm")).toBe(false);
+        await plannedExtensionsService.createDue(now + 60_000);
+        expect(created.has("pg_trgm")).toBe(true);
+        expect(await planned(appId)).toEqual([]);
     }, 60_000);
 
     it("leaves nothing to deploy once the first Deployment of a database added with its default Backups is live", async () => {

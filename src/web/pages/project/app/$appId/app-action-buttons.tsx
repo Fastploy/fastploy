@@ -34,9 +34,10 @@ import {
 } from "@/web/components/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/web/components/ui/tooltip";
 import { useApiMutation, useApiQuery } from "@/web/lib/api/use-api";
+import { useDeleteApp } from "@/web/lib/hooks/use-delete-app";
 import { useDeployApp } from "@/web/lib/hooks/use-deploy-app";
 import { usePermissions } from "@/web/lib/permissions/use-permissions";
-import { useAppStatus, useConfirmDialog, useDeploymentActivity, useInputDialog } from "@/web/lib/states/zustand.states";
+import { useAppStatus, useConfirmDialog, useInputDialog } from "@/web/lib/states/zustand.states";
 import { Toast } from "@/web/lib/utils/toast.utils";
 import { cn } from "@/web/lib/utils/utils";
 import { useCreateAppFlow } from "../../$projectId/edit-app-dialog";
@@ -49,22 +50,20 @@ const STOPPABLE = ["BUILDING", "DEPLOYED", "ERROR", "DEPLOYING", "PENDING"];
 const RUNNING = ["BUILDING", "DEPLOYING", "PENDING"];
 
 /** Deletes an App once confirmed, then leaves it: for the canvas with `onDeleted`, else for its Environment. */
-function useDeleteApp(app: AppExtendedModel, onDeleted?: () => void) {
+function useConfirmedDeletion(app: AppExtendedModel, onDeleted?: () => void) {
     const navigate = useNavigate();
     const queryClient = useQueryClient();
     const confirmDelete = useConfirmDelete();
-    const removeActivitiesForApp = useDeploymentActivity((state) => state.removeActivitiesForApp);
-    const deletion = useApiMutation(appContracts.deleteApp, { problems: "caller" });
+    const deleteApp = useDeleteApp();
     // Deleting is not reversible, so this one asks first; an App that holds data asks for its name.
     return async () => {
         if (!(await confirmDelete(app))) return;
         const deleted = await Toast.fromMutation(
-            () => deletion.mutateAsync({ params: { appId: app.id } }).then(() => true),
+            () => deleteApp(app.id).then(() => true),
             `${app.name} deleted`,
             `Deleting ${app.name}…`,
         );
         if (deleted) {
-            removeActivitiesForApp(app.id);
             if (onDeleted) onDeleted();
             else await navigate({ href: environmentPath(app) });
             return;
@@ -85,7 +84,7 @@ function useAppActions(app: AppExtendedModel, onDeleted?: () => void, managedBy?
     const { permissions } = usePermissions();
     const hasWriteAccess = permissions?.canWriteApp(app.id, app.projectId) === true;
     const canDelete = permissions?.canDeleteApp(app.projectId) === true;
-    const remove = useDeleteApp(app, onDeleted);
+    const remove = useConfirmedDeletion(app, onDeleted);
     const appSourceIsConfigured = isConfiguredSource(app);
     const liveStatus = useAppStatus((state) => state.appStatus.get(app.id));
     const deploymentStatus = liveStatus?.deploymentStatus ?? "UNKNOWN";
@@ -380,7 +379,7 @@ export default function AppActionButtons({
                         <MoreHorizontal />
                     </Button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-52">
+                <DropdownMenuContent align="end" className="min-w-52">
                     <AppMenuItems actions={actions} onViewEvents={() => setEventsOpen(true)} />
                 </DropdownMenuContent>
             </DropdownMenu>
@@ -437,7 +436,7 @@ function DeployButton({
                             <ChevronDown />
                         </Button>
                     </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end" className="w-56">
+                    <DropdownMenuContent align="end" className="min-w-56">
                         <DropdownMenuItem onClick={() => void actions.deploy(true)}>
                             <ProductIcon.build />
                             <span>
@@ -483,7 +482,7 @@ export function AppContextMenu({
                     style={{ left: position.x, top: position.y }}
                 />
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" side="bottom" sideOffset={2} className="w-56">
+            <DropdownMenuContent align="start" side="bottom" sideOffset={2} className="min-w-56">
                 <DropdownMenuLabel className="truncate">{app.name}</DropdownMenuLabel>
                 <DropdownMenuItem onSelect={onOpenApp}>
                     <ExternalLink /> Open App

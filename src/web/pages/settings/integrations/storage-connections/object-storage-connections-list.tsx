@@ -14,7 +14,7 @@ import { usageTone } from "@/web/lib/utils/usage-tone.utils";
 type StorageUsage = { usedBytes: number; allowanceBytes: number };
 
 import { useDeleteCredential } from "../integration-actions";
-import { EditDeleteMenu, IntegrationRow, IntegrationRows, RowMark } from "../integration-card";
+import { EditDeleteMenu, IntegrationRow, RowMark } from "../integration-card";
 import StorageConnectionViewEditOverlay from "./object-storage-connection-edit-overlay";
 
 export function StorageConnectionsList({
@@ -32,23 +32,21 @@ export function StorageConnectionsList({
             ({ storageConnectionId }) => storageConnectionId === (connection.managed ? null : connection.id),
         );
     return (
-        <div>
-            <IntegrationRows>
-                {paged.items.map((connection) =>
-                    connection.managed ? (
-                        <FastployBackupsRow
-                            key={connection.id}
-                            name={connection.name}
-                            usage={backupsUsage}
-                            computes={keptIn(connection)}
-                        />
-                    ) : (
-                        <OwnStorageRow key={connection.id} connection={connection} computes={keptIn(connection)} />
-                    ),
-                )}
-                {paged.more}
-            </IntegrationRows>
-        </div>
+        <>
+            {paged.items.map((connection) =>
+                connection.managed ? (
+                    <FastployBackupsRow
+                        key={connection.id}
+                        name={connection.name}
+                        usage={backupsUsage}
+                        computes={keptIn(connection)}
+                    />
+                ) : (
+                    <OwnStorageRow key={connection.id} connection={connection} computes={keptIn(connection)} />
+                ),
+            )}
+            {paged.more}
+        </>
     );
 }
 
@@ -70,29 +68,30 @@ function FastployBackupsRow({
                 </RowMark>
             }
             title={name}
-            meta="Included. 10 GB per Server."
+            meta="Included · 10 GB per Server"
             status={usage && <BackupsUsage usage={usage} />}
         >
-            <ComputeUsage computes={computes} counted />
+            {computes.length > 1 && <ComputeUsage computes={computes} />}
         </IntegrationRow>
     );
 }
 
-/**
- * What each Compute keeps in the storage, from the daily listing. On Fastploy Backups only continuous backups count
- * toward the allowance; images do not.
- */
-function ComputeUsage({ computes, counted = false }: { computes: ComputeStorageUsageView[]; counted?: boolean }) {
-    if (computes.length === 0) return null;
+/** What a Compute keeps in the storage, from the daily listing: "9.24 GB of images", "59.8 KB of continuous backups". */
+function keptParts({ imagesBytes, walBytes }: ComputeStorageUsageView) {
+    const parts = [
+        imagesBytes > 0 && `${formatBytes(imagesBytes)} of images`,
+        walBytes > 0 && `${formatBytes(walBytes)} of continuous backups`,
+    ].filter((part) => part !== false);
+    return parts.length ? parts : ["Empty"];
+}
+
+/** What each of several Computes keeps in the storage; a single one's stands at the row's end instead. */
+function ComputeUsage({ computes }: { computes: ComputeStorageUsageView[] }) {
     return (
-        <ul className="mt-1 space-y-1 text-copy-13 text-muted-foreground">
-            {computes.map(({ computeName, imagesBytes, walBytes }) => {
-                const parts = [
-                    imagesBytes > 0 && `${formatBytes(imagesBytes)} of images`,
-                    walBytes > 0 && `${formatBytes(walBytes)} of continuous backups${counted ? " (counted)" : ""}`,
-                ].filter(Boolean);
-                return <li key={computeName}>{`${computeName}: ${parts.length ? parts.join(", ") : "empty"}`}</li>;
-            })}
+        <ul className="mt-1 space-y-1 text-label-12 text-muted-foreground">
+            {computes.map((compute) => (
+                <li key={compute.computeName}>{`${compute.computeName}: ${keptParts(compute).join(", ")}`}</li>
+            ))}
         </ul>
     );
 }
@@ -139,7 +138,20 @@ function OwnStorageRow({
                     </RowMark>
                 }
                 title={connection.name}
-                meta={`${connection.bucketName} · ${host}`}
+                meta={
+                    <span title={connection.endpoint}>
+                        {storageProvider(host)} · {connection.bucketName}
+                    </span>
+                }
+                status={
+                    computes.length === 1 && (
+                        <span className="st-kept">
+                            {keptParts(computes[0]).map((part) => (
+                                <span key={part}>{part}</span>
+                            ))}
+                        </span>
+                    )
+                }
                 menu={
                     <EditDeleteMenu
                         label={connection.name}
@@ -154,11 +166,22 @@ function OwnStorageRow({
                         it. Name a role to give each a key for its own folder.
                     </p>
                 )}
-                <ComputeUsage computes={computes} />
+                {computes.length > 1 && <ComputeUsage computes={computes} />}
             </IntegrationRow>
             <StorageConnectionViewEditOverlay target={connection} open={editing} onOpenChange={setEditing} />
         </>
     );
+}
+
+const STORAGE_PROVIDERS: [suffix: string, name: string][] = [
+    [".r2.cloudflarestorage.com", "Cloudflare R2"],
+    [".amazonaws.com", "AWS S3"],
+    [".backblazeb2.com", "Backblaze B2"],
+];
+
+/** Who runs the storage, by name where the host says so, since an R2 host is mostly an account's ID; else its host. */
+function storageProvider(host: string) {
+    return STORAGE_PROVIDERS.find(([suffix]) => host.endsWith(suffix))?.[1] ?? host;
 }
 
 /** The endpoint's host. Endpoints may be saved without a scheme, which `URL` would read as one. */

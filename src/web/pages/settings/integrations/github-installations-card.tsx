@@ -174,8 +174,7 @@ function InstallationRow({
                         <DropdownMenuItem asChild>
                             <a href={installation.managementUrl} target="_blank" rel="noreferrer">
                                 <ExternalIcon />
-                                <span className="flex-1">Manage on GitHub</span>
-                                <span className="text-copy-13 text-muted-foreground">Repositories</span>
+                                Choose repositories on GitHub
                             </a>
                         </DropdownMenuItem>
                     )}

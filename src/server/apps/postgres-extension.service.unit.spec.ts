@@ -1,5 +1,17 @@
-const mocks = vi.hoisted(() => ({ run: vi.fn(), membership: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+    run: vi.fn(),
+    membership: vi.fn(),
+    planned: {
+        neverRan: vi.fn(),
+        waiting: vi.fn(),
+        settle: vi.fn(),
+        choose: vi.fn(),
+        leaveOut: vi.fn(),
+        list: vi.fn(),
+    },
+}));
 vi.mock("../adapters/db.client", () => ({ default: { client: { stackMember: { findFirst: mocks.membership } } } }));
+vi.mock("./planned-extension.service", () => ({ default: mocks.planned, catalogNamesOf: () => [] }));
 vi.mock("./postgres-exec.service", () => ({ default: { run: mocks.run } }));
 vi.mock("./app.service", () => ({ default: { getExtendedForExecution: async (id: string) => ({ id }) } }));
 
@@ -17,6 +29,8 @@ describe("PostgresExtensionService", () => {
     beforeEach(() => {
         vi.clearAllMocks();
         mocks.membership.mockResolvedValue(null);
+        mocks.planned.neverRan.mockResolvedValue(false);
+        mocks.planned.waiting.mockResolvedValue(new Map());
         mocks.run.mockImplementation(async (_app: unknown, sql: string) =>
             sql.includes("pg_available_extensions") ? JSON.stringify(listed) : "",
         );
@@ -46,6 +60,43 @@ describe("PostgresExtensionService", () => {
         await postgresExtensionService.remove("db-1", "vector");
         expect(mocks.run).toHaveBeenCalledWith({ id: "db-1" }, 'CREATE EXTENSION IF NOT EXISTS "citext" CASCADE');
         expect(mocks.run).toHaveBeenLastCalledWith({ id: "db-1" }, 'DROP EXTENSION IF EXISTS "vector"');
+    });
+
+    it("says which chosen extensions are still being added, and forgets a choice once it is created or removed", async () => {
+        mocks.planned.waiting.mockResolvedValue(
+            new Map([
+                ["citext", "PostgreSQL refused: no."],
+                ["vector", null],
+            ]),
+        );
+        const [citext, vector] = await postgresExtensionService.list("db-1");
+        expect(citext).toMatchObject({ waiting: true, problem: "PostgreSQL refused: no." });
+        // It is there, whatever the choice still says.
+        expect(vector).not.toHaveProperty("waiting");
+
+        await postgresExtensionService.install("db-1", "citext");
+        expect(mocks.planned.settle).toHaveBeenLastCalledWith("db-1", "citext");
+        await postgresExtensionService.remove("db-1", "vector");
+        expect(mocks.planned.settle).toHaveBeenLastCalledWith("db-1", "vector");
+    });
+
+    it("keeps a choice whose creation PostgreSQL refused", async () => {
+        mocks.run.mockImplementation(async (_app: unknown, sql: string) => {
+            if (sql.startsWith("CREATE")) throw new Error("ERROR:  permission denied");
+            return JSON.stringify(listed);
+        });
+        await expect(postgresExtensionService.install("db-1", "citext")).rejects.toThrow("permission denied");
+        expect(mocks.planned.settle).not.toHaveBeenCalled();
+    });
+
+    it("offers nothing to choose before the first deploy of an image that isn't Fastploy's", async () => {
+        mocks.planned.neverRan.mockResolvedValue(true);
+        expect(await postgresExtensionService.list("db-1")).toEqual([]);
+        await expect(postgresExtensionService.install("db-1", "citext")).rejects.toThrow(
+            "Deploy the database first: its own image decides which extensions it has.",
+        );
+        expect(mocks.planned.choose).not.toHaveBeenCalled();
+        expect(mocks.run).not.toHaveBeenCalled();
     });
 
     it("keeps an extension fastploy.yaml lists, and removes the others", async () => {

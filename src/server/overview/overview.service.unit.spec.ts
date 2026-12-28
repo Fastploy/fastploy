@@ -67,8 +67,14 @@ beforeEach(() => {
             name: "Shop",
             environments: [{ id: "env-1", name: "Production", computeId: "compute-1" }],
             apps: [
-                { id: "api", name: "API", environmentId: "env-1" },
-                { id: "billing", name: "Billing", environmentId: "env-1" },
+                { id: "api", name: "API", environmentId: "env-1", appType: "APP", iconSource: null },
+                {
+                    id: "billing",
+                    name: "Billing",
+                    environmentId: "env-1",
+                    appType: "POSTGRES",
+                    iconSource: "postgres:18",
+                },
             ],
         },
     ]);
@@ -89,7 +95,16 @@ it("sends a member only the Apps, Deployments and usage they may read", async ()
         {
             id: "project-1",
             name: "Shop",
-            apps: [{ id: "api", name: "API", environmentId: "env-1", environmentName: "Production" }],
+            apps: [
+                {
+                    id: "api",
+                    name: "API",
+                    environmentId: "env-1",
+                    environmentName: "Production",
+                    appType: "APP",
+                    iconSource: null,
+                },
+            ],
         },
     ]);
     expect(

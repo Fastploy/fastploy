@@ -385,14 +385,18 @@ test.describe("a new Organization", () => {
 
         // A database asks its version, then waits on the canvas with the next App until Deploy.
         await page.getByRole("button", { name: /^A database/ }).click();
-        const menu = page.getByRole("dialog", { name: "Add to Production" });
-        await menu.getByRole("option", { name: /^PostgreSQL/ }).click();
+        const databases = page.getByRole("dialog", { name: "Database", exact: true });
+        await databases.getByRole("option", { name: /^PostgreSQL/ }).click();
+        const menu = page.getByRole("dialog");
         await expect(menu.getByRole("combobox", { name: "Version" })).toHaveText("PostgreSQL 18 · 18.7 · recommended");
         await menu.getByRole("button", { name: "Add PostgreSQL" }).click();
         await expect(page.getByRole("status").filter({ hasText: "1 App to deploy" })).toBeVisible();
 
         await page.getByRole("button", { name: "New", exact: true }).click();
-        await menu.getByRole("option", { name: /^Empty App/ }).click();
+        await page
+            .getByRole("dialog", { name: "Add to Production" })
+            .getByRole("option", { name: /^Empty App/ })
+            .click();
         await expect(page.getByRole("status").filter({ hasText: "2 Apps to deploy" })).toBeVisible();
         const apps = await db.app.findMany({ where: { projectId: project.id }, include: { deployments: true } });
         expect(apps.map(({ deployments }) => deployments)).toEqual([[], []]);

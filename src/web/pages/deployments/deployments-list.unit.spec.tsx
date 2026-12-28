@@ -132,10 +132,11 @@ it("groups by day and says what shipped, who started it and how, and where a fai
     expect(within(yesterday).getByRole("button", { name: "More for App 3" })).toBeTruthy();
 
     expect(screen.getAllByRole("region")).toHaveLength(3);
-    expect(screen.getByText("ghcr.io/acme/web:1.29")).toBeTruthy();
+    // An image by its own name, the whole reference on hover.
+    expect(screen.getByText("web:1.29").title).toBe("ghcr.io/acme/web:1.29");
     // The live one deploys again.
     expect(
-        within(screen.getByText("ghcr.io/acme/web:1.29").closest("li") as HTMLElement).getByRole("button", {
+        within(screen.getByText("web:1.29").closest("li") as HTMLElement).getByRole("button", {
             name: "Redeploy",
         }),
     ).toBeTruthy();

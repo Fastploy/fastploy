@@ -48,6 +48,10 @@ describe("duplicating an Environment", () => {
                 deployHookIdHash: "hook-hash",
                 liveReplicas: 1,
                 appPorts: { create: [{ port: 5432 }] },
+                postgresExtensions: ["vector"],
+                plannedExtensions: {
+                    create: [{ name: "vector", problem: "PostgreSQL refused.", triedAt: new Date() }],
+                },
                 appVolumes: { create: [{ containerMountPath: "/var/lib/postgresql", size: 2048, state: "READY" }] },
             },
             include: { appVolumes: true },
@@ -135,6 +139,7 @@ describe("duplicating an Environment", () => {
             include: {
                 appPorts: true,
                 appVolumes: true,
+                plannedExtensions: true,
                 appFileMounts: true,
                 cronJobs: true,
                 appBasicAuths: true,
@@ -155,6 +160,11 @@ describe("duplicating an Environment", () => {
             liveReplicas: null,
         });
         expect(db.appPorts.map(({ port }) => port)).toEqual([5432]);
+        // The copy starts with the same extensions, none of them tried yet.
+        expect(db.postgresExtensions).toEqual(["vector"]);
+        expect(db.plannedExtensions).toEqual([
+            expect.objectContaining({ name: "vector", problem: null, triedAt: null }),
+        ]);
         expect(db.appVolumes).toEqual([
             expect.objectContaining({
                 containerMountPath: "/var/lib/postgresql",

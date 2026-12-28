@@ -51,7 +51,7 @@ describe("StorageConnectionsList", () => {
             />,
             { wrapper: api.wrapper },
         );
-        expect(screen.getByText("Included. 10 GB per Server.")).toBeTruthy();
+        expect(screen.getByText("Included · 10 GB per Server")).toBeTruthy();
         expect(document.querySelector(".st-usage")?.textContent).toBe("Used2 GB of 10 GB");
         expect(screen.getByRole("progressbar", { name: "Fastploy Backups used" })).toBeTruthy();
         expect(screen.queryByRole("button", { name: "Fastploy Backups options" })).toBeNull();
@@ -79,15 +79,18 @@ describe("StorageConnectionsList", () => {
             />,
             { wrapper: api.wrapper },
         );
-        expect(screen.getByText("eu: 2 GB of images, 300 MB of continuous backups (counted)")).toBeTruthy();
-        expect(screen.getByText("us: empty")).toBeTruthy();
-        expect(screen.getByText("eu: 5 MB of continuous backups")).toBeTruthy();
+        expect(screen.getByText("eu: 2 GB of images, 300 MB of continuous backups")).toBeTruthy();
+        expect(screen.getByText("us: Empty")).toBeTruthy();
+        // One Compute's stands at the row's end, without its name.
+        expect(screen.getByText("5 MB of continuous backups").parentElement?.className).toBe("st-kept");
     });
 
-    it("shows each bucket and its host, even from an endpoint that is not a URL", async () => {
+    it("shows who runs each storage and its bucket, the whole address on hover, even one that is not a URL", async () => {
         render(<StorageConnectionsList connections={connections as never} />, { wrapper: api.wrapper });
-        expect(screen.getByText(`acme-backups · ${R2_ACCOUNT}.r2.cloudflarestorage.com`)).toBeTruthy();
-        expect(screen.getByText("archive · minio.internal:9000")).toBeTruthy();
+        expect(screen.getByText("Cloudflare R2 · acme-backups").title).toBe(
+            `https://${R2_ACCOUNT}.r2.cloudflarestorage.com`,
+        );
+        expect(screen.getByText("minio.internal:9000 · archive").title).toBe("minio.internal:9000");
         openMenu("MinIO");
         fireEvent.click(screen.getByRole("menuitem", { name: "Edit" }));
         await waitFor(() => expect(screen.getByText("Editing MinIO")).toBeTruthy());

@@ -131,7 +131,7 @@ export function LinesPicker({
                 </span>
                 <IconSelector aria-hidden="true" />
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" className="w-64">
+            <DropdownMenuContent align="start" className="min-w-64">
                 <DropdownMenuCheckboxItem checked={!picked} onCheckedChange={() => onPick(undefined)}>
                     {LINES_SHOWN} busiest
                 </DropdownMenuCheckboxItem>

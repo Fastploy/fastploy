@@ -60,11 +60,18 @@ export function CoresInput({
     placeholder = "No limit",
     ...props
 }: NumberInputProps & { onChange: (millicores: number | null) => void }) {
-    return <ScaledInput {...props} placeholder={placeholder} scale={1_000} step={0.05} />;
+    return (
+        <div className="unit-input">
+            <ScaledInput {...props} placeholder={placeholder} scale={1_000} step={0.05} />
+            <span className="unit" aria-hidden="true">
+                cores
+            </span>
+        </div>
+    );
 }
 
 /**
- * Memory and storage are stored in MB; people pick MB or GB beside the number. Starts in GB for a whole
+ * Memory and storage are stored in MB; people pick MB or GB inside the field. Starts in GB for a whole
  * number of GB, so 6144 reads as 6 GB. Changing the unit keeps the size and shows it in the other unit.
  */
 export function MegabytesInput({
@@ -77,14 +84,8 @@ export function MegabytesInput({
         return stored >= MEGABYTES.GB && stored % MEGABYTES.GB === 0 ? "GB" : "MB";
     });
     return (
-        <div className="flex gap-2">
-            <ScaledInput
-                {...props}
-                key={unit}
-                className="min-w-0 flex-1"
-                scale={MEGABYTES[unit]}
-                step={unit === "GB" ? "any" : 1}
-            />
+        <div className="unit-input">
+            <ScaledInput {...props} key={unit} scale={MEGABYTES[unit]} step={unit === "GB" ? "any" : 1} />
             <ChoiceSelect
                 value={unit}
                 onValueChange={(next) => {
@@ -92,7 +93,7 @@ export function MegabytesInput({
                 }}
                 disabled={props.disabled}
                 options={SIZE_UNITS}
-                triggerProps={{ "aria-label": "Unit", className: "w-24 shrink-0" }}
+                triggerProps={{ "aria-label": "Unit" }}
             />
         </div>
     );

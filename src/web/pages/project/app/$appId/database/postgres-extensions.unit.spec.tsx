@@ -16,7 +16,10 @@ const removePostgresExtension = vi.fn();
 let api = createTestApi();
 const render = (ui: ReactElement) => renderUi(ui, { wrapper: settingsWrapper(api) });
 vi.mock("@/web/lib/utils/toast.utils", () => ({
-    Toast: { fromAction: (action: () => Promise<unknown>) => action() },
+    Toast: {
+        fromAction: (action: () => Promise<unknown>) => action(),
+        fromMutation: (mutation: () => Promise<unknown>) => mutation(),
+    },
 }));
 
 const confirm = vi.fn();
@@ -66,6 +69,13 @@ const rowTitles = async () => {
 it("lists installed first, then popular, then the rest, with versions and docs", async () => {
     render(<PostgresExtensions app={app} readonly={false} />);
     expect(await rowTitles()).toEqual(["Enable pg_cron", "Enable pgvector", "Enable pg_trgm", "Enable cube"]);
+    const named = (group: string) =>
+        within(screen.getByRole("group", { name: `${group} extensions` }))
+            .getAllByRole("switch")
+            .map((control) => control.getAttribute("aria-label"));
+    expect(named("On")).toEqual(["Enable pg_cron", "Enable pgvector"]);
+    expect(named("Popular")).toEqual(["Enable pg_trgm"]);
+    expect(named("More")).toEqual(["Enable cube"]);
     expect(screen.getByText("Store AI embeddings and search them by similarity.")).toBeTruthy();
     expect(screen.getByText("data type for multidimensional cubes")).toBeTruthy();
     expect(screen.getByText("Version 0.8.1 · in public")).toBeTruthy();
@@ -170,4 +180,59 @@ it("marks the extensions fastploy.yaml lists, asks before removing one, and adds
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(removePostgresExtension).not.toHaveBeenCalled();
+});
+
+it("chooses what a database starts with before its first deploy, asking nothing", async () => {
+    const planned = (name: string, on: boolean) => ({ name, defaultVersion: "", comment: "", planned: on });
+    vi.mocked(getPostgresExtensions).mockResolvedValue({
+        status: "success",
+        data: [planned("pg_cron", false), planned("vector", true)],
+    });
+    render(<PostgresExtensions app={{ ...app, postgresMajor: 19 }} readonly={false} />);
+    await rowTitles();
+    expect(screen.getByText("Choose what Shop DB starts with. You can change it any time.")).toBeTruthy();
+    expect(screen.queryByText(/each deploy runs its newest release/)).toBeNull();
+    expect(screen.queryByText(/restarts the database once/)).toBeNull();
+    fireEvent.click(screen.getByRole("switch", { name: "Enable pg_cron" }));
+    await waitFor(() => expect(installPostgresExtension).toHaveBeenCalledWith("db-1", "pg_cron"));
+    await waitFor(() =>
+        expect(screen.getByRole("switch", { name: "Enable pgvector" })).toHaveProperty("disabled", false),
+    );
+    fireEvent.click(screen.getByRole("switch", { name: "Enable pgvector" }));
+    await waitFor(() => expect(removePostgresExtension).toHaveBeenCalledWith("db-1", "vector"));
+    expect(confirm).not.toHaveBeenCalled();
+});
+
+it("shows a chosen extension being added, and why one was not, and takes either back without asking", async () => {
+    vi.mocked(getPostgresExtensions).mockResolvedValue({
+        status: "success",
+        data: [
+            { ...extension("pg_trgm"), waiting: true },
+            { ...extension("vector"), waiting: true, problem: "PostgreSQL refused: out of memory." },
+        ],
+    });
+    render(<PostgresExtensions app={app} readonly={false} />);
+    await rowTitles();
+    expect(screen.getAllByRole("switch", { checked: true })).toHaveLength(2);
+    expect(screen.getAllByText("Being added")).toHaveLength(1);
+    expect(
+        screen.getByText("Not added yet: PostgreSQL refused: out of memory. Fastploy tries again every minute."),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("switch", { name: "Enable pgvector" }));
+    await waitFor(() => expect(removePostgresExtension).toHaveBeenCalledWith("db-1", "vector"));
+    expect(confirm).not.toHaveBeenCalled();
+});
+
+it("says when a database that runs its own image shows its extensions, and offers to start a stopped one", async () => {
+    vi.mocked(getPostgresExtensions).mockResolvedValue({ status: "success", data: [] });
+    render(<PostgresExtensions app={app} readonly={false} />);
+    expect(await screen.findByText("No extensions yet")).toBeTruthy();
+    cleanup();
+    vi.mocked(getPostgresExtensions).mockClear();
+    api.answer(appContracts.startApp, undefined);
+    render(<PostgresExtensions app={{ ...app, desiredState: "STOPPED" }} readonly={false} />);
+    expect(screen.getByText("Shop DB is stopped")).toBeTruthy();
+    expect(getPostgresExtensions).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Start" }));
+    await waitFor(() => expect(api.calls.some(({ contract }) => contract === appContracts.startApp)).toBe(true));
 });

@@ -81,7 +81,8 @@ function toOverviewDeployment(entry: RecentDeployment): OverviewDeployment {
         environmentName: entry.app.environment.name,
         status: entry.status,
         source: deploymentSource(entry),
-        title: entry.gitCommitMessage?.trim().split("\n")[0] || entry.image || null,
+        title: entry.gitCommitMessage?.trim().split("\n")[0] || null,
+        image: entry.image,
         errorMessage: entry.errorMessage,
         createdAt: entry.createdAt.toISOString(),
     };
@@ -122,6 +123,8 @@ class OverviewService {
                         environmentName:
                             project.environments.find((environment) => environment.id === app.environmentId)?.name ??
                             "Environment",
+                        appType: app.appType,
+                        iconSource: app.iconSource ?? null,
                     })),
             }));
         const appIds = new Set(projects.flatMap(({ apps }) => apps.map(({ id }) => id)));

@@ -234,7 +234,7 @@ function LoadedDeployment({ page }: { page: Page }) {
                         <StatusWord tone={state.tone} text={state.text} />
                     </div>
                     <h1 title={title}>{title}</h1>
-                    <FactsLine app={app} item={entry} timeOfDay={timeOfDay} />
+                    <FactsLine app={app} item={entry} title={title} timeOfDay={timeOfDay} />
                 </div>
                 <HeadActionButtons
                     app={app}
@@ -292,14 +292,16 @@ function StatusWord({ tone, text }: { tone: keyof typeof TONE_CLASS; text: strin
     );
 }
 
-/** The commit (or image) it shipped, the branch, who started it and how, and when. */
+/** The commit (or image) it shipped, the branch, who started it and how unless the title says so, and when. */
 function FactsLine({
     app,
     item,
+    title,
     timeOfDay,
 }: {
     app: AppExtendedModel;
     item: DeploymentInfoModel;
+    title: string;
     timeOfDay: (at: Date) => string;
 }) {
     const branch = isGitSource(app.sourceType) ? app.gitBranch : undefined;
@@ -321,7 +323,7 @@ function FactsLine({
                     {item.triggeredBy}
                 </span>
             )}
-            {origin && (
+            {origin && origin !== title && (
                 <span>
                     <TriggerIcon trigger={item.trigger} />
                     {origin}
@@ -486,7 +488,7 @@ function MoreMenu({
                     <More aria-hidden="true" />
                 </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-60">
+            <DropdownMenuContent align="end" className="min-w-60">
                 {item.gitCommit && (
                     <DropdownMenuItem onSelect={() => void copyText(item.gitCommit ?? "", "Commit SHA")}>
                         <Copy /> Copy commit SHA
@@ -596,6 +598,7 @@ function Steps({ steps }: { steps: PageStep[] }) {
                     <span className="top">
                         <StepGlyph state={step.state} />
                         <span className="name">{step.label}</span>
+                        <span className="line" aria-hidden="true" />
                     </span>
                     <span className="sub" title={step.note}>
                         {step.sub || "\u00a0"}
@@ -605,7 +608,6 @@ function Steps({ steps }: { steps: PageStep[] }) {
                             <span />
                         </span>
                     )}
-                    <span className="line" aria-hidden="true" />
                 </li>
             ))}
         </ol>

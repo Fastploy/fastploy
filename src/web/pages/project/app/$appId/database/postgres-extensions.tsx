@@ -1,4 +1,10 @@
-import { IconArrowUpRight, IconPackageFilled, IconRefresh, IconSearchFilled } from "@tabler/icons-react";
+import {
+    IconArrowUpRight,
+    IconPackageFilled,
+    IconPlayerPlayFilled,
+    IconRefresh,
+    IconSearchFilled,
+} from "@tabler/icons-react";
 import { useMemo, useState } from "react";
 import { appContracts } from "@/shared/contracts/app";
 import type { AppExtendedModel } from "@/shared/model/app-extended.model";
@@ -10,6 +16,7 @@ import {
 import { isPostgresMajor, postgresVersion } from "@/shared/postgres/postgres-catalog";
 import EmptyState from "@/web/components/custom/empty-state";
 import { ErrorBlock } from "@/web/components/custom/error-block";
+import { ProductIcon } from "@/web/components/custom/product-icons";
 import { Button } from "@/web/components/ui/button";
 import { Input } from "@/web/components/ui/input";
 import { ListRow, ListRowGroup } from "@/web/components/ui/list-row";
@@ -23,10 +30,16 @@ import { Toast } from "@/web/lib/utils/toast.utils";
 import { cn } from "@/web/lib/utils/utils";
 import { FileMark, useFileGuardedSave } from "../managed-by-file";
 
-/** Installed first, then the ones people reach for, then the rest by name. */
-function rank(extension: PostgresExtensionModel) {
-    if (extension.installedVersion) return 0;
-    return POSTGRES_EXTENSION_DETAILS[extension.name]?.featured ? 1 : 2;
+/** Whether it is on: installed, or chosen before the first deploy. */
+const isOn = ({ installedVersion, planned, waiting }: PostgresExtensionModel) =>
+    Boolean(installedVersion || planned || waiting);
+
+const GROUPS = ["On", "Popular", "More"] as const;
+
+/** Those that are on first, then the ones people reach for, then the rest. */
+function groupOf(extension: PostgresExtensionModel): (typeof GROUPS)[number] {
+    if (isOn(extension)) return "On";
+    return POSTGRES_EXTENSION_DETAILS[extension.name]?.featured ? "Popular" : "More";
 }
 
 function matches(extension: PostgresExtensionModel, query: string) {
@@ -42,7 +55,8 @@ const unread = (error: unknown) => ({ ...presentFailure(error), fix: "Check that
  * Every extension the database offers, as the running database reports it, and the ones it mounts from their own
  * images when turned on. Turning on one PostgreSQL preloads (pg_cron, pgaudit) says first that it restarts the
  * database. Turning one fastploy.yaml lists on or off asks how to keep the change; the file itself removes them from
- * its list, never from the database.
+ * its list, never from the database. Before the first deploy the list is what the database will start with, and a
+ * stopped one offers to start.
  */
 export default function PostgresExtensions({ app, readonly }: { app: AppExtendedModel; readonly: boolean }) {
     const guarded = useFileGuardedSave(app.id);
@@ -50,7 +64,8 @@ export default function PostgresExtensions({ app, readonly }: { app: AppExtended
     const [busy, setBusy] = useState(false);
     const [query, setQuery] = useState("");
     const params = { appId: app.id };
-    const extensions = useApiQuery(appContracts.listPostgresExtensions, { params });
+    const stopped = app.desiredState === "STOPPED";
+    const extensions = useApiQuery(appContracts.listPostgresExtensions, { params }, { enabled: !stopped });
     const install = useApiMutation(appContracts.installPostgresExtension, { problems: "caller" });
     const remove = useApiMutation(appContracts.removePostgresExtension, { problems: "caller" });
     const value = extensions.data;
@@ -58,11 +73,12 @@ export default function PostgresExtensions({ app, readonly }: { app: AppExtended
         const needle = query.trim().toLowerCase();
         return (value ?? [])
             .filter((extension) => !needle || matches(extension, needle))
-            .sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
+            .sort((a, b) => a.name.localeCompare(b.name));
     }, [value, query]);
+    const choosing = value?.some(({ planned }) => planned !== undefined);
 
     const toggle = async (extension: PostgresExtensionModel) => {
-        const installed = Boolean(extension.installedVersion);
+        const on = isOn(extension);
         const confirmation = toggleConfirmation(app.name, extension);
         if (confirmation && !(await openConfirmDialog(confirmation))) return;
         const words = toggleWords(extension);
@@ -72,7 +88,7 @@ export default function PostgresExtensions({ app, readonly }: { app: AppExtended
                 Toast.fromAction(
                     () =>
                         mutationResult(() =>
-                            installed
+                            on
                                 ? remove.mutateAsync({ params, query: { name: extension.name } })
                                 : install.mutateAsync({ params, body: { name: extension.name } }),
                         ),
@@ -85,9 +101,15 @@ export default function PostgresExtensions({ app, readonly }: { app: AppExtended
         }
     };
 
+    if (stopped) return <StoppedDatabase app={app} readonly={readonly} />;
     return (
         // The tab is named Extensions and holds this list alone, so the list carries no heading of its own.
         <section aria-label="Extensions" className="space-y-4">
+            {choosing && (
+                <p className="text-copy-13 text-muted-foreground">
+                    Choose what {app.name} starts with. You can change it any time.
+                </p>
+            )}
             <div className="toolbar">
                 <div className="relative w-60 max-w-full shrink-0">
                     <IconSearchFilled className="-translate-y-1/2 pointer-events-none absolute top-1/2 left-2 size-4 text-muted-foreground" />
@@ -100,7 +122,7 @@ export default function PostgresExtensions({ app, readonly }: { app: AppExtended
                     />
                 </div>
                 <span className="ms-auto flex min-w-0 items-center gap-2">
-                    <MajorLine major={app.postgresMajor} />
+                    {!choosing && <MajorLine major={app.postgresMajor} />}
                     <Button
                         variant="ghost"
                         size="icon-sm"
@@ -118,21 +140,89 @@ export default function PostgresExtensions({ app, readonly }: { app: AppExtended
                 ) : (
                     <SkeletonRows label="Loading extensions" />
                 )
+            ) : value.length === 0 ? (
+                <EmptyState
+                    size="sm"
+                    icon={IconPackageFilled}
+                    title="No extensions yet"
+                    description={`${app.name} runs its own image, so they show here once it is deployed.`}
+                />
             ) : shown.length === 0 ? (
                 <EmptyState size="sm" title={`No extensions match “${query.trim()}”`} />
             ) : (
-                <ListRowGroup aria-label="PostgreSQL extensions">
-                    {shown.map((extension) => (
-                        <ExtensionRow
-                            key={extension.name}
-                            extension={extension}
-                            disabled={readonly || busy}
-                            onToggle={() => void toggle(extension)}
-                        />
-                    ))}
-                </ListRowGroup>
+                GROUPS.map((group) => (
+                    <ExtensionGroup
+                        key={group}
+                        title={group}
+                        extensions={shown.filter((extension) => groupOf(extension) === group)}
+                        disabled={readonly || busy}
+                        onToggle={toggle}
+                    />
+                ))
             )}
         </section>
+    );
+}
+
+/** A stopped database can't list its extensions, so the tab says so and starts it. */
+function StoppedDatabase({ app, readonly }: { app: AppExtendedModel; readonly: boolean }) {
+    const start = useApiMutation(appContracts.startApp, { problems: "caller" });
+    return (
+        <EmptyState
+            size="sm"
+            icon={ProductIcon.database}
+            title={`${app.name} is stopped`}
+            description="Start it to see and change its extensions."
+            action={
+                !readonly && (
+                    <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={start.isPending}
+                        onClick={() =>
+                            void Toast.fromMutation(
+                                () => start.mutateAsync({ params: { appId: app.id } }),
+                                `${app.name} started`,
+                            )
+                        }
+                    >
+                        <IconPlayerPlayFilled /> Start
+                    </Button>
+                )
+            }
+        />
+    );
+}
+
+/** The extensions that are on, the popular ones or the rest, under their name; nothing while there is none. */
+function ExtensionGroup({
+    title,
+    extensions,
+    disabled,
+    onToggle,
+}: {
+    title: string;
+    extensions: PostgresExtensionModel[];
+    disabled: boolean;
+    onToggle: (extension: PostgresExtensionModel) => Promise<void>;
+}) {
+    if (extensions.length === 0) return null;
+    return (
+        <div className="space-y-2">
+            <p aria-hidden="true" className="text-label-12 text-muted-foreground">
+                {title}
+            </p>
+            <ListRowGroup role="group" aria-label={`${title} extensions`}>
+                {extensions.map((extension) => (
+                    <ExtensionRow
+                        key={extension.name}
+                        extension={extension}
+                        disabled={disabled}
+                        onToggle={() => void onToggle(extension)}
+                    />
+                ))}
+            </ListRowGroup>
+        </div>
     );
 }
 
@@ -146,8 +236,12 @@ function MajorLine({ major }: { major?: number | null }) {
     );
 }
 
-/** What to ask before turning an extension on or off: removing one always, adding one only when it restarts. */
+/**
+ * What to ask before turning an extension on or off: removing one always, adding one only when it restarts. A choice
+ * made before the first deploy asks nothing, nor does taking it back before it was added.
+ */
 function toggleConfirmation(appName: string, extension: PostgresExtensionModel) {
+    if (extension.planned !== undefined || extension.waiting) return undefined;
     const label = postgresExtensionLabel(extension.name);
     if (extension.installedVersion) {
         const removal = POSTGRES_EXTENSION_DETAILS[extension.name]?.removal;
@@ -169,13 +263,18 @@ function toggleConfirmation(appName: string, extension: PostgresExtensionModel) 
 /** The toast's words while an extension turns on or off, and once it did. */
 function toggleWords(extension: PostgresExtensionModel) {
     const label = postgresExtensionLabel(extension.name);
+    if (extension.planned || extension.waiting) return { pending: `Leaving out ${label}…`, done: `${label} left out` };
+    if (extension.planned === false)
+        return { pending: `Choosing ${label}…`, done: `${label} is added at the first deploy` };
     if (extension.installedVersion) return { pending: `Removing ${label}…`, done: `${label} removed` };
     const pending = extension.restarts ? `Restarting to turn on ${label}…` : `Installing ${label}…`;
     return { pending, done: `${label} installed` };
 }
 
-/** Its version, or for one the database mounts when turned on, whether that restarts it. */
+/** Its version, nothing before the first deploy, or for one the database mounts when turned on, whether that restarts it. */
 function versionLine(extension: PostgresExtensionModel) {
+    if (extension.planned !== undefined) return undefined;
+    if (extension.waiting) return extension.problem ? undefined : "Being added";
     if (extension.installedVersion) return `Version ${extension.installedVersion} · in ${extension.schema}`;
     const restart = extension.restarts ? "Turning it on restarts the database once" : undefined;
     if (!extension.defaultVersion) return restart ?? "Added to the database when turned on, without a restart";
@@ -193,11 +292,12 @@ function ExtensionRow({
 }) {
     const details = POSTGRES_EXTENSION_DETAILS[extension.name];
     const label = postgresExtensionLabel(extension.name);
-    const installed = Boolean(extension.installedVersion);
+    const on = isOn(extension);
+    const version = versionLine(extension);
     return (
         <ListRow className="gap-3">
             <IconPackageFilled
-                className={cn("size-4 shrink-0", installed ? "text-success" : "text-muted-foreground")}
+                className={cn("size-4 shrink-0", on ? "text-success" : "text-muted-foreground")}
                 aria-hidden="true"
             />
             <div className="min-w-0 flex-1">
@@ -209,8 +309,19 @@ function ExtensionRow({
                     )}
                 </div>
                 <p className="truncate text-copy-13 text-muted-foreground">
-                    <span>{details?.description ?? extension.comment}</span> · <span>{versionLine(extension)}</span>
+                    <span>{details?.description ?? extension.comment}</span>
+                    {version && (
+                        <>
+                            {" "}
+                            · <span>{version}</span>
+                        </>
+                    )}
                 </p>
+                {extension.problem && (
+                    <p className="text-copy-13 text-danger-text">
+                        Not added yet: {extension.problem} Fastploy tries again every minute.
+                    </p>
+                )}
             </div>
             {details?.docs && (
                 <Button variant="ghost" size="xs" className="shrink-0" asChild>
@@ -219,7 +330,7 @@ function ExtensionRow({
                     </a>
                 </Button>
             )}
-            <Switch aria-label={`Enable ${label}`} checked={installed} disabled={disabled} onCheckedChange={onToggle} />
+            <Switch aria-label={`Enable ${label}`} checked={on} disabled={disabled} onCheckedChange={onToggle} />
         </ListRow>
     );
 }

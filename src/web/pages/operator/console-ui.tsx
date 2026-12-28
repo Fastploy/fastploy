@@ -363,7 +363,7 @@ export function RowMenu({ label, children }: { label: string; children: ReactNod
                         </button>
                     </DropdownMenuTrigger>
                 </Tip>
-                <DropdownMenuContent align="end" className="w-56">
+                <DropdownMenuContent align="end" className="min-w-56">
                     {children}
                 </DropdownMenuContent>
             </DropdownMenu>

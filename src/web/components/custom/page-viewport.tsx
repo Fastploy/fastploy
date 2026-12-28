@@ -17,7 +17,7 @@ export default function PageViewport({ children }: { children: ReactNode }) {
         <div
             id={PAGE_SCROLL_ID}
             data-scroll-restoration-id={PAGE_SCROLL_ID}
-            className={cn("content flex min-w-0", !isProject && "justify-center")}
+            className={cn("content flex min-w-0", !isProject && "scrolls justify-center")}
         >
             {/* The design's page column (design-pages.css; the console's wider one), as tall as what it holds so its
                 bottom padding stays below the last row, or the whole panel for a canvas. */}

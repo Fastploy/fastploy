@@ -7,6 +7,7 @@ import BreadcrumbSetter from "@/web/components/breadcrumbs-setter";
 import { ErrorBlock } from "@/web/components/custom/error-block";
 import { LearnMore } from "@/web/components/custom/learn-more";
 import { ProductIcon } from "@/web/components/custom/product-icons";
+import { SettingRow, SettingRows } from "@/web/components/custom/setting-rows";
 import { Button } from "@/web/components/ui/button";
 import { Link } from "@/web/components/ui/link";
 import { Skeleton } from "@/web/components/ui/skeleton";
@@ -134,10 +135,10 @@ function ComputeDetail({ computeId }: { computeId: string }) {
                 {/* Destructive actions live last, never on the tab people land on. */}
                 <TabsContent value="settings" className="mt-0">
                     <SetSection
-                        title="Build capacity"
+                        title="Builds"
                         description={
                             <>
-                                How much CPU and memory each build gets. Leave blank for defaults.{" "}
+                                Where builds run and what each one gets. An empty field takes the default.{" "}
                                 <LearnMore href="/docs/builds" />
                             </>
                         }
@@ -150,27 +151,29 @@ function ComputeDetail({ computeId }: { computeId: string }) {
                     >
                         <RegistryStorageSettings computeId={compute.id} />
                     </SetSection>
-                    <SetSection
-                        title="Remove Compute"
-                        description={
-                            environmentCount > 0
-                                ? "Move its Environments to another Compute first."
-                                : "Removes this Compute from Fastploy."
-                        }
-                    >
-                        <div>
-                            <DisconnectComputeDialog
-                                computeId={compute.id}
-                                computeName={compute.name}
-                                environmentCount={environmentCount}
-                                projects={projects}
+                    <SetSection title="Remove Compute" description="Takes this Compute out of Fastploy.">
+                        <SettingRows>
+                            <SettingRow
+                                label={`Remove ${compute.name}`}
+                                hint={
+                                    environmentCount > 0
+                                        ? "Move its Environments to another Compute first."
+                                        : "Fastploy uninstalls itself from every Server."
+                                }
                             >
-                                <Button variant="destructive">
-                                    <IconTrashFilled aria-hidden="true" />
-                                    Remove Compute
-                                </Button>
-                            </DisconnectComputeDialog>
-                        </div>
+                                <DisconnectComputeDialog
+                                    computeId={compute.id}
+                                    computeName={compute.name}
+                                    environmentCount={environmentCount}
+                                    projects={projects}
+                                >
+                                    <Button variant="destructive">
+                                        <IconTrashFilled aria-hidden="true" />
+                                        Remove Compute
+                                    </Button>
+                                </DisconnectComputeDialog>
+                            </SettingRow>
+                        </SettingRows>
                     </SetSection>
                 </TabsContent>
             </ComputeDetailTabs>

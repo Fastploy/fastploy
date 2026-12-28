@@ -1,6 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { TooltipProvider } from "@/web/components/ui/tooltip";
-import IntegrationCard, { CredentialBlock } from "./integration-card";
+import IntegrationCard, { CredentialSection } from "./integration-card";
 
 afterEach(cleanup);
 
@@ -18,17 +17,18 @@ it("gives focus back to Configure when its dialog closes", async () => {
     expect(document.activeElement).toBe(configure);
 });
 
-it("puts what a kind of credential is for behind a help dot the keyboard reaches", () => {
+it("says what one more credential is for on the last row, beside its Add button", () => {
     render(
-        <TooltipProvider>
-            <CredentialBlock
-                title="Git Connections"
-                hint="Clone private repositories over HTTPS or SSH."
-                count={0}
-                addLabel="Add Git Connection"
-                add={(button) => button}
-            />
-        </TooltipProvider>,
+        <CredentialSection
+            id="git"
+            title="Git Connections"
+            description="For code outside GitHub."
+            note="For code on GitLab or another Git host"
+            addLabel="Add Git Connection"
+            add={(button) => button}
+        />,
     );
-    expect(screen.getByRole("button", { name: "About Git Connections" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Git Connections" })).toBeTruthy();
+    expect(screen.getByText("For code on GitLab or another Git host")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Add Git Connection" })).toBeTruthy();
 });

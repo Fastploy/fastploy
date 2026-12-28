@@ -265,6 +265,43 @@
 .select[aria-invalid="true"] {
     box-shadow: inset 0 0 0 1px var(--danger);
 }
+/* A number with its unit inside the same field; the unit is a word, or a quiet select where there is a choice */
+.unit-input {
+    position: relative;
+    min-width: 0;
+}
+.unit-input > .input {
+    padding-right: 66px;
+    font-variant-numeric: tabular-nums;
+}
+.unit-input > .unit {
+    position: absolute;
+    right: 12px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--ink-3);
+    font-size: var(--t-12);
+    pointer-events: none;
+}
+.unit-input > .select {
+    position: absolute;
+    right: 4px;
+    top: 4px;
+    width: auto;
+    height: calc(100% - 8px);
+    gap: 4px;
+    padding: 0 6px 0 8px;
+    border-radius: var(--r-sm);
+    background: transparent;
+    box-shadow: none;
+    color: var(--ink-3);
+    font-size: var(--t-12);
+}
+.unit-input > .select:hover,
+.unit-input > .select[data-state="open"] {
+    background: var(--hover);
+    color: var(--ink);
+}
 /* Focused while invalid: the red edge, with a halo so focus still shows. */
 .input[aria-invalid="true"]:focus,
 .textarea[aria-invalid="true"]:focus,
@@ -894,6 +931,51 @@ button.row:hover,
     font-size: var(--t-12);
     color: var(--ink-3);
 }
+/* A setting's row in a card: its name and hint, then its control */
+.setting-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px 32px;
+    min-height: 64px;
+    padding: 14px 16px;
+}
+.setting-words {
+    display: grid;
+    gap: 2px;
+    min-width: 0;
+    flex: 1 1 200px;
+}
+.setting-name {
+    font-size: var(--t-13);
+    font-weight: 500;
+    color: var(--ink);
+}
+.setting-hint {
+    font-size: var(--t-12);
+    color: var(--ink-3);
+    text-wrap: pretty;
+}
+.setting-control {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    flex: none;
+    gap: 12px;
+    max-width: 100%;
+}
+@media (max-width: 767px) {
+    .setting-row {
+        flex-direction: column;
+        align-items: stretch;
+    }
+    .setting-words {
+        flex: none;
+    }
+    .setting-control {
+        justify-content: flex-start;
+    }
+}
 .divider {
     height: 1px;
     background: var(--line);
@@ -1267,7 +1349,7 @@ button.row:hover,
 /* Glass overlays: menus, tooltips, popovers (Radix content: data-state, data-side) */
 .menu {
     min-width: 200px;
-    max-width: 320px;
+    max-width: min(400px, calc(100vw - 16px));
     padding: 4px;
     border-radius: var(--r-card);
     background: var(--glass);
@@ -1334,6 +1416,15 @@ button.row:hover,
 .menu-item[data-selected="true"],
 .menu-item.active {
     background: var(--hover);
+}
+/* Two lit rows never touch: the one the pointer is on and the one chosen keep the product's one gap between them. */
+.menu-item + .menu-item,
+.command-group + .command-group {
+    margin-top: var(--row-gap);
+}
+/* In a searched list only one row is lit, the one Enter takes, even while the pointer rests on another. */
+.menu-item[cmdk-item]:hover:not([data-selected="true"]) {
+    background: none;
 }
 .menu-item[data-disabled] {
     opacity: 0.45;
