@@ -5,7 +5,7 @@ import { createEnvironmentModel } from "@/shared/model/environment.model";
 import { repositoryPathZodModel } from "@/shared/model/stack.model";
 import type { FileStackSummary } from "@/shared/model/stack-api.model";
 import { type Api, api } from "../api";
-import { type Command, choose, confirm, flag, type Input, type Result, text } from "../command";
+import { type Command, choose, confirm, flag, type Input, type Result, shellWord, text } from "../command";
 import type { CliContext } from "../context";
 import { CliError } from "../errors";
 import {
@@ -137,8 +137,8 @@ export const link: Command = {
             "Link only this folder: the Environment does not follow a fastploy.yaml, as in a folder without a GitHub remote",
         create: "Create the Project and Environment when they do not exist yet",
         compute: "The Compute a new Project or Environment runs on (the only one when there is one)",
-        branch: "The branch it follows (the repository's default branch)",
-        path: `Where the file is (${DEFAULT_FILE})`,
+        branch: "The branch it follows (the repository's default branch); unlink first to change it",
+        path: `Where the file is (${DEFAULT_FILE}); unlink first to change it`,
         "auto-deploy": "Deploy every push to the branch whose plan is safe (the default)",
         "no-auto-deploy":
             "Deploy only on request, such as from CI with fastploy deploy, so a push does not deploy twice; also changes an existing link",
@@ -185,7 +185,7 @@ async function linkTo(
         };
     }
     const [stack, kept] = await Promise.all([
-        followFile(client, environment, repository, input),
+        followFile(client, project, environment, repository, input),
         keptLink(client, root, project.id, environment.id),
     ]);
     if (!kept) await writeLink(root, named);
@@ -242,8 +242,21 @@ async function settle(client: Api, stack: FileStackSummary, input: Input) {
     return settled;
 }
 
+/** Linking again changes neither, so what was asked would be lost. */
+function assertSameFile(existing: FileStackSummary, project: Named, environment: Named, input: Input) {
+    const { branch, path: file } = existing.repository;
+    const inRepository = (value: string) => value.trim().replace(/^\.\//, "");
+    const sameFile = inRepository(text(input, "path") ?? file) === inRepository(file);
+    if (sameFile && (text(input, "branch") ?? branch) === branch) return;
+    throw new CliError(
+        `${environment.name} already follows ${file} on ${branch}. Unlink it first with fastploy unlink --project ${shellWord(project.name)} --environment ${shellWord(environment.slug ?? environment.name)}, then link again; its services keep running.`,
+        "already_linked",
+    );
+}
+
 async function followFile(
     client: Api,
+    project: Named,
     environment: Named,
     repository: { owner: string; name: string },
     input: Input,
@@ -252,9 +265,10 @@ async function followFile(
     const existing = await environmentStack(client, environment.id);
     if (existing && !sameRepository(existing, repository))
         throw new CliError(
-            `${environment.name} already follows ${existing.repository.owner}/${existing.repository.name}. Unlink it in the dashboard first, or link only this folder with --no-file.`,
+            `${environment.name} already follows ${existing.repository.owner}/${existing.repository.name}. Unlink it first with fastploy unlink or in the dashboard, or link only this folder with --no-file.`,
             "linked_elsewhere",
         );
+    if (existing) assertSameFile(existing, project, environment, input);
     const stack =
         existing ??
         (await client.call(v1Contracts.linkStack, {

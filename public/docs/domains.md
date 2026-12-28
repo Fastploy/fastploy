@@ -30,7 +30,7 @@ The Domains page checks the records against public DNS every minute.
 
 **Serve every subdomain**, in a domain's details on the Domains page, is off by default. Turn it on and choose a Compute (with one Compute, it is chosen for you), and `*.example.com` sends every name one label below the domain to that Compute: add `*.example.com` as a CNAME to the Compute target the page shows. Custom domains one label below the domain on that Compute then need no record of their own. Custom domains on other Computes, deeper ones and the root keep their own records. Turn it off, or choose another Compute, at any time; outside Cloudflare, change or delete the `*.example.com` record to match.
 
-Each record shows what public DNS says about it. A record that points somewhere else names what DNS shows instead, such as `A 203.0.113.9` or `CNAME old.example.net`, so you know which record to change. Public resolvers remember a name that did not exist, often for up to an hour, so a record added after someone looked the name up can take a while to show. Fastploy also asks your domain's own nameservers: a record they already hold reads **Added, not public yet**, and a certificate record they hold verifies the domain at once.
+Each record shows what public DNS says about it. A record that points somewhere else names what DNS shows instead, such as `A 203.0.113.9` or `CNAME old.example.net`, so you know which record to change. Public resolvers remember a name that did not exist, often for up to an hour, so a record added after someone looked the name up can take a while to show. Fastploy also asks your domain's own nameservers: a record they already hold reads **Propagating**, and a certificate record they hold verifies the domain at once.
 
 ## With Cloudflare
 
@@ -87,7 +87,7 @@ The same choice is `protection` in [fastploy.yaml](fastploy-yaml.md#protection),
 
 With Team, a visitor without a login for the domain is sent to Fastploy to sign in, then straight back to the page they asked for. Fastploy lets them in only when they belong to the App's Organization and their group can see the App; anyone else sees why not. A login lasts an hour on that domain and then renews on its own while the visitor is signed in to Fastploy, so someone removed from the Organization loses access within the hour.
 
-Fastploy checks every request to the App, and while Fastploy cannot be reached, requests are refused rather than let through. The browser's cookies for the domain travel with that check; Fastploy reads only its own. Scripts, webhooks and other callers without a browser cannot sign in: give them a domain of another App, or choose Password.
+Fastploy checks a visitor's login at most once a minute. While Fastploy cannot be reached, a login checked within the last minute still works, and every other request is refused. The check sends only Fastploy's own login cookie, never the App's cookies. Scripts, webhooks and other callers without a browser cannot sign in: give them a domain of another App, or choose Password.
 
 ## Traffic protection
 

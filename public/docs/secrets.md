@@ -1,6 +1,6 @@
 # Variables and secrets
 
-Every App receives environment variables when it deploys. Fastploy stores them encrypted, delivers them only to the App's replicas, and never shows a value in the CLI, a plan, a log or the file. There are four kinds.
+Every App receives environment variables when it deploys. Fastploy stores them encrypted, delivers them only to the App's replicas, and never writes a value to a plan, a log or the file itself. A value your own code or build prints can show in its log; see [Builds](builds.md). There are four kinds.
 
 | Kind | Where it lives | Example |
 | --- | --- | --- |

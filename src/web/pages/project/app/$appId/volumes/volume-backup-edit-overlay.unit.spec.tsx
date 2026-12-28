@@ -97,7 +97,7 @@ it("offers database backup settings for PostgreSQL and every retention for Volum
     choose("Retention", "GFS");
     expect(await screen.findByText("Yearly backups")).toBeTruthy();
     choose("Backup type", "POSTGRES_PHYSICAL");
-    expect(await screen.findByText(/any point in time/)).toBeTruthy();
+    expect(await screen.findByText(/any second it keeps/)).toBeTruthy();
 
     choose("Backup type", "VOLUME");
     expect(await screen.findByText("Yearly backups")).toBeTruthy();

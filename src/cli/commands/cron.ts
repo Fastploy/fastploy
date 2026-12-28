@@ -108,9 +108,9 @@ export const cronCancel: Command = {
         const runId = input.positionals[1];
         if (!runId || input.positionals.length > 2)
             throw new CliError("Name the service and the run, by the ID fastploy cron runs lists.", "usage");
-        const { client, service } = await linkedService(context, input);
+        const { client, service, environment } = await linkedService(context, input);
         const params = { appId: service.appId, runId };
-        await client.call(v1Contracts.cancelRun, { params }).catch(orNoRun(service.name, runId));
+        await client.call(v1Contracts.cancelRun, { params }).catch(orNoRun(service.name, runId, environment));
         const run = await client.call(v1Contracts.getRun, { params });
         const data = { service: service.name, run: runId, job: run.job, status: run.status };
         if (run.status !== "RUNNING" && run.status !== "CANCELLED")
@@ -118,7 +118,7 @@ export const cronCancel: Command = {
         const text =
             run.status === "CANCELLED"
                 ? `Run ${runId} is cancelled.`
-                : `Cancelling run ${runId}. fastploy cron runs ${service.name} shows it as Cancelled once its Server stopped it.`;
+                : `Cancelling run ${runId}. fastploy cron runs ${service.name}${environment} shows it as Cancelled once its Server stopped it.`;
         return { data: { ...data, cancelRequestedAt: run.cancelRequestedAt }, text };
     },
 };
@@ -134,7 +134,7 @@ export const cronRun: Command = {
         const name = input.positionals[1];
         if (!input.positionals[0] || !name || input.positionals.length > 2)
             throw new CliError("Name the service and the job, as in fastploy cron run web nightly-report.", "usage");
-        const { client, service } = await linkedService(context, input);
+        const { client, service, environment } = await linkedService(context, input);
         const list = await client.call(v1Contracts.listCronJobs, { params: { appId: service.appId } });
         const job = list.find((item) => item.name === name);
         if (!job)
@@ -147,6 +147,6 @@ export const cronRun: Command = {
         });
         context.log(`Running ${name} of ${service.name} as run ${run}.`);
         const ended = await follow(context, client, { appId: service.appId, runId: run }, job.timeoutMinutes);
-        return runResult(context, service.name, ended, job.timeoutMinutes);
+        return runResult(context, { name: service.name, environment }, ended, job.timeoutMinutes);
     },
 };

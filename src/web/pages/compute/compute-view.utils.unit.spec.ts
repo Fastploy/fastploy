@@ -60,8 +60,10 @@ describe("rollup", () => {
 });
 
 describe("downLine", () => {
-    it("says where a lost Server's Replicas go, and that an offline one may still come back", () => {
-        expect(downLine("lost", true)).toBe("Its Replicas are replaced on the other Servers until it is back.");
+    it("says which Apps of a lost Server run elsewhere, and that an offline one may still come back", () => {
+        expect(downLine("lost", true)).toBe(
+            "Its Apps without a Volume run on the other Servers. Those with one, and databases, wait for it or come back from a Backup.",
+        );
         expect(downLine("lost", false)).toMatch(/^Its Apps are down/);
         expect(downLine("offline", true)).not.toMatch(/minutes/);
     });

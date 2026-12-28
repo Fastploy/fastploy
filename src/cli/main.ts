@@ -93,14 +93,14 @@ const GLOBAL = {
     help: {
         json: "Print one JSON document on standard output; progress goes to standard error",
         yes: "Accept confirmations; deleting a service still needs --confirm-delete",
-        url: `Fastploy's address, or FASTPLOY_URL (${DEFAULT_ORIGIN})`,
+        url: `Fastploy's address, or FASTPLOY_URL (the one you last logged in to, else ${DEFAULT_ORIGIN})`,
         help: "Print the help; with --json, the commands, their options and whether they change anything",
     },
 };
 
 const GLOBAL_HELP = [
     "Every command takes --json (one JSON document on standard output), --yes (accept confirmations),",
-    `--url (Fastploy's address, or FASTPLOY_URL; ${DEFAULT_ORIGIN}) and --help.`,
+    `--url (Fastploy's address, or FASTPLOY_URL; the one you last logged in to, else ${DEFAULT_ORIGIN}) and --help.`,
     "FASTPLOY_TOKEN replaces the login, for CI and cloud agents.",
     "Exit codes: 0 success, 1 failure, 2 confirmation required, 3 not logged in or not allowed,",
     "4 a deployment failed at its build or image, 5 at its pre-deploy command, 6 at its rollout, 7 waiting timed out.",

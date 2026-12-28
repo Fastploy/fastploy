@@ -4,6 +4,7 @@ import {
     type DatabaseEngine,
     DEFAULT_POOL_SIZE,
     databaseEngines,
+    dependencyCycleText,
     engineTemplate,
     type FastployService,
     megabytes,
@@ -12,6 +13,7 @@ import {
 import { findFileVersion } from "@/shared/templates/database-versions";
 import { normalizeBuildVariableNames } from "@/shared/utils/build-variables.utils";
 import { registryConnectionCovers } from "@/shared/utils/registry-host.utils";
+import { dependencyCycle } from "@/shared/utils/stack-dependency.utils";
 import { DEFAULT_DATABASE_BACKUP } from "../../backups/backup-policy.utils";
 import { referenceVariables } from "../../deployments/deployment-variables.utils";
 import { serviceCommands } from "../service-commands.utils";
@@ -146,7 +148,15 @@ export function desiredServices(
     context: FileSourceContext,
 ): DesiredService[] {
     const names = new Set(Object.keys(services));
-    return Object.entries(services).map(([name, service]) => desiredService(name, service, names, context));
+    const desired = Object.entries(services).map(([name, service]) => desiredService(name, service, names, context));
+    // The file's schema refuses a circle of `depends_on` alone; references order services too.
+    const cycle = dependencyCycle(new Map(desired.map(({ name, dependsOn }) => [name, dependsOn])));
+    if (cycle)
+        throw new FileServiceError(
+            cycle[0],
+            `cannot deploy. ${dependencyCycleText(cycle)} Remove one reference or depends_on.`,
+        );
+    return desired;
 }
 
 /** The file's schema already refused one Fastploy does not run. */

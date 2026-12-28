@@ -155,7 +155,7 @@ export const runOnce: Command = {
     name: "run",
     changes: true,
     summary:
-        "Run a command once in a new container of a service's current Deployment, with its variables, secrets and files, print its output as it comes and exit with its exit code. Ctrl+C cancels it, and so do 5 minutes without a connection. Options go before --; the words after it run as given, without a shell: use sh -c '…' for pipes, && or $VARIABLES",
+        "Run a command once in a new container of a service's current Deployment, with its variables, secrets and files, print its output as it comes and exit with its exit code. Ctrl+C cancels it, and so do 5 minutes without a connection. Options go before --; the words after it run as given: use sh -c '…' for pipes, && or $VARIABLES. The image needs a shell (sh)",
     usage: "[service] -- <command...>",
     options: { ...ENVIRONMENT_OPTION.options, timeout: { type: "string" } },
     help: {
@@ -166,7 +166,7 @@ export const runOnce: Command = {
         if (!input.passthrough.length || input.positionals.length > 1)
             throw new CliError("Give the command after --, as in fastploy run web -- yarn db:migrate.", "usage");
         const minutes = timeoutMinutes(input);
-        const { client, service } = await linkedService(context, input);
+        const { client, service, environment } = await linkedService(context, input);
         const command = input.passthrough.map(shellWord).join(" ");
         // Before the run exists, so Ctrl+C never leaves one behind.
         const stop = listenForStop(context);
@@ -179,7 +179,7 @@ export const runOnce: Command = {
             const params = { appId: service.appId, runId: id };
             const followed = new FollowedRun(context, client, params, stop);
             const ended = await follow(context, client, params, minutes, followed);
-            return runResult(context, service.name, ended, minutes, stop.heard.signal);
+            return runResult(context, { name: service.name, environment }, ended, minutes, stop.heard.signal);
         } finally {
             stop.close();
         }
@@ -205,14 +205,20 @@ function assertNotCancelled(service: string, ended: Followed, signal?: StopSigna
     throw new CliError(message, "cancelled", exitCode, resultData(service, ended));
 }
 
-export function runResult(context: CliContext, service: string, ended: Followed, minutes: number, signal?: StopSignal) {
+export function runResult(
+    context: CliContext,
+    { name: service, environment }: { name: string; environment: string },
+    ended: Followed,
+    minutes: number,
+    signal?: StopSignal,
+) {
     assertNotCancelled(service, ended, signal);
     const { id, exitCode, status, failure } = ended.run;
     const name = `Run ${id}`;
     const data = resultData(service, ended);
     if (status === "RUNNING")
         throw new CliError(
-            `${name} did not end within ${minutes} minutes. Its Compute stops it at that limit; fastploy cron runs ${service} shows how it ends.`,
+            `${name} did not end within ${minutes} minutes. Its Compute stops it at that limit; fastploy cron runs ${service}${environment} shows how it ends.`,
             "timeout",
             ExitCode.timeout,
             data,

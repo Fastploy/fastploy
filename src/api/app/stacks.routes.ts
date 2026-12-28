@@ -1,3 +1,4 @@
+import { authorizeServiceDeletion } from "@/api/authorize";
 import { bind } from "@/api/bind";
 import dataAccess from "@/server/adapters/db.client";
 import variableRequestService from "@/server/apps/variable-request.service";
@@ -77,8 +78,9 @@ export const stacksRoutes = [
         await fileStackService.planFromGitHub(stack.organizationId, stack.id);
         return undefined;
     }),
-    bind(stacksContracts.applyStackPlan, async ({ identity: { session }, params, body }) => {
-        const { waitingForSecrets } = await fileStackService.apply(session.organizationId, params.planId, {
+    bind(stacksContracts.applyStackPlan, async ({ identity, params, body, resolved }) => {
+        authorizeServiceDeletion(identity, resolved.plan.stack, body.deleteOrphans);
+        const { waitingForSecrets } = await fileStackService.apply(identity.session.organizationId, params.planId, {
             deleteOrphans: body.deleteOrphans,
         });
         return { waitingForSecrets };

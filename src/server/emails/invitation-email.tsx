@@ -7,6 +7,7 @@ export function InvitationEmail({ organizationName, url }: { organizationName: s
             heading={`Join ${organizationName}`}
         >
             <EmailText>You were invited to join {organizationName} on Fastploy.</EmailText>
+            <EmailText>This invitation works for 48 hours.</EmailText>
             <EmailButton href={url}>Accept invitation</EmailButton>
         </EmailLayout>
     );

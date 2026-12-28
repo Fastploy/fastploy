@@ -34,6 +34,7 @@ import { Toast } from "@/web/lib/utils/toast.utils";
 import { usageTone } from "@/web/lib/utils/usage-tone.utils";
 import { useFileGuardedSave } from "../managed-by-file";
 import { MoveVolumeDialog } from "./move-volume-dialog";
+import { MoveWords } from "./move-volume-progress";
 import { RestorePointsDialog } from "./restore-points-dialog";
 import { ReturnedCopies } from "./returned-copies";
 import SharedStorageEditDialog from "./shared-storage-edit-overlay";
@@ -78,7 +79,8 @@ export default function StorageList({ app, readonly }: { app: AppExtendedModel; 
         // A Volume holds data, so deleting one asks for its path.
         return openInputDialog({
             title: `Delete ${volume.containerMountPath}?`,
-            description: "Its data is deleted on the next deploy. This can't be undone.",
+            description:
+                "Its Backup schedules and their Backups are deleted now, and its data on the next deploy. This can't be undone.",
             okButton: "Delete Volume",
             destructive: true,
             fieldName: `Enter ${volume.containerMountPath} to confirm`,
@@ -245,8 +247,7 @@ function VolumeState({ volume }: { volume: AppVolumeWithCapacity }) {
                 </TooltipTrigger>
                 <TooltipContent>
                     <p className="max-w-[350px]">
-                        {volume.stateError?.split("\n")[0] ??
-                            "It is being copied to another Server. Its Apps keep running, and stop briefly at the end."}
+                        {volume.stateError?.split("\n")[0] ?? <MoveWords volumeId={volume.id} />}
                     </p>
                 </TooltipContent>
             </Tooltip>

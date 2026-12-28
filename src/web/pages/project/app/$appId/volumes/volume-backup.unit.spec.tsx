@@ -122,6 +122,7 @@ const row = (runs: string[]): BackupPolicyRow => ({
     projectName: "Shop",
     databaseEngine: "POSTGRESQL",
     storageName: "Fastploy Backups",
+    managedStorage: true,
     runs: runs.map((id, index) => ({
         id,
         status: "COMPLETED",

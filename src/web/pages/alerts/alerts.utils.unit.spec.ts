@@ -106,6 +106,7 @@ describe("openLabel", () => {
         ).toBe("Open Security");
         expect(openLabel(alert("COMPUTE_CREDENTIALS_EXPIRING", "Compute Office"))).toBe("Open Compute Office");
         expect(openLabel(alert("BACKUP_OVERDUE", "Nightly (Parcelwise · Production)", "app"))).toBe("Open Backups");
+        expect(openLabel(alert("BACKUP_CLEANUP_FAILED", "Own bucket"))).toBe("Open Integrations");
         expect(openLabel(alert("DEPLOYMENT_FAILED", "api (Parcelwise · Production)", "app"))).toBe("Open api");
         expect(openLabel(alert("CERTIFICATE_EXPIRING", "parcelwise.io"))).toBe("Open parcelwise.io");
     });
@@ -131,6 +132,7 @@ describe("what closes an Alert", () => {
     it("says it per kind, and that a sign-in only tells when it opens", () => {
         expect(resolvesWhen("SERVER_SIGN_IN")).toBe("Closes 24 hours after the last sign-in.");
         expect(resolvesWhen("CRON_JOB_FAILED")).toBe("Resolves when the next one succeeds.");
+        expect(resolvesWhen("BACKUP_FAILED")).toMatch(/after a failed Test restore the next test, succeeds\.$/);
         expect(resolvesWhen("VOLUME_FULL")).toBe("Resolves on its own when the problem is gone.");
         expect(notifiesOnResolve("SERVER_SIGN_IN")).toBe(false);
         expect(notifiesOnResolve("DEPLOYMENT_FAILED")).toBe(true);

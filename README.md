@@ -20,7 +20,7 @@ commercial service where we run it for you.
 - **App deployments:** Deploy from public or private Git repositories, with automatic builds or a Dockerfile, or from any container image.
 - **Database deployment:** Create MySQL, MariaDB, PostgreSQL, MongoDB, ClickHouse and Redis instances in seconds, and open any of them but ClickHouse to clients outside Fastploy over TLS, with a connection string to paste into Vercel or Netlify.
 - **Multi-server Compute:** Run apps across multiple Servers with load balancing and persistent storage.
-- **Domains:** Every App can get a generated domain like `web.acme.fastploy.app`, live over HTTPS as soon as it runs. Verify your own domain once, then add any subdomain and path below it to an App; supported DNS providers set the records in one click.
+- **Domains:** Every App can get a generated domain like `web.acme.fastploy.app`, live over HTTPS as soon as it runs. Verify your own domain once, then add any subdomain and path below it to an App; a connected Cloudflare account sets the records for you.
 - **Monitoring:** View live logs, track CPU, RAM and storage usage, and configure health checks.
 - **Automatic HTTPS:** Every domain gets a certificate on its Compute, renewed automatically.
 - **Backups:** Production databases back up daily to Fastploy Backups by default, and each backup is test-restored. Schedule Volume backups to your own S3-compatible storage.

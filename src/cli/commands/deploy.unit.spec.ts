@@ -698,6 +698,13 @@ describe("status", () => {
             text: "aaaaaaa failed in web: The build failed. fastploy logs web --deployment-id d-hook shows its log.",
         });
 
+        const cancelled = setup({ [deployments]: [], "GET /api/v1/apps/app-web/deploy": history("CANCELLED") });
+        for (const wait of [[], ["--wait"]])
+            expect(await run(status, cancelled.context, "--commit", sha, ...wait)).toMatchObject({
+                exitCode: 1,
+                text: "The deployment of aaaaaaa was cancelled in web.",
+            });
+
         let polls = 0;
         const waited = setup({
             [deployments]: [],
@@ -733,6 +740,54 @@ describe("status", () => {
         await expect(
             run(status, { ...context, fetch: never.fetch }, "--commit", sha, "--wait", "--timeout", "1"),
         ).rejects.toThrow("aaaaaaa was not deployed within 1 minutes.");
+    });
+
+    describe("of a push that never deploys", () => {
+        const linked = stackSummary({ autoDeploy: true });
+        const waiting = (plan: unknown, stack: object | (() => object) = linked) => {
+            const { context, server } = setup({
+                "GET /api/v1/environments/environment/stack": linked,
+                [`GET /api/v1/stacks/stack/deployments?commit=${sha}`]: [],
+                "GET /api/v1/stacks/stack": stack,
+                "POST /api/v1/stacks/stack/plan": plan,
+            });
+            const started = context.now();
+            const wait = run(status, context, "--commit", sha, "--wait", "--timeout", "10");
+            return { wait, server, minutes: () => (context.now() - started) / 60_000 };
+        };
+
+        it("ends the wait with the secrets it misses or the change Fastploy refuses", async () => {
+            const missing = waiting(readyPlan({ missingSecrets: [{ service: "web", names: ["STRIPE_KEY"] }] }));
+            await expect(missing.wait).rejects.toMatchObject({
+                code: "missing_secrets",
+                exitCode: 1,
+                message: expect.stringMatching(/^aaaaaaa waits for secrets:\nweb: STRIPE_KEY\./),
+            });
+            expect(missing.minutes()).toBeLessThan(2);
+
+            const services = [{ service: "db", action: "blocked", changes: [], reason: "Volumes never shrink." }];
+            await expect(waiting(readyPlan({ services })).wait).rejects.toMatchObject({ code: "blocked", exitCode: 1 });
+        });
+
+        it("names the newer push that took its place", async () => {
+            await expect(waiting(readyPlan({ commitSha: "b".repeat(40) })).wait).rejects.toMatchObject({
+                code: "not_deployed",
+                exitCode: 1,
+                message:
+                    "aaaaaaa was not deployed: main is at bbbbbbb on GitHub, and Fastploy deploys its newest push. Follow that one with fastploy status --commit bbbbbbb --wait.",
+            });
+        });
+
+        it("keeps waiting while it is queued, its plan is safe, or this key may not plan", async () => {
+            const newer = readyPlan({ commitSha: "b".repeat(40) });
+            const queued = waiting(newer, stackSummary({ autoDeploy: true, queuedCommitSha: sha }));
+            await expect(queued.wait).rejects.toMatchObject({ code: "timeout" });
+            expect(queued.server.calls.some(({ contract }) => contract === "planStack")).toBe(false);
+
+            await expect(waiting(readyPlan()).wait).rejects.toMatchObject({ code: "timeout" });
+            const forbidden = () => Response.json({ detail: "This API key can only read." }, { status: 403 });
+            await expect(waiting(forbidden).wait).rejects.toMatchObject({ code: "timeout" });
+        });
     });
 
     it("names a push that waits for the running deployment", async () => {

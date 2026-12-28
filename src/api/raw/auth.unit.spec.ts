@@ -14,10 +14,15 @@ describe("auth endpoint", () => {
     });
 
     it("passes the Organization changes the browser makes, and every other auth route", async () => {
-        for (const path of ["organization/set-active", "organization/accept-invitation", "sign-in/email"])
+        for (const path of [
+            "organization/set-active",
+            "organization/accept-invitation",
+            "organization/reject-invitation",
+            "sign-in/email",
+        ])
             expect((await handleAuthRequest(request(path))).status).toBe(200);
         expect((await handleAuthRequest(request("get-session", "GET"))).status).toBe(200);
-        expect(mocks.handler).toHaveBeenCalledTimes(4);
+        expect(mocks.handler).toHaveBeenCalledTimes(5);
     });
 
     it("hands on a body of up to 1 MiB as it was sent, and refuses a larger one", async () => {

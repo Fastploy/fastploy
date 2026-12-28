@@ -205,9 +205,11 @@ Builds run on the Compute's own Servers:
 
 - **The queue.** `BuildService.buildApp` queues the Deployment's build on its row (`AppDeployment.buildState`
   `QUEUED`) with its plan: the commit, where it is cloned from, the scripts that prepare and build it
-  (`build-script.utils.ts`) and the build variables, encrypted. The control plane first clones the commit itself,
-  without its history, its files over 1 MiB or a checkout, to read the commit and find the Dockerfile
-  (`git.service.ts`); a clone larger than 1 GiB stops there and the Deployment says so. `build-queue.service.ts` hands the oldest
+  (`build-script.utils.ts`) and the build variables, encrypted. For a branch, the control plane first clones the
+  newest commit itself, without its history, its files over 1 MiB or a checkout, to read the commit and find the
+  Dockerfile (`git.service.ts`); such a clone larger than 1 GiB stops there and the Deployment says so. A commit
+  that is already chosen, as in every deployment of a fastploy.yaml, skips it, and the Server's own clone has no
+  size limit. `build-queue.service.ts` hands the oldest
   queued build of the Compute to a Server with a free slot (`ASSIGNED`), the Compute's row locked meanwhile so
   two turns never fill one slot twice. The Server runs it as a `build.run` item (`RUNNING` once its clone
   started) and its result ends it `SUCCEEDED`, `FAILED` or `CANCELLED`.

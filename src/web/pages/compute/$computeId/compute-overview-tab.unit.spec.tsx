@@ -105,7 +105,7 @@ it("lets the person dismiss the advice for a Compute of one Server, which stays 
 it("says failover is used up while a Server is down", async () => {
     renderTab(page({ servers: [server("fra-1"), server("fra-2", false)] }));
     expect(await screen.findByText("Failover used up until fra-2 is back")).toBeTruthy();
-    expect(screen.getByText(/^Failover used up until fra-2 is back: Their Replicas are replaced/)).toBeTruthy();
+    expect(screen.getByText(/^Failover used up until fra-2 is back: Their Apps without a Volume run/)).toBeTruthy();
     // A Server down is not advice to put away: it shows until the Server is back.
     expect(screen.queryByRole("button", { name: "Dismiss" })).toBeNull();
 });

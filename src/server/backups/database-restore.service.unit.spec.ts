@@ -288,6 +288,16 @@ describe("DatabaseRestoreService", () => {
         expect(mocks.startOwn).not.toHaveBeenCalled();
     });
 
+    it("refuses a database without a Database schedule that is on, and says what to turn on", async () => {
+        mocks.findPolicy.mockResolvedValue(null);
+        mocks.getApp.mockResolvedValue({ ...targetApp, name: "cart" });
+
+        await expect(databaseRestoreService.start("organization-1", artifact.id, "app-1")).rejects.toThrow(
+            "cart needs a Database backup schedule that is on",
+        );
+        expect(mocks.createRestore).not.toHaveBeenCalled();
+    });
+
     it("does not start a Restore from a Backup that retention is deleting", async () => {
         mocks.artifactLock.mockResolvedValueOnce([{ deletedAt: null, deletionStatus: "RUNNING" }]);
 

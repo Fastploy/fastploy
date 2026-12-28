@@ -23,6 +23,7 @@ export const alertKindLabels: Record<AlertKind, string> = {
     SERVER_UNHEALTHY: "Server unhealthy",
     VOLUME_UNHEALTHY: "Volume at risk",
     BACKUP_STUCK: "Backup or restore stuck",
+    BACKUP_CLEANUP_FAILED: "Old Backups not deleted",
     APP_NOT_RUNNING: "App not running",
     SERVER_CPU_HIGH: "Server CPU high",
     SERVER_MEMORY_HIGH: "Server memory high",

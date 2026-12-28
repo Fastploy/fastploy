@@ -65,7 +65,7 @@ const RULES = `## Rules
 - Service names are lowercase letters, digits and hyphens, start with a letter, and have at most 40 characters. \`environment\` is reserved.
 - \`registry\` names a Registry connection and needs \`image\`; without it, the connection that matches the image most closely pulls it.
 - \`port\` or \`ports\`, not both; \`replicas\` or \`autoscale\`, not both. \`autoscale\` needs \`resources.cpu\`, the reservation its target is a share of, also as an Environment's override leaves it.
-- Databases do not take \`build\`, \`command\`, \`args\`, \`domains\`, \`expose\`, \`protection\`, \`replicas\`, \`autoscale\`, \`predeploy\` or \`cronJobs\`; only databases take \`volume\` and \`backup\`.
+- Databases do not take \`build\`, \`command\`, \`args\`, \`port\`, \`ports\`, \`domains\`, \`expose\`, \`protection\`, \`replicas\`, \`autoscale\`, \`predeploy\` or \`cronJobs\`; only databases take \`volume\` and \`backup\`.
 - Only PostgreSQL takes \`pooler\` and \`extensions\`. Extensions are the ones Fastploy's PostgreSQL ships: ${OFFERED_POSTGRES_EXTENSIONS.map((name) => `\`${name}\``).join(", ")}.
 - A name is either in \`env\` or in \`secrets\`. Literals that look like credentials, and literals under names ending in ${credentialNameSuffixesText}, are refused.
 - Schedules are five-field cron expressions in UTC.
@@ -98,7 +98,7 @@ export function fileReference() {
     return [
         "# fastploy.yaml keys",
         "",
-        "Generated from the model Fastploy validates with; `fastploy validate` runs the same check offline, and `fastploy schema` prints the JSON Schema.",
+        "Generated from the model Fastploy validates with; `fastploy validate` checks a file against it offline, and `fastploy schema` prints the JSON Schema.",
         "",
         "```yaml",
         EXAMPLE,

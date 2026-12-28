@@ -2,6 +2,7 @@ import type { ComputeNodeCleanupTask, Prisma } from "@prisma/client";
 import { ServiceException } from "@/shared/model/service.exception.model";
 import { mapConcurrent } from "@/shared/utils/concurrency.utils";
 import dataAccess from "../adapters/db.client";
+import backupPolicyRemovalService from "../backups/backup-policy-removal.service";
 import cloudflareDomainService from "../domains/cloudflare-domain.service";
 import generatedDomainService from "../domains/generated-domain.service";
 import drainService from "../runtime/drain.service";
@@ -685,8 +686,13 @@ class ComputeDecommissionService {
         }
     }
 
-    /** Deleting its rows would leave its Servers' sessions live on their gateways. */
+    /**
+     * Deleting its rows would leave its Servers' sessions live on their gateways, and forget which Backups of deleted
+     * schedules a person's own storage still holds.
+     */
     private async detachCompute(computeId: string) {
+        const left = await backupPolicyRemovalService.clearBeforeDeletion({ computeId });
+        if (left.length > 0) console.warn(`[Compute] Own storage keeps deleted Backups of ${computeId}:`, left);
         await generatedDomainService.unpublishCompute(computeId);
         await cloudflareDomainService.detachCompute(computeId);
         await agentSessionService.closeCompute(computeId);

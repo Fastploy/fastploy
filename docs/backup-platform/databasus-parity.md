@@ -31,7 +31,7 @@ Connections, authorization, and UI remain Fastploy concepts.
 | Backup progress and reports | Stored/raw size, duration, attempts, and terminal state | Implemented; live progress pending |
 | Real restore verification | Disposable database workload, restore, health probe, table report | Implemented; engine matrix drill pending |
 | Verification schedule | After-backup or independent UTC schedule | Implemented; restart drill pending |
-| Verification capacity preflight | The runner task's CPU and memory limits | Implemented; Server-pressure drill pending |
+| Verification capacity preflight | Room for the throwaway Volume on a Server, and the runner task's CPU and memory limits | Implemented; Server-pressure drill pending |
 | Notifications | Backup failed and Backups overdue [Alerts](../alerts.md), by email and webhook; no per-Backup success message | Implemented for failures |
 | Database health checks | Compute-local connection probes and availability history | Required |
 | Safe restore | Pre-restore recovery point, restore only after completion, and rollback point | Implemented; real PostgreSQL rollback passed |
@@ -40,7 +40,7 @@ Connections, authorization, and UI remain Fastploy concepts.
 | External database connection | Organization-scoped database connection independent of an App | Required |
 | PostgreSQL physical full backup | PostgreSQL 17 to 19 `pg_basebackup`, self-contained WAL fetch, reconstructed native manifest | Implemented; runner matrix and PostgreSQL 18 Compute drill passed |
 | PostgreSQL incremental backup | Native WAL-summary incremental chain, `pg_combinebackup` restore, and Full-chain reset after Restore | Implemented; runner matrix, PostgreSQL 18 Compute drill, and post-Restore reset passed |
-| WAL streaming and PITR | Persistent slot and queue, finalized-only encrypted upload, signed catalog, timeline history, recovery target | Implemented; real PITR passed, failover drill pending |
+| WAL streaming and PITR | Persistent slot and queue, encrypted upload of finished segments and of the one in progress, signed catalog, timeline history, recovery target | Implemented; real PITR passed, failover drill pending |
 | Physical-chain retention | Ancestor-safe artifact retention and authenticated WAL-range cleanup | Implemented; real retention drill pending |
 | Break-glass recovery | The control-plane backup ([deployment guide](../../deploy/README.md#backups)) restores Organizations, Compute, Backup schedules, and artifact metadata together | Implemented; tested by a nightly restore |
 | Volume backup and restore | The runner's `VOLUME` engine on a snapshot of the Volume, and a restore that writes a new image and swaps it in with Undo | Implemented |

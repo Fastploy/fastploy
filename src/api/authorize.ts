@@ -126,6 +126,20 @@ const stackRule: Rule = (identity, level, subject) => {
     ensureKeyScope(identity, KEY_ROLE[level] ?? "FULL", subject);
 };
 
+/** Applying a plan takes only `deploy`; deleting the services it names, with their data, takes what deleting an App does. */
+export function authorizeServiceDeletion(identity: RequesterIdentity, subject: Subject, services: string[]) {
+    if (!services.length) return;
+    const names = services.join(", ");
+    allow(
+        UserGroupUtils.sessionCanDeleteAppsForProject(identity.session, subject.projectId ?? ""),
+        `You may not delete ${names}: your group does not delete Apps in this Project. Nothing was applied.`,
+    );
+    allow(
+        !identity.scope || identity.scope.role === "FULL",
+        `Deleting ${names} needs an API key with full access. Nothing was applied.`,
+    );
+}
+
 const variableRequestRule: Rule = (identity, level, subject) => {
     const reads = level === "read";
     const { session } = identity;

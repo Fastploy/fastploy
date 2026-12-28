@@ -215,6 +215,18 @@ describe("run", () => {
         const context = testContext({ cwd: tempFolder(link), fetch: server.fetch });
 
         expect(await run(runOnce, context, "web", ...flags, "--", "ls")).toMatchObject({ exitCode: 0 });
+
+        const slow = fakeApi({
+            ...DASHBOARD_PROJECT,
+            "POST /api/v1/apps/app-web/runs": { id: started.id },
+            [`GET ${RUN}`]: running,
+            [`GET ${RUN}/logs`]: { logs: "" },
+            [`POST ${RUN}/follow`]: nothing,
+        });
+        const again = flags.length ? " --project Shop --environment production" : "";
+        await expect(
+            run(runOnce, { ...context, fetch: slow.fetch }, "web", ...flags, "--timeout", "1", "--", "ls"),
+        ).rejects.toThrow(`fastploy cron runs web${again} shows how it ends.`);
     });
 });
 

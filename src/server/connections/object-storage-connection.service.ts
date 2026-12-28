@@ -2,6 +2,7 @@ import { type ObjectStorageConnection, Prisma } from "@prisma/client";
 import type { ObjectStorageConnectionEditModel } from "@/shared/model/object-storage-connection-edit.model";
 import { ServiceException } from "@/shared/model/service.exception.model";
 import dataAccess from "../adapters/db.client";
+import { ParamService } from "../platform/param.service";
 import { CryptoUtils } from "../utils/crypto.utils";
 import { liveChanges } from "../utils/live-changes.utils";
 import fastployBackupsService, { type BackupStorageAccess, FASTPLOY_BACKUPS_NAME } from "./fastploy-backups.service";
@@ -17,34 +18,64 @@ export type ObjectStorageCredentials = ObjectStorageConnection & {
 export type CreatedR2Token = { accountId: string; tokenId: string };
 
 class ObjectStorageConnectionService {
-    /** Answers the R2 API token Fastploy created for the bucket, which is left to delete in Cloudflare. */
-    async deleteById(
+    /** Refuses while a Backup schedule or a Compute's images use it. */
+    private async deletable(organizationId: string, id: string) {
+        const connection = await dataAccess.client.objectStorageConnection.findFirst({
+            where: { id, organizationId, deletedAt: null },
+            select: {
+                managed: true,
+                bucketName: true,
+                cloudflareTokenAccountId: true,
+                encryptedAccessKeyId: true,
+                _count: { select: { backupPolicies: { where: { deletedAt: null } } } },
+            },
+        });
+        if (!connection) throw new ServiceException("Storage Connection not found.");
+        if (connection.managed) throw new ServiceException(`${FASTPLOY_BACKUPS_NAME} cannot be deleted.`);
+        if (connection._count.backupPolicies > 0)
+            throw new ServiceException("Remove Backup schedules using this Storage Connection before deleting it.");
+        const images = await dataAccess.client.computeSetting.findFirst({
+            where: { name: ParamService.REGISTRY_SOTRAGE_LOCATION, value: id, compute: { organizationId } },
+            select: { compute: { select: { name: true } } },
+        });
+        if (images)
+            throw new ServiceException(
+                `Compute ${images.compute.name} keeps its images in this Storage Connection. Choose another storage under Keep images in, in its settings, then deploy its Apps again before deleting this one.`,
+            );
+        return connection;
+    }
+
+    /**
+     * Its row stays without its keys, since deleted schedules, and the records of restores from their Backups, name it.
+     * `lastUse` runs before the keys go. Answers the R2 API token Fastploy created for the bucket, which is left to
+     * delete in Cloudflare.
+     */
+    async deleteById<T>(
         organizationId: string,
         id: string,
-    ): Promise<{ bucketName: string; createdToken: CreatedR2Token | undefined }> {
+        lastUse: () => Promise<T>,
+    ): Promise<{ bucketName: string; createdToken: CreatedR2Token | undefined; used: T }> {
         try {
-            const connection = await dataAccess.client.objectStorageConnection.findFirst({
-                where: { id, organizationId },
-                select: {
-                    managed: true,
-                    bucketName: true,
-                    cloudflareTokenAccountId: true,
-                    encryptedAccessKeyId: true,
-                    _count: { select: { backupPolicies: true } },
+            const connection = await this.deletable(organizationId, id);
+            const used = await lastUse();
+            const deleted = await dataAccess.client.objectStorageConnection.updateMany({
+                where: { id, organizationId, deletedAt: null, backupPolicies: { none: { deletedAt: null } } },
+                data: {
+                    deletedAt: new Date(),
+                    name: id,
+                    encryptedAccessKeyId: "",
+                    encryptedSecretKey: "",
+                    cloudflareTokenAccountId: null,
                 },
             });
-            if (!connection) throw new ServiceException("Storage Connection not found.");
-            if (connection.managed) throw new ServiceException(`${FASTPLOY_BACKUPS_NAME} cannot be deleted.`);
-            if (connection._count.backupPolicies > 0) {
-                throw new ServiceException("Remove Backup schedules using this Storage Connection before deleting it.");
-            }
-            await dataAccess.client.objectStorageConnection.deleteMany({ where: { id, organizationId } });
+            if (deleted.count === 0) throw new ServiceException("This Storage Connection changed. Try again.");
             const accountId = connection.cloudflareTokenAccountId;
             return {
                 bucketName: connection.bucketName,
                 createdToken: accountId
                     ? { accountId, tokenId: CryptoUtils.decrypt(connection.encryptedAccessKeyId) }
                     : undefined,
+                used,
             };
         } finally {
             liveChanges.publish({ topic: "organization", id: organizationId, kind: "connections" });
@@ -63,7 +94,7 @@ class ObjectStorageConnectionService {
     async getAll(organizationId: string): Promise<ObjectStorageConnection[]> {
         await fastployBackupsService.ensure(organizationId);
         const connections = await dataAccess.client.objectStorageConnection.findMany({
-            where: { organizationId },
+            where: { organizationId, deletedAt: null },
             orderBy: [{ managed: "desc" }, { name: "asc" }],
         });
         // Switched off on this installation, Fastploy Backups is no longer offered; its schedules keep their row.
@@ -75,7 +106,9 @@ class ObjectStorageConnectionService {
 
     /** An Organization's own bucket only, since the registry keeps its key. */
     async getCredentialsByIdSystem(id: string): Promise<ObjectStorageCredentials> {
-        const target = await dataAccess.client.objectStorageConnection.findUniqueOrThrow({ where: { id } });
+        const target = await dataAccess.client.objectStorageConnection.findUniqueOrThrow({
+            where: { id, deletedAt: null },
+        });
         if (target.managed) throw new ServiceException(`${FASTPLOY_BACKUPS_NAME} only holds database backups.`);
         return this.withCredentials(target);
     }
@@ -90,7 +123,7 @@ class ObjectStorageConnectionService {
         access?: Omit<BackupStorageAccess, "organizationId">,
     ): Promise<ObjectStorageCredentials> {
         const target = await dataAccess.client.objectStorageConnection.findFirstOrThrow({
-            where: { id, organizationId },
+            where: { id, organizationId, deletedAt: null },
         });
         if (!target.managed) return this.withCredentials(target);
         if (!access) throw new ServiceException(`${FASTPLOY_BACKUPS_NAME} only holds database backups.`);
@@ -110,7 +143,7 @@ class ObjectStorageConnectionService {
         try {
             const existing = item.id
                 ? await dataAccess.client.objectStorageConnection.findFirstOrThrow({
-                      where: { id: item.id, organizationId },
+                      where: { id: item.id, organizationId, deletedAt: null },
                   })
                 : undefined;
             if (existing?.managed || item.name.trim() === FASTPLOY_BACKUPS_NAME)

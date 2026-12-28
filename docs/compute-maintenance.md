@@ -38,7 +38,7 @@ A step fails when its Server refused or rolled back an update, when its drain ca
 | Moving Apps | 15 minutes |
 | Updating, per component | 30 minutes |
 
-The Agent has already put back what it changed: the previous Agent, bundle and runtime, or proxy. Fastploy then ends the Server's drain, so it takes Apps again on what it ran before, marks the step `Failed` with the Agent's reason, and stops the run with `<Server>: <reason>`; the Servers after it keep what they run and are shown as `Did not run`. A failed run stays failed: a release with a newer bundle starts the next run on that Compute.
+The Agent has already put back what it changed: the previous Agent, bundle and runtime, or proxy. Fastploy then ends the Server's drain, so it takes Apps again on what it ran before, marks the step `Failed` with the Agent's reason, and stops the run with `<Server>: <reason>`; the Servers after it keep what they run and are shown as `Did not run`. Fastploy tries a failed run again from the Server it failed on: after 30 minutes, 2 hours and 12 hours, then once a day, until it completes or a release with a newer bundle replaces it.
 
 ### The runtime check
 
@@ -53,7 +53,7 @@ After a bundle changed the runtime, and after every System update restart, the A
 `FP_CANARY_COMPUTE_ID` names the internal Compute that takes every Fastploy OS version first. Its run starts as soon as the control plane runs the release; every other Compute's run of that version starts once the canary's run completed, at most four runs at a time. The Maintenance page says what the fleet waits for:
 
 - "The canary Compute <name> updates to <version> first." while its run goes;
-- "The canary Compute <name> failed to update to <version>." once it failed: the fleet keeps that version's runs from starting for good, and a release with a newer bundle starts again with the canary;
+- "The canary Compute <name> failed to update to <version>." once it failed: no other Compute starts that version until a retry of the canary completes, and a release with a newer bundle starts again with the canary;
 - "The canary Compute <name> is not ready." or "The canary Compute in FP_CANARY_COMPUTE_ID does not exist.", which hold the fleet until it is fixed.
 
 A canary with nothing to take lets the fleet start. Without `FP_CANARY_COMPUTE_ID`, every Compute starts at once.

@@ -9,11 +9,13 @@ import {
     nextRunLabel,
     recoveryPointFacts,
     recoveryPointWait,
+    restoreDatabasesOf,
     retentionLabel,
     rowSchedule,
     runTicks,
     scheduleLabel,
     scheduleSummary,
+    stopRestoreWords,
 } from "./backup-view.utils";
 
 describe("describeLastRun", () => {
@@ -311,6 +313,18 @@ describe("the Backups page's summary", () => {
         ]);
         expect(behindSafety).toHaveLength(1);
     });
+
+    it("counts a failed Test restore as failing, though every Backup finished", () => {
+        const failedTest = { at: "2026-09-10T03:10:00Z", errorMessage: "A table is missing." };
+        const untested = schedule({ id: "untested", runs: [run("COMPLETED", "2026-09-10T03:00:00Z")], failedTest });
+        expect(needsAttention(untested, NOW)).toBe(true);
+        expect(title([untested])).toBe("1 schedule needs attention");
+        const newer = schedule({ id: "newer", runs: [run("FAILED", "2026-09-10T04:00:00Z")] });
+        expect(failingSchedules([untested, newer]).map(({ policy, reason }) => [policy.id, reason])).toEqual([
+            ["newer", newer.runs[0].errorMessage],
+            ["untested", "A table is missing."],
+        ]);
+    });
 });
 
 describe("Backup activity", () => {
@@ -343,4 +357,39 @@ describe("Backup activity", () => {
             ["e", []],
         ]);
     });
+});
+
+it("lets a restore replace only a database whose Database schedule is on", () => {
+    const app = (id: string) => ({
+        id,
+        name: id,
+        appType: "POSTGRES",
+        project: { name: "Shop" },
+        environment: { name: "Staging" },
+    });
+    const rows = [
+        { appId: "daily", kind: "DATABASE_LOGICAL", enabled: true },
+        { appId: "paused", kind: "DATABASE_LOGICAL", enabled: false },
+        { appId: "continuous", kind: "POSTGRES_PHYSICAL", enabled: true },
+    ];
+    const databases = restoreDatabasesOf(["daily", "paused", "continuous", "none"].map(app), rows);
+    expect(databases.filter(({ canSave }) => canSave).map(({ id }) => id)).toEqual(["daily"]);
+});
+
+it.each([
+    ["DATABASE_LOGICAL", { status: "PREPARING" }, "Nothing was replaced yet: the data stays as it is."],
+    [
+        "DATABASE_LOGICAL",
+        { status: "RUNNING" },
+        "If its data was already deleted, Fastploy puts back the copy it saved first.",
+    ],
+    [
+        "DATABASE_LOGICAL",
+        { status: "RUNNING", newDatabaseName: "orders-restored" },
+        "orders-restored stays, with only what was restored so far.",
+    ],
+    ["POSTGRES_PHYSICAL", { status: "RUNNING" }, "Nothing was replaced yet: the data stays as it is."],
+    ["VOLUME", { status: "RUNNING" }, "Nothing was replaced yet: the data stays as it is."],
+])("says what stopping a %s restore %j does to the data", (kind, restore, words) => {
+    expect(stopRestoreWords(kind, restore)).toBe(words);
 });

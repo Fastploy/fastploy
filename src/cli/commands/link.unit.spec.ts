@@ -254,7 +254,7 @@ describe("link", () => {
         const taken = fakeApi({ ...routes, "GET /api/v1/environments/environment/stack": other });
         const chosen = ["--project", "Shop", "--environment", "production"];
         await expect(run(link, testContext({ cwd: root, fetch: taken.fetch }), ...chosen)).rejects.toThrow(
-            "Production already follows acme/blog. Unlink it in the dashboard first, or link only this folder with --no-file.",
+            "Production already follows acme/blog. Unlink it first with fastploy unlink or in the dashboard, or link only this folder with --no-file.",
         );
         const broken = fakeApi({
             ...routes,
@@ -263,6 +263,24 @@ describe("link", () => {
         await expect(run(link, testContext({ cwd: root, fetch: broken.fetch }), ...chosen)).rejects.toMatchObject({
             code: "server_error",
         });
+    });
+
+    it("refuses another branch or file than the Environment already follows, and accepts the same", async () => {
+        const { root } = tempRepository();
+        const server = fakeApi({ ...routes, "GET /api/v1/environments/environment/stack": stackSummary() });
+        const context = testContext({ cwd: root, fetch: server.fetch });
+        const named = ["--project", "Shop", "--environment", "production"];
+        for (const other of [
+            ["--branch", "release"],
+            ["--path", "deploy/fastploy.yaml"],
+        ])
+            await expect(run(link, context, ...named, "--no-auto-deploy", ...other)).rejects.toMatchObject({
+                code: "already_linked",
+                message:
+                    "Production already follows fastploy.yaml on main. Unlink it first with fastploy unlink --project Shop --environment production, then link again; its services keep running.",
+            });
+        await run(link, context, ...named, "--branch", "main", "--path", "./fastploy.yaml");
+        expect(server.calls.some(({ method }) => method === "POST")).toBe(false);
     });
 
     it("links only the folder where there is no GitHub remote, or with --no-file", async () => {

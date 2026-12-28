@@ -10,7 +10,7 @@ Fastploy builds every service that comes from your repository on that service's 
 
 What else to know:
 
-- **The build reads only the variables Used at build.** See [Variables the build reads](#variables-the-build-reads). They reach it as build secrets: a Dockerfile step reads one with `RUN --mount=type=secret,id=NAME,env=NAME`, and an automatic build gives them to each build step. They never reach an image layer, the image's settings or the build log.
+- **The build reads only the variables Used at build.** See [Variables the build reads](#variables-the-build-reads). They reach it as build secrets: a Dockerfile step reads one with `RUN --mount=type=secret,id=NAME,env=NAME`, and an automatic build gives them to each build step. Fastploy itself never writes them to an image layer, the image's settings or the build log. Your build can: a value it puts in its output, as a framework does with `NEXT_PUBLIC_` names, is in the image. In the log, Fastploy hides a value your build prints as it is, line by line, when the line has 8 characters or more; a shorter or encoded one shows.
 - **Unchanged steps are cached.** Each App keeps its build cache in the registry, so the next build reuses every step whose inputs did not change.
 - **A change only the running service reads needs no build.** Deploying it runs the image the service already has with the new variables, in seconds.
 - **An image is built once per Compute.** An image already built from the same commit and build inputs on the same Compute is reused, also across Environments: promoting reuses Staging's image when the variables Used at build match. Deployments of the same commit and build inputs that start together, such as Staging's and Production's for one push, build once: the others wait for that build and reuse its image.
@@ -19,7 +19,6 @@ What else to know:
 - **Rolling back is instant** while the earlier image is still in the registry: the rollback runs that image and nothing builds again. The registry keeps the images of each service's last 5 live deployments, so rolling back further builds that commit again, and the deployment's log says so.
 - **A build reads only your repository's own files.** Links between files of the repository work. A link that leads out of it, such as `../../secrets` or an absolute path, fails an automatic build, and fails a Dockerfile build when the build context or the Dockerfile's path goes through it. Submodules are not cloned.
 - **A Dockerfile may name Docker's own syntax only:** a `# syntax=` line works with a version of `docker/dockerfile`.
-- **The repository may be 1 GB at the commit that builds**, its history not counted.
 - **A very long build log keeps its start and its end:** the first 8 MB and the last 2 MB, with a line between them that says how much is left out. The build itself goes on.
 - **A build may take 240 minutes**, its wait for older builds included. `fastploy logs SERVICE --deployment` prints the build's log; a failed build exits with code `4`.
 

@@ -683,6 +683,21 @@ describe("REST API v1", () => {
         expect(paths.filter((path) => !path.startsWith("/api/v1/"))).toEqual([]);
     });
 
+    it("documents every refusal the API answers, a body's only where a route takes one", async () => {
+        mocks.openApiPublic.mockResolvedValue(true);
+        const { paths, components } = await (await request("/openapi.json")).json();
+        const refusals = ["400", "401", "403", "404", "409", "422", "426", "429", "500", "503"];
+        expect(Object.keys(paths["/api/v1/projects"].get.responses)).toEqual(["200", ...refusals]);
+        expect(Object.keys(paths["/api/v1/projects"].post.responses)).toEqual(
+            ["200", ...refusals, "413", "415"].sort(),
+        );
+        expect(Object.keys(components.responses)).toEqual([...refusals, "413", "415"].sort());
+        expect(components.responses["429"].content["application/problem+json"].schema).toEqual({
+            $ref: "#/components/schemas/Problem",
+        });
+        expect(components.schemas.Problem.type).toBe("object");
+    });
+
     // After a deliberate API change, `yarn openapi:update` rewrites it.
     it("matches the committed OpenAPI document", async () => {
         mocks.openApiPublic.mockResolvedValue(true);

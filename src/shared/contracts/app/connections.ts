@@ -144,7 +144,7 @@ export const connectionContracts = {
         method: "DELETE",
         path: "/storage-connections/:connectionId",
         summary:
-            "Delete a Storage Connection no Backup uses, and the R2 API token Fastploy created for it; `warning` names a token left to delete by hand",
+            "Delete a Storage Connection no Backup schedule and no Compute image uses, and the R2 API token Fastploy created for it; `warning` names the token or old Backups left to delete by hand",
         params: z.object({ connectionId: z.string() }),
         response: z.object({ warning: z.string().nullable() }),
         access: { kind: "resource", resource: "storageConnection", param: "connectionId", level: "delete" },

@@ -37,6 +37,12 @@ export const twoFaInputSchemaZod = z.object({
 });
 export type TwoFaInputSchema = z.infer<typeof twoFaInputSchemaZod>;
 
+/** One of the codes shown when two-factor authentication was set up, such as `aB3dE-9xYz1`. */
+export const backupCodeInputSchemaZod = z.object({
+    backupCode: z.string().trim().min(1, "Enter a backup code."),
+});
+export type BackupCodeInputSchema = z.infer<typeof backupCodeInputSchemaZod>;
+
 export const passwordResetRequestInputSchemaZod = authFormInputSchemaZod.pick({ email: true });
 export type PasswordResetRequestInputSchema = z.infer<typeof passwordResetRequestInputSchemaZod>;
 

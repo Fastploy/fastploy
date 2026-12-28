@@ -220,9 +220,9 @@ describe("UserService Better Auth credentials", () => {
                 encryptedRecoveryKey: "encrypted",
             },
         });
-        await expect(objectStorageConnectionService.deleteById(first.organization.id, firstTarget.id)).rejects.toThrow(
-            "Remove Backup schedules",
-        );
+        await expect(
+            objectStorageConnectionService.deleteById(first.organization.id, firstTarget.id, async () => []),
+        ).rejects.toThrow("Remove Backup schedules");
     });
 
     it("keeps Git and registry credentials inside their Organization", async () => {

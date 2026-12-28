@@ -93,6 +93,7 @@ const policy: BackupPolicyRow = {
     projectName: "Project",
     databaseEngine: "POSTGRESQL",
     storageName: "Storage",
+    managedStorage: false,
     runs: [
         {
             id: "run-1",
@@ -123,9 +124,9 @@ const policy: BackupPolicyRow = {
 };
 
 const databases = [
-    { id: "app-1", name: "Database", place: "Project / Production", engine: "POSTGRESQL" },
-    { id: "app-2", name: "Replacement", place: "Project / Production", engine: "POSTGRESQL" },
-    { id: "app-3", name: "Orders", place: "Shop / Production", engine: "MYSQL" },
+    { id: "app-1", name: "Database", place: "Project / Production", engine: "POSTGRESQL", canSave: true },
+    { id: "app-2", name: "Replacement", place: "Project / Production", engine: "POSTGRESQL", canSave: true },
+    { id: "app-3", name: "Orders", place: "Shop / Production", engine: "MYSQL", canSave: true },
 ];
 
 const environments = [
@@ -309,7 +310,12 @@ describe("Backup recovery actions", () => {
         expect(mocks.confirm).toHaveBeenCalledWith(expect.objectContaining({ title: "Stop this test restore?" }));
         fireEvent.click(screen.getByRole("button", { name: "Cancel restore" }));
         await waitFor(() => expect(mocks.cancelRestore).toHaveBeenCalledWith("restore-2"));
-        expect(mocks.confirm).toHaveBeenLastCalledWith(expect.objectContaining({ title: "Stop this restore?" }));
+        expect(mocks.confirm).toHaveBeenLastCalledWith(
+            expect.objectContaining({
+                title: "Stop this restore?",
+                description: "Nothing was replaced yet: the data stays as it is.",
+            }),
+        );
     });
 
     it("says plainly why the latest Test restore failed", () => {
@@ -429,7 +435,7 @@ describe("Backup recovery actions", () => {
         const replacing = screen.getByRole("dialog");
         expect(
             within(replacing).getByText(
-                "This deletes the data in Database and replaces it with the Backup. Fastploy saves a copy first, so Undo restore brings it back.",
+                "This deletes the data in Database and replaces it with the Backup. Fastploy saves a copy first, and Undo restore brings it back while that copy is kept with its Backups.",
             ),
         ).toBeTruthy();
         const replace = within(replacing).getByRole<HTMLButtonElement>("button", { name: "Replace data" });
@@ -802,6 +808,24 @@ describe("Backup schedules", () => {
         openMenu("More actions for Production");
         fireEvent.click(menuItem("Download recovery package"));
         await waitFor(() => expect(mocks.exportPackage).toHaveBeenCalledWith("policy-1"));
+    });
+
+    it("offers no recovery package for Fastploy Backups, which restore only through Fastploy", () => {
+        const managed = { ...policy, managedStorage: true };
+        render(
+            <BackupsTable canChange={() => true} databases={databases} environments={environments} data={[managed]} />,
+        );
+        openMenu("More actions for Production");
+        expect(menuItem("Delete schedule")).toBeTruthy();
+        expect(screen.queryByRole("menuitem", { name: "Download recovery package" })).toBeNull();
+        cleanup();
+        render(
+            <BackupsTable canChange={() => false} databases={databases} environments={environments} data={[managed]} />,
+        );
+        openSchedules();
+        expect(screen.getByText(/^Only people who can change/).textContent).toMatch(
+            /restore, test or stop these Backups\.$/,
+        );
     });
 
     it("shows someone who can't change the App its Backups without the actions, and says who has them", () => {

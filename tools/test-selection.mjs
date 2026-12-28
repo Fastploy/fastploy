@@ -92,6 +92,11 @@ export const RUNTIME_INPUTS = [
         modules: ["src/server/utils/registry-credentials.utils.unit.spec.ts"],
     },
     {
+        // The docs' fastploy.yaml examples, which must be valid files.
+        paths: /^(public\/docs\/[\w-]+|docs\/fastploy-yaml)\.md$/,
+        modules: ["src/server/stacks/file/docs-examples.unit.spec.ts"],
+    },
+    {
         // The public docs, which the docs pages serve and the CLI reference and skill accuracy tests compare with the CLI.
         paths: /^public\/docs\//,
         modules: [

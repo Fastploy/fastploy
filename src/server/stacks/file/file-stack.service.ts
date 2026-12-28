@@ -484,7 +484,7 @@ class FileStackService {
             desired.map(({ name }) => name),
         );
         if (fileStateService.revision(current) !== draft.environmentRevision)
-            throw new ServiceException("The Environment changed since this plan. Plan again, review it, then apply.");
+            throw new ConflictException("The Environment changed since this plan. Plan again, review it, then apply.");
         await stackService.releasableStack(organizationId, stack.id);
         const changed = new Set(
             plan.services
@@ -576,31 +576,38 @@ class FileStackService {
     /** A plan that deploys nothing records one without services. */
     private async deployed(stackId: string, commitSha: string | null) {
         if (!commitSha) return true;
-        const latest = await dataAccess.client.stackDeployment.findFirst({
-            where: { stackId, release: { sourceCommitSha: commitSha } },
+        const newest = await this.newestDeployment(stackId);
+        return newest?.status === "DEPLOYED" && newest.release.sourceCommitSha === commitSha;
+    }
+
+    private newestDeployment(stackId: string) {
+        return dataAccess.client.stackDeployment.findFirst({
+            where: { stackId },
             orderBy: { createdAt: "desc" },
-            select: { status: true },
+            select: { status: true, trigger: true, release: { select: { sourceCommitSha: true } } },
         });
-        return latest?.status === "DEPLOYED";
+    }
+
+    /** So GitHub telling of a push again deploys nothing, while a branch reset to an earlier commit deploys it. */
+    private async alreadyPushed(stack: FileStack, commitSha: string) {
+        if (stack.queuedCommitSha === commitSha) return true;
+        const newest = await this.newestDeployment(stack.id);
+        return (
+            newest?.trigger === "GITHUB" && newest.status !== "ERROR" && newest.release.sourceCommitSha === commitSha
+        );
     }
 
     /** While another deployment runs, the push waits for it, and a newer push takes the place of an older one. */
     async onPush(organizationId: string, stackId: string, commitSha: string) {
-        const [stack, known] = await Promise.all([
-            this.getStack(organizationId, stackId),
-            dataAccess.client.stackDraft.findFirst({
-                where: { stackId, sourceCommitSha: commitSha },
-                select: { id: true },
-            }),
-        ]);
-        if (known) return undefined;
+        const stack = await this.getStack(organizationId, stackId);
+        if (await this.alreadyPushed(stack, commitSha)) return undefined;
         const plan = await this.planFromGitHub(organizationId, stackId, commitSha);
         if (!deploysOnPush(stack) || !planIsSafe(plan)) return plan;
         await this.applyOrQueue(organizationId, plan.id, stack, commitSha);
         return plan;
     }
 
-    /** Applying refuses before it changes anything. */
+    /** Applying refuses before it changes anything, while a deployment runs or once the Environment changed. */
     async applyOrQueue(
         organizationId: string,
         planId: string,
@@ -613,7 +620,7 @@ class FileStackService {
             if (!(error instanceof ConflictException)) throw error;
             await dataAccess.client.stack.update({ where: { id: stack.id }, data: { queuedCommitSha: commitSha } });
             this.invalidate(stack);
-            // The deployment may have ended before the push was queued, and then nothing would start it.
+            // Without a deployment running, or once it ended before the push was queued, nothing else would start it.
             await this.deployQueued(stack.id);
             return undefined;
         }
@@ -635,7 +642,7 @@ class FileStackService {
 
     /**
      * The Stack gives it up first, so of two callers only one deploys it; the plan is made again, since the deployment
-     * before it changed the Environment.
+     * before it changed the Environment. One that must wait after all is queued again, unless a newer push is.
      */
     async deployQueued(stackId: string) {
         const queued = await dataAccess.client.stack.findUnique({
@@ -653,7 +660,15 @@ class FileStackService {
         this.invalidate(stack);
         if (!deploysOnPush(stack)) return;
         const plan = await this.planFromGitHub(queued.organizationId, stackId, commitSha);
-        if (planIsSafe(plan)) await this.apply(queued.organizationId, plan.id, { trigger: "GITHUB" });
+        if (!planIsSafe(plan)) return;
+        await this.apply(queued.organizationId, plan.id, { trigger: "GITHUB" }).catch(async (error: unknown) => {
+            if (!(error instanceof ConflictException)) throw error;
+            await dataAccess.client.stack.updateMany({
+                where: { id: stackId, queuedCommitSha: null },
+                data: { queuedCommitSha: commitSha },
+            });
+            this.invalidate(stack);
+        });
     }
 
     /** Without the Checks permission the check is skipped and logged. */

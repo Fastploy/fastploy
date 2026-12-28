@@ -138,6 +138,9 @@ the 7 days the sections above keep a deleted schedule's backups.
   once. The schedule's row stays, marked deleted and detached from the App, so a database whose schedule a person
   deleted gets no new default one and the daily sweep knows the prefix is no one's: it deletes whatever a failed
   deletion or a late upload left there, WAL included, without waiting. A deletion a restore still needs is refused.
+  On an own bucket the daily try goes on until it worked (`storageClearedAt`), and an Alert says so after a day.
+  Deleting a Volume deletes its schedules the same way. A deleted Storage Connection keeps its row without its keys,
+  since those schedules' rows and the records of restores name it; one that a Compute's images are in is not deleted.
   There is no restorable deleted database, and removing a Compute no longer waits for one.
 - **A fastploy.yaml moving backups turns the old schedule off** instead of deleting it, so moving storage loses no
   backup.

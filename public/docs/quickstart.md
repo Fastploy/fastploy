@@ -54,7 +54,7 @@ services:
     volume: 2GB
 ```
 
-Check the port your app listens on and its health check path, then validate the file. `validate` runs the same check Fastploy runs, offline:
+Check the port your app listens on and its health check path, then validate the file. `validate` checks its format, offline; `fastploy plan` also checks it against your Environment, such as its images, registries, storage and secrets:
 
 ```sh
 fastploy validate

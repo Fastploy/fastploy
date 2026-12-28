@@ -298,7 +298,7 @@ class FileApplyService {
         const kind = backup.continuous ? "POSTGRES_PHYSICAL" : "DATABASE_LOGICAL";
         const [connections, existing, any] = await Promise.all([
             dataAccess.client.objectStorageConnection.findMany({
-                where: { organizationId: stack.organizationId },
+                where: { organizationId: stack.organizationId, deletedAt: null },
                 select: { id: true, name: true },
             }),
             dataAccess.client.backupPolicy.findFirst({

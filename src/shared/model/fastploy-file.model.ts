@@ -4,6 +4,7 @@ import { databaseVersionsOf, fileVersionText, findFileVersion, versionRefusal } 
 import { isCommandLine } from "../utils/command-words.utils";
 import { cronScheduleError } from "../utils/cron-schedule.utils";
 import { parseImageReference } from "../utils/image-reference.utils";
+import { dependencyCycle } from "../utils/stack-dependency.utils";
 import { isDockerStage, isRepositoryPath } from "./app-build-config.model";
 import { hostnameZodModel, pathPrefixZodModel } from "./app-domain.model";
 import type { AppTemplateModel } from "./app-template.model";
@@ -287,7 +288,7 @@ const serviceShape = {
         .max(50)
         .optional()
         .describe(
-            "TCP/UDP ports published on every Server's public address, for traffic that is not HTTP, such as WebRTC media or QUIC: port, one of the service's ports with the same protocol; public, optional: a free number from 1024 to 65535 other than 22, 53, 80, 443, 5432, 6379, 6543, 27017 and 51820, which belongs to one service, over tcp, udp or both; without it Fastploy picks a free one from 10000 and keeps it; protocol, tcp (default) or udp; and keepClientAddress: true so the service sees each client's own address, which makes it answer only on the Servers running one of its replicas. The firewall opens each one, to traffic.allow when set. An App that tells clients its port must listen on the public number too. Without expose, the dashboard keeps the ports it set; with it, the file sets them all.",
+            "TCP/UDP ports published on every Server's public address, for traffic that is not HTTP, such as WebRTC media or QUIC: port, one of the service's ports with the same protocol; public, optional: a free number from 1024 to 65535 other than 22, 53, 80, 443, 5432, 6379, 6543, 27017 and 51820, which belongs to one service, over tcp, udp or both; without it Fastploy picks a free one from 10000 and keeps it; protocol, tcp (default) or udp; and keepClientAddress: true so the service sees each client's own address, which makes it answer only on the Servers running one of its replicas. The firewall opens each one; traffic.allow limits who reaches it while the Compute's lockdown is on. An App that tells clients its port must listen on the public number too. Without expose, the dashboard keeps the ports it set; with it, the file sets them all.",
         ),
     public: z
         .boolean()
@@ -298,12 +299,12 @@ const serviceShape = {
     protection: protection
         .optional()
         .describe(
-            "Who reaches the service's domains: team, only people signed in to Fastploy who can see the App; { password: { username, secret } }, a username and the value of a secret listed in secrets; or none (also false), anyone, which in an Environment turns off the service's protection.",
+            "Who reaches the service's domains: team, only people signed in to Fastploy who can see the App; { password: { username, secret } }, a username and the value of a secret listed in secrets; or none (also false), anyone, which in an Environment turns off the service's protection. An Environment Preview always uses team.",
         ),
     traffic: traffic
         .optional()
         .describe(
-            "Traffic protection on the service's domains, checked on each Web traffic Server before protection and the App: rateLimit (off, normal, strict, or { average, per: second or minute, burst, concurrent }) per visitor, each Server counting on its own, answering 429; allow, the only IPv4 or IPv6 addresses and ranges that may connect besides the Compute's own Apps and Servers, answering 403 to others, which for a database limits public access and for any service its TCP/UDP ports; and securityHeaders: true for HSTS, nosniff, a strict referrer and same-origin framing. Databases take only allow. Without traffic, what the dashboard set stays; with it, every key it leaves out is off, so traffic: {} turns everything off.",
+            "Traffic protection on the service's domains, checked on each Web traffic Server before protection and the App: rateLimit (off, normal, strict, or { average, per: second or minute, burst, concurrent }) per visitor, each Server counting on its own, answering 429; allow, the only IPv4 or IPv6 addresses and ranges that may connect besides the Compute's own Apps and Servers, answering 403 to others, which for a database limits public access, and for any service its TCP/UDP ports while the Compute's lockdown is on; and securityHeaders: true for HSTS, nosniff, a strict referrer and same-origin framing. Databases take only allow. Without traffic, what the dashboard set stays; with it, every key it leaves out is off, so traffic: {} turns everything off.",
         ),
     replicas: z.number().int().min(1).max(100).optional().describe("A fixed number of replicas."),
     autoscale: z
@@ -331,13 +332,13 @@ const serviceShape = {
     healthcheck: healthcheck
         .optional()
         .describe(
-            "{ path, port } for HTTP, { tcp: port }, or { command: [...] }, with interval, timeout, retries and startPeriod in seconds. During startPeriod the check runs every 5 seconds and its failures don't count: the service is ready as soon as one passes.",
+            "{ path, port } for HTTP, { tcp: port }, or { command: [...] }, with interval (15), timeout (5) and startPeriod (0) in seconds, and retries (3). Without port, path uses the service's first port, or 80. During startPeriod the check runs every 5 seconds and its failures don't count: the service is ready as soon as one passes.",
         ),
     predeploy: z
         .union([taskCommand, z.strictObject({ command: taskCommand, backup: z.boolean().optional() })])
         .optional()
         .describe(
-            "A command that runs in the new image before each rollout, such as database migrations. { command, backup: true } backs up every database the reference variables first and waits for each Backup; a failed Backup fails the deployment before the command runs.",
+            "A command that runs in the new image before each rollout, such as database migrations. It may take 30 minutes. { command, backup: true } backs up every database the reference variables first and waits for each Backup; a failed Backup fails the deployment before the command runs.",
         ),
     env: z
         .record(variableName, variableValue)
@@ -382,7 +383,7 @@ const serviceShape = {
         .union([backup, z.literal(false)])
         .optional()
         .describe(
-            "A database's backups: a UTC cron schedule, how many to keep (14) or for how long ({ days: 30 }), and a Storage Connection by name, Fastploy Backups unless named. continuous: true sets PostgreSQL's continuous schedule and leaves the daily one as it is: it streams the database's changes as they happen, so it restores to any second, and the schedule takes its base backups. Without backup, Production databases other than Redis are backed up daily to Fastploy Backups. Production PostgreSQL from 17 on gets a continuous schedule by default beside any daily one; false turns every schedule off.",
+            "A database's backups: schedule, a UTC cron schedule; keep, which is required: how many to keep, such as 14, or for how long, such as { days: 30 }; and storage, a Storage Connection by name, Fastploy Backups unless named. continuous: true sets PostgreSQL's continuous schedule and leaves the daily one as it is: it streams the database's changes as they happen, so it restores to any second, and the schedule takes its base backups. Without backup, Production databases other than Redis are backed up daily to Fastploy Backups. Production PostgreSQL from 17 on gets a continuous schedule by default beside any daily one; false turns every schedule off.",
         ),
     pooler: pooler
         .optional()
@@ -400,19 +401,23 @@ const serviceShape = {
         .record(z.string().regex(/^[a-z0-9][a-z0-9-]{0,79}$/, "Use lowercase letters, digits and hyphens."), job)
         .optional()
         .describe(
-            "Cron jobs by name: a five-field UTC cron schedule, a command, a timeout in minutes, enabled. fastploy cron SERVICE and fastploy cron runs SERVICE show their runs of the last 7 days.",
+            "Cron jobs by name: a five-field UTC cron schedule, a command, a timeout in minutes (60), enabled. fastploy cron SERVICE and fastploy cron runs SERVICE show their runs of the last 7 days.",
         ),
     depends_on: z
         .array(serviceName)
         .optional()
-        .describe("Services that deploy before this one. References already imply this order."),
+        .describe(
+            "Services that deploy before this one. References already imply this order. Services cannot wait for each other in a circle.",
+        ),
 };
 
-/** Keys only an App built from source or from an image may have, never a database. */
+/** Keys only an App built from source or from an image may have. A database's engine listens on a port of its own. */
 const appOnlyKeys = [
     "build",
     "command",
     "args",
+    "port",
+    "ports",
     "domains",
     "protection",
     "replicas",
@@ -420,6 +425,9 @@ const appOnlyKeys = [
     "predeploy",
     "cronJobs",
 ] as const;
+
+/** Those an Environment may change. */
+const overridableAppOnlyKeys = ["domains", "protection", "replicas", "autoscale"] as const;
 
 const serviceObject = z.strictObject(serviceShape);
 
@@ -644,7 +652,7 @@ export const fastployFileZodModel = z
             )
             .optional()
             .describe(
-                "Changes for one Environment, by its slug: a service's domains, expose, public, protection, traffic, replicas, autoscale, resources, env and backup.",
+                "Changes for one Environment, by its slug: a service's domains, expose, public, protection, traffic, replicas, autoscale, resources, env and backup. env merges with the service's; every other key replaces the service's as a whole.",
             ),
     })
     .superRefine((file, context) => {
@@ -654,9 +662,20 @@ export const fastployFileZodModel = z
 
 type FileIssue = { path: (string | number)[]; message: string };
 
-/** A `depends_on` that names no service of the file. */
+/** A `depends_on` that names no service of the file, or services that wait for each other. */
 function dependencyIssues(services: Record<string, FastployService>): FileIssue[] {
-    return Object.entries(services).flatMap(([name, service]) =>
+    const cycle = dependencyCycle(
+        new Map(Object.entries(services).map(([name, service]) => [name, service.depends_on ?? []])),
+    );
+    const circular = cycle
+        ? [
+              {
+                  path: ["services", cycle[0], "depends_on"],
+                  message: `${dependencyCycleText(cycle)} Remove one depends_on.`,
+              },
+          ]
+        : [];
+    const unknown = Object.entries(services).flatMap(([name, service]) =>
         (service.depends_on ?? [])
             .filter((dependency) => !Object.hasOwn(services, dependency))
             .map((dependency) => ({
@@ -664,11 +683,13 @@ function dependencyIssues(services: Record<string, FastployService>): FileIssue[
                 message: `No service is named ${dependency}.`,
             })),
     );
+    return [...unknown, ...circular];
 }
 
+export const dependencyCycleText = (cycle: string[]) => `These services wait for each other: ${cycle.join(" → ")}.`;
+
 /**
- * An Environment's change to a service the file lacks, or to backups, public access or protection the service
- * cannot take.
+ * An Environment's change to a service the file lacks, or one the service cannot take.
  */
 function environmentIssues(file: {
     services: Record<string, FastployService>;
@@ -680,6 +701,7 @@ function environmentIssues(file: {
             const service = file.services[name];
             if (!service) return [{ path, message: `No service is named ${name}.` }];
             return [
+                ...overrideKeyIssues(service, override).map(({ key, message }) => ({ path: [...path, key], message })),
                 ...backupIssues(service.database, override.backup).map((message) => ({
                     path: [...path, "backup"],
                     message,
@@ -767,11 +789,29 @@ function overrideAutoscaleIssues(service: FastployService, override: FastploySer
     return autoscaleIssues(autoscale, override.resources ?? service.resources);
 }
 
-/** An Environment's protection for a service: never for a database, and a password from the service's secrets. */
+/** The rules of the service's own keys that its Environment's keys could break. */
+function overrideKeyIssues(service: FastployService, override: FastployServiceOverride) {
+    const appOnly = overridableAppOnlyKeys.filter((key) => override[key] !== undefined);
+    return [
+        ...(service.database === undefined ? [] : appOnly).map((key) => ({
+            key,
+            message: "Databases do not take this key.",
+        })),
+        ...(override.replicas !== undefined && override.autoscale !== undefined
+            ? [{ key: "autoscale", message: "Use replicas or autoscale, not both." }]
+            : []),
+        ...(service.secrets ?? [])
+            .filter((name) => override.env && Object.hasOwn(override.env, name))
+            .map((name) => ({
+                key: "env",
+                message: `${name} is in the service's secrets. A variable is either a literal in env or a secret.`,
+            })),
+    ];
+}
+
+/** An Environment's protection for a service: a password comes from the service's secrets. */
 function overrideProtectionIssues(service: FastployService, wanted: FileProtection | undefined): string[] {
-    if (wanted === undefined) return [];
-    if (service.database !== undefined) return ["Databases do not take this key."];
-    return protectionIssues(wanted, service.secrets);
+    return service.database === undefined ? protectionIssues(wanted, service.secrets) : [];
 }
 
 export type FastployFile = z.infer<typeof fastployFileZodModel>;

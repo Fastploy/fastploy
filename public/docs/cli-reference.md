@@ -2,7 +2,7 @@
 
 Generated from the CLI itself; `fastploy <command> --help` prints the same for one command, and `fastploy help --json` prints every command as JSON, with whether it changes anything.
 
-Every command takes --json (one JSON document on standard output), --yes (accept confirmations), --url (Fastploy's address, or FASTPLOY_URL; https://app.fastploy.com) and --help. FASTPLOY_TOKEN replaces the login, for CI and cloud agents. Exit codes: 0 success, 1 failure, 2 confirmation required, 3 not logged in or not allowed, 4 a deployment failed at its build or image, 5 at its pre-deploy command, 6 at its rollout, 7 waiting timed out. fastploy help --json lists every command, its options and whether it changes anything.
+Every command takes --json (one JSON document on standard output), --yes (accept confirmations), --url (Fastploy's address, or FASTPLOY_URL; the one you last logged in to, else https://app.fastploy.com) and --help. FASTPLOY_TOKEN replaces the login, for CI and cloud agents. Exit codes: 0 success, 1 failure, 2 confirmation required, 3 not logged in or not allowed, 4 a deployment failed at its build or image, 5 at its pre-deploy command, 6 at its rollout, 7 waiting timed out. fastploy help --json lists every command, its options and whether it changes anything.
 
 ## fastploy login
 
@@ -59,7 +59,7 @@ fastploy init [options]
 
 ## fastploy validate
 
-Check fastploy.yaml offline, exactly as Fastploy does. Changes nothing.
+Check the keys and values of fastploy.yaml offline; plan checks the rest. Changes nothing.
 
 ```sh
 fastploy validate [file]
@@ -92,8 +92,8 @@ fastploy link [options]
 | --- | --- |
 | `--project <value>` | Project name or ID |
 | `--environment <value>` | Environment name, slug or ID |
-| `--branch <value>` | The branch it follows (the repository's default branch) |
-| `--path <value>` | Where the file is (fastploy.yaml) |
+| `--branch <value>` | The branch it follows (the repository's default branch); unlink first to change it |
+| `--path <value>` | Where the file is (fastploy.yaml); unlink first to change it |
 | `--no-file` | Link only this folder: the Environment does not follow a fastploy.yaml, as in a folder without a GitHub remote |
 | `--create` | Create the Project and Environment when they do not exist yet |
 | `--compute <value>` | The Compute a new Project or Environment runs on (the only one when there is one) |
@@ -274,7 +274,7 @@ fastploy deploy-hook [service] [options]
 
 ## fastploy run
 
-Run a command once in a new container of a service's current Deployment, with its variables, secrets and files, print its output as it comes and exit with its exit code. Ctrl+C cancels it, and so do 5 minutes without a connection. Options go before --; the words after it run as given, without a shell: use sh -c '…' for pipes, && or $VARIABLES.
+Run a command once in a new container of a service's current Deployment, with its variables, secrets and files, print its output as it comes and exit with its exit code. Ctrl+C cancels it, and so do 5 minutes without a connection. Options go before --; the words after it run as given: use sh -c '…' for pipes, && or $VARIABLES. The image needs a shell (sh).
 
 ```sh
 fastploy run [service] [options] -- <command...>
@@ -352,12 +352,12 @@ fastploy logs [service] [options]
 | --- | --- |
 | `--project <value>` | Project name or ID, in a folder that is not linked or instead of the linked Project |
 | `--environment <value>` | Another Environment of the Project, by its name, slug or ID |
-| `--lines <value>` | How many recent lines (200) |
-| `--since <value>` | Only lines since then: 10m, 2h, 1d, or a date and time |
+| `--lines <value>` | How many recent lines of each Replica, up to 5000 (200) |
+| `--since <value>` | Only lines since then: 10m, 2h, 1d, or a date and time; still at most --lines of each Replica |
 | `--follow`, `-f` | Keep printing new lines until interrupted; with --json, one JSON document per line |
 | `--deployment` | The log of the latest deployment instead: its build, pre-deploy step and rollout |
 | `--deployment-id <value>` | The log of this earlier Deployment, by the ID fastploy status or rollback --dry-run names |
-| `--run <value>` | The whole output of one run of a cron job or command, by the ID fastploy cron runs lists; kept 7 days |
+| `--run <value>` | The output of one run of a cron job or command, by the ID fastploy cron runs lists: its last 5,000 lines while it runs, its last 512 KB once it ended; kept 7 days |
 
 ## fastploy metrics
 

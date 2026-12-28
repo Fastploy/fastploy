@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
     cancelTask: vi.fn(),
     runChanged: vi.fn(),
     removePolicy: vi.fn(),
+    recordCleared: vi.fn(),
 }));
 
 const tx = {
@@ -20,14 +21,17 @@ const tx = {
 vi.mock("../adapters/db.client", () => ({
     default: {
         client: {
-            backupPolicy: { findMany: mocks.findPolicies },
+            backupPolicy: { findMany: mocks.findPolicies, updateMany: mocks.recordCleared },
             $transaction: (work: (client: typeof tx) => Promise<unknown>) => work(tx),
         },
     },
 }));
 vi.mock("../runtime/task.service", () => ({ default: { cancel: mocks.cancelTask } }));
 vi.mock("./backup-live.utils", () => ({ backupRunChanged: mocks.runChanged }));
-vi.mock("./backup-storage.service", () => ({ default: { removePolicy: mocks.removePolicy } }));
+vi.mock("./backup-storage.service", () => ({
+    default: { removePolicy: mocks.removePolicy },
+    policyPrefix: ({ id }: { id: string }) => `folder/${id}/`,
+}));
 
 import backupPolicyRemovalService, { restoresUsing } from "./backup-policy-removal.service";
 
@@ -134,7 +138,7 @@ describe("BackupPolicyRemovalService", () => {
         });
     });
 
-    it("clears own storage again for a week after its schedules were deleted, not Fastploy Backups'", async () => {
+    it("clears own storage daily until it worked, and for a week, not Fastploy Backups'", async () => {
         const now = new Date("2026-12-19T05:30:00Z");
         mocks.findPolicies.mockResolvedValue([policies[1]]);
         mocks.removePolicy.mockRejectedValueOnce(new Error("bucket gone"));
@@ -145,12 +149,32 @@ describe("BackupPolicyRemovalService", () => {
 
         expect(mocks.findPolicies).toHaveBeenCalledWith({
             where: {
-                deletedAt: { gte: new Date("2026-12-12T05:30:00Z") },
-                storageConnection: { managed: false },
+                deletedAt: { not: null },
+                OR: [{ storageClearedAt: null }, { deletedAt: { gte: new Date("2026-12-12T05:30:00Z") } }],
+                storageConnection: { managed: false, deletedAt: null },
             },
             select: { id: true, organizationId: true, storageConnectionId: true },
         });
         expect(mocks.removePolicy).toHaveBeenCalledWith(policies[1]);
         expect(error).toHaveBeenCalledOnce();
+        expect(mocks.recordCleared).toHaveBeenCalledWith({
+            where: { id: "volume" },
+            data: { storageClearedAt: null, storageProblem: "bucket gone" },
+        });
+    });
+
+    it("tries once more before a Storage Connection's keys go, and names the folders it could not delete", async () => {
+        const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+        onTestFinished(() => error.mockRestore());
+        mocks.removePolicy.mockRejectedValueOnce(new Error("Access Denied"));
+
+        await expect(backupPolicyRemovalService.clearBeforeDeletion({ storageConnectionId: "own" })).resolves.toEqual([
+            "folder/daily/",
+        ]);
+
+        expect(mocks.recordCleared).toHaveBeenLastCalledWith({
+            where: { id: "volume" },
+            data: { storageClearedAt: expect.any(Date), storageProblem: null },
+        });
     });
 });

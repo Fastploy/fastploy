@@ -98,7 +98,9 @@ export default function AppStatusSummary({
                     </h3>
                     <ServerSpread replicas={live?.replicas ? live.placement : undefined} />
                     <HelpHint label="About Replicas">
-                        If a Server is lost, its Replicas start again on the others.
+                        {app.appVolumes.length > 0
+                            ? "It runs where its Volume is. If that Server is lost, it waits for it or comes back from a Backup."
+                            : "If a Server is lost, its Replicas start again on the others."}
                     </HelpHint>
                 </div>
                 <ReplicaNotes live={live} />

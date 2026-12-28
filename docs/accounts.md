@@ -1,10 +1,10 @@
 # Accounts: registration, email ownership, profile and password reset
 
-An invitation carries the group the inviting admin chose (`invitation.userGroupId`, a Better Auth additional field). Accepting it puts the new member in that group through the organization plugin's `afterAcceptInvitation` hook; a group deleted in the meantime leaves them without one, as before. `src/__tests__/integration/server/auth/invitation-group.integration.spec.ts` covers it.
+An invitation carries the group the inviting admin chose (`invitation.userGroupId`, a Better Auth additional field). Accepting it puts the new member in that group through the organization plugin's `afterAcceptInvitation` hook; if that group was deleted in the meantime, they join the built-in Member group. `src/__tests__/integration/server/auth/invitation-group.integration.spec.ts` covers it.
 
 Production requires verified email before password sign-in and Organization invitation acceptance, and refuses to start without `FP_SMTP_URL` and `FP_EMAIL_FROM` (`src/server/config/platform-config.ts`). In development, email delivery follows `FP_SMTP_URL`: without an SMTP server there is nothing to send with, so delivery and the checks that depend on it are off, and registration signs the new user in at once. Seeded development users remain verified through the existing development setup.
 
-Fastploy's registration route (`POST /api/app/auth/register`, at most five sign-ups a minute from one address) creates the credential account and personal Organization together; when no verification is required, the form then signs the new account in through Better Auth. Better Auth's stock email sign-up is disabled (`disableSignUp`) so a client cannot create an account through a separate provisioning path.
+Fastploy's registration route (`POST /api/app/auth/register`, at most five sign-ups a minute from one address) creates the credential account and personal Organization together, or only the account for someone with a pending invitation who names no company; when no verification is required, the form then signs the new account in through Better Auth. Better Auth's stock email sign-up is disabled (`disableSignUp`) so a client cannot create an account through a separate provisioning path.
 
 ## Configure delivery
 
@@ -14,7 +14,7 @@ A URL with any scheme other than `smtp://` or `smtps://` stops startup with an e
 
 ## Registration and verification
 
-The sign-up form asks for the person's name, the email, the password twice, and an optional company name. The name is what the team sees, and Account and security changes it. The company name becomes the new Organization's name; without one, the Organization is named after the email's local part (`dev's Organization`). Owners and admins rename it later in **Settings > General**, which the Organization menu in the sidebar also links to.
+The sign-up form asks for the person's name, the email, the password twice, and an optional company name. The name is what the team sees, and Account and security changes it. The company name becomes the new Organization's name; without one, the Organization is named after the email's local part (`dev's Organization`), and someone with a pending invitation gets no Organization of their own. Owners and admins rename it later in **Settings > General**, which the Organization menu in the sidebar also links to.
 
 ### Password policy
 
@@ -58,6 +58,16 @@ The link is `PUBLIC_URL/auth/reset-password#token=…`, built from `PUBLIC_URL` 
 
 A reset does not revoke REST API keys, which authenticate independently of the password; delete them in Settings, Account and security, if the account was compromised.
 
+## Invitations
+
+An invitation works for 48 hours (`invitationExpiresIn` in `src/server/auth/better-auth.ts`), which its email says. The invited person accepts or declines it; a declined one leaves the Team page.
+
+## Two-factor authentication
+
+Setting up an authenticator shows ten backup codes. The second step of signing in takes a code from the authenticator or, with **Use a backup code**, one of these, which then stops working.
+
+**Replace authenticator** in **Settings**, **Account and security** checks the password and turns two-factor authentication off, since Better Auth starts a setup only while it is off. The old authenticator and its backup codes stop working then. Entering a code from the new authenticator turns it on again; until then the settings show Off, and signing in needs only the password.
+
 ## REST API keys
 
 A key belongs to one user and one Organization and never does more than its user can. It can also do less: its role is `FULL` (everything the user can), `DEPLOY` (read, deploy, apply `fastploy.yaml` and set variables) or `READ`, and it can be limited to some Projects. Authorization also enforces a limit to some Environments (`environmentIds`, which also limits the key to their Projects), but neither Settings nor the CLI login sets one yet. Every REST route checks the key's scope next to the user's permissions; changes to the whole Organization, such as creating a Project, need a `FULL` key without limits. A key records when it was last used, to the hour, and the User-Agent of that request (`lastUserAgent`, at most 200 characters), which names the CLI and the coding agent or CI that ran it; another client using the key updates it at once. A key made by a CLI login (`source` `CLI`) expires 90 days after it is made; a use once fewer than 60 days remain moves the expiry to 90 days after that use, so an unused key lapses 60 to 90 days after its last use. Settings, Account and security, lists every key with its role, reach, last use and that User-Agent.
@@ -79,7 +89,13 @@ the control plane and a client cannot; elsewhere also `x-real-ip` from a local p
 | `/request-password-reset` | 3 per minute |
 | `/reset-password` | 5 per minute |
 | `/change-email` | 3 per minute |
+| Each `/two-factor/*` route, such as checking a code or a backup code | 3 per 10 seconds |
+| Other `/sign-in*` and `/sign-up*` routes, and `/change-password` | 3 per 10 seconds |
 | Anything else | 100 per minute |
+
+The dashboard changes an email or password through its own routes, limited for each person: 3 email changes and 5 password changes a minute (`src/shared/contracts/app/account.ts`).
+
+Beside the limit per address, one sign-in allows 5 wrong codes, and 10 wrong codes in a row lock the account's second step for 15 minutes, whether they are authenticator or backup codes.
 
 Better Auth keeps these counters in the memory of each Fastploy process: a restart resets them, and running several processes multiplies the effective limit. Registration has its own limit of 5 per minute, counted in PostgreSQL, so every process shares it. The limits are per address, so they do not stop many addresses from sending reset emails to one inbox; each email only offers a link, and the password stays unchanged until the inbox owner uses it.
 

@@ -3,13 +3,14 @@ import { cleanup, fireEvent, render as renderDom, screen, waitFor } from "@testi
 const mocks = vi.hoisted(() => ({
     signIn: vi.fn(),
     verifyTotp: vi.fn(),
+    verifyBackupCode: vi.fn(),
     sendVerificationEmail: vi.fn(),
     assign: vi.fn(),
 }));
 vi.mock("@/web/lib/auth-client", () => ({
     authClient: {
         signIn: { email: mocks.signIn },
-        twoFactor: { verifyTotp: mocks.verifyTotp },
+        twoFactor: { verifyTotp: mocks.verifyTotp, verifyBackupCode: mocks.verifyBackupCode },
         sendVerificationEmail: mocks.sendVerificationEmail,
     },
 }));
@@ -153,6 +154,42 @@ describe("UserLoginForm", () => {
         expect(box(6).value).toBe("4");
         fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
         await waitFor(() => expect(mocks.verifyTotp).toHaveBeenCalledWith({ code: "987654", trustDevice: false }));
+    });
+
+    it("takes a backup code instead, says when one is wrong or used, and goes back to the authenticator", async () => {
+        mocks.signIn.mockResolvedValue({ data: { twoFactorRedirect: true }, error: null });
+        mocks.verifyBackupCode
+            .mockResolvedValueOnce({ error: { code: "INVALID_BACKUP_CODE", message: "Invalid backup code" } })
+            .mockResolvedValueOnce({ error: { message: "Too many requests. Please try again later." } })
+            .mockResolvedValueOnce({ error: {} })
+            .mockResolvedValueOnce({ error: null });
+        render(<UserLoginForm callbackUrl="/settings" />);
+        signIn();
+        fireEvent.click(await screen.findByRole("button", { name: "Use a backup code" }));
+        const field = screen.getByLabelText("Backup code");
+        expect(document.activeElement).toBe(field);
+        expect(screen.queryByLabelText("Digit 1")).toBeNull();
+        fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+        expect(await screen.findByText("Enter a backup code.")).toBeTruthy();
+        expect(mocks.verifyBackupCode).not.toHaveBeenCalled();
+
+        fireEvent.click(screen.getByRole("button", { name: "Use your authenticator app" }));
+        expect(screen.getByLabelText("Digit 1")).toBeTruthy();
+        fireEvent.click(screen.getByRole("button", { name: "Use a backup code" }));
+
+        fireEvent.change(screen.getByLabelText("Backup code"), { target: { value: " aB3dE-9xYz1 " } });
+        for (const message of [
+            "That backup code is wrong or already used. Try another one.",
+            "Too many requests. Please try again later.",
+            "That code didn't work. Try another one.",
+        ]) {
+            fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+            expect(await screen.findByText(message)).toBeTruthy();
+        }
+        fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+        await waitFor(() => expect(mocks.assign).toHaveBeenCalledWith("/settings"));
+        expect(mocks.verifyBackupCode).toHaveBeenLastCalledWith({ code: "aB3dE-9xYz1", trustDevice: false });
+        expect(mocks.verifyTotp).not.toHaveBeenCalled();
     });
 
     it("goes back from the code to the password on the sign-in page", async () => {

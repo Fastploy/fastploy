@@ -1,4 +1,4 @@
-import type { AppVolume, BackupPolicy } from "@prisma/client";
+import type { AppVolume } from "@prisma/client";
 import type { z } from "zod";
 import type { StorageChoice } from "@/shared/contracts/app/backups";
 import {
@@ -6,6 +6,7 @@ import {
     DEFAULT_VOLUME_TEST_RESTORE_SCHEDULE,
     walUploadModel,
 } from "@/shared/model/backup-policy-edit.model";
+import type { BackupScheduleModel } from "@/shared/model/volume-backup-extended.model";
 
 export function getVolumeBackupDefaultValues({
     appId,
@@ -17,12 +18,10 @@ export function getVolumeBackupDefaultValues({
     appId: string;
     databaseApp: boolean;
     storageConnections: StorageChoice[];
-    backupPolicy?: Omit<BackupPolicy, "encryptedRecoveryKey" | "walGeneration" | "walGenerationAt" | "byDefault">;
+    backupPolicy?: BackupScheduleModel;
     volumes: AppVolume[];
 }): z.input<typeof backupPolicyEditModel> {
-    const policy: Partial<
-        Omit<BackupPolicy, "encryptedRecoveryKey" | "walGeneration" | "walGenerationAt" | "byDefault">
-    > = backupPolicy ?? {};
+    const policy: Partial<BackupScheduleModel> = backupPolicy ?? {};
     const defaultKind = databaseApp ? "DATABASE_LOGICAL" : "VOLUME";
     return {
         id: policy.id,
@@ -46,7 +45,7 @@ export function getVolumeBackupDefaultValues({
 
 /** A database's Backups are tested after each one, a Volume's every week, unless the schedule says otherwise. */
 function getTestRestoreDefaults(
-    policy: Partial<BackupPolicy>,
+    policy: Partial<BackupScheduleModel>,
     databaseApp: boolean,
 ): Pick<z.input<typeof backupPolicyEditModel>, "verificationMode" | "verificationSchedule"> {
     if (policy.verificationMode === "MANUAL" || policy.verificationMode === "AFTER_BACKUP")
@@ -60,7 +59,7 @@ function getTestRestoreDefaults(
 }
 
 function getRetentionDefaults(
-    policy: Partial<BackupPolicy>,
+    policy: Partial<BackupScheduleModel>,
 ): Pick<
     z.input<typeof backupPolicyEditModel>,
     | "retentionMode"

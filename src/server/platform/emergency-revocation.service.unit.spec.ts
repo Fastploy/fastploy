@@ -74,7 +74,7 @@ describe("EmergencyRevocationService", () => {
         expect(transaction.user.updateMany).not.toHaveBeenCalled();
         // Fastploy's own bucket holds no keys, and no secret column is read.
         expect(transaction.objectStorageConnection.findMany).toHaveBeenCalledWith({
-            where: { managed: false },
+            where: { managed: false, deletedAt: null },
             select: { name: true, bucketName: true, endpoint: true, organization: { select: { name: true } } },
         });
         expect(report.connections).toEqual([

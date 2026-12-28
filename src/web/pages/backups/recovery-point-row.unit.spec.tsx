@@ -20,6 +20,7 @@ const policy: BackupPolicyRow = {
     appName: "db",
     projectName: "Shop",
     storageName: "Fastploy Backups",
+    managedStorage: true,
     runs: [],
 };
 

@@ -27,7 +27,7 @@ class BackupCatalogService {
                     },
                 },
                 volume: { select: { id: true } },
-                storageConnection: { select: { name: true } },
+                storageConnection: { select: { name: true, managed: true } },
                 runs: {
                     orderBy: { createdAt: "desc" },
                     take: 50,
@@ -55,7 +55,7 @@ class BackupCatalogService {
 
     async getRows(organizationId: string, now = new Date()): Promise<BackupPolicyRow[]> {
         const policies = await this.getAll(organizationId);
-        const replayed = await restorableUpTo(policies);
+        const [replayed, untested] = await Promise.all([restorableUpTo(policies), failedTests(policies)]);
         // By Backup: each belongs to one schedule.
         const pastRetention = new Map(policies.flatMap((policy) => [...pastRetentionOf(policy, now)]));
         return policies.map((policy) => ({
@@ -84,6 +84,8 @@ class BackupCatalogService {
             databaseEngine: policy.databaseEngine ?? undefined,
             restorableUpTo: replayed.get(policy.id)?.toISOString(),
             storageName: policy.storageConnection.name,
+            managedStorage: policy.storageConnection.managed,
+            failedTest: untested.get(policy.id),
             nextRunAt: policy.enabled ? nextCronRun(policy.schedule, now).toISOString() : undefined,
             runs: policy.runs.map((run) => ({
                 id: run.id,
@@ -192,6 +194,45 @@ async function restorableUpTo(policies: { id: string; kind: string }[]): Promise
         continuous.flatMap(({ id }, index) => {
             const completeUntil = tests[index]?.completeUntil;
             return completeUntil ? [[id, completeUntil] as const] : [];
+        }),
+    );
+}
+
+/**
+ * By schedule, the latest Test restore where it failed, as the Backup failed Alert judges it
+ * (alert-detection.service.ts `checkBackups`): turning tests off ends the failure.
+ */
+async function failedTests(policies: { id: string; verificationMode: string }[]) {
+    const testing = policies.filter(({ verificationMode }) => verificationMode !== "MANUAL").map(({ id }) => id);
+    const finished = { status: { in: ["COMPLETED", "FAILED"] } };
+    const tested = await dataAccess.client.backupRun.findMany({
+        where: {
+            policyId: { in: testing },
+            status: "COMPLETED",
+            artifact: { verifications: { some: finished } },
+        },
+        orderBy: { createdAt: "desc" },
+        distinct: ["policyId"],
+        select: {
+            policyId: true,
+            artifact: {
+                select: {
+                    verifications: {
+                        where: finished,
+                        orderBy: { createdAt: "desc" },
+                        take: 1,
+                        select: { status: true, createdAt: true, errorMessage: true },
+                    },
+                },
+            },
+        },
+    });
+    return new Map(
+        tested.flatMap(({ policyId, artifact }) => {
+            const test = artifact?.verifications[0];
+            return test?.status === "FAILED"
+                ? [[policyId, { at: test.createdAt.toISOString(), errorMessage: test.errorMessage }] as const]
+                : [];
         }),
     );
 }

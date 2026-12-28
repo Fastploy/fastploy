@@ -2276,6 +2276,8 @@ model ObjectStorageConnection {
   /// token is deleted with the connection.
   cloudflareTokenAccountId String?
   backupPolicies           BackupPolicy[]
+  /// Its row stays, without keys and with its ID as its name, for the deleted schedules that name it.
+  deletedAt                DateTime?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -2567,6 +2569,10 @@ model BackupPolicy {
   /// A Continuous PostgreSQL policy's WAL stream: a Replica of role BACKUP beside the database.
   walStreams           Replica[]
   deletedAt            DateTime?
+  /// When the storage last deleted all the Backups of the deleted schedule; null while it still has to.
+  storageClearedAt     DateTime?
+  /// Why it could not the last time
+  storageProblem       String?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -3125,6 +3131,7 @@ enum AlertKind {
   STUCK_ON_LOST_SERVER
   SERVER_VOLUME_SPACE_LOW
   FASTPLOY_UPDATE_FAILED
+  BACKUP_CLEANUP_FAILED
 }
 
 /// An Organization's setting for one usage Alert: whether it is on, the level that opens it, and how many minutes

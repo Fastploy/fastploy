@@ -55,7 +55,8 @@ export function RemoveServerDialog({
                     <DialogTitle>Remove {serverName}?</DialogTitle>
                     <DialogDescription>
                         Starts its Apps and Cron jobs on other Servers before they stop here, then uninstalls Fastploy
-                        from it. Databases and other Apps with Volumes move with their data, and pause briefly.
+                        from it. Databases and other Apps with Volumes move with their data: they pause briefly, or for
+                        the whole move when this Server is almost full.
                     </DialogDescription>
                 </DialogHeader>
                 <DialogBody className="space-y-6">

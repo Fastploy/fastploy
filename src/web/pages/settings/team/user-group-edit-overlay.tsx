@@ -229,7 +229,7 @@ export default function RoleEditOverlay({
                     control={form.control}
                     name="canAccessBackups"
                     label="Can access Backups"
-                    description="Open the Backups page and download Backups of every App."
+                    description="Open the Backups page and download Backups of the Apps this group can read."
                 />
 
                 <div className="pt-2">

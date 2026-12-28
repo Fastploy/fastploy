@@ -94,7 +94,9 @@ const runPrefix = (policy: Policy, runId: string) =>
 
 const folderOf = (objectKey: string) => objectKey.slice(0, objectKey.lastIndexOf("/") + 1);
 
-const policyPrefix = (policy: Policy) => `organizations/${policy.organizationId}/backup-policies/${policy.id}/`;
+/** The folder of a schedule in its storage: every Backup and WAL file it stored. */
+export const policyPrefix = (policy: Pick<Policy, "id" | "organizationId">) =>
+    `organizations/${policy.organizationId}/backup-policies/${policy.id}/`;
 
 /** The runner signs the record as Go's `json.Marshal` writes it with an empty signature. */
 export function walRecordSigned(body: string, signature: string, recoveryKey: string): boolean {

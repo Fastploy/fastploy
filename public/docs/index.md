@@ -12,7 +12,7 @@ Use Fastploy Cloud at [app.fastploy.com](https://app.fastploy.com), where Fastpl
 
 ## Start here
 
-1. [Quickstart](quickstart.md): from a GitHub repository to a running App, in five commands.
+1. [Quickstart](quickstart.md): from a GitHub repository to a running App, in five steps.
 2. [AI agents](agents.md): hand the job to Claude Code, Codex, Cursor or any agent with a terminal.
 3. [Concepts](concepts.md): the words the dashboard and these docs use.
 4. [When a deployment fails](troubleshooting.md): what each failure says and how to fix it.

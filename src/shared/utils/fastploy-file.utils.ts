@@ -85,7 +85,8 @@ export function fastployFileJsonSchema(id: string) {
  * The file's services as one Environment runs them, with that Environment's overrides applied. An Environment
  * Preview runs them without hostnames on the Organization's domains, which belong to the Environment it
  * previews, so its services get generated domains; without public ports, which that Environment holds on the
- * same Compute; and without backups, since its databases are temporary.
+ * same Compute; without backups, since its databases are temporary; and behind Team login, since a pull request's code
+ * is not reviewed yet.
  */
 export function servicesForEnvironment(
     file: FastployFile,
@@ -97,7 +98,7 @@ export function servicesForEnvironment(
             const merged = withOverride(service, overrides[name]);
             if (environment.type !== "PREVIEW") return [name, merged];
             const { domains: _routes, expose: _expose, backup: _backup, ...preview } = merged;
-            return [name, preview];
+            return [name, preview.database === undefined ? { ...preview, protection: "team" as const } : preview];
         }),
     );
 }

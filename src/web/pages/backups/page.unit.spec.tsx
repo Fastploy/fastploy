@@ -83,6 +83,7 @@ const schedule = {
     appName: "db",
     projectName: "Demo Project",
     storageName: "Backups bucket",
+    managedStorage: false,
     runs: [],
 };
 
@@ -163,8 +164,14 @@ it("says how many schedules are failing now, not the failures a later Backup mad
                 runs: [run("ok", "COMPLETED", "2026-09-12T02:00:00Z"), run("old", "FAILED", "2026-09-11T02:00:00Z")],
             },
             { ...schedule, id: "failing", runs: [run("no", "FAILED", "2026-09-12T02:00:00Z")] },
+            {
+                ...schedule,
+                id: "untested",
+                runs: [run("kept", "COMPLETED", "2026-09-12T02:00:00Z")],
+                failedTest: { at: "2026-09-12T02:10:00Z", errorMessage: "A table is missing." },
+            },
         ],
     });
-    expect(await screen.findByRole("button", { name: "1 schedule failing" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "2 schedules failing" })).toBeTruthy();
     expect(screen.queryByText(/Backups listed failed/)).toBeNull();
 });

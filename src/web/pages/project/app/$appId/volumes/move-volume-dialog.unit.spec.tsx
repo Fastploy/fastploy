@@ -93,7 +93,11 @@ it("moves a Volume to the Server chosen, and says which Apps stop and which Serv
     expect(moved).toHaveBeenCalledWith(
         expect.objectContaining({ params: { volumeId: "volume-1" }, body: { serverId: "server-b", startsAt: null } }),
     );
-    await waitFor(() => expect(mocks.success).toHaveBeenCalledWith("Moving /data", expect.anything()));
+    await waitFor(() =>
+        expect(mocks.success).toHaveBeenCalledWith("Moving /data", {
+            description: "It keeps running while it is copied.",
+        }),
+    );
 });
 
 const underWay: NonNullable<VolumeMoveOptions["move"]> = {
@@ -129,6 +133,17 @@ it("says when the Server is too full to copy beside running Apps", async () => {
     open();
     expect(await screen.findByText(/server-a is almost full/)).toBeTruthy();
     expect(screen.getByText(/This stops until the move ends/)).toBeTruthy();
+    expect(screen.getByText(/^It stops while it is copied/)).toBeTruthy();
+    expect(screen.queryByText(/keeps running/)).toBeNull();
+
+    api.answer(appContracts.moveVolume, () => ({ appId: "app-1" }));
+    fireEvent.change(screen.getByRole("combobox", { name: "Move to" }), { target: { value: "server-b" } });
+    fireEvent.click(screen.getByRole("button", { name: "Move" }));
+    await waitFor(() =>
+        expect(mocks.success).toHaveBeenCalledWith("Moving /data", {
+            description: "It is stopped until the move ends.",
+        }),
+    );
 });
 
 it("shows how far a move is, and cancels it", async () => {

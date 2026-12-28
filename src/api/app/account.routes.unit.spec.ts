@@ -117,6 +117,20 @@ describe("Account and security on /api/app", () => {
         );
     });
 
+    it.each([
+        ["/account/password", 5, { oldPassword: "wrong", newPassword: "short", confirmNewPassword: "other" }],
+        ["/account/email-change", 3, { newEmail: "limited@example.com" }],
+    ])("limits %s to %i tries a minute for one person", async (path, allowed, body) => {
+        const call = appApi(accountRoutes, { ...OWNER, userId: "limited", email: "limited@example.com" });
+        const statuses: number[] = [];
+        for (let attempt = 0; attempt <= allowed; attempt += 1)
+            statuses.push((await call("POST", path, { body })).status);
+        expect(statuses.slice(0, allowed)).not.toContain(429);
+        expect(statuses[allowed]).toBe(429);
+        const other = appApi(accountRoutes, { ...OWNER, userId: "another", email: "limited@example.com" });
+        expect((await other("POST", path, { body })).status).not.toBe(429);
+    });
+
     it("says what Better Auth refused, such as a wrong current password", async () => {
         mocks.changePassword.mockRejectedValue(new APIError("BAD_REQUEST", { message: "Invalid password" }));
         const { status, json } = await appApi(accountRoutes)("POST", "/account/password", {

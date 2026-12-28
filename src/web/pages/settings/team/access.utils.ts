@@ -36,6 +36,6 @@ export function accessDescription(access: string, groups: Group[]): string {
     if (access === ADMIN_ACCESS) return "Can do everything, including Compute, Domains, Integrations and the Team.";
     const group = groups.find(({ id }) => id === access);
     if (group?.name === memberGroupName)
-        return "Reads and deploys every Project. Can't change Compute, Domains, Integrations or the Team.";
+        return "Changes and deploys the Apps of every Project. Can't add or delete Apps, apply fastploy.yaml, open Backups, or change Compute, Domains, Integrations or the Team.";
     return group ? `Has the permissions of the ${group.name} group.` : "Choose their access.";
 }

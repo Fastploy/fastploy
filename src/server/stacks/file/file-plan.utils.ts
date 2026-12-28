@@ -228,14 +228,14 @@ export function planService(
         ...exposureChanges(desired.exposures, current.exposures),
         ...builtInChange(desired, current),
         ...passwordChange(desired, current),
-        ...volumeChanges(desired.volumes, current.volumes),
-        ...dataVolumeChange(desired, current),
+        ...addedVolumes(desired.volumes, current.volumes),
         ...setChanges("cron job", desired.cronJobs, current.cronJobs, (job) => job.name, true),
         ...variableChanges(desired.env, current.variables),
         // MySQL and MariaDB restart to serve the certificate themselves.
         ...(ownTls(desired) ? publicChange(desired, current) : []),
     ];
     const live = [
+        ...volumeSizeChanges(desired, current),
         ...backupChange(desired.backup, current),
         ...settingChanges(desired.settings, current.settings, liveLabels),
         ...extensionChanges(desired.extensions, current.extensions),
@@ -326,13 +326,16 @@ function publicChange(desired: DesiredService, current: CurrentService) {
     return [desired.publicAccess ? "public access on" : "public access off"];
 }
 
-/** It keeps running until someone deletes it. */
+/** Applying unlinks it from the file, and deletes it only when someone asks for that. */
 export function planOrphan(current: CurrentService): ServicePlan {
+    const hasData = current.appType !== "APP" || current.volumes.length > 0;
     return {
         service: current.name,
         action: "orphaned",
-        changes: ["no longer in fastploy.yaml; it keeps running until you delete it"],
-        hasData: current.appType !== "APP" || current.volumes.length > 0,
+        changes: [
+            `no longer in fastploy.yaml; applying unlinks it, and it keeps running${hasData ? " with its data" : ""} until you delete it`,
+        ],
+        hasData,
     };
 }
 
@@ -550,12 +553,26 @@ function passwordChange({ passwordProtection: wanted }: DesiredService, { basicA
     return [`password: ${basicAuths.map(credential).join(", ") || "none"} → ${wanted.username} from ${wanted.secret}`];
 }
 
-function volumeChanges(desired: VolumeSpec[] | undefined, current: CurrentService["volumes"]) {
-    return (desired ?? []).flatMap((volume) => {
-        const existing = current.find(({ containerMountPath }) => containerMountPath === volume.containerMountPath);
-        if (!existing) return [`volume ${volume.containerMountPath} added`];
-        return sizeChanges(`volume ${volume.containerMountPath}`, volume, existing);
-    });
+function addedVolumes(desired: VolumeSpec[] | undefined, current: CurrentService["volumes"]) {
+    const mounted = new Set(current.map(({ containerMountPath }) => containerMountPath));
+    return (desired ?? [])
+        .filter(({ containerMountPath }) => !mounted.has(containerMountPath))
+        .map(({ containerMountPath }) => `volume ${containerMountPath} added`);
+}
+
+/** Its Server grows a Volume while the service runs. */
+function volumeSizeChanges(desired: DesiredService, current: CurrentService) {
+    const wanted = new Map((desired.volumes ?? []).map((volume) => [volume.containerMountPath, volume]));
+    const [data] = current.volumes;
+    return [
+        ...current.volumes.flatMap((volume) => {
+            const { containerMountPath } = volume;
+            return sizeChanges(`volume ${containerMountPath}`, wanted.get(containerMountPath) ?? {}, volume);
+        }),
+        ...(data
+            ? sizeChanges("database volume", { size: desired.dataVolumeSize, maxSize: desired.dataVolumeMax }, data)
+            : []),
+    ];
 }
 
 function sizeChanges(
@@ -570,12 +587,6 @@ function sizeChanges(
             ? []
             : [`${volume} grows to at most: ${formatMegabytes(current.maxSize)} → ${formatMegabytes(maxSize)}`]),
     ];
-}
-
-function dataVolumeChange(desired: DesiredService, current: CurrentService) {
-    const volume = current.volumes[0];
-    if (!volume) return [];
-    return sizeChanges("database volume", { size: desired.dataVolumeSize, maxSize: desired.dataVolumeMax }, volume);
 }
 
 /** The file leaves the other schedule as it is. */

@@ -42,6 +42,9 @@ const mocks = vi.hoisted(() => ({
     unpublishCompute: vi.fn(),
     syncCloudflareCompute: vi.fn(),
 }));
+vi.mock("../backups/backup-policy-removal.service", () => ({
+    default: { clearBeforeDeletion: vi.fn(async () => []) },
+}));
 vi.mock("../adapters/db.client", () => ({
     default: {
         client: {

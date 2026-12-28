@@ -105,11 +105,7 @@ function ConnectionRows({ credentials }: { credentials: Credentials }) {
                     label="Public pooler"
                     value={credentials.public.urls.pooled}
                     secret
-                    hint={
-                        <>
-                            For serverless functions outside Fastploy. Prisma needs <code>?pgbouncer=true</code>.
-                        </>
-                    }
+                    hint="For serverless functions outside Fastploy."
                 />
             )}
         </div>
@@ -123,13 +119,7 @@ function PooledRows({ pooled }: { pooled: { transaction: string; session: string
                 label="Transaction pooler"
                 value={pooled.transaction}
                 secret
-                hint={
-                    <>
-                        For serverless functions and many short connections. Prisma needs <code>?pgbouncer=true</code>{" "}
-                        and the Private URL as <code>directUrl</code>; postgres.js and Drizzle need{" "}
-                        <code>prepare: false</code>.
-                    </>
-                }
+                hint="For serverless functions and many short connections. Run migrations on the Private URL."
             />
             <ConnectionRow
                 label="Session pooler"

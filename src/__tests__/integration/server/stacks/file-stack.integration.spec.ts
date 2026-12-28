@@ -295,6 +295,14 @@ describe("fastploy.yaml Stacks", () => {
         prepare.mockRestore();
     });
 
+    /** The runner is mocked: ends its deployment as it would. */
+    async function finishDeployment(stackId: string, environmentId: string) {
+        const client = ctx.getDataAccess().client;
+        await client.appDeployment.updateMany({ where: { app: { environmentId } }, data: { status: "APPLIED" } });
+        await client.stackDeployment.updateMany({ where: { stackId }, data: { status: "DEPLOYED" } });
+        await client.stack.update({ where: { id: stackId }, data: { lifecycleStatus: "RUNNING" } });
+    }
+
     it("applies a running App's protection at once, without deploying it again", async () => {
         const applyAccess = vi.spyOn(appService, "applyAccess");
         const execution = vi.spyOn(appService, "getExtendedForExecution");
@@ -362,6 +370,67 @@ describe("fastploy.yaml Stacks", () => {
             { service: "search", action: "unchanged", changes: [] },
             { service: "cache", action: "unchanged", changes: [] },
         ]);
+    });
+
+    it("grows the Volumes of a running database and App live, without deploying either", async () => {
+        const { organizationId, environment, stack } = await linked();
+        const client = ctx.getDataAccess().client;
+        const sized = (volume: string, max: string) =>
+            `version: 1\nservices:\n  db: { database: postgres, volume: ${volume}, volumeMax: ${max} }\n  site:\n    image: nginx\n    public: false\n    volumes: [{ path: /data, size: ${volume}, max: ${max} }]\n`;
+        const planAndApply = async () => {
+            const plan = await fileStackService.planFromGitHub(organizationId, stack.id);
+            return { plan, applied: await fileStackService.apply(organizationId, plan.id) };
+        };
+        github.file = sized("2GB", "10GB");
+        await planAndApply();
+        const server = await client.computeNode.create({
+            data: {
+                computeId: environment.computeId,
+                name: "server-1",
+                status: "ACTIVE",
+                identityPublicKey: `ed25519:${crypto.randomUUID()}`,
+                sealingPublicKey: `age1${crypto.randomUUID()}`,
+                roles: ["general", "database"],
+            },
+        });
+        const inEnvironment = { app: { environmentId: environment.id } };
+        await finishDeployment(stack.id, environment.id);
+        await client.appVolume.updateMany({
+            where: inEnvironment,
+            data: { state: "READY", imageSize: 2_048, serverId: server.id },
+        });
+        const deployments = await client.appDeployment.count({ where: inEnvironment });
+
+        github.file = sized("4GB", "20GB");
+        const { plan, applied } = await planAndApply();
+        expect(plan.services).toMatchObject([
+            { service: "db", action: "update", live: true },
+            { service: "site", action: "update", live: true },
+        ]);
+        expect(applied.stackDeploymentId).toBeUndefined();
+        expect(await client.appDeployment.count({ where: inEnvironment })).toBe(deployments);
+        const volumes = await client.appVolume.findMany({
+            where: inEnvironment,
+            select: { size: true, maxSize: true, state: true },
+        });
+        // RESIZING is the work the Volume's Server takes while its Replicas run.
+        const grown = { size: 4_096, maxSize: 20_480, state: "RESIZING" };
+        expect(volumes).toEqual([grown, grown]);
+    });
+
+    it("refuses services that wait for each other through references, before anything deploys", async () => {
+        const { organizationId, stack } = await linked();
+        github.file = `version: 1\nservices:\n  web: { image: nginx, env: { API: "${ref("api.HOST")}" } }\n  api: { image: nginx, depends_on: [web] }\n`;
+        expect(await fileStackService.planFromGitHub(organizationId, stack.id)).toMatchObject({
+            status: "INVALID",
+            issues: [
+                {
+                    path: "services.web",
+                    message:
+                        "web cannot deploy. These services wait for each other: web → api → web. Remove one reference or depends_on.",
+                },
+            ],
+        });
     });
 
     it("creates ClickHouse from its template and backs it up to Fastploy Backups", async () => {
@@ -454,7 +523,6 @@ describe("fastploy.yaml Stacks", () => {
         expect(latest?.id).not.toBe(fresh.id);
         expect(latest?.commitSha).toBe(fresh.commitSha);
         expect(latest?.services.map(({ action }) => action)).toEqual(["unchanged", "unchanged"]);
-        await expect(fileStackService.onPush(organizationId, stack.id, github.commitSha)).resolves.toBeUndefined();
     });
 
     it("protects a service with a password from its secret or team login, locks it, and exports it back", async () => {
@@ -1233,6 +1301,77 @@ services:
         await fileStackService.setDeployMode(organizationId, stack.id, true);
         return linkedStack;
     }
+
+    const pushes = (stackId: string) =>
+        ctx
+            .getDataAccess()
+            .client.stackDeployment.findMany({
+                where: { stackId },
+                orderBy: { createdAt: "asc" },
+                select: { trigger: true, release: { select: { sourceCommitSha: true } } },
+            })
+            .then((rows) => rows.map(({ trigger, release }) => `${trigger} ${release.sourceCommitSha?.[0]}`));
+
+    it("deploys a push whose commit was planned before, once however often GitHub tells of it, and an earlier commit the branch goes back to", async () => {
+        const { organizationId, environment, stack } = await deployingOnPush();
+        const push = async (letter: string) => {
+            github.commitSha = letter.repeat(40);
+            return fileStackService.onPush(organizationId, stack.id, github.commitSha);
+        };
+        github.commitSha = "c".repeat(40);
+        await fileStackService.planFromGitHub(organizationId, stack.id);
+        expect((await push("c"))?.commitSha).toBe("c".repeat(40));
+        expect(await pushes(stack.id)).toEqual(["GITHUB c"]);
+        expect(await push("c")).toBeUndefined();
+
+        await push("d");
+        expect(await push("d")).toBeUndefined();
+        await finishDeployment(stack.id, environment.id);
+        await fileStackService.deployQueued(stack.id);
+        await finishDeployment(stack.id, environment.id);
+        expect(await push("d")).toBeUndefined();
+        expect(await pushes(stack.id)).toEqual(["GITHUB c", "GITHUB d"]);
+
+        await push("c");
+        expect(await pushes(stack.id)).toEqual(["GITHUB c", "GITHUB d", "GITHUB c"]);
+    });
+
+    it("plans a push again when the Environment changed since its plan, and keeps one that must wait after all", async () => {
+        const { organizationId, environment, stack } = await deployingOnPush();
+        const client = ctx.getDataAccess().client;
+        const queued = async () => (await client.stack.findUniqueOrThrow({ where: { id: stack.id } })).queuedCommitSha;
+        const web = await client.app.findFirstOrThrow({ where: { environmentId: environment.id, name: "web" } });
+        const pushed = "c".repeat(40);
+        github.commitSha = pushed;
+        const stale = await fileStackService.planFromGitHub(organizationId, stack.id);
+        await appVariablesService.setValues(web.id, { EXTRA: "1" });
+        await expect(fileStackService.apply(organizationId, stale.id)).rejects.toBeInstanceOf(ConflictException);
+        expect(await pushes(stack.id)).toEqual([]);
+
+        const apply = vi.spyOn(fileStackService, "apply");
+        try {
+            const changed = new ConflictException("The Environment changed since this plan.");
+            apply.mockRejectedValueOnce(changed).mockRejectedValueOnce(changed);
+            await fileStackService.applyOrQueue(organizationId, stale.id, stack, pushed);
+            expect(apply).toHaveBeenCalledTimes(2);
+            expect(await queued()).toBe(pushed);
+        } finally {
+            apply.mockRestore();
+        }
+        await fileStackService.deployQueuedPushes();
+        expect(await queued()).toBeNull();
+        expect(await pushes(stack.id)).toEqual(["GITHUB c"]);
+        await finishDeployment(stack.id, environment.id);
+
+        // Its own stale plan is made again at once.
+        const next = "d".repeat(40);
+        github.commitSha = next;
+        const older = await fileStackService.planFromGitHub(organizationId, stack.id);
+        await appVariablesService.setValues(web.id, { EXTRA: "2" });
+        await fileStackService.applyOrQueue(organizationId, older.id, stack, next);
+        expect(await pushes(stack.id)).toEqual(["GITHUB c", "GITHUB d"]);
+        expect(await queued()).toBeNull();
+    });
 
     it("queues a push that arrives while a deployment runs, the newest in place of an older one, and deploys it after", async () => {
         const { organizationId, stack } = await deployingOnPush();

@@ -394,6 +394,56 @@ describe("autoscale", () => {
     });
 });
 
+describe("an Environment's changes", () => {
+    const issues = (override: string) =>
+        parseFastployFile(
+            `version: 1\nservices:\n  web: { secrets: [API_TOKEN] }\n  db: { database: postgres }\nenvironments:\n  staging:\n    services:\n      ${override}`,
+        ).issues.map(({ path, message }) => `${path}: ${message}`);
+
+    it("takes replicas or autoscale, never both", () => {
+        expect(issues("web: { replicas: 2, autoscale: { min: 1, max: 3 }, resources: { cpu: 1 } }")).toEqual([
+            "environments.staging.services.web.autoscale: Use replicas or autoscale, not both.",
+        ]);
+    });
+
+    it("keeps from a database what only Apps take", () => {
+        expect(issues("db: { replicas: 2, domains: [db.example.com], protection: team }")).toEqual(
+            ["domains", "protection", "replicas"].map(
+                (key) => `environments.staging.services.db.${key}: Databases do not take this key.`,
+            ),
+        );
+        expect(issues("db: { resources: { memory: 1GB } }")).toEqual([]);
+    });
+
+    it("never sets one of the service's secrets as a literal", () => {
+        expect(issues('web: { env: { API_TOKEN: "" } }')).toEqual([
+            "environments.staging.services.web.env: API_TOKEN is in the service's secrets. A variable is either a literal in env or a secret.",
+        ]);
+    });
+});
+
+describe("services of a file", () => {
+    const issues = (services: string) =>
+        parseFastployFile(`version: 1\nservices:\n${services}`).issues.map(
+            ({ path, message }) => `${path}: ${message}`,
+        );
+
+    it("cannot wait for each other in a circle", () => {
+        expect(issues("  web: { depends_on: [api] }\n  api: { depends_on: [web] }")).toEqual([
+            "services.web.depends_on: These services wait for each other: web → api → web. Remove one depends_on.",
+        ]);
+        expect(
+            issues("  web: { depends_on: [api, db] }\n  api: { depends_on: [db] }\n  db: { database: redis }"),
+        ).toEqual([]);
+    });
+
+    it("give a database no port, since its engine listens on its own", () => {
+        expect(issues("  db: { database: postgres, port: 6000 }")).toEqual([
+            "services.db.port: Databases do not take this key.",
+        ]);
+    });
+});
+
 describe("servicesForEnvironment", () => {
     const file = parseFastployFile(example).file;
     if (!file) throw new Error("example must parse");
@@ -424,6 +474,21 @@ describe("servicesForEnvironment", () => {
         expect(preview.web.env).toMatchObject({ FEATURE_X: "false" });
         expect(preview.db.backup).toBeUndefined();
         expect(file.services.web.domains).toBeDefined();
+    });
+
+    it("puts every App of an Environment Preview behind Team login, whatever the file sets", () => {
+        const read = parseFastployFile(
+            "version: 1\nservices:\n  web: { port: 3000 }\n  site: { port: 80, protection: none }\n  shop: { port: 80, secrets: [GATE], protection: { password: { username: a, secret: GATE } } }\n  db: { database: postgres }",
+        ).file;
+        if (!read) throw new Error("the file must parse");
+        const preview = servicesForEnvironment(read, { slug: "pr-12", type: "PREVIEW" });
+        expect([preview.web, preview.site, preview.shop].map(({ protection }) => protection)).toEqual([
+            "team",
+            "team",
+            "team",
+        ]);
+        expect(preview.db).not.toHaveProperty("protection");
+        expect(servicesForEnvironment(read, STAGING).web).not.toHaveProperty("protection");
     });
 });
 

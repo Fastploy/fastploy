@@ -1,5 +1,5 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import type { AppVolume, BackupPolicy } from "@prisma/client";
+import type { AppVolume } from "@prisma/client";
 import { IconChevronDown as ChevronDown } from "@tabler/icons-react";
 import { useActionState, useEffect, useMemo, useState } from "react";
 import { type UseFormReturn, useForm } from "react-hook-form";
@@ -13,6 +13,7 @@ import {
     DATABASE_BACKUP_APP_TYPES,
 } from "@/shared/model/backup-policy-edit.model";
 import type { ServerActionResult } from "@/shared/model/server-action-error-return.model";
+import type { BackupScheduleModel } from "@/shared/model/volume-backup-extended.model";
 import { ActionFormDialog } from "@/web/components/custom/action-form-dialog";
 import { DialogFormFooter } from "@/web/components/custom/dialog-form-footer";
 import { InputFormField } from "@/web/components/custom/input-form-field";
@@ -86,7 +87,7 @@ export default function VolumeBackupEditDialog({
 }: {
     /** Trigger. Omit it and pass `open` to open the dialog from elsewhere. */
     children?: React.ReactNode;
-    backupPolicy?: Omit<BackupPolicy, "encryptedRecoveryKey" | "walGeneration" | "walGenerationAt" | "byDefault">;
+    backupPolicy?: BackupScheduleModel;
     storageConnections: StorageChoice[];
     volumes: AppVolume[];
     app: AppExtendedModel;
@@ -213,7 +214,7 @@ function BackupSourceFields({
                 label="Backup type"
                 values={kinds}
                 formDescription={
-                    kind === "POSTGRES_PHYSICAL" ? "Restores to any point in time, not only to a Backup." : undefined
+                    kind === "POSTGRES_PHYSICAL" ? "Restores to any second it keeps, not only to a Backup." : undefined
                 }
             />
             {kind === "VOLUME" && (

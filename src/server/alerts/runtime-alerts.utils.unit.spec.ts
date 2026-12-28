@@ -42,9 +42,9 @@ describe("serverAlert", () => {
 });
 
 describe("offlineDetail", () => {
-    it("says the Compute's Apps can't be reached when no other Server is online", () => {
+    it("says the Compute's Apps may be down when no other Server is online", () => {
         expect(offlineDetail(since, false)).toMatch(
-            /^Fastploy has not heard from this Server since .+\. Its Compute's Apps can't be reached/,
+            /^Fastploy has not heard from this Server since .+\. No other Server of its Compute is connected, so its Apps may be down\.$/,
         );
     });
 

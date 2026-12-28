@@ -280,11 +280,11 @@ describe("planService", () => {
             "port 3000/tcp removed",
             "domain new.test added",
             "domain old.test removed",
-            "volume /data: 1 GB → 2 GB",
             "volume /cache added",
             "cron job b added",
             "cron job c removed",
             "cron job a changes",
+            "volume /data: 1 GB → 2 GB",
             "backups 0 3 * * * UTC, keep 7",
         ]);
     });
@@ -447,6 +447,29 @@ describe("planService", () => {
         expect(plan({ schedule: "0 3 * * *", retentionCount: 7 }).action).toBe("unchanged");
     });
 
+    it("grows Volumes live, and deploys the service for a Volume it adds", () => {
+        const data = { id: "v", containerMountPath: "/data", size: 1_024, maxSize: 10_240, sharedAccess: false };
+        const grown = { containerMountPath: "/data", size: 2_048, maxSize: 20_480, sharedAccess: false };
+        const app = current({ volumes: [data] });
+        expect(planService(desired({ volumes: [grown] }), app, "stack-1")).toEqual({
+            service: "web",
+            action: "update",
+            changes: ["volume /data: 1 GB → 2 GB", "volume /data grows to at most: 10 GB → 20 GB"],
+            live: true,
+        });
+        const database = current({ appType: "POSTGRES", volumes: [data] });
+        expect(planService(desired({ appType: "POSTGRES", dataVolumeMax: 20_480 }), database, "stack-1")).toMatchObject(
+            { changes: ["database volume grows to at most: 10 GB → 20 GB"], live: true },
+        );
+        const added = planService(
+            desired({ volumes: [grown, { ...grown, containerMountPath: "/cache" }] }),
+            app,
+            "stack-1",
+        );
+        expect(added.changes[0]).toBe("volume /cache added");
+        expect(added.live).toBeUndefined();
+    });
+
     it("applies a database's backups, pooler and extensions live, and deploys it for anything else", () => {
         const database = current({ appType: "POSTGRES", extensions: ["vector"], variables: {} });
         database.settings = { ...database.settings, connectionPooling: false, connectionPoolSize: 20 };
@@ -581,10 +604,15 @@ describe("planService", () => {
         expect(planOrphan(current())).toEqual({
             service: "web",
             action: "orphaned",
-            changes: ["no longer in fastploy.yaml; it keeps running until you delete it"],
+            changes: ["no longer in fastploy.yaml; applying unlinks it, and it keeps running until you delete it"],
             hasData: false,
         });
-        expect(planOrphan(current({ appType: "REDIS" })).hasData).toBe(true);
+        expect(planOrphan(current({ appType: "REDIS" }))).toMatchObject({
+            changes: [
+                "no longer in fastploy.yaml; applying unlinks it, and it keeps running with its data until you delete it",
+            ],
+            hasData: true,
+        });
     });
 });
 

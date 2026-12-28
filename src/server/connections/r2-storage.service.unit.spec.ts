@@ -237,18 +237,19 @@ describe("R2StorageService", () => {
     });
 
     it("deletes the token it created with the connection, and names one it could not delete", async () => {
-        mocks.deleteById.mockResolvedValueOnce({ bucketName: "acme-backups", createdToken: undefined });
+        mocks.deleteById.mockResolvedValueOnce({ bucketName: "acme-backups", createdToken: undefined, used: [] });
         await expect(r2StorageService.deleteConnection("org-1", "storage-1")).resolves.toEqual({ warning: null });
         expect(mocks.deleteAccountToken).not.toHaveBeenCalled();
 
         const createdToken = { accountId: "a1", tokenId: "created-id" };
-        mocks.deleteById.mockResolvedValueOnce({ bucketName: "acme-backups", createdToken });
+        mocks.deleteById.mockResolvedValueOnce({ bucketName: "acme-backups", createdToken, used: [] });
         await expect(r2StorageService.deleteConnection("org-1", "storage-1")).resolves.toEqual({ warning: null });
         expect(mocks.deleteAccountToken).toHaveBeenCalledWith("access-1", "a1", "created-id");
 
         mocks.deleteById.mockResolvedValueOnce({
             bucketName: "acme-backups",
             createdToken: { ...createdToken, accountId: "a2" },
+            used: [],
         });
         await expect(r2StorageService.deleteConnection("org-1", "storage-1")).resolves.toEqual({
             warning:

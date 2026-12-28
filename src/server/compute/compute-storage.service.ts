@@ -144,7 +144,7 @@ class ComputeStorageService {
         const location = await computeSettingService.getString(computeId, ParamService.REGISTRY_SOTRAGE_LOCATION);
         const connection = location
             ? await dataAccess.client.objectStorageConnection.findFirst({
-                  where: { id: location, organizationId, managed: false },
+                  where: { id: location, organizationId, managed: false, deletedAt: null },
               })
             : null;
         return connection ? ownStorage(connection) : fastployStorage();

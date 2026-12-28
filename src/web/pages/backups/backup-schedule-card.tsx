@@ -29,7 +29,7 @@ import { resolveAppIconSource } from "@/web/lib/utils/app-icon.utils";
 import { cn } from "@/web/lib/utils/utils";
 import {
     describeLastRun,
-    isDatabasePolicy,
+    hasRecoveryPackage,
     latestSize,
     nextRunLabel,
     recoveryPointActions,
@@ -267,7 +267,7 @@ function ScheduleMenu({
                     </DropdownMenuItem>
                 )}
                 <RestoreLatest policy={policy} actions={actions} />
-                {isDatabasePolicy(policy) && (
+                {hasRecoveryPackage(policy) && (
                     <DropdownMenuItem onSelect={Actions.handler(() => actions.exportRecoveryPackage(policy))}>
                         <Download /> Download recovery package
                     </DropdownMenuItem>
@@ -335,8 +335,10 @@ function ScheduleDetails({ policy, actions }: { policy: BackupPolicyRow; actions
         <div className="bk-runs">
             {!actions && (
                 <p className="bk-runs-head">
-                    {policy.appId ? `Only people who can change ${policy.appName}` : "Only an admin"} can restore, test
-                    or stop these Backups, or download their recovery package.
+                    {policy.appId ? `Only people who can change ${policy.appName}` : "Only an admin"} can{" "}
+                    {hasRecoveryPackage(policy)
+                        ? "restore, test or stop these Backups, or download their recovery package."
+                        : "restore, test or stop these Backups."}
                 </p>
             )}
             {policy.runs.length === 0 ? (

@@ -122,6 +122,40 @@ describe("Two-factor settings", () => {
         await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     });
 
+    it("replaces the authenticator: checks the password, turns two-factor off, and says so until the new code", async () => {
+        mocks.disable
+            .mockResolvedValueOnce({ error: { message: "Invalid password" } })
+            .mockResolvedValueOnce({ error: null });
+        mocks.enable.mockResolvedValue({ data: enrollment, error: null });
+        mocks.verifyTotp.mockResolvedValue({ error: null });
+        const { rerender } = render(<ToTpSettings totpEnabled />);
+        fireEvent.click(screen.getByRole("button", { name: "Replace authenticator" }));
+        expect(await screen.findByText(/This turns two-factor authentication off until you enter a code/)).toBeTruthy();
+        fireEvent.change(screen.getByLabelText("Current password"), { target: { value: "secret" } });
+        fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+        await waitFor(() => expect(mocks.toast.error).toHaveBeenCalledWith("Invalid password"));
+        expect(mocks.enable).not.toHaveBeenCalled();
+
+        fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+        expect(await screen.findByText(/Two-factor authentication is off until you finish/)).toBeTruthy();
+        expect(mocks.disable).toHaveBeenLastCalledWith({ password: "secret" });
+        expect(mocks.disable.mock.invocationCallOrder[1]).toBeLessThan(mocks.enable.mock.invocationCallOrder[0] ?? 0);
+        expect(meReadAgain().length).toBeGreaterThan(0);
+
+        // The settings behind the dialog read Off as soon as `/me` answers; the dialog keeps its words.
+        rerender(
+            <api.wrapper>
+                <ToTpSettings totpEnabled={false} />
+            </api.wrapper>,
+        );
+        expect(screen.getByText("Off")).toBeTruthy();
+        expect(screen.getByRole("heading", { name: "Replace authenticator" })).toBeTruthy();
+        fireEvent.change(screen.getByLabelText("Code"), { target: { value: "123456" } });
+        fireEvent.click(screen.getByRole("button", { name: "Turn on" }));
+        await waitFor(() => expect(mocks.toast.success).toHaveBeenCalledWith("Authenticator replaced"));
+        expect(mocks.disable).toHaveBeenCalledTimes(2);
+    });
+
     it("turns two-factor authentication off after the password is confirmed", async () => {
         mocks.inputDialog
             .mockResolvedValueOnce(undefined)

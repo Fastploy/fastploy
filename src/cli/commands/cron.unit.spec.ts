@@ -1,4 +1,13 @@
-import { asJson, fakeApi, LINK, run, stackSummary, tempRepository, testContext } from "../cli-test.fixture";
+import {
+    asJson,
+    environment,
+    fakeApi,
+    LINK,
+    run,
+    stackSummary,
+    tempRepository,
+    testContext,
+} from "../cli-test.fixture";
 import type { CliError } from "../errors";
 import { cron, cronCancel, cronRun, cronRuns } from "./cron";
 import { logs } from "./logs";
@@ -167,7 +176,7 @@ describe("cron cancel", () => {
             status: "RUNNING",
             cancelRequestedAt,
         });
-        expect(result.text).toContain(`Cancelling run ${failedRun.id}.`);
+        expect(result.text).toContain(`Cancelling run ${failedRun.id}. fastploy cron runs web shows it`);
         expect((await run(cronRuns, stopping.context, "web")).text).toContain("  Cancelling  ");
 
         const stopped = answering({ ...going, status: "CANCELLED", failureReason: undefined, exitCode: 143 });
@@ -175,6 +184,28 @@ describe("cron cancel", () => {
             `Run ${failedRun.id} is cancelled.`,
         );
         expect((await run(cronRuns, stopped.context, "web")).text).toContain("  Cancelled  ");
+    });
+
+    it("names the Environment in the commands it suggests", async () => {
+        const staging = environment({ id: "staging", name: "Staging", slug: "staging" });
+        const { context } = setup({
+            "GET /api/v1/environments?projectId=project": [staging],
+            "GET /api/v1/environments/staging/stack": stackSummary({
+                environment: { name: "Staging", slug: "staging", type: "STAGING" },
+            }),
+            [`POST ${RUN}/cancel`]: () => undefined,
+            [`GET ${RUN}`]: { ...going, failureReason: undefined, cancelRequestedAt },
+        });
+        const there = ["--environment", "staging"];
+        expect((await run(cronCancel, context, "web", failedRun.id, ...there)).text).toContain(
+            "fastploy cron runs web --environment staging shows it",
+        );
+        const unknown = "22222222-3333-4444-8555-666666666666";
+        for (const missing of [
+            run(cronCancel, context, "web", unknown, ...there),
+            run(logs, context, "web", "--run", unknown, ...there),
+        ])
+            expect((await failure(missing))?.message).toContain("fastploy cron runs web --environment staging lists");
     });
 
     it("says when the run already ended, is not the service's, or was not named", async () => {

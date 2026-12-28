@@ -15,14 +15,14 @@ The answer comes as soon as the deployment starts:
 { "status": "success", "message": "Deployment started.", "deploymentId": "7d0c2f8e-4b1a-4c3e-9f6d-2a5b8c1e0f3a" }
 ```
 
-Follow it on the App's Deployments tab, or with `fastploy logs web --deployment-id 7d0c2f8e-4b1a-4c3e-9f6d-2a5b8c1e0f3a`. For a service in `fastploy.yaml`, `fastploy status --commit SHA --wait` waits until the commit a call built runs, and fails when its deployment fails. A failure answers with `"status": "error"` and a `message`: `404` for a URL that is not, or no longer, a Deploy hook, and `400` for a request the App cannot take, such as a `tag` for an App built from a repository, or more than 10 calls a minute from one address.
+Follow it on the App's Deployments tab, or with `fastploy logs web --deployment-id 7d0c2f8e-4b1a-4c3e-9f6d-2a5b8c1e0f3a`. For a service in `fastploy.yaml`, `fastploy status --commit SHA --wait` waits until the commit a call built runs, and fails when its deployment fails. A failure answers with `"status": "error"` and a `message`: `404` for a URL that is not, or no longer, a Deploy hook, and `400` for a request the App cannot take, such as a `tag` for an App built from a repository, or more than 10 calls a minute from one address; and `503` when the App's Server is offline: call it again later.
 
 ## Turn it on
 
 Fastploy keeps only a hash of the URL, so it shows the URL once, when it makes it. Store it in your CI's secrets right away; if you lose it, make a new one.
 
 - **In the dashboard:** open the App's **Settings**, type "Deploy hook" in **Filter settings** (or choose **Show all settings**), and choose **Create URL**. Copy the URL into your CI's secrets before you leave the page.
-- **With the CLI**, for a service in `fastploy.yaml`: `fastploy deploy-hook web --print | gh secret set FASTPLOY_DEPLOY_HOOK_WEB` turns it on and puts the URL straight into a GitHub Actions secret, without showing it. Any other secret store that reads standard input works the same way. `--print` goes without `--json`, so nothing but the URL reaches the pipe. When the service already has a URL, `--print` fails and names the command that replaces it. Without `--print`, the command changes nothing: it says whether the service has a URL and how to store one, and never prints the URL, so an agent can set it up without seeing it.
+- **With the CLI**, for any service of the Environment, with a login that has full access: `fastploy deploy-hook web --print | gh secret set FASTPLOY_DEPLOY_HOOK_WEB` turns it on and puts the URL straight into a GitHub Actions secret, without showing it. Any other secret store that reads standard input works the same way. `--print` goes without `--json`, so nothing but the URL reaches the pipe. When the service already has a URL, `--print` fails and names the command that replaces it. Without `--print`, the command changes nothing: it says whether the service has a URL and how to store one, and never prints the URL, so an agent can set it up without seeing it.
 - **With the REST API:** `POST /api/v1/apps/{appId}/deploy-hook` makes the URL and returns it; for an App that already has one it returns `"created": false` and no URL. `GET` on the same path says whether the App has one. The `POST` needs a full-role key, because the URL keeps deploying after the key that made it is revoked.
 
 ## Call it

@@ -279,3 +279,32 @@ it("says why a moving Volume waits, without the Agent's own words", async () => 
         "Server web-2 is still deleting Volumes to make room for the Volume's copy.",
     );
 });
+
+it("says a moving Volume's Apps are stopped where its Server is too full to copy beside them", async () => {
+    api.answer(appContracts.getVolumeMoveOptions, {
+        volumes: [],
+        apps: [],
+        serverName: "web-1",
+        refusal: null,
+        live: false,
+        copyBytes: null,
+        targets: [],
+        move: {
+            phase: "FINISHING",
+            live: false,
+            targetName: "web-2",
+            startsAt: null,
+            copiedBytes: 0,
+            totalBytes: 0,
+        },
+    });
+    renderVolumes([
+        volume({ id: "a", containerMountPath: "/a", state: "READY", movingSince: new Date("2026-12-08T10:00:00Z") }),
+    ]);
+    fireEvent.focus(screen.getByText("Moving"));
+    await waitFor(() =>
+        expect(screen.getByRole("tooltip").textContent).toBe(
+            "Copying to web-2 while its Apps are stopped. They start there right after.",
+        ),
+    );
+});
