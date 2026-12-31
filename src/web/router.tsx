@@ -478,7 +478,7 @@ const whenIdle = (work: () => void) =>
     typeof requestIdleCallback === "function" ? requestIdleCallback(work) : setTimeout(work, 200);
 
 /**
- * Once the first page shows, the sidebar's other pages and a Project's canvas load their code, one at a time while
+ * Once the first dashboard page shows, the sidebar's other pages and a Project's canvas load their code, one at a time while
  * the browser is idle. A switch to one then waits only for its first reads, at most `page-data.ts`'s wait, rather than
  * for its code's chunks over a slow connection, while the page left behind stays on screen. The sign-in prompt's form
  * loads beside them, so a page's code that never answers cannot leave a session that ends without it.
@@ -494,7 +494,9 @@ function warmFramePages() {
     next();
 }
 
-const stopWaiting = router.subscribe("onResolved", () => {
+const stopWaiting = router.subscribe("onResolved", ({ toLocation }) => {
+    const route = router.getMatchedRoutes(toLocation.pathname)[2];
+    if (route?.options.staticData?.standalone || toLocation.pathname.startsWith("/docs")) return;
     stopWaiting();
     warmFramePages();
 });

@@ -67,6 +67,18 @@ describe("step: ROLLING, a surge of one and nothing unavailable", () => {
         expect(step(facts(oldPair()))).toMatchObject({ place: 1, drain: [], stop: [], accept: false });
     });
 
+    it("keeps both serving Replicas during a deploy that also reduces the count", () => {
+        expect(step(facts(oldPair(), { replicas: 1 }))).toMatchObject({ place: 1, drain: [] });
+        expect(isWait(step(facts([...oldPair(), starting("n1")], { replicas: 1 })))).toBe(true);
+    });
+
+    it.each(["o1", "o2"])("drains %s first when its Server stopped reporting", (id) => {
+        const old = oldPair().map((row) => (row.id === id ? { ...row, serverId: "stale" } : row));
+        const state = facts([...old, replica("n1", "new")]);
+        state.servers.push({ id: "stale", name: "offline", heartbeatAt: ago(200), runtimeHealthy: true });
+        expect(step(state).drain).toEqual([id]);
+    });
+
     it("starts nothing more while the new Replica is not available, and drains nothing", () => {
         const next = step(facts([...oldPair(), starting("n1")]));
         expect(isWait(next)).toBe(true);

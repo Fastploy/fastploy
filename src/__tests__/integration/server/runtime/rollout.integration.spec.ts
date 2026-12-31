@@ -441,7 +441,7 @@ describe("rollouts on the runtime", { timeout: 60_000 }, () => {
         }
     });
 
-    it("goes on after the bound without an entrance that does not apply, and says which", async () => {
+    it("keeps draining Replicas serving until late entrances acknowledge the removal", async () => {
         const { appId, servers } = await seed(1, ["workloads", "net"]);
         const names = await db().computeNode.findMany({ where: { id: { in: servers.map(({ id }) => id) } } });
         const late = names
@@ -474,6 +474,19 @@ describe("rollouts on the runtime", { timeout: 60_000 }, () => {
                     );
                 },
                 { timeout: 20_000 },
+            );
+            expect(await db().replica.count({ where: { appId, desiredState: "DRAIN", drainingAt: null } })).toBe(1);
+            ack.held = false;
+            await vi.waitFor(
+                async () => {
+                    await rolloutService.follow(appId);
+                    expect(
+                        await db().replica.count({
+                            where: { appId, desiredState: "DRAIN", drainingAt: { not: null } },
+                        }),
+                    ).toBe(1);
+                },
+                { timeout: 20000 },
             );
         } finally {
             await ack.stop();
@@ -1975,5 +1988,77 @@ describe("rollouts on the runtime", { timeout: 60_000 }, () => {
         });
         expect(back.id).not.toBe(yielding.id);
         expect(await db().replica.count({ where: { id: yielding.id } })).toBe(0);
+    });
+
+    it("restores the previous Replica count after a partial rollout times out", async () => {
+        const { appId, servers } = await seed(2);
+        await appService.buildAndDeploy(appId);
+        await settle(appId, () => healthy);
+        setFakeRegistry(registry(v2));
+        const second = await appService.buildAndDeploy(appId);
+        const digest = (await deployment(second)).imageDigest ?? "";
+        let good = "";
+        const behave = (r: Replica) => {
+            if (!r.spec.image.endsWith(digest)) return healthy;
+            good ||= r.id;
+            return r.id === good ? healthy : starting;
+        };
+        for (let i = 0; i < 5; i++) {
+            await rolloutService.follow(appId);
+            await agentsApply(servers, behave);
+            await drainPasses();
+        }
+        expect(await serving(appId)).toBe(2);
+        await db().rollout.updateMany({ where: { appId, endedAt: null }, data: { progressDeadlineSeconds: 0 } });
+        expect(await rolloutService.follow(appId)).toEqual([second]);
+        // Another worker takes over before a rollback is reserved.
+        expect(await rolloutService.openApps()).toContain(appId);
+        await settle(appId, behave);
+        expect(await rolloutService.openApps()).not.toContain(appId);
+        await rolloutService.tidy();
+        await agentsApply(servers, behave);
+        expect((await deployment(second)).status).toBe("ERROR");
+        expect(await db().rollout.count({ where: { appId, endedAt: null } })).toBe(0);
+        expect(await serving(appId)).toBe(2);
+    });
+
+    it("drains the unready old Replica first", async () => {
+        const { appId, servers } = await seed(2);
+        await appService.buildAndDeploy(appId);
+        await settle(appId, () => healthy);
+        const bad = (await liveReplicas(appId))[1]?.id;
+        assert.isDefined(bad);
+        setFakeRegistry(registry(v2));
+        await appService.buildAndDeploy(appId);
+        await rolloutService.follow(appId);
+        await agentsApply(servers, (r) => (r.id === bad ? starting : healthy));
+        expect(await serving(appId)).toBe(2);
+        await rolloutService.follow(appId);
+
+        expect(await serving(appId)).toBe(2);
+    });
+
+    it("keeps a scaled-in Replica alive while entrances still apply the change", async () => {
+        const { appId, servers } = await autoscaledApp(1, 3);
+        await rolloutService.scale(appId, 2);
+        await agentsApply(servers, () => healthy);
+        expect(await serving(appId)).toBe(2);
+        const changed = vi.spyOn(endpointsPort, "changed").mockImplementationOnce(async () => {
+            vi.useFakeTimers({ toFake: ["Date"] });
+            try {
+                vi.setSystemTime(Date.now() + 6000);
+                await rolloutService.tidy();
+                expect(await db().replica.count({ where: { appId, desiredState: "STOP" } })).toBe(0);
+            } finally {
+                vi.useRealTimers();
+            }
+            return [];
+        });
+        try {
+            await rolloutService.scale(appId, 1);
+            expect(changed).toHaveBeenCalled();
+        } finally {
+            changed.mockRestore();
+        }
     });
 });

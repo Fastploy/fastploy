@@ -3359,10 +3359,14 @@ model Rollout {
   /// When it ended: accepted with the old Replicas stopped, failed, cancelled, or replaced by a newer one.
   endedAt                 DateTime?
 
+  /// The worker retries a failed rollout's rollback until it is reserved or superseded.
+  rollbackPending Boolean @default(false)
+
   startedReplicas Replica[]
 
   @@index([appId, endedAt])
   @@index([endedAt])
+  @@index([rollbackPending, appId])
   @@index([deploymentId])
   @@map("rollout")
 }

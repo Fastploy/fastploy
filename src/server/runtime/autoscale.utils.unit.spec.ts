@@ -305,4 +305,14 @@ describe("scaleEvents", () => {
             },
         ]);
     });
+
+    it("holds capacity after five minutes of missing CPU readings", () => {
+        let history = startHistory(T0, 6);
+        for (let tick = 1; tick <= 20; tick++)
+            history = nextReplicas(history, { now: T0 + tick * AUTOSCALE_PERIOD_MS, current: 6, range: RANGE }).history;
+        expect(
+            nextReplicas(history, { now: T0 + 21 * AUTOSCALE_PERIOD_MS, current: 6, range: RANGE, recommended: 2 })
+                .replicas,
+        ).toBe(6);
+    });
 });

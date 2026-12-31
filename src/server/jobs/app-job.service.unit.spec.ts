@@ -46,6 +46,7 @@ vi.mock("./app-job-run.service", () => ({
     followedUntil: () => leaseEnd,
     default: {
         list: mocks.storedRuns,
+        latest: mocks.storedRuns,
         find: mocks.storedRun,
         cancel: mocks.cancelRun,
         taskSource: (id: string) => `run-${id}`,
@@ -248,5 +249,20 @@ describe("runs", () => {
         );
         mocks.storedRun.mockResolvedValue(undefined);
         await expect(appJobService.getRunLogs("web", "gone")).resolves.toBeUndefined();
+    });
+
+    it("refuses a schedule that never runs without breaking other jobs", async () => {
+        const { cronJobEditZodModel } = await import("@/shared/model/app-job.model");
+        const bad = { ...job, schedule: "0 0 31 2 *", timeoutMinutes: 60 };
+        expect.soft(cronJobEditZodModel.safeParse(bad).success).toBe(false);
+        mocks.db.appCronJob.findMany.mockResolvedValue([job, bad]);
+        await expect(appJobService.getView("web", now)).resolves.toMatchObject({
+            cronJobs: expect.arrayContaining([expect.objectContaining({ name: job.name, schedule: job.schedule })]),
+        });
+    });
+    it("shows the Agent's next run for stepped days with a weekday", async () => {
+        mocks.db.appCronJob.findMany.mockResolvedValue([{ ...job, schedule: "0 0 */2 * 1" }]);
+        const view = await appJobService.getView("web", new Date("2026-12-30T10:00:00Z"));
+        expect(view.cronJobs[0]?.nextRunAt).toEqual(new Date("2027-01-11T00:00:00Z"));
     });
 });

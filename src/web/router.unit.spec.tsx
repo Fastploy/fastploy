@@ -134,6 +134,15 @@ describe("the dashboard's routes", () => {
         const { location } = router.state;
         router.emit({
             type: "onResolved",
+            toLocation: { ...location, pathname: "/auth" },
+            pathChanged: true,
+            hrefChanged: true,
+            hashChanged: false,
+        });
+        vi.advanceTimersByTime(200);
+        expect(preload).not.toHaveBeenCalled();
+        router.emit({
+            type: "onResolved",
             toLocation: location,
             pathChanged: true,
             hrefChanged: true,

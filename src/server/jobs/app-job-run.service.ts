@@ -336,6 +336,21 @@ class AppJobRunService {
         return `${RUN_SOURCE}${runId}`;
     }
 
+    /** The history limit applies to the list, never to another Cron job's last run. */
+    async latest(appId: string, since: Date) {
+        const rows = await dataAccess.client.$queryRaw<StoredRun[]>`
+            SELECT latest.* FROM "AppCronJob" job
+            CROSS JOIN LATERAL (
+                SELECT id, "cronJobId", "cronJobName", trigger, command, status, "exitCode",
+                    "failureReason", failure, "dueAt", "startedAt", "finishedAt", "cancelRequestedAt"
+                FROM "AppJobRun"
+                WHERE "cronJobId" = job.id AND "appId" = job."appId" AND "startedAt" >= ${since}
+                ORDER BY "startedAt" DESC, id DESC LIMIT 1
+            ) latest WHERE job."appId" = ${appId}
+        `;
+        return rows.map(fromStoredRun);
+    }
+
     async list(appId: string, { cronJobId, since, limit }: { cronJobId?: string; since?: Date; limit: number }) {
         const runs = await dataAccess.client.appJobRun.findMany({
             where: { appId, cronJobId, startedAt: since ? { gte: since } : undefined },

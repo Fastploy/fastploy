@@ -354,20 +354,35 @@ export class AppDeploymentService {
 
     /** False when it had already ended, such as when a newer request replaced it. */
     async finishRollout(appId: string, id: string, failure?: string, stage: DeploymentStage = "ROLLOUT") {
-        const { count } = await dataAccess.client.appDeployment.updateMany({
+        if (!(await this.recordRollout(dataAccess.client, appId, id, failure, stage))) return false;
+        await this.announceRollout(appId, id, failure);
+        return true;
+    }
+
+    /** The rollout, its Replicas and the Deployment must agree even if the worker stops before announcing them. */
+    async recordRollout(
+        tx: Prisma.TransactionClient,
+        appId: string,
+        id: string,
+        failure?: string,
+        stage: DeploymentStage = "ROLLOUT",
+    ) {
+        const { count } = await tx.appDeployment.updateMany({
             where: { id, appId, status: "DEPLOYING" },
             data: failure
                 ? { status: "ERROR", errorMessage: failure, failedStage: stage }
                 : { status: "APPLIED", errorMessage: null, failedStage: null },
         });
-        if (count === 0) return false;
+        return count > 0;
+    }
+
+    async announceRollout(appId: string, id: string, failure?: string) {
         appChanged(appId);
         announce({ appId, deploymentId: id, succeeded: !failure, detail: failure });
         if (failure) await alertService.openForApp(appId, "DEPLOYMENT_FAILED", failure, id);
         else await alertService.resolveForApp(appId, "DEPLOYMENT_FAILED");
         // A rollout that failed may still have run the App or placed its Volumes.
         await environmentService.markDeployed(appId);
-        return true;
     }
 
     /**

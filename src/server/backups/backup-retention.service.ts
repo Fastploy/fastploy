@@ -31,10 +31,19 @@ class BackupRetentionService {
             const artifact = artifactById.get(artifactId);
             return artifact ? this.remove(policy, artifact) : false;
         });
-        if (policy.kind !== "POSTGRES_PHYSICAL" || !deleted.some(Boolean)) return;
-        const kept = artifacts.filter(({ id }) => !expiredIds.includes(id));
+        // A restore admitted since planning can have kept a Backup and the WAL it needs.
+        if (policy.kind !== "POSTGRES_PHYSICAL" || !deleted.length || !deleted.every(Boolean)) return;
+        const kept = await dataAccess.client.backupArtifact.findMany({
+            where: { deletedAt: null, completedAt: { not: null }, run: { policyId, status: "COMPLETED" } },
+            select: { walGeneration: true, timelineId: true, walStart: true },
+        });
+        const points = this.walRetentionPoints(kept);
+        if (!points.length) {
+            console.warn("[Backups] Keeping all WAL because recovery metadata is incomplete.", policyId);
+            return;
+        }
         await backupStorageService
-            .removeWal(policy, CryptoUtils.decrypt(policy.encryptedRecoveryKey), this.walRetentionPoints(kept))
+            .removeWal(policy, CryptoUtils.decrypt(policy.encryptedRecoveryKey), points)
             .catch((error) =>
                 console.error("[Backups] The WAL no Backup needs could not be deleted.", policy.id, error),
             );
@@ -80,7 +89,7 @@ class BackupRetentionService {
         const minimum = new Map<string, { generation: number; timelineId: string; value: bigint; lsn: string }>();
         for (const artifact of artifacts) {
             const point = this.walPoint(artifact.timelineId, artifact.walStart);
-            if (!point || !artifact.walGeneration) continue;
+            if (!point || !artifact.walGeneration) return [];
             const line = `${artifact.walGeneration}/${point.timelineId}`;
             const current = minimum.get(line);
             if (!current || point.value < current.value)

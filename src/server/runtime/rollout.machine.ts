@@ -105,11 +105,17 @@ function rolling(facts: MachineFacts, current: MachineReplica[], others: Machine
     const servers = new Map(facts.servers.map((server) => [server.id, server]));
     const target = facts.rollout.replicas;
     const available = current.filter((replica) => isAvailable(replica, facts, servers)).length;
-    const oldServing = others.filter(({ desiredState }) => desiredState === "RUN").sort(byId);
-    const excess = Math.max(0, Math.min(oldServing.length, oldServing.length + available - target));
-    const drain = oldServing.slice(0, excess).map(({ id }) => id);
-    const stillServing = oldServing.length - drain.length;
-    const place = Math.max(0, Math.min(target - current.length, target + 1 - current.length - stillServing));
+    const servingNow = (replica: MachineReplica) =>
+        Number(replica.ready && reportIsFresh(servers.get(replica.serverId), facts.now));
+    const running = others
+        .filter(({ desiredState }) => desiredState === "RUN")
+        .sort((a, b) => servingNow(a) - servingNow(b) || byId(a, b));
+    // A smaller target must not remove the serving version before the first replacement passes its checks.
+    const excess = target && !available ? 0 : Math.max(0, running.length + available - target);
+    const drain = running.slice(0, excess).map(({ id }) => id);
+    const stillServing = running.length - drain.length;
+    const room = Math.max(target, stillServing) + 1 - current.length - stillServing;
+    const place = Math.max(0, Math.min(target - current.length, room));
     return { drain, place, stop: drained(facts, others).map(({ id }) => id) };
 }
 

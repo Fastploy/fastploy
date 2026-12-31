@@ -142,6 +142,12 @@ class DeploymentCancelService {
                 const guard = (tx: Prisma.TransactionClient) => this.stillNewest(tx, appId, deploymentId);
                 if (await this.runPrevious(appId, deploymentId, origin, guard)) await this.announce(appId);
             })
+            .then(() =>
+                dataAccess.client.rollout.updateMany({
+                    where: { appId, deploymentId, rollbackPending: true },
+                    data: { rollbackPending: false },
+                }),
+            )
             .catch(async (error: unknown) => {
                 console.error(`[Rollout] Deployment ${deploymentId} could not be rolled back.`, error);
                 await dlog(deploymentId, `[WARN] Rolling back failed: ${recordedErrorMessage(error)}`);
@@ -159,7 +165,10 @@ class DeploymentCancelService {
             orderBy: { sequence: "desc" },
             select: { id: true },
         });
-        if (newest?.id === deploymentId) return true;
+        if (newest?.id === deploymentId) {
+            const app = await tx.app.findUniqueOrThrow({ where: { id: appId }, select: { desiredState: true } });
+            return app.desiredState !== "STOPPED";
+        }
         await dlog(deploymentId, "A newer Deployment was requested meanwhile, so this one does not roll the App back.");
         return false;
     }

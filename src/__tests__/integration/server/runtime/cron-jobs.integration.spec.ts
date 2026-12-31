@@ -823,4 +823,23 @@ describe("Cron jobs on the runtime", { timeout: 60_000 }, () => {
         expect(await db().workloadOwnership.findUnique({ where: { workload } })).toBeNull();
         expect((await cronJobsOf(server))?.ownership).not.toContainEqual(expect.objectContaining({ workload }));
     });
+
+    it("shows the latest run of each Cron job on a busy App", async () => {
+        const { appId, jobId } = await seed();
+        const fast = await db().appCronJob.create({
+            data: { appId, name: "frequent", schedule: "* * * * *", command: "true" },
+        });
+        const started = Date.now() - 60000;
+        const runs = Array.from({ length: 501 }, (_, index) => ({
+            appId,
+            cronJobId: index === 0 ? jobId : fast.id,
+            trigger: "SCHEDULE",
+            command: "true",
+            startedAt: new Date(started - (500 - index) * 60000),
+            status: index === 0 ? "FAILED" : "SUCCEEDED",
+        }));
+        await db().appJobRun.createMany({ data: runs });
+        const listed = await appJobService.listCronJobs(appId);
+        expect(listed.find((row) => row.id === jobId)?.lastRun?.status).toBe("FAILED");
+    });
 });

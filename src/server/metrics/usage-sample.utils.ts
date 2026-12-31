@@ -35,7 +35,7 @@ export type RawSample = {
     counters: Map<string, Counter>;
     /** When not, request figures are unknown rather than zero. */
     trafficRead: boolean;
-    proxies: Set<string>;
+    proxies: Map<string, number>;
 };
 
 export type ServerUsage = {
@@ -103,7 +103,7 @@ const BUCKET_PREFIX = "le:";
 const MICROSECONDS = 1e6;
 
 export function emptySample(at: number): RawSample {
-    return { at, servers: new Map(), apps: new Map(), counters: new Map(), trafficRead: false, proxies: new Set() };
+    return { at, servers: new Map(), apps: new Map(), counters: new Map(), trafficRead: false, proxies: new Map() };
 }
 
 function counterKey(owner: string, metric: string, source: string) {
@@ -208,7 +208,7 @@ export function readProxyStats(
             count(`${BUCKET_PREFIX}${bound === undefined ? "+Inf" : bound}`, cumulative);
         });
     }
-    sample.proxies.add(serverName);
+    sample.proxies.set(serverName, startedAt);
     sample.trafficRead = true;
 }
 
@@ -314,12 +314,22 @@ function trafficOf(totals: Map<string, number>, trafficRead: boolean) {
     };
 }
 
+/** A missing baseline at any entrance makes the total unknown, even if another entrance answered. */
+function comparableTraffic(previous: RawSample, current: RawSample) {
+    return (
+        current.trafficRead &&
+        [...current.proxies].every(([id, started]) => previous.proxies.has(id) || started >= previous.at) &&
+        [...previous.proxies.keys()].every((id) => current.proxies.has(id))
+    );
+}
+
 /**
  * A Server or App whose CPU time cannot be compared, such as one whose Agent did not answer, is left out rather than
  * drawn as idle.
  */
 export function deriveUsage(previous: RawSample, current: RawSample): UsageSample {
     const { totals, containerCpu } = sumCounters(previous, current);
+    const trafficRead = comparableTraffic(previous, current);
     const servers = new Map<string, ServerUsage>();
     for (const [name, gauges] of current.servers) {
         const own = totals.get(`server:${name}`);
@@ -343,7 +353,7 @@ export function deriveUsage(previous: RawSample, current: RawSample): UsageSampl
             replicas: gauges.replicas,
             restarts: Math.round(own.get("restarts") ?? 0),
             volumeUsedBytes: gauges.volumes.size > 0 ? [...gauges.volumes.values()].reduce((a, b) => a + b, 0) : null,
-            ...trafficOf(own, current.trafficRead),
+            ...trafficOf(own, trafficRead),
         });
     }
     return {

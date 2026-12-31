@@ -266,7 +266,7 @@ describe("BackupRetentionService", () => {
             retentionMode: "COUNT",
             retentionCount: 1,
         });
-        mocks.artifactFindMany.mockResolvedValue([
+        const planned = [
             {
                 id: "surviving",
                 runId: "run-of-surviving",
@@ -287,8 +287,8 @@ describe("BackupRetentionService", () => {
                 walStart: "0/3000000",
                 _count: { restoreRuns: 0, safetyForRestores: 0, verifications: 0 },
             },
-        ]);
-
+        ];
+        mocks.artifactFindMany.mockResolvedValueOnce(planned).mockResolvedValue([planned[0]]);
         await backupRetentionService.enforce("policy-1");
 
         expect(mocks.removeWal).toHaveBeenCalledExactlyOnceWith(
@@ -308,6 +308,17 @@ describe("BackupRetentionService", () => {
             expect.objectContaining({ storageConnection: { managed: true } }),
             `run-of-${expiredId}`,
         );
+    });
+
+    it("keeps all WAL when a surviving physical Backup lacks its recovery point", async () => {
+        const policy = await mocks.findPolicy();
+        mocks.findPolicy.mockResolvedValue({ ...policy, kind: "POSTGRES_PHYSICAL" });
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+        onTestFinished(() => warn.mockRestore());
+        await backupRetentionService.enforce("policy-1");
+        expect(mocks.removeRun).toHaveBeenCalledOnce();
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining("metadata"), "policy-1");
+        expect(mocks.removeWal).not.toHaveBeenCalled();
     });
 
     it("leaves the WAL alone when no physical Backup was deleted", async () => {

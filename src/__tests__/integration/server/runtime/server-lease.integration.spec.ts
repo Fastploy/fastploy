@@ -350,4 +350,16 @@ describe("Server leases", () => {
             });
         });
     });
+
+    it("renews after a Server corrects its clock", async () => {
+        const [a] = await servers(1);
+        if (!a) throw new Error("Missing Server");
+        await heartbeat(a);
+        await a.report({
+            ...a.journal.heartbeat(a.journal.lease),
+            sentAt: new Date((await clock()).getTime() + 105000).toISOString(),
+        });
+        const corrected = await heartbeat(a);
+        expect(corrected.lease).not.toBeNull();
+    });
 });

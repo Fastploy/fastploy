@@ -419,4 +419,43 @@ describe("useLiveChanges", () => {
         view.unmount();
         expect(socket.emitted.at(-1)).toEqual(["unsubscribe", { topic: "organization" }]);
     });
+
+    it("refreshes an App during sustained updates", () => {
+        useFakeClock();
+        mount([["app", "apps", appId, {}]]);
+        const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+        for (let i = 0; i < 50; i++) {
+            socket.deliver("changed", { topic: "app", id: appId });
+            act(() => {
+                vi.advanceTimersByTime(200);
+            });
+        }
+        expect(invalidate).toHaveBeenCalled();
+    });
+
+    it("coalesces changes during a slow read into one follow-up", async () => {
+        useFakeClock();
+        mount([["app", "apps", appId, {}]]);
+        const pending = Promise.withResolvers<void>();
+        const invalidate = vi.spyOn(queryClient, "invalidateQueries").mockReturnValueOnce(pending.promise);
+        for (let i = 0; i < 5; i++) {
+            socket.deliver("changed", { topic: "app", id: appId });
+            await vi.advanceTimersByTimeAsync(400);
+        }
+        expect(invalidate).toHaveBeenCalledOnce();
+        pending.resolve();
+        await vi.advanceTimersByTimeAsync(400);
+        expect(invalidate).toHaveBeenCalledTimes(2);
+    });
+
+    it("leaves the last App room when the canvas becomes empty", async () => {
+        const key = ["app", "projects", "p-1", "canvas", {}];
+        queryClient.setQueryDefaults(key, { queryFn: () => ({ apps: [{ id: appId }] }) });
+        mount([key]);
+        await vi.waitFor(() => expect(socket.emitted).toContainEqual(["subscribe", { topic: "app", id: appId }]));
+        act(() => {
+            queryClient.setQueryData(key, { apps: [] });
+        });
+        expect(socket.emitted).toContainEqual(["unsubscribe", { topic: "app", id: appId }]);
+    });
 });

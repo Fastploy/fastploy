@@ -32,8 +32,8 @@ function outcome({
 function cronJobLine(job: CronJob) {
     const last = job.lastRun
         ? `last ${outcome(job.lastRun)} ${time(job.lastRun.finishedAt ?? job.lastRun.startedAt)}`
-        : "never ran";
-    const next = job.enabled ? `next ${time(job.nextRunAt)}` : "suspended";
+        : "no runs in the last 7 days";
+    const next = !job.enabled ? "suspended" : job.nextRunAt ? `next ${time(job.nextRunAt)}` : "check schedule";
     return `${job.name}  ${job.schedule}  ${next}  ${last}`;
 }
 

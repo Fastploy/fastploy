@@ -26,7 +26,11 @@ const mocks = vi.hoisted(() => ({
     tx: {} as Record<string, unknown>,
 }));
 // The transaction that reserves a rollback: the App's lock, then what the App's newest request is.
-mocks.tx = { $executeRaw: mocks.lock, appDeployment: { findFirst: (query: unknown) => mocks.request(query) } };
+mocks.tx = {
+    app: { findUniqueOrThrow: mocks.app },
+    $executeRaw: mocks.lock,
+    appDeployment: { findFirst: (query: unknown) => mocks.request(query) },
+};
 vi.mock("../adapters/db.client", () => ({
     default: {
         client: {
@@ -37,7 +41,7 @@ vi.mock("../adapters/db.client", () => ({
                 findMany: mocks.applied,
             },
             $transaction: (operation: (tx: unknown) => Promise<unknown>) => operation(mocks.tx),
-            rollout: { findFirst: mocks.newestRollout },
+            rollout: { findFirst: mocks.newestRollout, updateMany: vi.fn() },
             app: { findUniqueOrThrow: mocks.app },
             stack: { findFirst: mocks.stack },
             stackDeployment: { findFirst: mocks.stackDeployment, updateMany: mocks.stackDeploymentUpdate },
@@ -341,6 +345,14 @@ describe("rolling back a rollout whose new Replica stopped", () => {
         const newestOrder = mocks.request.mock.invocationCallOrder.at(-1) ?? 0;
         expect(lockOrder).toBeLessThan(newestOrder);
         expect(newestOrder).toBeLessThan(mocks.reserveRollback.mock.invocationCallOrder[0] ?? 0);
+    });
+
+    it("never restarts an App stopped before the recovery pass", async () => {
+        rolledOut("d-3");
+        mocks.app.mockResolvedValue({ desiredState: "STOPPED" });
+        await deploymentCancelService.rollBackStopped("app-a", "d-3");
+        expect(mocks.reserveRollback).not.toHaveBeenCalled();
+        expect(mocks.buildAndDeploy).not.toHaveBeenCalled();
     });
 
     it("leaves a newer request alone, even one still building that the App does not run yet", async () => {

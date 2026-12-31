@@ -108,6 +108,15 @@ beforeEach(() => {
 
 afterEach(() => vi.useRealTimers());
 
+it("samples CPU for autoscaling without listing Apps or reading proxy traffic", async () => {
+    await usageSamplerService.sample("compute-scale", "autoscale");
+    vi.setSystemTime(T0 + 60_000);
+    const usage = await usageSamplerService.sample("compute-scale", "autoscale");
+    expect(usage?.apps.get(APP)?.cpuCores).toBeCloseTo(0.05);
+    expect(mocks.apps).not.toHaveBeenCalled();
+    expect(mocks.proxyStats).not.toHaveBeenCalled();
+});
+
 it("compares each sample with the consumer's last one, and reads every Agent of the Compute", async () => {
     expect(await usageSamplerService.sample("compute-1", "history")).toBeUndefined();
     vi.setSystemTime(T0 + 60_000);

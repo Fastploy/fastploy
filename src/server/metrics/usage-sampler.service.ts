@@ -40,13 +40,24 @@ class UsageSamplerService {
         autoscale: new Map(),
     };
     private readonly liveSamples = new Map<string, { at: number; usage: Promise<UsageSample | undefined> }>();
-    private readonly trafficUnread = new Set<string>();
+    private readonly trafficUnread = new Map<string, number>();
+    private pruneAfter = 0;
+
+    /** A removed Compute is never read again, so age out its counters while sampling the others. */
+    private prune(now: number) {
+        if (now < this.pruneAfter) return;
+        this.pruneAfter = now + MAX_SAMPLE_GAP_MS;
+        for (const samples of [...Object.values(this.previous), this.liveSamples])
+            for (const [key, sample] of samples) if (now - sample.at > MAX_SAMPLE_GAP_MS) samples.delete(key);
+        for (const [key, at] of this.trafficUnread) if (now - at > MAX_SAMPLE_GAP_MS) this.trafficUnread.delete(key);
+    }
 
     /**
      * Undefined when there is nothing recent to compare or no Server answered: its usage is unknown then, never zero.
      */
     async sample(computeId: string, consumer: Consumer): Promise<UsageSample | undefined> {
-        const current = await this.read(computeId);
+        this.prune(Date.now());
+        const current = await this.read(computeId, consumer !== "autoscale");
         const previous = this.comparable(computeId, consumer, current.at);
         this.previous[consumer].set(computeId, current);
         return previous && current.servers.size > 0 ? deriveUsage(previous, current) : undefined;
@@ -108,7 +119,7 @@ class UsageSamplerService {
         return previous && at - previous.at <= MAX_SAMPLE_GAP_MS ? previous : undefined;
     }
 
-    private async read(computeId: string): Promise<RawSample> {
+    private async read(computeId: string, traffic = true): Promise<RawSample> {
         const sample = emptySample(Date.now());
         const [rows, replicas, apps] = await Promise.all([
             dataAccess.client.computeNode.findMany({
@@ -127,7 +138,9 @@ class UsageSamplerService {
                     createdAt: true,
                 },
             }),
-            dataAccess.client.app.findMany({ where: { environment: { computeId } }, select: { id: true } }),
+            traffic
+                ? dataAccess.client.app.findMany({ where: { environment: { computeId } }, select: { id: true } })
+                : [],
         ]);
         const servers: Server[] = rows.map((row) => ({
             id: row.id,
@@ -139,12 +152,13 @@ class UsageSamplerService {
         const appOfContainer = readReplicas(sample, replicas);
         await Promise.all([
             this.readServers(sample, servers, appOfContainer),
-            this.readTraffic(
-                computeId,
-                sample,
-                servers.filter(({ proxy }) => proxy),
-                new Set(apps.map(({ id }) => id)),
-            ),
+            traffic &&
+                this.readTraffic(
+                    computeId,
+                    sample,
+                    servers.filter(({ proxy }) => proxy),
+                    new Set(apps.map(({ id }) => id)),
+                ),
         ]);
         return sample;
     }
@@ -164,16 +178,17 @@ class UsageSamplerService {
      */
     private async readTraffic(computeId: string, sample: RawSample, proxies: Server[], appIds: ReadonlySet<string>) {
         try {
-            const read = await mapConcurrent(proxies, SERVER_CONCURRENCY, async ({ id, name }) => ({
-                name,
+            const read = await mapConcurrent(proxies, SERVER_CONCURRENCY, async ({ id }) => ({
+                id,
                 stats: await runtimeClient.proxyStats(id, AbortSignal.timeout(READ_TIMEOUT_MS)),
             }));
-            for (const { name, stats } of read) readProxyStats(sample, name, stats, appIds);
+            for (const { id, stats } of read) readProxyStats(sample, id, stats, appIds);
             this.trafficUnread.delete(computeId);
         } catch (error) {
             // Logged once until it reads again, not every minute.
-            if (this.trafficUnread.has(computeId)) return;
-            this.trafficUnread.add(computeId);
+            const warned = this.trafficUnread.has(computeId);
+            this.trafficUnread.set(computeId, sample.at);
+            if (warned) return;
             console.warn(`[Metrics] Request counts of Compute ${computeId} not read`, error);
         }
     }

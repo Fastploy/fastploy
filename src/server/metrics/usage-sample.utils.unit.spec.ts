@@ -358,12 +358,22 @@ describe("request counts", () => {
     it("does not count a whole history when the read before missed the proxy", () => {
         const before = sampleAt(T0, readings(0), { proxy: false });
         const after = sampleAt(T0 + MINUTE, readings(5000));
-        expect(deriveUsage(before, after).apps.get(APP)).toMatchObject({ requests: 0, responseP95Seconds: null });
+        expect(deriveUsage(before, after).apps.get(APP)).toMatchObject({ requests: null, responseP95Seconds: null });
     });
 
     it("counts from zero after the proxy started again", () => {
         const before = sampleAt(T0, readings(5000));
         const after = sampleAt(T0 + MINUTE, readings(7000, T0 + 30_000));
         expect(deriveUsage(before, after).apps.get(APP)?.requests).toBe(7000);
+    });
+
+    it("reports unknown traffic until all entrances have comparable counters", () => {
+        const before = sampleAt(T0, readings(100));
+        const after = sampleAt(T0 + MINUTE, readings(200));
+        readProxyStats(after, "second", proxyStats(readings(400)), new Set([APP]));
+        expect(deriveUsage(before, after).apps.get(APP)?.requests).toBeNull();
+        const idle = sampleAt(T0 + 2 * MINUTE, readings(200));
+        readProxyStats(idle, "second", proxyStats(readings(400)), new Set([APP]));
+        expect(deriveUsage(after, idle).apps.get(APP)?.requests).toBe(0);
     });
 });

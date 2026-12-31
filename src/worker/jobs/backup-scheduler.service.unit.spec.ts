@@ -102,6 +102,9 @@ describe("BackupSchedulerService", () => {
         mocks.holds.mockResolvedValue(new Map());
         mocks.getJobs.mockReturnValue(["fastploy-backups-sweep"]);
         await backupSchedulerService.reconcile();
+        mocks.findPolicies.mockResolvedValue([
+            { ...policy, id: "upgrading", appId: "database-1", runs: [{ scheduleSlot: slot }] },
+        ]);
         await backupSchedulerService.reconcile();
         expect(mocks.startScheduled.mock.calls).toEqual([["organization-1", "upgrading", slot]]);
         vi.useRealTimers();
@@ -176,6 +179,10 @@ describe("BackupSchedulerService", () => {
     });
 
     it("rechecks the policies every minute, and leaves the jobs as they are while nothing changed", async () => {
+        vi.useFakeTimers({ now: new Date("2026-07-15T03:00:00Z") });
+        onTestFinished(() => {
+            vi.useRealTimers();
+        });
         backupSchedulerService.configure();
         const schedules = mocks.scheduleJob.mock.calls.find(([name]) => name === "backup-schedules");
         expect(schedules?.slice(1)).toEqual(["* * * * *", expect.any(Function), 300_000]);
@@ -342,5 +349,32 @@ describe("the minute Backup reconcile tick", () => {
             "[BackupScheduler] Reconciling the backup runner's tasks failed.",
             new Error("database down"),
         );
+    });
+
+    it("retries a missed Backup on the same worker", async () => {
+        vi.useFakeTimers();
+        try {
+            vi.setSystemTime(new Date("2026-07-16T03:00:00Z"));
+            mocks.findPolicies.mockResolvedValue([
+                {
+                    id: "retry",
+                    organizationId: "org",
+                    kind: "DATABASE_LOGICAL",
+                    schedule: "0 2 * * *",
+                    createdAt: new Date("2026-07-01T00:00:00Z"),
+                    runs: [],
+                },
+            ]);
+            mocks.getJobs.mockReturnValue(["fastploy-backups-sweep", "backup-policy-retry"]);
+            mocks.startScheduled.mockResolvedValue(undefined);
+            mocks.startScheduled.mockRejectedValueOnce(new Error("temporary connection loss"));
+            await backupSchedulerService.reconcile();
+            expect(mocks.startScheduled).toHaveBeenCalledTimes(1);
+            vi.advanceTimersByTime(60000);
+            await backupSchedulerService.reconcile();
+            expect(mocks.startScheduled).toHaveBeenCalledTimes(2);
+        } finally {
+            vi.useRealTimers();
+        }
     });
 });
