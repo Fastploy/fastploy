@@ -4,9 +4,7 @@ import { createRoot } from "react-dom/client";
 import { router } from "./router";
 import "./globals.css";
 
-// A chunk of a release that a newer one replaced: the page loads again, as the newer release.
-addEventListener("vite:preloadError", () => location.reload());
-
+// TanStack Router retries a missing route module once when it renders. A speculative preload must never reload a form.
 const container = document.getElementById("root");
 if (!container) throw new Error("index.html has no #root.");
 createRoot(container).render(

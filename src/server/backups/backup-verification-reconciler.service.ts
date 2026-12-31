@@ -61,6 +61,7 @@ class BackupVerificationReconcilerService {
             ),
         );
         await backupVerificationLifecycleService.releaseEnded();
+        await backupVerificationLifecycleService.recoverMissing();
     }
 
     reconcile(verificationId: string): Promise<void> {

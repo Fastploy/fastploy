@@ -265,6 +265,12 @@ function withUnanswered(server: ServerRow, unfinished: WorkRow[]): ServerRow {
 type Kinds = readonly string[] | undefined;
 /** The deliveries running in this process, by Server, with what was asked for meanwhile. */
 const deliveries = new Map<string, { next?: { kinds: Kinds } }>();
+
+function readableResult(kind: string, result: AgentResult) {
+    const schema: z.ZodType | undefined = (AGENT_WORK_KINDS[kind as AgentWorkKind] as { result?: z.ZodType })?.result;
+    return result.data === null || schema?.safeParse(result.data).success;
+}
+
 /** What answers both. */
 const together = (a: { kinds: Kinds } | undefined, kinds: Kinds) => ({
     kinds: !a ? kinds : a.kinds && kinds ? [...new Set([...a.kinds, ...kinds])] : undefined,
@@ -367,15 +373,21 @@ class AgentWorkService {
      * The item is claimed before its source hears a state, so two instances recording the same result apply it once.
      */
     async record(serverId: string, result: AgentResult): Promise<"recorded" | "unknown" | "invalid"> {
+        // A RUNNING reply can commit between reading the item and claiming a later state.
+        for (let attempt = 0; attempt < 3; attempt++) {
+            const outcome = await this.tryRecord(serverId, result);
+            if (outcome !== "retry") return outcome;
+        }
+        throw new Error("The work changed while recording its result. Send it again.");
+    }
+
+    private async tryRecord(serverId: string, result: AgentResult) {
         const row = await dataAccess.client.agentWork.findFirst({
             where: { id: result.workId, serverId },
             select: workSelect,
         });
         if (!row) return "unknown";
-        const kindResult: z.ZodType | undefined = (
-            AGENT_WORK_KINDS[row.kind as AgentWorkKind] as { result?: z.ZodType }
-        )?.result;
-        if (result.data !== null && !kindResult?.safeParse(result.data).success) {
+        if (!readableResult(row.kind, result)) {
             await this.recordUnreadable(serverId, result.workId, result.state);
             return "invalid";
         }
@@ -386,12 +398,13 @@ class AgentWorkService {
             if (same && unapplied(row, new Date())) await this.reapply(serverId, row, new Date());
             return "recorded";
         }
-        await this.apply(serverId, row, result.attempt, {
+        const applied = await this.apply(serverId, row, result.attempt, {
             state: result.state === "RUNNING" ? null : result.state,
             output: result.output,
             error: result.error,
             data: result.data,
         });
+        if (!applied && !row.finishedAt) return "retry";
         // What it should hold may have changed back meanwhile, which looked like nothing to send until this result.
         if (isKeptDocument(row.kind) && isFinalState(result.state)) signalNodeWork(serverId, [row.kind]);
         return "recorded";
@@ -677,10 +690,12 @@ class AgentWorkService {
                 ...(claim ? { applyAttempts: { increment: 1 } } : {}),
             },
         });
-        if (count === 0 || !claim || !change.state) return;
+        if (count === 0) return false;
+        if (!claim || !change.state) return true;
         await this.tellClaimed(serverId, row, { ...change, state: change.state }, claim, row.applyAttempts + 1, () =>
             this.giveBack(row, state, attempt, claim),
         );
+        return true;
     }
 
     private async tellClaimed(

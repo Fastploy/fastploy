@@ -80,7 +80,7 @@ describe("cron", () => {
         expect(result.text).toBe(
             [
                 "nightly-report  0 3 * * *  next 29 Oct 2026, 03:00 UTC  last Failed (out of memory) 28 Oct 2026, 03:01 UTC",
-                "weekly  0 3 * * *  suspended  never ran",
+                "weekly  0 3 * * *  suspended  no runs in the last 7 days",
             ].join("\n"),
         );
         const none = setup({ [`GET ${APP}/cron-jobs`]: [] });

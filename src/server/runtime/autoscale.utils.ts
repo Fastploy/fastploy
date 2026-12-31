@@ -129,6 +129,9 @@ export function nextReplicas(
     if (bounded !== current)
         return { replicas: bounded, history: remember(history, now, bounded, bounded - current), limit: "RANGE" };
     if (recommended === undefined) return { replicas: current, history };
+    // Allow a missed tick and scheduling jitter. A longer gap breaks the evidence for scaling in.
+    const last = history.recommendations.at(-1);
+    if (last && now - last.at > 2.5 * AUTOSCALE_PERIOD_MS) history = remember(history, now, current, 0);
     const stable = stabilize(recommended, current, history, now);
     const ceiling = Math.min(range.max, scaleUpLimit(current, history, now));
     const replicas = Math.min(ceiling, Math.max(range.min, stable));

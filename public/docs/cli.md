@@ -250,7 +250,9 @@ fastploy cron run SERVICE nightly-report
 fastploy cron cancel SERVICE 0b8e4a52-7c1d-4e3f-9a6b-2d5c8e1f4a70
 ```
 
-`cron` lists a service's cron jobs: each schedule (UTC), whether it is on, its next run, and how its latest run went. `cron runs` lists the runs of the last 7 days, newest first, both scheduled and started by a person, or one cron job's with its name; `--since` takes `10m`, `2h`, `1d` or a date and time. Each run says whether its schedule or a person started it (`trigger`), when it was due, started and ended, its `status` and `exitCode`, and why it failed in `failureReason`:
+`cron` lists each cron job's UTC schedule, whether it is on, its next run and the outcome of its latest run in the last 7 days. If you see `check schedule`, edit the job to give it a valid next run.
+
+`cron runs` lists the runs of the last 7 days, newest first, both scheduled and started by a person, or one cron job's with its name; `--since` takes `10m`, `2h`, `1d` or a date and time. Each run says whether its schedule or a person started it (`trigger`), when it was due, started and ended, its `status` and `exitCode`, and why it failed in `failureReason`:
 
 | `failureReason` | What happened |
 | --- | --- |

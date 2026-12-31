@@ -144,7 +144,6 @@ class RolloutService {
 
     /** Answers the Deployments whose failed rollout should roll the App back to the version before. */
     async follow(appId: string): Promise<string[]> {
-        const rollBack: string[] = [];
         for (let pass = 0; pass < MAX_PASSES; pass++) {
             const rollout = await dataAccess.client.rollout.findFirst({
                 where: { appId, endedAt: null },
@@ -154,24 +153,35 @@ class RolloutService {
             // Opened by a deploy whose request turns DEPLOYING once its step returns: nothing is decided before.
             if (!rollout || UNSTARTED.includes(rollout.deployment.status)) break;
             const facts = await this.facts(rollout);
+            if (facts.open && (await this.awaitDrains(rollout, facts))) break;
             await tellProblems(rollout.deploymentId, facts);
             const next = step(facts);
             if (isWait(next)) {
                 followAt(rollout, nextAvailableAt(facts));
                 break;
             }
-            const rolledBack = await this.carryOut(rollout, next).catch((error: unknown) => {
+            await this.carryOut(rollout, next).catch((error: unknown) => {
                 toldProblems.delete(rollout.id);
                 throw error;
             });
-            if (rolledBack) rollBack.push(rollout.deploymentId);
         }
-        return rollBack;
+        const pending = await dataAccess.client.rollout.findMany({
+            where: { appId, rollbackPending: true },
+            select: { deploymentId: true },
+        });
+        return pending.map((row) => row.deploymentId);
+    }
+
+    /** The worker may have stopped after removing the endpoints and before hearing from the entrances. */
+    private async awaitDrains(rollout: OpenRollout, facts: MachineFacts) {
+        const waiting = facts.replicas.filter((replica) => replica.desiredState === "DRAIN" && !replica.drainingAt);
+        if (!waiting.length) return false;
+        return !(await this.startDrains(rollout.app.environment.computeId, idsOf(waiting)));
     }
 
     async openApps(): Promise<string[]> {
         const open = await dataAccess.client.rollout.findMany({
-            where: { endedAt: null },
+            where: { OR: [{ endedAt: null }, { rollbackPending: true }] },
             select: { appId: true },
             distinct: ["appId"],
         });
@@ -211,8 +221,8 @@ class RolloutService {
         if (!result) return undefined;
         const { touched, drained, ...answer } = result;
         if (touched.length === 0) return answer;
-        await this.publish(computeId, touched, drained.length > 0);
-        if (drained.length > 0) await startDrainClock(drained);
+        workloadDesiredService.publish(touched);
+        if (drained.length > 0) await this.startDrains(computeId, drained);
         liveChanges.publish({ topic: "app", id: appId });
         return answer;
     }
@@ -239,7 +249,7 @@ class RolloutService {
         await tx.replica.deleteMany({ where: { id: { in: yielded } } });
         await tx.replica.updateMany({
             where: { id: { in: drained }, desiredState: "RUN" },
-            data: { desiredState: "DRAIN", drainingAt: new Date() },
+            data: { desiredState: "DRAIN", drainingAt: null },
         });
         const touched = surplus.filter(({ desiredState }) => desiredState === "RUN").map(({ serverId }) => serverId);
         return { touched, drained, running: replicas, waiting: undefined };
@@ -251,11 +261,16 @@ class RolloutService {
             where: {
                 role: "APP",
                 desiredState: "DRAIN",
-                drainingAt: { not: null },
                 rollout: { acceptedAt: { not: null }, autoscaleMaxReplicas: { not: null } },
                 app: { desiredState: "RUNNING", liveReplicas: { gt: 0 }, rollouts: { none: { endedAt: null } } },
             },
-            select: { id: true, serverId: true, drainingAt: true, rollout: { select: { drainSeconds: true } } },
+            select: {
+                id: true,
+                serverId: true,
+                server: { select: { computeId: true } },
+                drainingAt: true,
+                rollout: { select: { drainSeconds: true } },
+            },
         });
         if (draining.length === 0) return;
         const replacing = await dataAccess.client.replica.findMany({
@@ -263,10 +278,15 @@ class RolloutService {
             select: { replacesId: true },
         });
         const moved = new Set(replacing.map(({ replacesId }) => replacesId));
-        const due = draining.filter(
-            ({ id, drainingAt, rollout }) =>
-                !moved.has(id) &&
-                now.getTime() - (drainingAt?.getTime() ?? now.getTime()) >= (rollout?.drainSeconds ?? 0) * 1000,
+        const surplus = draining.filter(({ id }) => !moved.has(id));
+        const waiting = Map.groupBy(
+            surplus.filter((row) => !row.drainingAt),
+            (row) => row.server.computeId,
+        );
+        for (const [computeId, rows] of waiting) await this.startDrains(computeId, idsOf(rows));
+        const due = surplus.filter(
+            ({ drainingAt, rollout }) =>
+                drainingAt && now.getTime() - drainingAt.getTime() >= (rollout?.drainSeconds ?? 0) * 1000,
         );
         if (due.length === 0) return;
         await dataAccess.client.replica.updateMany({
@@ -493,26 +513,21 @@ class RolloutService {
         const touched = await placementService.withPlacement(computeId, (tx, state) =>
             this.write(tx, rollout, next, state),
         );
+        if (!touched) return;
         if (next.fail || next.finish || next.end) toldProblems.delete(rollout.id);
         const endpointsMoved = next.drain.length > 0 || next.stop.length > 0 || next.accept;
-        const publish = () => this.publish(computeId, touched, endpointsMoved);
-        // The Deployment fails with its rollout, not once every entrance applied the stop of its Replicas: until then
-        // its request would read DEPLOYING while its rollout has ended. The Servers hear of the stop either way.
-        const rolledBack = next.fail
-            ? await this.failed(rollout, next.fail).catch(async (error: unknown) => {
-                  await publish();
-                  throw error;
-              })
-            : false;
-        const late = await publish();
+        const late = await this.publish(computeId, touched, endpointsMoved);
+        if (next.fail || next.finish)
+            await appDeploymentService.announceRollout(appId, deploymentId, next.fail?.detail);
+        if (next.fail) await this.failed(rollout, next.fail);
         if (next.drain.length > 0) {
-            await startDrainClock(next.drain);
+            if (!late.length) await startDrainClock(next.drain);
             await dlog(deploymentId, drainWords(next.drain, late, rollout.drainSeconds));
         }
         if (next.stop.length > 0) await dlog(deploymentId, `Stopped ${replicaWords(next.stop)}.`);
         if (next.accept) await dlog(deploymentId, "Every Replica of this Deployment is available.");
         liveChanges.publish({ topic: "app", id: appId });
-        if (next.finish && (await appDeploymentService.finishRollout(appId, deploymentId))) {
+        if (next.finish) {
             await dlog(deploymentId, "Rollout finished: every Replica runs this Deployment.");
             // Purging Cloudflare's cache must not hold up the next pass; its outcome goes to the Deployment's log.
             CatchUtils.detach(
@@ -527,7 +542,6 @@ class RolloutService {
                 appDomainService.syncWaitingForApp(appId),
                 "[App domains] Not checked as the App went live",
             );
-        return rolledBack;
     }
 
     /** The version that runs stops before the next one starts. */
@@ -540,8 +554,9 @@ class RolloutService {
     }
 
     private async write(tx: Transaction, rollout: OpenRollout, next: Step, state: PlacementStateLike) {
-        const touched = new Set<string>();
         const now = new Date();
+        if (!(await this.recordStep(tx, rollout, next, now))) return undefined;
+        const touched = new Set<string>();
         const changed = await tx.replica.findMany({
             where: { appId: rollout.appId, id: { in: [...next.stop, ...next.drain] } },
             select: { serverId: true },
@@ -553,16 +568,10 @@ class RolloutService {
         });
         await tx.replica.updateMany({
             where: { appId: rollout.appId, id: { in: next.drain }, desiredState: "RUN" },
-            data: { desiredState: "DRAIN", drainingAt: now },
+            data: { desiredState: "DRAIN", drainingAt: null },
         });
         if (next.place > 0)
             for (const id of (await this.place(tx, rollout, next.place, state)).touched) touched.add(id);
-        const ends = next.end || next.finish || !!next.fail;
-        if (next.accept || ends)
-            await tx.rollout.updateMany({
-                where: { id: rollout.id, endedAt: null },
-                data: { ...(next.accept ? { acceptedAt: now } : {}), ...(ends ? { endedAt: now } : {}) },
-            });
         // Replicas of versions before the one that now serves go with their logs once its rollout finished; those whose
         // containers still stop go later (removeStopped).
         if (next.finish)
@@ -617,14 +626,44 @@ class RolloutService {
         await dlog(deploymentId, `[WARN] Waiting for room: ${detail}`);
     }
 
-    /**
-     * True when the App should roll back: the new Replicas crashed, or nothing of the version before serves any more.
-     */
-    private async failed(rollout: OpenRollout, verdict: NonNullable<Step["fail"]>) {
-        const { appId, deploymentId } = rollout;
+    private async recordStep(tx: Transaction, rollout: OpenRollout, next: Step, now: Date) {
+        const ends = next.end || next.finish || !!next.fail;
+        if (!next.accept && !ends) return true;
+        const rollbackPending = next.fail ? await this.needsRollback(tx, rollout, next.fail.stopped) : false;
+        const { count } = await tx.rollout.updateMany({
+            where: { id: rollout.id, endedAt: null },
+            data: { ...(next.accept ? { acceptedAt: now } : {}), ...(ends ? { endedAt: now } : {}), rollbackPending },
+        });
+        if (!count) return false;
+        if (!next.finish && !next.fail) return true;
+        const recorded = await appDeploymentService.recordRollout(
+            tx,
+            rollout.appId,
+            rollout.deploymentId,
+            next.fail?.detail,
+            next.fail?.image ? "IMAGE" : "ROLLOUT",
+        );
+        if (!recorded && rollbackPending)
+            await tx.rollout.update({ where: { id: rollout.id }, data: { rollbackPending: false } });
+        return recorded;
+    }
+
+    /** A partially replaced version can still be live with fewer Replicas than its accepted count. */
+    private async needsRollback(tx: Transaction, { appId }: OpenRollout, crashed: boolean) {
+        if (crashed) return true;
+        const previous = await tx.rollout.findFirst({
+            where: { appId, acceptedAt: { not: null } },
+            orderBy: { acceptedAt: "desc" },
+            select: {
+                replicas: true,
+                _count: { select: { startedReplicas: { where: { role: "APP", desiredState: "RUN", ready: true } } } },
+            },
+        });
+        return !previous || previous._count.startedReplicas < previous.replicas;
+    }
+
+    private async failed({ deploymentId }: OpenRollout, verdict: NonNullable<Step["fail"]>) {
         toldRefusals.delete(deploymentId);
-        const stage = verdict.image ? "IMAGE" : "ROLLOUT";
-        if (!(await appDeploymentService.finishRollout(appId, deploymentId, verdict.detail, stage))) return false;
         await dlog(deploymentId, `[ERROR] Rollout failed: ${verdict.detail}`);
         if (verdict.output) {
             await dlog(deploymentId, "Last output of the failed Replica:");
@@ -635,10 +674,6 @@ class RolloutService {
                 false,
             );
         }
-        const serving = await dataAccess.client.replica.count({
-            where: { appId, role: "APP", desiredState: "RUN", rollout: { acceptedAt: { not: null } } },
-        });
-        return verdict.stopped || serving === 0;
     }
 
     private async publish(computeId: string, serverIds: string[], endpointsMoved: boolean) {
@@ -679,6 +714,7 @@ class RolloutService {
             console.warn(
                 `[Rollout] ${late.join(", ")} still route to ${replicaWords(ids)}, which keep serving until they apply.`,
             );
+        return late.length === 0;
     }
 
     private async finishMove(replacement: { id: string; appId: string; replacesId: string | null } & MovingFacts) {
@@ -938,7 +974,7 @@ function serverName(servers: PlacementServer[], id: string) {
  */
 async function startDrainClock(ids: string[]) {
     await dataAccess.client.replica.updateMany({
-        where: { id: { in: ids }, desiredState: "DRAIN" },
+        where: { id: { in: ids }, desiredState: "DRAIN", drainingAt: null },
         data: { drainingAt: new Date() },
     });
 }
@@ -947,7 +983,7 @@ function drainWords(ids: string[], late: string[], drainSeconds: number) {
     const stopping = `stopping in ${drainSeconds}s.`;
     if (late.length === 0) return `Took ${replicaWords(ids)} out of rotation on every entrance; ${stopping}`;
     const servers = late.length === 1 ? `Server ${late[0]}` : `Servers ${late.join(", ")}`;
-    return `[WARN] Took ${replicaWords(ids)} out of rotation; ${servers} did not apply it within 10s and keeps routing there until it does; ${stopping}`;
+    return `[WARN] Took ${replicaWords(ids)} out of rotation; ${servers} did not apply it within 10s and keeps routing there until it does; the Replicas keep serving.`;
 }
 
 const replicaWords = (ids: string[]) => (ids.length === 1 ? `Replica ${ids[0]}` : `Replicas ${ids.join(", ")}`);

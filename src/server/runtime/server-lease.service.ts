@@ -60,18 +60,26 @@ class ServerLeaseService {
     private readonly stale = new Set<string>();
 
     /**
-     * A heartbeat sent over 30 s ago, or before the one that renewed last, renews nothing: its contacts would stand for
+     * A heartbeat outside the clock window or before the last valid renewal has contacts that would stand for
      * a time they do not cover.
      */
     async renew(transaction: Transaction, serverId: string, lease: AgentLeaseReport, sentAt: Date): Promise<boolean> {
         const [clock] = await transaction.$queryRaw<{ now: Date }[]>`SELECT clock_timestamp() AS "now"`;
         if (!clock) throw new Error("The database's clock did not answer.");
         const now = clock.now.getTime();
-        const stored = await transaction.serverLease.findUnique({ where: { serverId }, select: { sentAt: true } });
-        if (now - sentAt.getTime() > HEARTBEAT_FRESH_MS || (stored?.sentAt && stored.sentAt > sentAt)) {
+        const stored = await transaction.serverLease.findUnique({
+            where: { serverId },
+            select: { sentAt: true, renewedAt: true },
+        });
+        // A clock correction must not wait for a timestamp that was already too far ahead when recorded.
+        const previous =
+            stored?.sentAt && stored.sentAt.getTime() - stored.renewedAt.getTime() <= HEARTBEAT_FRESH_MS
+                ? stored.sentAt
+                : null;
+        if (Math.abs(now - sentAt.getTime()) > HEARTBEAT_FRESH_MS || (previous && previous > sentAt)) {
             if (!this.stale.has(serverId))
                 console.warn(
-                    `[Runtime] Server ${serverId}'s heartbeat was sent at ${sentAt.toISOString()}, too long before it arrived or before the last one; it renews nothing. Check the Server's clock and its connection.`,
+                    `[Runtime] Server ${serverId}'s heartbeat was sent at ${sentAt.toISOString()}, outside the clock window or before the last one; it renews nothing. Check the Server's clock and its connection.`,
                 );
             this.stale.add(serverId);
             return false;

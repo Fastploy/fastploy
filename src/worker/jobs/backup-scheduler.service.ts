@@ -1,4 +1,5 @@
 import type { Prisma } from "@prisma/client";
+import { CronExpressionParser } from "cron-parser";
 import dataAccess from "@/server/adapters/db.client";
 import backupExecutionService from "@/server/backups/backup-execution.service";
 import { SCHEDULE_HOLDS_DATA } from "@/server/backups/backup-policy.utils";
@@ -8,6 +9,7 @@ import volumeBackupService from "@/server/backups/volume-backup.service";
 import fastployBackupsService from "@/server/connections/fastploy-backups.service";
 import { volumeWorkHolds } from "@/server/runtime/volume-work-holds.utils";
 import { KeyedQueue } from "@/server/utils/keyed-queue.utils";
+import { eachApart } from "@/server/utils/pass.utils";
 import backupTasksService from "./backup-tasks.service";
 import scheduleService from "./schedule.service";
 
@@ -41,13 +43,17 @@ function startScheduled(policy: Pick<ScheduledPolicy, "id" | "organizationId" | 
     return execution.startScheduled(policy.organizationId, policy.id, slot);
 }
 
+/** Give the worker's staggered timers their first turn before checking for a missed slot. */
+function previousSlot(schedule: string) {
+    return CronExpressionParser.parse(schedule, { currentDate: new Date(Date.now() - 30_000), tz: "Etc/UTC" })
+        .prev()
+        .toDate();
+}
+
 class BackupSchedulerService {
     private readonly turns = new KeyedQueue();
     /** Unchanged, the jobs stay. */
     private scheduledFrom?: string;
-    /** By policy, the Backup that waits for its database's upgrade; a worker that restarts finds it missed. */
-    private readonly waiting = new Map<string, { policy: ScheduledPolicy; slot: Date }>();
-
     /** A policy change signals the worker, and a signal can be lost. */
     configure(): void {
         scheduleService.cancelJob(RECONCILE_JOB);
@@ -67,27 +73,15 @@ class BackupSchedulerService {
      * cancelled.
      */
     reconcile(): Promise<void> {
-        return this.turns.run("reconcile", async () => {
-            await this.startWaiting();
-            await this.replaceJobs();
-        });
-    }
-
-    private async startWaiting(): Promise<void> {
-        const waiting = [...this.waiting.values()];
-        this.waiting.clear();
-        for (const { policy, slot } of waiting)
-            await this.startOnceUpgraded(policy, slot).catch((error) =>
-                console.error("[BackupScheduler] Backup failed to start.", error),
-            );
+        return this.turns.run("reconcile", () => this.replaceJobs());
     }
 
     /** An upgrade holds its database stopped, and its Volume may hold a copy that goes when the upgrade fails. */
     private async startOnceUpgraded(policy: ScheduledPolicy, slot: Date): Promise<void> {
         const appId = policy.volume?.appId ?? policy.appId;
         const holds = appId ? await volumeWorkHolds([appId]) : undefined;
-        if (appId && holds?.get(appId) === "UPGRADING") this.waiting.set(policy.id, { policy, slot });
-        else await startScheduled(policy, slot);
+        if (appId && holds?.get(appId) === "UPGRADING") return;
+        await startScheduled(policy, slot);
     }
 
     private async replaceJobs(): Promise<void> {
@@ -109,76 +103,64 @@ class BackupSchedulerService {
                 verificationSchedule,
             ]),
         );
-        // Unchanged, the jobs stay and nothing was missed since they were made.
-        if (scheduledFrom === this.scheduledFrom && scheduleService.getAllJobs().includes(SWEEP_JOB)) return;
-        this.scheduledFrom = scheduledFrom;
-        this.scheduleJobs(policies);
+        if (scheduledFrom !== this.scheduledFrom || !scheduleService.getAllJobs().includes(SWEEP_JOB)) {
+            this.scheduleJobs(policies);
+            this.scheduledFrom = scheduledFrom;
+        }
+        // A timer can fail before writing the run. The database, not the presence of the timer, confirms the slot.
         await this.catchUp(policies);
     }
 
     private scheduleJobs(policies: ScheduledPolicy[]) {
         scheduleService.cancelJob(SWEEP_JOB);
-        scheduleService.scheduleJob(SWEEP_JOB, "30 5 * * *", () => void this.sweepFastployBackups());
+        scheduleService.scheduleJob(SWEEP_JOB, "30 5 * * *", () => this.sweepFastployBackups());
         for (const jobName of scheduleService.getAllJobs()) {
             if (jobName.startsWith(POLICY_PREFIX) || jobName.startsWith(VERIFICATION_PREFIX)) {
                 scheduleService.cancelJob(jobName);
             }
         }
         for (const policy of policies) {
-            scheduleService.scheduleJob(`${POLICY_PREFIX}${policy.id}`, policy.schedule, (fireDate) => {
-                void this.startOnceUpgraded(policy, fireDate).catch((error) =>
-                    console.error("[BackupScheduler] Backup failed to start.", error),
+            scheduleService.scheduleJob(`${POLICY_PREFIX}${policy.id}`, policy.schedule, (slot) =>
+                this.startOnceUpgraded(policy, slot),
+            );
+            if (policy.verificationMode === "SCHEDULED" && policy.verificationSchedule)
+                scheduleService.scheduleJob(`${VERIFICATION_PREFIX}${policy.id}`, policy.verificationSchedule, (slot) =>
+                    this.startVerification(policy.organizationId, policy.id, slot),
                 );
-            });
-            if (policy.verificationMode === "SCHEDULED" && policy.verificationSchedule) {
-                scheduleService.scheduleJob(
-                    `${VERIFICATION_PREFIX}${policy.id}`,
-                    policy.verificationSchedule,
-                    (fireDate) => {
-                        void this.startVerification(policy.organizationId, policy.id, fireDate).catch((error) =>
-                            console.error("[BackupScheduler] Restore verification failed to start.", error),
-                        );
-                    },
-                );
-            }
         }
     }
 
-    /** Such as while no worker ran or before the policy changed. */
     private async catchUp(policies: ScheduledPolicy[]) {
-        await Promise.allSettled(
-            policies.map(async (policy) => {
-                const slot = CronExpressionParser.parse(policy.schedule, { currentDate: new Date(), tz: "Etc/UTC" })
-                    .prev()
-                    .toDate();
-                const lastSlot = policy.runs[0]?.scheduleSlot;
-                if (slot < policy.createdAt || (lastSlot && lastSlot >= slot)) return;
-                await this.startOnceUpgraded(policy, slot);
-            }),
+        await eachApart(
+            policies,
+            4,
+            ({ id }) => `[BackupScheduler] Missed Backup for ${id}.`,
+            async (policy) => {
+                const slot = previousSlot(policy.schedule);
+                const last = policy.runs[0]?.scheduleSlot;
+                if (slot >= policy.createdAt && (!last || last < slot)) await this.startOnceUpgraded(policy, slot);
+            },
         );
-        await Promise.allSettled(
-            policies
-                .filter((policy) => policy.verificationMode === "SCHEDULED" && Boolean(policy.verificationSchedule))
-                .map(async (policy) => {
-                    const slot = CronExpressionParser.parse(policy.verificationSchedule as string, {
-                        currentDate: new Date(),
-                        tz: "Etc/UTC",
-                    })
-                        .prev()
-                        .toDate();
-                    if (slot < policy.createdAt) return;
-                    const last = await dataAccess.client.backupVerification.findFirst({
-                        where: {
-                            trigger: "SCHEDULED",
-                            scheduleSlot: { not: null },
-                            artifact: { run: { policyId: policy.id, organizationId: policy.organizationId } },
-                        },
-                        orderBy: { scheduleSlot: "desc" },
-                        select: { scheduleSlot: true },
-                    });
-                    if (last?.scheduleSlot && last.scheduleSlot >= slot) return;
+        await eachApart(
+            policies,
+            4,
+            ({ id }) => `[BackupScheduler] Missed Test restore for ${id}.`,
+            async (policy) => {
+                if (policy.verificationMode !== "SCHEDULED" || !policy.verificationSchedule) return;
+                const slot = previousSlot(policy.verificationSchedule);
+                if (slot < policy.createdAt) return;
+                const last = await dataAccess.client.backupVerification.findFirst({
+                    where: {
+                        trigger: "SCHEDULED",
+                        scheduleSlot: { not: null },
+                        artifact: { run: { policyId: policy.id, organizationId: policy.organizationId } },
+                    },
+                    orderBy: { scheduleSlot: "desc" },
+                    select: { scheduleSlot: true },
+                });
+                if (!last?.scheduleSlot || last.scheduleSlot < slot)
                     await this.startVerification(policy.organizationId, policy.id, slot);
-                }),
+            },
         );
     }
 
@@ -216,5 +198,3 @@ class BackupSchedulerService {
 
 const backupSchedulerService = new BackupSchedulerService();
 export default backupSchedulerService;
-
-import { CronExpressionParser } from "cron-parser";

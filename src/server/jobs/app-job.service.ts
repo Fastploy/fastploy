@@ -8,6 +8,7 @@ import {
     MAX_RUNS_LISTED,
 } from "@/shared/model/app-job.model";
 import { ServiceException } from "@/shared/model/service.exception.model";
+import { nextJobRun } from "@/shared/utils/cron-schedule.utils";
 import dataAccess from "../adapters/db.client";
 import appSourceOwnershipService, { type WriteSource } from "../apps/app-source-ownership.service";
 import appDeploymentService from "../deployments/app-deployment.service";
@@ -15,7 +16,6 @@ import cronJobPlacementService from "../runtime/cron-job-placement.service";
 import runtimeClient from "../runtime/runtime-client";
 import taskService from "../runtime/task.service";
 import workloadDesiredService from "../runtime/workload-desired.service";
-import { nextCronRun } from "../utils/cron.utils";
 import { KeyedQueue } from "../utils/keyed-queue.utils";
 import { liveChanges } from "../utils/live-changes.utils";
 import appJobRunService, { followedUntil } from "./app-job-run.service";
@@ -91,10 +91,18 @@ class AppJobService {
             dataAccess.client.appCronJob.findMany({ where: { appId }, orderBy: { name: "asc" } }),
             appJobRunService.list(appId, { limit: MAX_RUNS_LISTED }),
         ]);
+        if (runs.length === MAX_RUNS_LISTED) {
+            const listed = new Set(runs.map((run) => run.cronJobId));
+            const latest = await appJobRunService.latest(
+                appId,
+                new Date(now.getTime() - JOB_RUN_RETENTION_DAYS * DAY_MS),
+            );
+            runs.push(...latest.filter((run) => !listed.has(run.cronJobId)));
+        }
         return {
             cronJobs: cronJobs.map((job) => ({
                 ...job,
-                nextRunAt: job.enabled ? nextCronRun(job.schedule, now) : undefined,
+                nextRunAt: job.enabled ? nextJobRun(job.schedule, now) : undefined,
             })),
             runs,
         };
@@ -116,12 +124,13 @@ class AppJobService {
     async listCronJobs(appId: string, now = new Date()) {
         const [cronJobs, runs] = await Promise.all([
             dataAccess.client.appCronJob.findMany({ where: { appId }, orderBy: { name: "asc" } }),
-            this.listRunsOf(appId, { limit: MAX_RUNS_LISTED }),
+            appJobRunService.latest(appId, new Date(now.getTime() - JOB_RUN_RETENTION_DAYS * DAY_MS)),
         ]);
+        const last = new Map(runs.map((run) => [run.cronJobId, run]));
         return cronJobs.map((job) => ({
             ...job,
-            nextRunAt: job.enabled ? nextCronRun(job.schedule, now) : undefined,
-            lastRun: runs.find(({ cronJobId }) => cronJobId === job.id),
+            nextRunAt: job.enabled ? nextJobRun(job.schedule, now) : undefined,
+            lastRun: last.get(job.id),
         }));
     }
 

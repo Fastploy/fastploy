@@ -69,6 +69,16 @@ function appsListed(query: Watched): string[] {
     return [];
 }
 
+/** A successful read can also empty a list and release its last room. */
+function listsApps({ queryKey: [surface, collection, id, view] }: Watched) {
+    return (
+        surface === "app" &&
+        (collection === "domains" ||
+            (collection === "projects" && view === "canvas") ||
+            (collection === "deployments" && typeof id === "string"))
+    );
+}
+
 /** The keys of the lists that show the App. */
 function listsShowing(queries: Watched[], appId: string): KeyPrefix[] {
     return queries.filter((query) => new Set(appsListed(query)).has(appId)).map((query) => query.queryKey);
@@ -93,6 +103,40 @@ export function subscriptionsFor(queryKeys: readonly (readonly unknown[])[]): Li
     return unique(queryKeys.flatMap(subscriptionsOfKey));
 }
 
+/** Finish a slow read before refreshing that key again. Changes during it need only one more read. */
+function liveReads(client: QueryClient) {
+    const timers = new Map<string, ReturnType<typeof setTimeout>>();
+    const reading = new Set<string>();
+    const again = new Set<string>();
+    function schedule(prefix: KeyPrefix) {
+        const key = JSON.stringify(prefix);
+        if (timers.has(key)) return;
+        if (reading.has(key)) {
+            again.add(key);
+            return;
+        }
+        timers.set(
+            key,
+            setTimeout(() => {
+                timers.delete(key);
+                reading.add(key);
+                const read = client.invalidateQueries({ queryKey: prefix }).finally(() => {
+                    reading.delete(key);
+                    if (again.delete(key)) schedule(prefix);
+                });
+                CatchUtils.detach(read, "[Live changes] Refreshing a changed query");
+            }, BURST_MS),
+        );
+    }
+    return {
+        schedule,
+        clear() {
+            again.clear();
+            for (const timer of timers.values()) clearTimeout(timer);
+        },
+    };
+}
+
 /** Joins the rooms the cache's watched queries need and invalidates what changes; returns what undoes it. */
 function connectLiveQueries(queryClient: QueryClient, socket: LiveSocket) {
     const cache = queryClient.getQueryCache();
@@ -113,24 +157,14 @@ function connectLiveQueries(queryClient: QueryClient, socket: LiveSocket) {
                 joinLiveRoom(socket, room);
             }
     };
-    const timers = new Map<string, ReturnType<typeof setTimeout>>();
+    const reads = liveReads(queryClient);
     const onChanged = (received: unknown) => {
         const change = liveChangeSchema.safeParse(received);
         if (!change.success) return;
         // Most App changes do not name their Project: the lists showing the App read again too.
         const { data } = change;
         const lists = data.topic === "app" ? listsShowing(cache.getAll(), data.id) : [];
-        for (const prefix of [...invalidatedBy(data), ...lists]) {
-            const key = JSON.stringify(prefix);
-            clearTimeout(timers.get(key));
-            timers.set(
-                key,
-                setTimeout(() => {
-                    timers.delete(key);
-                    void queryClient.invalidateQueries({ queryKey: prefix });
-                }, BURST_MS),
-            );
-        }
+        for (const prefix of [...invalidatedBy(data), ...lists]) reads.schedule(prefix);
     };
     // Changes sent before a room was joined, on this connection or while the page was disconnected, were not heard:
     // once the server joined a room, the queries it covers read again.
@@ -145,8 +179,7 @@ function connectLiveQueries(queryClient: QueryClient, socket: LiveSocket) {
     const stopWatching = cache.subscribe((event) => {
         // A list's rooms follow the Apps it shows, so a read can change them.
         if (event.type === "observerAdded" || event.type === "observerRemoved" || event.type === "removed") sync();
-        else if (event.type === "updated" && event.action.type === "success" && appsListed(event.query).length > 0)
-            sync();
+        else if (event.type === "updated" && event.action.type === "success" && listsApps(event.query)) sync();
     });
     attachLiveRooms(socket);
     socket.on("changed", onChanged);
@@ -157,7 +190,7 @@ function connectLiveQueries(queryClient: QueryClient, socket: LiveSocket) {
         stopReading();
         for (const room of joined.values()) leaveLiveRoom(socket, room);
         socket.off("changed", onChanged);
-        for (const timer of timers.values()) clearTimeout(timer);
+        reads.clear();
     };
 }
 

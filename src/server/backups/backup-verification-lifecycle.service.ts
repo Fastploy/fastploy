@@ -18,12 +18,22 @@ export type FailedTry = { id: string; volumeHandle: string | null };
 const OPEN = ["PENDING", "RUNNING"];
 
 /** No Server was asked for anything yet. Answers the Backups' runs. */
-async function dropWaiting(tx: Prisma.TransactionClient, artifactId: string): Promise<string[]> {
+async function dropWaiting(tx: Prisma.TransactionClient, artifactId: string, scheduleSlot?: Date): Promise<string[]> {
+    const { completedAt, run } = await tx.backupArtifact.findUniqueOrThrow({
+        where: { id: artifactId },
+        select: { completedAt: true, run: { select: { policyId: true } } },
+    });
+    if (!completedAt) return [];
+    // Scheduled requests replace a waiting test by slot, even on the same Backup. Completion signals
+    // can arrive out of order and replace only tests of earlier Backups.
+    const older = scheduleSlot
+        ? { OR: [{ scheduleSlot: null }, { scheduleSlot: { lte: scheduleSlot } }] }
+        : { artifact: { OR: [{ completedAt: { lt: completedAt } }, { completedAt, id: { lt: artifactId } }] } };
     const where = {
         status: "PENDING",
         serverId: null,
         trigger: { not: "MANUAL" },
-        artifact: { run: { policy: { runs: { some: { artifact: { id: artifactId } } } } } },
+        AND: [{ artifact: { run: { policyId: run.policyId } } }, older],
     } satisfies Prisma.BackupVerificationWhereInput;
     const waiting = await tx.backupVerification.findMany({ where, select: { artifact: { select: { runId: true } } } });
     if (waiting.length === 0) return [];
@@ -37,6 +47,31 @@ const deleteVolume = (
 ) => tx.volumeDeletion.create({ data: { handle, serverId, sizeBytes: volumeBytes ?? BigInt(0) } });
 
 class BackupVerificationLifecycleService {
+    /** A worker may stop after committing the Backup but before asking for its Test restore.
+     * Only the latest is due, since it replaces tests still waiting for a Server.
+     */
+    async recoverMissing() {
+        const missed = await dataAccess.client.$queryRaw<{ id: string }[]>`
+            SELECT latest.id FROM "BackupPolicy" policy
+            CROSS JOIN LATERAL (
+                SELECT artifact.id FROM "BackupRun" run
+                JOIN "BackupArtifact" artifact ON artifact."runId" = run.id
+                WHERE run."policyId" = policy.id AND run.status = 'COMPLETED'
+                    AND artifact."completedAt" IS NOT NULL AND artifact."deletedAt" IS NULL
+                    AND artifact."deletionStatus" IS NULL
+                ORDER BY artifact."completedAt" DESC, artifact.id DESC LIMIT 1
+            ) latest
+            WHERE policy.enabled AND policy."deletedAt" IS NULL AND policy."verificationMode" = 'AFTER_BACKUP'
+            AND NOT EXISTS (SELECT FROM "BackupVerification" test WHERE test."artifactId" = latest.id)
+        `;
+        await eachApart(
+            missed,
+            4,
+            ({ id }) => `[BackupVerification] Missing Test restore for ${id}.`,
+            ({ id }) => this.create(randomUUID(), id, { trigger: "AFTER_BACKUP" }),
+        );
+    }
+
     /**
      * One nobody asked for takes the place of the schedule's earlier ones that still wait for a Server, which would
      * only keep their Backups from retention.
@@ -46,7 +81,15 @@ class BackupVerificationLifecycleService {
         try {
             const { created, replaced } = await dataAccess.client.$transaction(async (tx) => {
                 await lockArtifactForUse(tx, artifactId);
-                const replaced = asked ? [] : await dropWaiting(tx, artifactId);
+                if (options.trigger === "AFTER_BACKUP") {
+                    // The completion signal and the minute sweep may both have observed the same missing test.
+                    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`verify:${artifactId}`}, 0))`;
+                    const existing = await tx.backupVerification.findFirst({
+                        where: { artifactId, trigger: "AFTER_BACKUP" },
+                    });
+                    if (existing) return { created: existing, replaced: [] };
+                }
+                const replaced = asked ? [] : await dropWaiting(tx, artifactId, options.scheduleSlot);
                 const created = await tx.backupVerification.create({
                     data: {
                         id,

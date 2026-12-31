@@ -188,4 +188,104 @@ describe("the fence between retention and Backup readers", () => {
 
         await expect(admit()).rejects.toThrow("being deleted");
     });
+
+    it("protects WAL when a restore starts between retention planning and deletion", async () => {
+        const { default: retention } = await import("@/server/backups/backup-retention.service");
+        const { default: storage } = await import("@/server/backups/backup-storage.service");
+        const { CryptoUtils } = await import("@/server/utils/crypto.utils");
+        const { db, organization, compute, app, full, incremental } = await chain();
+        const { policyId } = await db.backupRun.findUniqueOrThrow({ where: { id: full.runId } });
+        await db.backupPolicy.update({
+            where: { id: policyId },
+            data: { databaseEngine: "POSTGRESQL", retentionMode: "COUNT", retentionCount: 1 },
+        });
+        await db.backupArtifact.update({
+            where: { id: full.id },
+            data: {
+                timelineId: "1",
+                walGeneration: 1,
+                walStart: "0/3000000",
+                walEnd: "0/3100000",
+                completedAt: new Date("2026-07-01"),
+            },
+        });
+        await db.backupArtifact.update({
+            where: { id: incremental.id },
+            data: {
+                kind: "POSTGRES_PHYSICAL_FULL",
+                parentArtifactId: null,
+                timelineId: "1",
+                walGeneration: 1,
+                walStart: "0/4000000",
+                completedAt: new Date("2026-07-02"),
+            },
+        });
+        const run = await db.backupRun.create({
+            data: { organizationId: organization.id, computeId: compute.id, policyId, status: "COMPLETED" },
+        });
+        await db.backupArtifact.create({
+            data: {
+                runId: run.id,
+                kind: "POSTGRES_PHYSICAL_FULL",
+                timelineId: "1",
+                walGeneration: 1,
+                walStart: "0/5000000",
+                completedAt: new Date("2026-07-03"),
+            },
+        });
+        const remove = vi.spyOn(storage, "removeRun").mockResolvedValue(undefined);
+        const trim = vi.spyOn(storage, "removeWal").mockResolvedValue(0);
+        vi.spyOn(CryptoUtils, "decrypt").mockReturnValue("test");
+        onTestFinished(() => {
+            vi.restoreAllMocks();
+        });
+        const listing = db.backupArtifact.findMany.bind(db.backupArtifact);
+        const reader: {
+            findMany: (...args: Parameters<typeof listing>) => Promise<Awaited<ReturnType<typeof listing>>>;
+        } = db.backupArtifact;
+        vi.spyOn(reader, "findMany").mockImplementationOnce(async (args) => {
+            const plan = await listing(args);
+            await db.$transaction(async (tx) => {
+                await lockArtifactForUse(tx, full.id);
+                await tx.restoreRun.create({
+                    data: {
+                        organizationId: organization.id,
+                        computeId: compute.id,
+                        artifactId: full.id,
+                        targetAppId: app.id,
+                        status: "PREPARING",
+                        recoveryMode: "POINT_IN_TIME",
+                        activeTargetKey: `database:${app.id}`,
+                    },
+                });
+            });
+            return plan;
+        });
+        await retention.enforce(policyId);
+        expect(await db.restoreRun.count()).toBe(1);
+        expect(remove).toHaveBeenCalledTimes(1);
+        expect(remove).toHaveBeenCalledWith(expect.anything(), incremental.runId);
+        expect(trim).not.toHaveBeenCalled();
+    });
+
+    it("resumes a Test restore missed at Backup completion", async () => {
+        const { default: backupTasks } = await import("@/worker/jobs/backup-tasks.service");
+        const { db, full, incremental } = await chain();
+        const { policyId } = await db.backupRun.findUniqueOrThrow({ where: { id: full.runId } });
+        await db.backupPolicy.update({
+            where: { id: policyId },
+            data: { verificationMode: "AFTER_BACKUP", databaseEngine: "POSTGRESQL" },
+        });
+        await db.backupArtifact.update({
+            where: { id: full.id },
+            data: { completedAt: new Date(Date.now() - 3600000) },
+        });
+        await backupTasks.reconcileOpen();
+        const create = (id: string) =>
+            backupVerificationLifecycleService.create(crypto.randomUUID(), id, { trigger: "AFTER_BACKUP" });
+        const [first, second] = await Promise.all([create(incremental.id), create(incremental.id)]);
+        expect(first.id).toBe(second.id);
+        await create(full.id);
+        expect(await db.backupVerification.count({ where: { artifactId: incremental.id } })).toBe(1);
+    });
 });

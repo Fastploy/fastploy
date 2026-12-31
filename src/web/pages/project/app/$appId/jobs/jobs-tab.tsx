@@ -137,7 +137,9 @@ function CronJobsCard({
                         <div className="min-w-48 flex-1 space-y-1">
                             <div className="flex min-w-0 items-center gap-2">
                                 <span className="truncate text-label-14">{job.name}</span>
-                                {!job.nextRunAt && <StatusBadge size="sm">Suspended</StatusBadge>}
+                                {!job.nextRunAt && (
+                                    <StatusBadge size="sm">{job.enabled ? "Check schedule" : "Suspended"}</StatusBadge>
+                                )}
                             </div>
                             <p className="flex min-w-0 flex-wrap gap-x-1 text-copy-13 text-muted-foreground">
                                 <span title={`${job.schedule} (UTC)`}>{formatCron(job.schedule, timeZone)}</span>

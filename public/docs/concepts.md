@@ -34,7 +34,9 @@ Every App has a **private domain** inside its Environment, like `svc-<appId>`. A
 
 ## Deployments
 
-A **Deployment** builds an App on its Compute, when it comes from source, and rolls it out without downtime. Its state is one of Queued, Building, Deploying, Deployed, Failed, Cancelled or Replaced, when a newer one replaced it; the App itself is Running, Stopping or Stopped. A stopped App stays stopped: a deploy updates it without starting it, and its cron jobs pause until you start it again. Rolling back deploys an earlier Deployment again: its commit, with the settings and variables it ran with.
+A **Deployment** builds an App on its Compute when it comes from source. During a rolling deployment, Fastploy starts a replacement Replica before taking a healthy one out of rotation. The Compute needs room for the extra Replica. When a Volume cannot be shared, Fastploy stops the old version first. The App is unavailable until the replacement is ready.
+
+A Deployment can be Queued, Building, Deploying, Deployed, Failed, Cancelled or Replaced. Replaced means a newer Deployment took its place. The App itself is Running, Stopping or Stopped. Deploying a stopped App updates it without starting it. Its cron jobs pause until you start it again. Rolling back redeploys an earlier commit with the settings and variables it ran with.
 
 ## Variables
 

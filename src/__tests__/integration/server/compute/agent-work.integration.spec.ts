@@ -486,6 +486,40 @@ describe("Agent work", () => {
         });
     });
 
+    it("records a restart report that races the first running reply", async () => {
+        const server = await enrolledServer([...EVERYTHING, "reboot"]);
+        const run = await db().systemUpdateRun.create({ data: { computeId: server.computeId, trigger: "MANUAL" } });
+        const step = await db().systemUpdateStep.create({
+            data: { runId: run.id, nodeId: server.id, position: 0, action: "RESTART", state: "RUNNING" },
+        });
+        const reboots = async () => (await agentWorkService.pending(server.id)).filter(({ kind }) => kind === "reboot");
+        const [item] = await reboots();
+        expect(item?.payload).toEqual({ kernel: null, fallbackKernel: null });
+        const workId = required(item).id;
+
+        const work = db().agentWork;
+        const read = work.findFirst.bind(work);
+        const reader: { findFirst: (...args: Parameters<typeof read>) => Promise<Awaited<ReturnType<typeof read>>> } =
+            work;
+        const spy = vi.spyOn(reader, "findFirst").mockImplementationOnce(async (args) => {
+            const before = await read(args);
+            await agentWorkService.record(server.id, result(workId, "RUNNING"));
+            return before;
+        });
+        try {
+            const answer = await agentWorkService.record(server.id, result(workId, "RESTARTING"));
+            expect(answer).toBe("recorded");
+            expect(await db().agentWork.findUniqueOrThrow({ where: { id: workId } })).toMatchObject({
+                state: "RESTARTING",
+            });
+            expect(await db().systemUpdateStep.findUniqueOrThrow({ where: { id: step.id } })).toMatchObject({
+                state: "RESTARTING",
+            });
+        } finally {
+            spy.mockRestore();
+        }
+    });
+
     it("keeps a restart's item while the Server is away, and takes its end from the Agent that came back", async () => {
         const server = await enrolledServer([...EVERYTHING, "reboot"]);
         const run = await db().systemUpdateRun.create({ data: { computeId: server.computeId, trigger: "MANUAL" } });
