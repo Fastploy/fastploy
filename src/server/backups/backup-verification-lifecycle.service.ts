@@ -18,21 +18,22 @@ export type FailedTry = { id: string; volumeHandle: string | null };
 const OPEN = ["PENDING", "RUNNING"];
 
 /** No Server was asked for anything yet. Answers the Backups' runs. */
-async function dropWaiting(tx: Prisma.TransactionClient, artifactId: string): Promise<string[]> {
+async function dropWaiting(tx: Prisma.TransactionClient, artifactId: string, scheduleSlot?: Date): Promise<string[]> {
     const { completedAt, run } = await tx.backupArtifact.findUniqueOrThrow({
         where: { id: artifactId },
         select: { completedAt: true, run: { select: { policyId: true } } },
     });
     if (!completedAt) return [];
-    // A late completion signal for an older Backup must never evict the newer test.
+    // Scheduled requests replace a waiting test by slot, even on the same Backup. Completion signals
+    // can arrive out of order and replace only tests of earlier Backups.
+    const older = scheduleSlot
+        ? { OR: [{ scheduleSlot: null }, { scheduleSlot: { lte: scheduleSlot } }] }
+        : { artifact: { OR: [{ completedAt: { lt: completedAt } }, { completedAt, id: { lt: artifactId } }] } };
     const where = {
         status: "PENDING",
         serverId: null,
         trigger: { not: "MANUAL" },
-        artifact: {
-            run: { policyId: run.policyId },
-            OR: [{ completedAt: { lt: completedAt } }, { completedAt, id: { lt: artifactId } }],
-        },
+        AND: [{ artifact: { run: { policyId: run.policyId } } }, older],
     } satisfies Prisma.BackupVerificationWhereInput;
     const waiting = await tx.backupVerification.findMany({ where, select: { artifact: { select: { runId: true } } } });
     if (waiting.length === 0) return [];
@@ -88,7 +89,7 @@ class BackupVerificationLifecycleService {
                     });
                     if (existing) return { created: existing, replaced: [] };
                 }
-                const replaced = asked ? [] : await dropWaiting(tx, artifactId);
+                const replaced = asked ? [] : await dropWaiting(tx, artifactId, options.scheduleSlot);
                 const created = await tx.backupVerification.create({
                     data: {
                         id,

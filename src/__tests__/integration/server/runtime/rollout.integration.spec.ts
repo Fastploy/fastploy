@@ -1027,8 +1027,14 @@ describe("rollouts on the runtime", { timeout: 60_000 }, () => {
         });
         expect(startRollout.startedAt.getTime()).toBeGreaterThan(deployedAt.getTime());
 
-        // Its Replicas, without a Health Check, became ready 9 of the 10 seconds they must stay ready ago.
-        const readySince = new Date(Date.now() - 9_000).toISOString();
+        // Hold the reported age at nine seconds while the database catches up. Keep the worker's real
+        // timer so the pass below must still wake at the end of the ten-second confirmation window.
+        const confirmingAt = Date.now();
+        vi.useFakeTimers({ toFake: ["Date"], now: confirmingAt });
+        onTestFinished(() => {
+            vi.useRealTimers();
+        });
+        const readySince = new Date(confirmingAt - 9_000).toISOString();
         const justReady: Behaviour = () => ({ phase: "RUNNING", ready: true, startedAt: MINUTE_AGO(), readySince });
         for (let round = 0; round < 10 && (await serving(appId)) < 2; round++) {
             await rolloutService.follow(appId);
@@ -1052,6 +1058,7 @@ describe("rollouts on the runtime", { timeout: 60_000 }, () => {
                 expect(rolloutSignal.publish).toHaveBeenCalledWith({ appId, deploymentId: startRollout.deploymentId }),
             { timeout: 5_000 },
         );
+        vi.useRealTimers();
         await rolloutService.follow(appId);
         expect((await deploymentLiveStatusService.statusOf([appId]))[0]).toMatchObject({
             deploymentStatus: "DEPLOYED",
