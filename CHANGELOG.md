@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.96.2](https://github.com/Fastploy/fastploy/compare/v0.96.1...v0.96.2) (2026-12-31)
+
+### Bug Fixes
+
+* **runtime:** protect backup recovery and restore capacity after failed rollouts ([#219](https://github.com/Fastploy/fastploy/issues/219)) ([febb2c9](https://github.com/Fastploy/fastploy/commit/febb2c94fb62e86227c9402b0d9d04bf9ef7c770))
+
 ## [0.96.1](https://github.com/Fastploy/fastploy/compare/v0.96.0...v0.96.1) (2026-12-28)
 
 ### Bug Fixes
