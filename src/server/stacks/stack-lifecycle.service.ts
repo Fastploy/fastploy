@@ -5,6 +5,7 @@ import { stackDependencyLayers } from "@/shared/utils/stack-dependency.utils";
 import dataAccess from "../adapters/db.client";
 import appService from "../apps/app.service";
 import appDeletionService from "../apps/app-deletion.service";
+import { assertNoDatabaseBackup } from "../backups/backup-policy.utils";
 import deploymentService from "../deployments/deployment.service";
 import netConfigService from "../runtime/net-config.service";
 import { stackLifecycleSignal } from "../signals/stack-lifecycle.signal";
@@ -188,6 +189,12 @@ class StackLifecycleService {
             });
             if (claimed.count !== 1)
                 throw new ServiceException("Another action on these Apps started first. Try again when it finishes.");
+            // Check every member before stopping the first dependent. Admission locks the Stack until its run exists.
+            if (type === "STOP")
+                await assertNoDatabaseBackup(
+                    tx,
+                    context.members.map((member) => member.appId),
+                );
             return tx.stackLifecycleOperation.create({
                 data: {
                     stackId,

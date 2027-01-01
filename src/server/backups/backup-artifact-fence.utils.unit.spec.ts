@@ -42,6 +42,7 @@ describe("using a Backup while retention may delete it", () => {
             where: {
                 id: "artifact-1",
                 deletedAt: null,
+                run: { policy: { NOT: { kind: { not: "VOLUME" }, app: { desiredState: "STOPPED" } } } },
                 OR: [
                     { deletionStatus: null },
                     { deletionStatus: "FAILED" },

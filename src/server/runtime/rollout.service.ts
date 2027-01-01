@@ -4,6 +4,7 @@ import { DeploymentFailedException, ServiceException } from "@/shared/model/serv
 import { CatchUtils } from "@/shared/utils/catch.utils";
 import dataAccess from "../adapters/db.client";
 import databasePauseService from "../apps/database-pause.service";
+import { assertNoDatabaseBackup } from "../backups/backup-policy.utils";
 import appDeploymentService from "../deployments/app-deployment.service";
 import { dlog } from "../deployments/deployment-logs.service";
 import appDomainService from "../domains/app-domain.service";
@@ -347,11 +348,14 @@ class RolloutService {
         const { computeId } = app.environment;
         const database = app.appType !== "APP";
         const leaving = await placementService.withPlacement(computeId, async (tx) => {
-            if (appStopped)
+            if (appStopped) {
+                await appDeploymentService.cancelPendingInTransaction(tx, appId);
+                if (database) await assertNoDatabaseBackup(tx, [appId]);
                 await tx.app.updateMany({
                     where: { id: appId, desiredState: { not: "STOPPED" } },
                     data: { stoppedAt: new Date() },
                 });
+            }
             const stopped = appStopped ? { desiredState: "STOPPED" } : {};
             await tx.app.update({ where: { id: appId }, data: { liveReplicas: 0, ...stopped } });
             if (database) return haltReplicas(tx, appId);

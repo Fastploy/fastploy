@@ -19,6 +19,8 @@ const backupScheduleApiZodModel = z.object({
     kind: z.enum(["DATABASE_LOGICAL", "POSTGRES_PHYSICAL", "VOLUME"]),
     schedule: z.string(),
     enabled: z.boolean(),
+    /** An enabled database schedule waits for the App to start again. */
+    databaseStopped: z.boolean().optional(),
     storage: z.string(),
     /** For a Continuous PostgreSQL schedule, the time until which its latest passed Test restore held every write. */
     restorableUpTo: z.date().nullable(),

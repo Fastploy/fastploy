@@ -88,26 +88,53 @@ describe("BackupSchedulerService", () => {
         vi.useRealTimers();
     });
 
-    it("keeps a Backup due while its database upgrades, and starts it once the upgrade ended", async () => {
-        vi.useFakeTimers();
-        vi.setSystemTime(new Date("2026-07-16T03:00:00Z"));
-        const [policy] = await mocks.findPolicies();
-        const slot = new Date("2026-07-16T02:00:00Z");
-        mocks.findPolicies.mockResolvedValue([{ ...policy, id: "upgrading", appId: "database-1" }]);
-        mocks.holds.mockResolvedValue(new Map([["database-1", "UPGRADING"]]));
-        await backupSchedulerService.reconcile();
-        await backupSchedulerService.reconcile();
-        expect(mocks.startScheduled).not.toHaveBeenCalled();
+    it.each(["UPGRADING", "MOVING", "RESTORING"])(
+        "keeps a Backup due while its database is %s, and starts it when released",
+        async (hold) => {
+            vi.useFakeTimers();
+            vi.setSystemTime(new Date("2026-07-16T03:00:00Z"));
+            const [policy] = await mocks.findPolicies();
+            const slot = new Date("2026-07-16T02:00:00Z");
+            mocks.findPolicies.mockResolvedValue([{ ...policy, id: "upgrading", appId: "database-1" }]);
+            mocks.holds.mockResolvedValue(new Map([["database-1", hold]]));
+            await backupSchedulerService.reconcile();
+            await backupSchedulerService.reconcile();
+            expect(mocks.startScheduled).not.toHaveBeenCalled();
 
-        mocks.holds.mockResolvedValue(new Map());
-        mocks.getJobs.mockReturnValue(["fastploy-backups-sweep"]);
-        await backupSchedulerService.reconcile();
+            mocks.holds.mockResolvedValue(new Map());
+            mocks.getJobs.mockReturnValue(["fastploy-backups-sweep"]);
+            await backupSchedulerService.reconcile();
+            mocks.findPolicies.mockResolvedValue([
+                { ...policy, id: "upgrading", appId: "database-1", runs: [{ scheduleSlot: slot }] },
+            ]);
+            await backupSchedulerService.reconcile();
+            expect(mocks.startScheduled.mock.calls).toEqual([["organization-1", "upgrading", slot]]);
+            vi.useRealTimers();
+        },
+    );
+
+    it("keeps the independent Test restore and Volume Backup when a database is stopped", async () => {
+        vi.useFakeTimers({ now: new Date("2026-07-16T06:00:00Z") });
+        onTestFinished(() => {
+            vi.useRealTimers();
+        });
+        const [base] = await mocks.findPolicies();
+        const app = { desiredState: "STOPPED" };
         mocks.findPolicies.mockResolvedValue([
-            { ...policy, id: "upgrading", appId: "database-1", runs: [{ scheduleSlot: slot }] },
+            {
+                ...base,
+                app,
+                appId: "db",
+                kind: "POSTGRES_PHYSICAL",
+                verificationMode: "SCHEDULED",
+                verificationSchedule: "0 5 * * *",
+            },
+            { ...base, app, appId: "db", id: "files", kind: "VOLUME" },
         ]);
         await backupSchedulerService.reconcile();
-        expect(mocks.startScheduled.mock.calls).toEqual([["organization-1", "upgrading", slot]]);
-        vi.useRealTimers();
+        expect(mocks.startScheduled).not.toHaveBeenCalled();
+        expect(mocks.startVolumeBackup).toHaveBeenCalledOnce();
+        expect(mocks.startVerification).toHaveBeenCalledOnce();
     });
 
     it("schedules and catches up a Volume schedule's Backups as Volume Backups", async () => {

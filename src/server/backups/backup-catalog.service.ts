@@ -4,7 +4,7 @@ import type { BackupPolicyRow, PastRetention } from "@/shared/model/backup-polic
 import dataAccess from "../adapters/db.client";
 import { parseManaged } from "../apps/app-source-ownership.service";
 import { nextCronRun } from "../utils/cron.utils";
-import { OLDER_GENERATION, PAUSED_BACKUPS } from "./backup-policy.utils";
+import { databaseStopped, OLDER_GENERATION, PAUSED_BACKUPS } from "./backup-policy.utils";
 import backupRetentionUtils, { BACKUP_USES } from "./backup-retention.utils";
 
 class BackupCatalogService {
@@ -18,6 +18,7 @@ class BackupCatalogService {
                         id: true,
                         name: true,
                         projectId: true,
+                        desiredState: true,
                         project: { select: { name: true } },
                         appVolumes: { select: { server: { select: { lossConfirmedAt: true } } } },
                         stackMemberships: {
@@ -86,7 +87,11 @@ class BackupCatalogService {
             storageName: policy.storageConnection.name,
             managedStorage: policy.storageConnection.managed,
             failedTest: untested.get(policy.id),
-            nextRunAt: policy.enabled ? nextCronRun(policy.schedule, now).toISOString() : undefined,
+            databaseStopped: databaseStopped(policy) || undefined,
+            nextRunAt:
+                policy.enabled && !databaseStopped(policy)
+                    ? nextCronRun(policy.schedule, now).toISOString()
+                    : undefined,
             runs: policy.runs.map((run) => ({
                 id: run.id,
                 status: run.status,
@@ -309,6 +314,7 @@ class AppBackupsService {
                     kind: true,
                     schedule: true,
                     enabled: true,
+                    app: { select: { desiredState: true } },
                     storageConnection: { select: { name: true } },
                 },
             }),
@@ -322,7 +328,8 @@ class AppBackupsService {
         ]);
         const replayed = await restorableUpTo(schedules);
         return {
-            schedules: schedules.map(({ id, storageConnection, kind, ...rest }) => ({
+            schedules: schedules.map(({ id, storageConnection, app, kind, ...rest }) => ({
+                databaseStopped: databaseStopped({ kind, app }) || undefined,
                 ...rest,
                 kind: kind as AppBackupsApiModel["schedules"][number]["kind"],
                 storage: storageConnection.name,

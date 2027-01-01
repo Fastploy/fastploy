@@ -228,13 +228,14 @@ class DeploymentService {
 
     /** Deploys leave it at zero Replicas and its Scheduled jobs pause until someone starts it. */
     async stopApp(app: AppExtendedModel) {
-        await appDeploymentService.cancelPending(app.id, async () => {
+        await appDeploymentService.withAppLock(app.id, async () => {
             try {
                 await rolloutService.stopAll(app.id, { appStopped: true });
             } finally {
                 liveChanges.publish({ topic: "app", id: app.id });
             }
         });
+        backupStateChanged(app);
         await appDomainService.appStopped(app);
         // Its Cron jobs' Servers stop firing them.
         await cronJobPlacementService.reconcileForApp(app.id);
@@ -256,6 +257,7 @@ class DeploymentService {
     async startApp(app: AppExtendedModel) {
         await appDeploymentService.withMutableApp(app.id, async () => {
             await this.saveRunning(app.id);
+            backupStateChanged(app);
             await cronJobPlacementService.reconcileForApp(app.id);
             const { rolloutId } = await this.rollOutAgain({ ...app, desiredState: "RUNNING" }, "START");
             await appDomainService.appStarting(app);
@@ -492,6 +494,11 @@ function autoscaleOf(
         autoscaleMaxReplicas: app.autoscalingMaxReplicas,
         autoscaleCpuPercent: app.autoscalingCpuUtilization,
     };
+}
+
+function backupStateChanged(app: AppExtendedModel) {
+    if (app.appType !== "APP")
+        liveChanges.publish({ topic: "backup", id: app.id, appId: app.id, organizationId: app.project.organizationId });
 }
 
 const deploymentService = new DeploymentService();

@@ -88,6 +88,8 @@ const volumeBackupView = z.object({
     databaseVersion: z.string().nullable(),
     schedule: z.string(),
     enabled: z.boolean(),
+    /** An enabled database schedule waits for the App to start again. */
+    databaseStopped: z.boolean().optional(),
     maxAttempts: z.number().int(),
     walUpload: z.string(),
     verificationMode: z.string(),

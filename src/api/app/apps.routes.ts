@@ -85,7 +85,7 @@ async function settingsOf(session: UserSession, app: StoredApp) {
         containerRegistryConnectionService.getAll(organizationId),
         gitConnectionService.getAll(organizationId),
         githubAppService.getInstallations(organizationId),
-        backupPolicyService.getForApp(organizationId, appId),
+        backupPolicyService.getForApp(organizationId, app),
         appGitSshKeyService.getPublicKey(appId),
         appDeploymentService.hasAny(appId),
         appService.countPushDeploySiblings(organizationId, app),

@@ -23,7 +23,9 @@ import { CryptoUtils } from "@/server/utils/crypto.utils";
 import { EnvVarUtils } from "@/server/utils/env-var.utils";
 import { type AgentTaskRun, taskRunZodModel } from "@/shared/agent-protocol/v1/runtime";
 import { ResourceNameUtils } from "@/shared/utils/resource-name.utils";
+import backupSchedulerService from "@/worker/jobs/backup-scheduler.service";
 import backupTasksService from "@/worker/jobs/backup-tasks.service";
+import scheduleService from "@/worker/jobs/schedule.service";
 
 const execFileAsync = promisify(execFile);
 
@@ -307,6 +309,47 @@ describe("database Backups on tasks of the backup runner", () => {
             ...ran,
         };
     }
+
+    it("takes one missed Backup after the database is ready again, even across repeated passes", async () => {
+        const { server, app, environment } = await seed();
+        const source = await app("restarted", 18, "MANUAL");
+        await database(18, source.appId, "CREATE TABLE notes (id int PRIMARY KEY)");
+        const policyId = source.policyId;
+        await db().backupPolicy.update({
+            where: { id: policyId },
+            data: { createdAt: new Date(Date.now() - 4 * 86400000) },
+        });
+        await db().app.update({
+            where: { id: source.appId },
+            data: { desiredState: "STOPPED", stoppedAt: new Date() },
+        });
+        vi.spyOn(scheduleService, "scheduleJob").mockImplementation(() => undefined);
+        await backupSchedulerService.reconcile();
+        expect(await db().backupRun.count({ where: { policyId } })).toBe(0);
+        await db().app.update({ where: { id: source.appId }, data: { desiredState: "RUNNING", stoppedAt: null } });
+        const row = await db().replica.create({
+            data: {
+                id: "r-restarted",
+                appId: source.appId,
+                environmentId: environment.id,
+                serverId: server.id,
+                ready: false,
+            },
+        });
+        await backupSchedulerService.reconcile();
+        expect(await db().backupRun.count({ where: { policyId } })).toBe(0);
+        await db().replica.update({ where: { id: row.id }, data: { ready: true, phase: "RUNNING" } });
+        await Promise.all([backupSchedulerService.reconcile(), backupSchedulerService.reconcile()]);
+        const run = await db().backupRun.findFirstOrThrow({ where: { policyId } });
+        expect(run).toMatchObject({ trigger: "SCHEDULED", scheduleSlot: expect.any(Date), status: "RUNNING" });
+        const task = await nextTask(server, new Set());
+        expect(task.source).toBe(`backup-${run.id}-1`);
+        expect((await runTask(server, task)).exitCode).toBe(0);
+        await backupSchedulerService.reconcile();
+        expect(await db().backupRun.findMany({ where: { policyId }, select: { status: true } })).toEqual([
+            { status: "COMPLETED" },
+        ]);
+    }, 60000);
 
     it("backs up PostgreSQL 18, and its Test restore restores it into a throwaway database with its extensions", async () => {
         const { organizationId, server, app } = await seed();

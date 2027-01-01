@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
     getDatabase: vi.fn(),
     getPolicy: vi.fn(),
     holdsData: vi.fn(),
+    eligible: vi.fn(),
     artifactFindFirst: vi.fn(),
     artifactCount: vi.fn(),
     runFindFirst: vi.fn(),
@@ -22,6 +23,12 @@ const mocks = vi.hoisted(() => ({
 vi.mock("../adapters/db.client", () => ({
     default: {
         client: {
+            $transaction: (work: (tx: unknown) => unknown) =>
+                work({
+                    $executeRaw: vi.fn(),
+                    backupPolicy: { count: mocks.eligible },
+                    backupRun: { create: mocks.runCreate },
+                }),
             backupPolicy: { findFirst: mocks.getPolicy, count: mocks.holdsData },
             backupArtifact: { count: mocks.artifactCount, findFirst: mocks.artifactFindFirst },
             backupRun: {
@@ -62,6 +69,7 @@ describe("BackupExecutionService", () => {
         mocks.artifactFindFirst.mockResolvedValue(null);
         mocks.artifactCount.mockResolvedValue(0);
         mocks.holdsData.mockResolvedValue(1);
+        mocks.eligible.mockResolvedValue(1);
         mocks.usage.mockResolvedValue({ usedBytes: 0, allowanceBytes: 10 * 1024 ** 3 });
         mocks.available.mockReturnValue(true);
         mocks.enforceRetention.mockResolvedValue(undefined);
@@ -343,6 +351,26 @@ describe("BackupExecutionService", () => {
             expect.any(String),
             expect.any(String),
         );
+    });
+
+    it("checks the database again under the Stop lock and leaves the slot open until ready", async () => {
+        mocks.eligible.mockResolvedValueOnce(0);
+        const slot = new Date("2026-07-18T02:00:00Z");
+        await expect(
+            backupExecutionService.startScheduled("organization-1", "policy-1", slot),
+        ).resolves.toBeUndefined();
+        expect(mocks.runCreate).not.toHaveBeenCalled();
+        expect(mocks.eligible).toHaveBeenCalledWith({
+            where: expect.objectContaining({
+                app: {
+                    desiredState: "RUNNING",
+                    stackMemberships: { none: { stack: { lifecycleStatus: "STOPPING" } } },
+                    replicaRows: { some: { role: "APP", desiredState: "RUN", ready: true } },
+                },
+            }),
+        });
+        await backupExecutionService.startScheduled("organization-1", "policy-1", slot);
+        expect(mocks.runCreate).toHaveBeenCalledOnce();
     });
 
     it("coalesces a duplicate scheduled run without hiding the manual conflict", async () => {

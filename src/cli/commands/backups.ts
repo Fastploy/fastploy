@@ -110,7 +110,7 @@ export const backupsList: Command = {
         const result = await client.call(v1Contracts.listBackups, { params: { appId: picked.appId } });
         const schedules = result.schedules.map(
             (item) =>
-                `  ${item.name}: ${item.schedule} UTC to ${item.storage}${KIND_WORDS[item.kind] ?? ""}${restorableUpTo(item.restorableUpTo)}${item.enabled ? "" : " (paused)"}`,
+                `  ${item.name}: ${item.schedule} UTC to ${item.storage}${KIND_WORDS[item.kind] ?? ""}${restorableUpTo(item.restorableUpTo)}${!item.enabled ? " (paused)" : item.databaseStopped ? " (paused while the database is stopped)" : ""}`,
         );
         const backups = result.backups.map(backupLine);
         return {

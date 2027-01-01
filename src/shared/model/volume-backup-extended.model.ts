@@ -10,5 +10,6 @@ export type BackupScheduleModel = Omit<
 export type VolumeBackupExtendedModel = BackupScheduleModel & {
     storageConnection: Pick<ObjectStorageConnection, "name" | "managed">;
     lastRun: Pick<BackupRun, "status" | "createdAt" | "finishedAt"> | null;
+    databaseStopped?: boolean;
     nextRunAt: Date | null;
 };

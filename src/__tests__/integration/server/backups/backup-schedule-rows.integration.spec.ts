@@ -3,8 +3,11 @@ import {
     createTestOrganizationAndCompute,
     createTestProjectAndEnvironment,
 } from "@/__tests__/prisma-test.utils";
-import backupCatalogService from "@/server/backups/backup-catalog.service";
+import alertDetectionService from "@/server/alerts/alert-detection.service";
+import backupCatalogService, { appBackupsService } from "@/server/backups/backup-catalog.service";
+import backupExecutionService from "@/server/backups/backup-execution.service";
 import backupPolicyService from "@/server/backups/backup-policy.service";
+import rolloutService from "@/server/runtime/rollout.service";
 
 /** The Backups page's schedules: how the latest Backup went and when the next one runs. */
 describe("Backup schedule rows", () => {
@@ -63,6 +66,118 @@ describe("Backup schedule rows", () => {
         return { organizationId: organization.id, appId: app.id };
     }
 
+    async function database() {
+        const { organizationId, appId } = await schedules();
+        const policy = await db().backupPolicy.findFirstOrThrow({ where: { appId, name: "Nightly" } });
+        await db().backupPolicy.update({
+            where: { id: policy.id },
+            data: { databaseEngine: "POSTGRESQL", databaseVersion: "18", createdAt: new Date("2026-12-01T00:00:00Z") },
+        });
+        await db().appDeployment.create({
+            data: {
+                id: "first",
+                appId,
+                status: "APPLIED",
+                trigger: "MANUAL",
+                forceBuild: false,
+                createdAt: new Date("2026-12-01T00:00:00Z"),
+            },
+        });
+        return { organizationId, appId, policy };
+    }
+
+    it("pauses the next database Backup on both pages without disabling its schedule", async () => {
+        const { appId, organizationId } = await database();
+        await rolloutService.stopAll(appId, { appStopped: true });
+        const rows = await backupCatalogService.getRows(organizationId, now);
+        const [schedule] = await backupPolicyService.getForApp(
+            organizationId,
+            await db().app.findUniqueOrThrow({ where: { id: appId } }),
+            now,
+        );
+        expect(rows.find((row) => row.name === "Nightly")).toMatchObject({
+            enabled: true,
+            databaseStopped: true,
+            nextRunAt: undefined,
+        });
+        expect(schedule).toMatchObject({ enabled: true, databaseStopped: true, nextRunAt: null });
+        const list = await appBackupsService.list(organizationId, appId);
+        expect(list.schedules.find((row) => row.name === "Nightly")).toMatchObject({
+            enabled: true,
+            databaseStopped: true,
+        });
+        await alertDetectionService.checkBackups(now);
+        expect(await db().alert.count({ where: { kind: "BACKUP_FAILED", resolvedAt: null } })).toBe(1);
+        await db().app.update({ where: { id: appId }, data: { desiredState: "RUNNING", stoppedAt: null } });
+        const resumed = await backupCatalogService.getRows(organizationId, now);
+        expect(resumed.find((row) => row.name === "Nightly")?.nextRunAt).toBe("2026-12-14T02:00:00.000Z");
+        expect(resumed.find((row) => row.name === "Paused")?.nextRunAt).toBeUndefined();
+    });
+
+    it("leaves a missed slot free while stopped, even when a scheduled callback already started", async () => {
+        const { appId, organizationId, policy } = await database();
+        await rolloutService.stopAll(appId, { appStopped: true });
+        await expect(backupExecutionService.startScheduled(organizationId, policy.id, now)).resolves.toBeUndefined();
+        await expect(backupExecutionService.startManual(organizationId, policy.id)).rejects.toThrow(
+            "Start the database",
+        );
+        expect(await db().backupRun.count({ where: { policyId: policy.id } })).toBe(2);
+    });
+
+    it("suppresses overdue Alerts only for an intentional stop", async () => {
+        const { appId, policy } = await database();
+        await db().backupRun.deleteMany({ where: { policyId: policy.id } });
+        const check = async (at = "2026-12-14T12:00:00Z") => {
+            await alertDetectionService.checkBackups(new Date(at));
+            return db().alert.count({ where: { subjectId: policy.id, kind: "BACKUP_OVERDUE", resolvedAt: null } });
+        };
+        expect(await check()).toBe(1);
+        await rolloutService.stopAll(appId, { appStopped: true });
+        expect(await check()).toBe(0);
+        await db().app.update({ where: { id: appId }, data: { desiredState: "RUNNING", stoppedAt: null } });
+        await db().rollout.create({
+            data: {
+                appId,
+                deploymentId: "first",
+                strategy: "RECREATE",
+                replicas: 1,
+                startedAt: new Date("2026-12-14T11:59:55Z"),
+                progressDeadlineSeconds: 300,
+                drainSeconds: 5,
+                minReadySeconds: 0,
+            },
+        });
+        expect(await check()).toBe(0);
+        expect(await check("2026-12-14T12:03:00Z")).toBe(1);
+    });
+
+    it.each(["PENDING", "RUNNING"])(
+        "refuses Stop during a %s database Backup without cancelling deployments",
+        async (status) => {
+            const { appId, organizationId, policy } = await database();
+            await db().appDeployment.create({
+                data: { id: "waiting", appId, status: "PENDING", trigger: "MANUAL", forceBuild: false },
+            });
+            await db().backupRun.create({
+                data: {
+                    policyId: policy.id,
+                    organizationId,
+                    computeId: policy.computeId,
+                    status,
+                    activeKey: policy.id,
+                },
+            });
+            await expect(rolloutService.stopAll(appId, { appStopped: true })).rejects.toThrow("Backup");
+            expect(await db().app.findUniqueOrThrow({ where: { id: appId } })).toMatchObject({
+                desiredState: "RUNNING",
+                stoppedAt: null,
+            });
+            expect(await db().appDeployment.findUniqueOrThrow({ where: { id: "waiting" } })).toMatchObject({
+                status: "PENDING",
+            });
+        },
+    );
+
     it("says when an enabled schedule backs up next, in UTC, and how its latest Backup went", async () => {
         const rows = await backupCatalogService.getRows((await schedules()).organizationId, now);
         const byName = new Map(rows.map((row) => [row.name, row]));
@@ -80,7 +195,11 @@ describe("Backup schedule rows", () => {
 
     it("gives an App's schedules their latest Backup and next run, and a paused one no next run", async () => {
         const { organizationId, appId } = await schedules();
-        const schedulesOfApp = await backupPolicyService.getForApp(organizationId, appId, now);
+        const schedulesOfApp = await backupPolicyService.getForApp(
+            organizationId,
+            await db().app.findUniqueOrThrow({ where: { id: appId } }),
+            now,
+        );
 
         expect(schedulesOfApp.map(({ name, lastRun, nextRunAt }) => ({ name, lastRun, nextRunAt }))).toEqual([
             {

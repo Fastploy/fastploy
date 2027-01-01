@@ -10,7 +10,7 @@ import taskService from "../runtime/task.service";
 import { CryptoUtils } from "../utils/crypto.utils";
 import { EnvVarUtils } from "../utils/env-var.utils";
 import { backupRunChanged } from "./backup-live.utils";
-import backupPolicyUtils, { NOTHING_TO_BACK_UP, SCHEDULE_HOLDS_DATA } from "./backup-policy.utils";
+import backupPolicyUtils, { databaseStopped, NOTHING_TO_BACK_UP, SCHEDULE_HOLDS_DATA } from "./backup-policy.utils";
 import backupRetentionService from "./backup-retention.service";
 import { backupRunnerDatabase, backupRunnerPhysicalPlan } from "./backup-runner-input.utils";
 import backupStorageService from "./backup-storage.service";
@@ -31,7 +31,7 @@ type ResolvedExecutionPolicy = ExecutionPolicy & {
     databaseEngine: NonNullable<ExecutionPolicy["databaseEngine"]>;
     databaseVersion: string;
 };
-type AllowancePolicy = { id: string; computeId: string };
+type AllowancePolicy = { id: string; computeId: string; appId: string | null; kind: string };
 type PhysicalPlan = { type: "FULL" | "INCREMENTAL"; parent?: { id: string; objectKey: string | null } };
 type Trigger = "MANUAL" | "SCHEDULED";
 
@@ -40,6 +40,46 @@ const FASTPLOY_BACKUPS_OFF =
 
 function fastployBackupsFullMessage({ usedBytes, allowanceBytes }: FastployBackupsUsage) {
     return `Fastploy Backups is full: ${formatBytes(usedBytes)} of ${formatBytes(allowanceBytes)} used. Keep fewer Backups, or back up to your own Storage Connection.`;
+}
+
+const START_FIRST = "Start the database before backing it up.";
+class BackupDeferred extends ServiceException {}
+
+/** Stop takes the same App lock. Either it sees a pending Backup or the Backup sees the stopped database.
+ * Do not consume a missed slot until the database has a ready Replica again.
+ */
+async function admit<T>(
+    policy: AllowancePolicy,
+    organizationId: string,
+    trigger: Trigger,
+    write: (tx: Prisma.TransactionClient) => Promise<T>,
+) {
+    if (policy.kind === "VOLUME") return write(dataAccess.client);
+    return dataAccess.client.$transaction(async (tx) => {
+        const appId = policy.appId;
+        if (!appId) throw new ServiceException("Backup schedule not found.");
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${appId}, 0))`;
+        await tx.$executeRaw`SELECT stack.id FROM "Stack" stack JOIN "StackMember" member ON member."stackId" = stack.id
+            WHERE member."appId" = ${appId} ORDER BY stack.id FOR SHARE OF stack`;
+        const eligible = await tx.backupPolicy.count({
+            where: {
+                organizationId,
+                id: policy.id,
+                appId,
+                enabled: true,
+                deletedAt: null,
+                app: {
+                    desiredState: "RUNNING",
+                    stackMemberships: { none: { stack: { lifecycleStatus: "STOPPING" } } },
+                    ...(trigger === "SCHEDULED"
+                        ? { replicaRows: { some: { role: "APP", desiredState: "RUN", ready: true } } }
+                        : {}),
+                },
+            },
+        });
+        if (!eligible) throw new BackupDeferred("Check that the schedule is on and the database is running.");
+        return write(tx);
+    });
 }
 
 class BackupExecutionService {
@@ -54,19 +94,14 @@ class BackupExecutionService {
 
     /** As soon as the stream runs, not at the next scheduled time. */
     async startGenerationBase(organizationId: string, policyId: string) {
-        try {
-            return await this.start(organizationId, policyId, "SCHEDULED");
-        } catch (error) {
-            if ((error as { code?: string }).code === "P2002") return undefined;
-            throw error;
-        }
+        return this.startScheduled(organizationId, policyId);
     }
 
-    async startScheduled(organizationId: string, policyId: string, scheduleSlot: Date) {
+    async startScheduled(organizationId: string, policyId: string, scheduleSlot?: Date) {
         try {
             return await this.start(organizationId, policyId, "SCHEDULED", scheduleSlot);
         } catch (error) {
-            if ((error as { code?: string }).code === "P2002") return undefined;
+            if (error instanceof BackupDeferred || (error as { code?: string }).code === "P2002") return undefined;
             throw error;
         }
     }
@@ -79,6 +114,7 @@ class BackupExecutionService {
         withinAllowance = true,
     ) {
         const policy = await this.getPolicy(organizationId, policyId);
+        if (databaseStopped(policy)) throw new BackupDeferred(START_FIRST);
         // Refused before any run is recorded, so a database not deployed yet has no failed Backup.
         if ((await dataAccess.client.backupPolicy.count({ where: { id: policy.id, ...SCHEDULE_HOLDS_DATA } })) === 0)
             throw new ServiceException(NOTHING_TO_BACK_UP);
@@ -206,20 +242,22 @@ class BackupExecutionService {
         message: string,
     ) {
         const now = new Date();
-        const refused = await dataAccess.client.backupRun.create({
-            data: {
-                organizationId,
-                computeId: policy.computeId,
-                policyId: policy.id,
-                trigger: "SCHEDULED",
-                scheduleSlot,
-                status: "FAILED",
-                startedAt: now,
-                finishedAt: now,
-                errorCode: message === FASTPLOY_BACKUPS_OFF ? "STORAGE_UNAVAILABLE" : "STORAGE_FULL",
-                errorMessage: message,
-            },
-        });
+        const refused = await admit(policy, organizationId, "SCHEDULED", (tx) =>
+            tx.backupRun.create({
+                data: {
+                    organizationId,
+                    computeId: policy.computeId,
+                    policyId: policy.id,
+                    trigger: "SCHEDULED",
+                    scheduleSlot,
+                    status: "FAILED",
+                    startedAt: now,
+                    finishedAt: now,
+                    errorCode: message === FASTPLOY_BACKUPS_OFF ? "STORAGE_UNAVAILABLE" : "STORAGE_FULL",
+                    errorMessage: message,
+                },
+            }),
+        );
         backupRunChanged(refused.id);
     }
 
@@ -284,34 +322,36 @@ class BackupExecutionService {
     ) {
         const { runId, artifactId, objectKey, physical, sourceIdentityFingerprint } = prepared;
         try {
-            return await dataAccess.client.backupRun.create({
-                data: {
-                    id: runId,
-                    organizationId,
-                    computeId: policy.computeId,
-                    policyId: policy.id,
-                    activeKey: policy.id,
-                    trigger,
-                    scheduleSlot,
-                    status: "PENDING",
-                    artifact: {
-                        create: {
-                            id: artifactId,
-                            kind: physical ? `POSTGRES_PHYSICAL_${physical.type}` : "DATABASE_LOGICAL",
-                            objectKey,
-                            metadataObjectKey: `${objectKey}.metadata.json`,
-                            encryptionFormat: "FPBACK02",
-                            sourceDatabaseName: prepared.databaseName,
-                            sourceIdentityFingerprint,
-                            sourceVersion: policy.databaseVersion,
-                            parentArtifactId: physical?.parent?.id,
-                            walGeneration: physical ? policy.walGeneration : undefined,
-                            postgresExtensions: prepared.postgresExtensions,
+            return await admit(policy, organizationId, trigger, (tx) =>
+                tx.backupRun.create({
+                    data: {
+                        id: runId,
+                        organizationId,
+                        computeId: policy.computeId,
+                        policyId: policy.id,
+                        activeKey: policy.id,
+                        trigger,
+                        scheduleSlot,
+                        status: "PENDING",
+                        artifact: {
+                            create: {
+                                id: artifactId,
+                                kind: physical ? `POSTGRES_PHYSICAL_${physical.type}` : "DATABASE_LOGICAL",
+                                objectKey,
+                                metadataObjectKey: `${objectKey}.metadata.json`,
+                                encryptionFormat: "FPBACK02",
+                                sourceDatabaseName: prepared.databaseName,
+                                sourceIdentityFingerprint,
+                                sourceVersion: policy.databaseVersion,
+                                parentArtifactId: physical?.parent?.id,
+                                walGeneration: physical ? policy.walGeneration : undefined,
+                                postgresExtensions: prepared.postgresExtensions,
+                            },
                         },
                     },
-                },
-                include: { artifact: true },
-            });
+                    include: { artifact: true },
+                }),
+            );
         } catch (error) {
             if ((error as { code?: string }).code !== "P2002" || trigger === "SCHEDULED") throw error;
             throw new ServiceException("A Backup is already running for this schedule.");

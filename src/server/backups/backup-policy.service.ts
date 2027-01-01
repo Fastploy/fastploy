@@ -21,6 +21,7 @@ import backupPolicyUtils, {
     DEFAULT_CONTINUOUS_BACKUP,
     DEFAULT_DATABASE_BACKUP,
     DEFAULT_VOLUME_BACKUP,
+    databaseStopped,
 } from "./backup-policy.utils";
 import backupPolicyRemovalService from "./backup-policy-removal.service";
 import postgresWalStreamService from "./postgres-wal-stream.service";
@@ -91,9 +92,9 @@ class BackupPolicyService {
     }
 
     /** Each with its latest Backup and, while it is enabled, when its next one runs. */
-    async getForApp(organizationId: string, appId: string, now = new Date()) {
+    async getForApp(organizationId: string, app: { id: string; desiredState: string }, now = new Date()) {
         const policies = await dataAccess.client.backupPolicy.findMany({
-            where: { organizationId, appId, deletedAt: null },
+            where: { organizationId, appId: app.id, deletedAt: null },
             omit: {
                 encryptedRecoveryKey: true,
                 walGeneration: true,
@@ -111,11 +112,15 @@ class BackupPolicyService {
             },
             orderBy: [{ enabled: "desc" }, { createdAt: "desc" }],
         });
-        return policies.map(({ runs, ...policy }) => ({
-            ...policy,
-            lastRun: runs.at(0) ?? null,
-            nextRunAt: policy.enabled ? nextCronRun(policy.schedule, now) : null,
-        }));
+        return policies.map(({ runs, ...policy }) => {
+            const stopped = databaseStopped({ kind: policy.kind, app });
+            return {
+                ...policy,
+                ...(stopped ? { databaseStopped: true } : {}),
+                lastRun: runs.at(0) ?? null,
+                nextRunAt: policy.enabled && !stopped ? nextCronRun(policy.schedule, now) : null,
+            };
+        });
     }
 
     /**

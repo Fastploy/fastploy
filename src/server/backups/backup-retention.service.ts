@@ -2,6 +2,7 @@ import { mapConcurrent } from "@/shared/utils/concurrency.utils";
 import dataAccess from "../adapters/db.client";
 import { CryptoUtils } from "../utils/crypto.utils";
 import { claimArtifactForDeletion } from "./backup-artifact-fence.utils";
+import { STOPPED_DATABASE_SCHEDULE } from "./backup-policy.utils";
 import backupRetentionUtils, { BACKUP_USES } from "./backup-retention.utils";
 import backupStorageService from "./backup-storage.service";
 import { lsnValue } from "./wal-archive.utils";
@@ -12,7 +13,7 @@ const DELETION_CONCURRENCY = 4;
 class BackupRetentionService {
     async enforce(policyId: string): Promise<void> {
         const policy = await dataAccess.client.backupPolicy.findFirst({
-            where: { id: policyId, deletedAt: null },
+            where: { id: policyId, deletedAt: null, NOT: STOPPED_DATABASE_SCHEDULE },
         });
         if (!policy || !backupRetentionUtils.enforces(policy)) return;
         const artifacts = await dataAccess.client.backupArtifact.findMany({

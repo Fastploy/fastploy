@@ -111,6 +111,26 @@ describe("backups list", () => {
         );
     });
 
+    it("explains why an enabled database schedule waits", async () => {
+        const { context } = setup({
+            "GET /api/v1/apps/app-db/backups": {
+                schedules: [
+                    {
+                        name: "Nightly",
+                        kind: "DATABASE_LOGICAL",
+                        schedule: "0 3 * * *",
+                        enabled: true,
+                        databaseStopped: true,
+                        storage: "r2",
+                        restorableUpTo: null,
+                    },
+                ],
+                backups: [],
+            },
+        });
+        expect((await run(backupsList, context, "db")).text).toContain("(paused while the database is stopped)");
+    });
+
     it("shows a service's Volume schedule and whether its Backups passed their Test restores", async () => {
         const { context } = setup({
             "GET /api/v1/apps/app-web/backups": {

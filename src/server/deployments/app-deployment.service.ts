@@ -427,16 +427,22 @@ export class AppDeploymentService {
 
     async cancelPending<T>(appId: string, operation: () => Promise<T>): Promise<T> {
         return this.withAppLock(appId, async () => {
-            await dataAccess.client.$transaction(async (tx) => {
-                await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${appId}, 0))`;
-                await this.assertNotHeld(appId, tx);
-                await tx.appDeployment.updateMany({
-                    where: { appId, status: { in: OPEN_DEPLOYMENTS } },
-                    data: { status: "SUPERSEDED", errorMessage: null },
-                });
-            }, RESERVATION_TRANSACTION);
+            await dataAccess.client.$transaction(
+                (tx) => this.cancelPendingInTransaction(tx, appId),
+                RESERVATION_TRANSACTION,
+            );
             appChanged(appId);
             return operation();
+        });
+    }
+
+    /** Stop supersedes requests only if it can stop the Replicas in the same transaction. */
+    async cancelPendingInTransaction(tx: Prisma.TransactionClient, appId: string) {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${appId}, 0))`;
+        await this.assertNotHeld(appId, tx);
+        await tx.appDeployment.updateMany({
+            where: { appId, status: { in: OPEN_DEPLOYMENTS } },
+            data: { status: "SUPERSEDED", errorMessage: null },
         });
     }
 

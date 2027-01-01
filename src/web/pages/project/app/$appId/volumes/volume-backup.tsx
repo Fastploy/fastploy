@@ -113,9 +113,9 @@ export default function VolumeBackupList({
                             <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
                                 <span className="min-w-0 max-w-full truncate text-label-14">{backup.name}</span>
                                 <StatusBadge size="sm">{BACKUP_KIND_LABELS[backup.kind] ?? backup.kind}</StatusBadge>
-                                {!backup.enabled && (
+                                {(!backup.enabled || backup.databaseStopped) && (
                                     <StatusBadge tone="neutral" size="sm">
-                                        Paused
+                                        {backup.enabled ? "Paused while database is stopped" : "Paused"}
                                     </StatusBadge>
                                 )}
                             </div>
@@ -134,7 +134,7 @@ export default function VolumeBackupList({
                                 )}
                                 <Button
                                     aria-label={`Back up ${backup.name} now`}
-                                    disabled={isLoading}
+                                    disabled={isLoading || !backup.enabled || backup.databaseStopped}
                                     size="sm"
                                     variant="ghost"
                                     onClick={() => void asyncRunBackupPolicy(backup.id)}

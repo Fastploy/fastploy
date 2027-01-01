@@ -5,7 +5,7 @@ import type { AppVolumeMonitoringUsageModel } from "@/shared/model/app-volume-mo
 import { appPath, serverPath } from "@/shared/utils/dashboard-paths.utils";
 import type { SecurityFinding } from "@/shared/utils/server-security-findings.utils";
 import dataAccess from "../adapters/db.client";
-import { SCHEDULE_HOLDS_DATA } from "../backups/backup-policy.utils";
+import { SCHEDULE_HOLDS_DATA, STOPPED_DATABASE_SCHEDULE } from "../backups/backup-policy.utils";
 import backupRunReconcilerService from "../backups/backup-run-reconciler.service";
 import { RUNNER_TIMEOUT_SECONDS } from "../backups/backup-task.utils";
 import { isUntested } from "../backups/test-restore-failure.utils";
@@ -32,6 +32,8 @@ const { formatDateTime } = dateFormat("UTC");
 const CERTIFICATE_WARNING_MS = 14 * 24 * 60 * 60_000;
 const VOLUME_FULL_RATIO = 0.85;
 const OS_SUPPORT_FINDINGS = new Set(["os-unsupported", "os-support-ending"]);
+/** Give the minute scheduler a full turn after a database starts before reporting a missed slot. */
+const BACKUP_RESUME_GRACE_MS = 2 * 60_000;
 const RESTORE_START_STUCK_MS = 25 * 60_000;
 /** Past its runner's deadline, at which its Server stops the task. */
 const RESTORE_RUN_STUCK_MS = RUNNER_TIMEOUT_SECONDS * 1000 + 30 * 60_000;
@@ -332,6 +334,7 @@ class AlertDetectionService {
      */
     async checkBackups(now = new Date()): Promise<void> {
         const live = { deletedAt: null, enabled: true };
+        const recent = new Date(now.getTime() - BACKUP_RESUME_GRACE_MS);
         const finished = { status: { in: ["COMPLETED", "FAILED"] } };
         const latest = await dataAccess.client.backupRun.groupBy({
             by: ["policyId"],
@@ -368,12 +371,26 @@ class AlertDetectionService {
             }),
             // ponytail: every live schedule each minute; page through them once there are thousands.
             dataAccess.client.backupPolicy.findMany({
-                where: { ...live, ...SCHEDULE_HOLDS_DATA },
+                where: { ...live, ...SCHEDULE_HOLDS_DATA, NOT: STOPPED_DATABASE_SCHEDULE },
                 select: {
                     ...backupSubject,
                     schedule: true,
                     createdAt: true,
-                    app: { select: { ...backupSubject.app.select, deployments: FIRST_RUN } },
+                    kind: true,
+                    app: {
+                        select: {
+                            ...backupSubject.app.select,
+                            deployments: FIRST_RUN,
+                            rollouts: {
+                                where: {
+                                    replicas: { gt: 0 },
+                                    OR: [{ startedAt: { gt: recent } }, { acceptedAt: { gt: recent } }],
+                                },
+                                take: 1,
+                                select: { id: true },
+                            },
+                        },
+                    },
                     runs: {
                         where: { status: "COMPLETED" },
                         orderBy: { createdAt: "desc" },
@@ -400,10 +417,13 @@ class AlertDetectionService {
         ]);
         // A failing schedule's Backup failed Alert says why; one still running is judged by the stuck check.
         const failing = new Set(failed.map(({ policy }) => policy.id));
+        const resuming = new Set(
+            schedules.filter((row) => row.kind !== "VOLUME" && row.app?.rollouts?.length).map((row) => row.id),
+        );
         await alertService.reconcile(
             "BACKUP_OVERDUE",
             schedules.flatMap((schedule) => {
-                if (failing.has(schedule.id) || schedule._count?.runs) return [];
+                if (resuming.has(schedule.id) || failing.has(schedule.id) || schedule._count?.runs) return [];
                 const ranAt = schedule.app?.deployments[0]?.createdAt ?? schedule.createdAt;
                 const since = new Date(Math.max(ranAt.getTime(), schedule.createdAt.getTime()));
                 const missed = missedBackupSlot(schedule.schedule, since, schedule.runs[0]?.createdAt, now);
@@ -417,6 +437,7 @@ class AlertDetectionService {
                       ]
                     : [];
             }),
+            ({ subjectId }) => !resuming.has(subjectId),
         );
     }
 

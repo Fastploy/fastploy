@@ -92,6 +92,45 @@ describe("stack lifecycle integration", () => {
             }),
         ]);
 
+        const db = ctx.getDataAccess().client;
+        const member = await db.stackMember.findFirstOrThrow({ where: { stackId: saved.stackId, serviceName: "db" } });
+        const storage = await db.objectStorageConnection.create({
+            data: {
+                organizationId: organization.id,
+                name: "bucket",
+                bucketName: "backups",
+                endpoint: "https://s3.example.test",
+                region: "test",
+                encryptedAccessKeyId: "test",
+                encryptedSecretKey: "test",
+            },
+        });
+        const policy = await db.backupPolicy.create({
+            data: {
+                organizationId: organization.id,
+                computeId: compute.id,
+                appId: member.appId,
+                storageConnectionId: storage.id,
+                name: "Daily",
+                kind: "DATABASE_LOGICAL",
+                schedule: "0 3 * * *",
+                encryptedRecoveryKey: "test",
+            },
+        });
+        const run = await db.backupRun.create({
+            data: {
+                organizationId: organization.id,
+                computeId: compute.id,
+                policyId: policy.id,
+                activeKey: policy.id,
+                status: "RUNNING",
+            },
+        });
+        await expect(stackLifecycleService.stop(organization.id, saved.stackId)).rejects.toThrow("Backup");
+        expect(await stackState(saved.stackId)).toMatchObject({ desiredState: "RUNNING", lifecycleStatus: "RUNNING" });
+        expect(lifecycleMocks.stopApp).not.toHaveBeenCalled();
+        await db.backupRun.update({ where: { id: run.id }, data: { activeKey: null, status: "COMPLETED" } });
+
         const stopOrder: string[] = [];
         lifecycleMocks.stopApp.mockImplementation(async (app) => stopOrder.push(app.name));
         await stackLifecycleService.stop(organization.id, saved.stackId);
