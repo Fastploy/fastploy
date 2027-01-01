@@ -168,7 +168,7 @@
         "cross-env": "^10.1.0",
         "docker-modem": "5.0.7",
         "esbuild": "~0.28.2",
-        "fallow": "3.59.0",
+        "fallow": "4.0.1",
         "fallow-type-aware": "3.59.0",
         "fast-check": "5.0.1",
         "flag-icons": "^7.9.0",
