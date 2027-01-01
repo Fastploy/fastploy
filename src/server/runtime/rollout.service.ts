@@ -212,12 +212,12 @@ class RolloutService {
 
     /**
      * Surplus Replicas leave every entrance's rotation first and go once their drain time passed. Answers undefined,
-     * changing nothing, while the App rolls out or is stopped: a rollout keeps its count itself.
+     * changing nothing, if the sampled rollout stopped serving while the autoscaler read CPU.
      */
-    async scale(appId: string, replicas: number): Promise<ScaleResult | undefined> {
+    async scale(appId: string, replicas: number, rolloutId: string): Promise<ScaleResult | undefined> {
         const computeId = await computeOf(appId);
         const result = await placementService.withPlacement(computeId, (tx, state) =>
-            this.writeScale(tx, appId, replicas, state),
+            this.writeScale(tx, appId, replicas, rolloutId, state),
         );
         if (!result) return undefined;
         const { touched, drained, ...answer } = result;
@@ -228,7 +228,13 @@ class RolloutService {
         return answer;
     }
 
-    private async writeScale(tx: Transaction, appId: string, replicas: number, state: PlacementStateLike) {
+    private async writeScale(
+        tx: Transaction,
+        appId: string,
+        replicas: number,
+        rolloutId: string,
+        state: PlacementStateLike,
+    ) {
         const app = await tx.app.findUniqueOrThrow({ where: { id: appId }, select: { desiredState: true } });
         const rolling = await tx.rollout.count({ where: { appId, endedAt: null } });
         const running = await tx.rollout.findFirst({
@@ -236,7 +242,7 @@ class RolloutService {
             orderBy: { startedAt: "desc" },
             select: OPEN_ROLLOUT,
         });
-        if (app.desiredState === "STOPPED" || rolling > 0 || !running) return undefined;
+        if (app.desiredState === "STOPPED" || rolling > 0 || running?.id !== rolloutId) return undefined;
         await tx.app.update({ where: { id: appId }, data: { liveReplicas: replicas } });
         await tx.rollout.update({ where: { id: running.id }, data: { replicas } });
         const present = await presentReplicas(tx, running.id);

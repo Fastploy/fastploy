@@ -86,7 +86,7 @@ describe("the autoscaler", () => {
         expect(mocks.sample).toHaveBeenCalledTimes(1);
         expect(mocks.sample).toHaveBeenCalledWith("compute-1", "autoscale");
         expect(mocks.scale).toHaveBeenCalledTimes(1);
-        expect(mocks.scale).toHaveBeenCalledWith("web", 4);
+        expect(mocks.scale).toHaveBeenCalledWith("web", 4, "r-web");
         expect(events()).toEqual([
             {
                 appId: "web",
@@ -95,6 +95,60 @@ describe("the autoscaler", () => {
                 at: new Date(tick(1)),
             },
         ]);
+    });
+
+    it("scales a ready Compute while another Compute still waits for its CPU sample", async () => {
+        const slow = Promise.withResolvers<UsageSample | undefined>();
+        mocks.apps.mockResolvedValue([app("waiting", 2, "slow"), app("busy", 2, "fast")]);
+        mocks.sample.mockImplementation(async (id: string) =>
+            id === "slow" ? slow.promise : usage(tick(1), { a: 1, b: 1 }),
+        );
+        mocks.replicas.mockResolvedValue(replicaRows("a", "b"));
+        const turn = autoscalerService.tick(tick(1));
+        try {
+            await new Promise((resolve) => setImmediate(resolve));
+            expect(mocks.scale).toHaveBeenCalledWith("busy", 4, "r-busy");
+        } finally {
+            slow.resolve(undefined);
+            await turn;
+        }
+    });
+
+    it("limits decisions across Computes and finishes even if a sample fails", async () => {
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+        const release = Promise.withResolvers<void>();
+        mocks.apps.mockResolvedValue(Array.from({ length: 9 }, (_, i) => app(`job-${i}`, 2, `pool-${i % 3}`)));
+        mocks.sample.mockRejectedValueOnce(new Error("unavailable")).mockResolvedValue(usage(tick(1), { a: 1, b: 1 }));
+        mocks.replicas.mockImplementation(async () => {
+            await release.promise;
+            return replicaRows("a", "b");
+        });
+        const turn = autoscalerService.tick(tick(1));
+        try {
+            await new Promise((resolve) => setImmediate(resolve));
+            expect(mocks.replicas).toHaveBeenCalledTimes(4);
+        } finally {
+            release.resolve();
+            await turn;
+            warn.mockRestore();
+        }
+        expect(mocks.sample).toHaveBeenCalledTimes(3);
+        expect(mocks.replicas).toHaveBeenCalledTimes(9);
+        expect(mocks.scale).toHaveBeenCalledTimes(6);
+    });
+
+    it("starts a fresh scale-in window when a rollout finishes between samples", async () => {
+        const previous = app("replaced", 4);
+        mocks.apps.mockResolvedValue([previous]);
+        mocks.replicas.mockResolvedValue(replicaRows("a", "b", "c", "d"));
+        const ticks = SCALE_DOWN_WINDOW_MS / AUTOSCALE_PERIOD_MS;
+        for (let index = 1; index <= ticks + 1; index++) {
+            if (index === ticks + 1)
+                previous.rollouts = previous.rollouts.map((row) => ({ ...row, id: "replacement" }));
+            mocks.sample.mockResolvedValueOnce(usage(tick(index), { a: 0.1, b: 0.1, c: 0.1, d: 0.1 }));
+            await autoscalerService.tick(tick(index));
+        }
+        expect(mocks.scale).not.toHaveBeenCalled();
     });
 
     it("scales in only after five calm minutes, and not before it watched the App that long", async () => {
@@ -111,7 +165,7 @@ describe("the autoscaler", () => {
 
         mocks.sample.mockResolvedValueOnce(calm(tick(ticks + 1)));
         await autoscalerService.tick(tick(ticks + 1));
-        expect(mocks.scale).toHaveBeenCalledWith("calm", 2);
+        expect(mocks.scale).toHaveBeenCalledWith("calm", 2, "r-calm");
         expect(events()).toEqual([expect.objectContaining({ appId: "calm", reason: "SCALED_DOWN" })]);
     });
 
@@ -149,8 +203,8 @@ describe("the autoscaler", () => {
         await autoscalerService.tick(tick(1));
         await autoscalerService.tick(tick(2));
 
-        expect(mocks.scale).toHaveBeenNthCalledWith(1, "big", 4);
-        expect(mocks.scale).toHaveBeenNthCalledWith(2, "big", 4);
+        expect(mocks.scale).toHaveBeenNthCalledWith(1, "big", 4, "r-big");
+        expect(mocks.scale).toHaveBeenNthCalledWith(2, "big", 4, "r-big");
         expect(events()).toEqual([
             expect.objectContaining({
                 reason: "SCALE_WAITING",
@@ -171,7 +225,7 @@ describe("the autoscaler", () => {
 
         await autoscalerService.tick(tick(1));
 
-        expect(mocks.scale).toHaveBeenCalledWith("rolling", 6);
+        expect(mocks.scale).toHaveBeenCalledWith("rolling", 6, "r-rolling");
         expect(events()).toEqual([]);
         expect(error).toHaveBeenCalledWith("[Autoscaler] App broken was not scaled.", expect.any(Error));
     });

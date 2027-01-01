@@ -1890,9 +1890,9 @@ describe("rollouts on the runtime", { timeout: 60_000 }, () => {
         const deployed = await liveReplicas(appId);
         expect(deployed.map(({ deploymentId }) => deploymentId)).toEqual([next, next, next, next]);
 
-        // Calm: it removes Replicas only once the busy reading 15 seconds ago left the 300-second window.
+        // The new rollout needs a full five minutes from its first calm sample.
         cores = 0.05;
-        expect(await autoscale(appId, 19, clock)).toBe(4);
+        expect(await autoscale(appId, 20, clock)).toBe(4);
         expect(await liveReplicas(appId)).toHaveLength(4);
         expect(await autoscale(appId, 1, clock)).toBe(2);
         await agentsApply(servers, () => healthy);
@@ -2045,9 +2045,27 @@ describe("rollouts on the runtime", { timeout: 60_000 }, () => {
         expect(await serving(appId)).toBe(2);
     });
 
+    it("discards a scale-in calculated before a replacement rollout finished", async () => {
+        const { appId } = await autoscaledApp(2, 4);
+        const previous = (await liveReplicas(appId))[0].rolloutId;
+        assert.isNotNull(previous);
+        setFakeRegistry(registry(v2));
+        await appService.save({ id: appId, autoscalingMinReplicas: 3 });
+        await appService.buildAndDeploy(appId);
+        await settle(appId, () => healthy);
+        expect(await serving(appId)).toBe(3);
+
+        expect(await rolloutService.scale(appId, 2, previous)).toBeUndefined();
+        expect(await db().app.findUniqueOrThrow({ where: { id: appId } })).toMatchObject({ liveReplicas: 3 });
+        expect(await serving(appId)).toBe(3);
+        expect(await db().replica.count({ where: { appId, desiredState: "DRAIN" } })).toBe(0);
+    });
+
     it("keeps a scaled-in Replica alive while entrances still apply the change", async () => {
         const { appId, servers } = await autoscaledApp(1, 3);
-        await rolloutService.scale(appId, 2);
+        const rolloutId = (await liveReplicas(appId))[0].rolloutId;
+        assert.isNotNull(rolloutId);
+        await rolloutService.scale(appId, 2, rolloutId);
         await agentsApply(servers, () => healthy);
         expect(await serving(appId)).toBe(2);
         const changed = vi.spyOn(endpointsPort, "changed").mockImplementationOnce(async () => {
@@ -2062,7 +2080,7 @@ describe("rollouts on the runtime", { timeout: 60_000 }, () => {
             return [];
         });
         try {
-            await rolloutService.scale(appId, 1);
+            await rolloutService.scale(appId, 1, rolloutId);
             expect(changed).toHaveBeenCalled();
         } finally {
             changed.mockRestore();

@@ -76,22 +76,28 @@ class AutoscalerService {
     async tick(now = Date.now()) {
         const apps = (await autoscaledApps()).filter((app) => app.rollouts[0]?.autoscaleMaxReplicas != null);
         const histories = new Map<string, AutoscaleHistory>();
-        const computes = [...new Set(apps.map(({ environment }) => environment.computeId))];
-        const usages = new Map(
-            await Promise.all(computes.map(async (computeId) => [computeId, await this.read(computeId)] as const)),
-        );
-        await mapConcurrent(apps, APP_CONCURRENCY, async (app) => {
-            const history = await this.decide(app, usages.get(app.environment.computeId), now).catch(
-                (error: unknown) => {
-                    console.error(`[Autoscaler] App ${app.id} was not scaled.`, error);
-                    return this.histories.get(app.id);
-                },
-            );
-            if (history) histories.set(app.id, history);
+        // Fill the four decision slots in sample arrival order. Do not wait for every Compute before scaling.
+        const ready = apps.map(() => Promise.withResolvers<{ app: AutoscaledApp; usage?: UsageSample }>());
+        let next = 0;
+        const groups = Map.groupBy(apps, (app) => app.environment.computeId);
+        const samples = Array.from(groups, async ([computeId, group]) => {
+            const usage = await this.read(computeId);
+            for (const app of group) ready[next++]?.resolve({ app, usage });
         });
+        const decisions = mapConcurrent(ready, APP_CONCURRENCY, async ({ promise }) => {
+            const { app, usage } = await promise;
+            const rolloutId = app.rollouts[0]?.id;
+            if (!rolloutId) return;
+            const history = await this.decide(app, usage, now).catch((error: unknown) => {
+                console.error(`[Autoscaler] App ${app.id} was not scaled.`, error);
+                return this.histories.get(rolloutId);
+            });
+            if (history) histories.set(rolloutId, history);
+        });
+        await Promise.all([...samples, decisions]);
         this.histories = histories;
         for (const states of [this.told, this.unreadSince])
-            for (const appId of states.keys()) if (!histories.has(appId)) states.delete(appId);
+            for (const rolloutId of states.keys()) if (!histories.has(rolloutId)) states.delete(rolloutId);
     }
 
     private async read(computeId: string) {
@@ -123,7 +129,7 @@ class AutoscalerService {
                   replicas: readings(replicas, usage, current),
               })
             : { unread: true };
-        const decision = nextReplicas(this.histories.get(app.id) ?? startHistory(now, current), {
+        const decision = nextReplicas(this.histories.get(rollout.id) ?? startHistory(now, current), {
             now,
             current,
             range,
@@ -131,23 +137,23 @@ class AutoscalerService {
         });
         const result =
             decision.replicas !== current || replicas.length < current
-                ? await rolloutService.scale(app.id, decision.replicas)
+                ? await rolloutService.scale(app.id, decision.replicas, rollout.id)
                 : undefined;
         // A rollout began meanwhile, or the App stopped: it keeps its count itself.
         if (result === undefined && decision.replicas !== current) return decision.history;
-        if (!("unread" in cpu)) this.unreadSince.delete(app.id);
-        else if (!this.unreadSince.has(app.id)) this.unreadSince.set(app.id, now);
-        const unreadMs = now - (this.unreadSince.get(app.id) ?? now);
-        await this.record(app.id, now, scaleEvents({ current, decision, range, cpu, unreadMs, result }));
+        if (!("unread" in cpu)) this.unreadSince.delete(rollout.id);
+        else if (!this.unreadSince.has(rollout.id)) this.unreadSince.set(rollout.id, now);
+        const unreadMs = now - (this.unreadSince.get(rollout.id) ?? now);
+        await this.record(app.id, rollout.id, now, scaleEvents({ current, decision, range, cpu, unreadMs, result }));
         return decision.history;
     }
 
-    private async record(appId: string, now: number, events: ScaleEvent[]) {
+    private async record(appId: string, rolloutId: string, now: number, events: ScaleEvent[]) {
         const warning = events.find(({ warning }) => warning);
-        if (!warning) this.told.delete(appId);
-        const told = this.told.get(appId);
+        if (!warning) this.told.delete(rolloutId);
+        const told = this.told.get(rolloutId);
         const fresh = events.filter((event) => !event.warning || event.message !== told);
-        if (warning) this.told.set(appId, warning.message);
+        if (warning) this.told.set(rolloutId, warning.message);
         if (fresh.length === 0) return;
         await dataAccess.client.appEvent.createMany({
             data: fresh.map(({ reason, message }) => ({ appId, reason, message, at: new Date(now) })),
