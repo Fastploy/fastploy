@@ -317,13 +317,29 @@ describe("TerminalService", () => {
         await expect(openOne("failed")).resolves.toBe("error");
         for (const { exec } of shells) mocks.exec.mockResolvedValueOnce(exec);
         for (let count = 0; count < 16; count++) await expect(openOne(`s-${count}`)).resolves.toBe("success");
+        expect(socket.conn.listenerCount("drain")).toBe(1);
+        const [slow, fast] = shells;
+        assert.isDefined(slow);
+        assert.isDefined(fast);
+        slow.print("x".repeat(1024 * 1024 + 1));
+        fast.print("y");
+        expect(slow.exec.pause).toHaveBeenCalledOnce();
+        expect(fast.exec.pause).not.toHaveBeenCalled();
+        socket.conn.emit("drain");
+        expect(slow.exec.resume).toHaveBeenCalledOnce();
+        expect(fast.exec.resume).not.toHaveBeenCalled();
         await expect(openOne("s-16")).resolves.toBe("error");
         expect(mocks.exec).toHaveBeenCalledTimes(17);
 
         shells[0]?.exit({ code: 0, signal: null, oomKilled: false, error: null });
         await vi.waitFor(() => expect(socket.emit).toHaveBeenCalledWith("terminalClosed", "s-0"));
         await expect(openOne("s-17")).resolves.toBe("success");
+        expect(socket.conn.listenerCount("drain")).toBe(1);
         call("disconnecting");
+        expect(socket.conn.listenerCount("drain")).toBe(0);
+        socket.emit.mockClear();
+        fast.print("late output");
+        expect(socket.emit).not.toHaveBeenCalled();
     });
 
     it("closes the exec stream when the client closes the terminal or goes away", async () => {

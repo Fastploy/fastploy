@@ -79,6 +79,10 @@ export class TerminalService {
             return;
         }
         const streamsOfSocket = new Set<TerminalStrean>();
+        const drained = () => {
+            for (const stream of streamsOfSocket) if (!stream.closed) stream.flow?.drained();
+        };
+        socket.conn.on("drain", drained);
         let disconnected = false;
         const headers = toWebHeaders(socket.request.headers);
         const currentSession = async () => {
@@ -89,6 +93,7 @@ export class TerminalService {
         };
         const end = () => {
             disconnected = true;
+            socket.conn.off("drain", drained);
             stopRecheck();
             for (const stream of streamsOfSocket) this.cleanupLogStream(stream);
         };
@@ -148,11 +153,12 @@ export class TerminalService {
                     exec.close();
                     return;
                 }
-                const flow = pauseWhileUnread(socket, exec);
+                const flow = pauseWhileUnread(exec);
                 socketStreamInfo.flow = flow;
                 // A character can span two frames.
                 const decoder = new StringDecoder("utf8");
                 exec.onOutput((chunk) => {
+                    if (socketStreamInfo.closed) return;
                     flow.sending(chunk.byteLength);
                     socket.emit(outputKey, decoder.write(chunk));
                 });
