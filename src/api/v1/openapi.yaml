@@ -10020,6 +10020,8 @@ paths:
                           type: string
                         enabled:
                           type: boolean
+                        databaseStopped:
+                          type: boolean
                         storage:
                           type: string
                         restorableUpTo:

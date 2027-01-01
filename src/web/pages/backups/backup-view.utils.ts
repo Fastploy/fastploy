@@ -310,7 +310,7 @@ function cronEveryMs(schedule: string): number | undefined {
 export function needsAttention(policy: BackupPolicyRow, now = Date.now()): boolean {
     const latest = policy.runs[0]?.status;
     if (latest === "FAILED" || latest === "CANCELLED" || policy.failedTest) return true;
-    const every = policy.enabled ? cronEveryMs(policy.schedule) : undefined;
+    const every = policy.enabled && !policy.databaseStopped ? cronEveryMs(policy.schedule) : undefined;
     const done = policy.runs.find(({ status }) => status === "COMPLETED");
     return Boolean(every && done && now - Date.parse(done.createdAt) > 2 * every + DAY_MS / 24);
 }
@@ -327,7 +327,7 @@ export function backupsHeadline(
 ): string {
     const attention = rows.filter((policy) => needsAttention(policy, now)).length;
     if (attention > 0) return plural(attention, "schedule needs attention", "schedules need attention");
-    const paused = rows.filter(({ enabled }) => !enabled).length;
+    const paused = rows.filter(({ enabled, databaseStopped }) => !enabled || databaseStopped).length;
     if (paused > 0) return plural(paused, "schedule is paused", "schedules are paused");
     const covered = new Set(rows.flatMap(({ appId }) => (appId ? [appId] : [])));
     const uncovered = apps.filter((app) => BACKUP_ENGINE_BY_APP_TYPE[app.appType] && !covered.has(app.id)).length;

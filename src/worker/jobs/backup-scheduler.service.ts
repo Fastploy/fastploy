@@ -2,7 +2,7 @@ import type { Prisma } from "@prisma/client";
 import { CronExpressionParser } from "cron-parser";
 import dataAccess from "@/server/adapters/db.client";
 import backupExecutionService from "@/server/backups/backup-execution.service";
-import { SCHEDULE_HOLDS_DATA } from "@/server/backups/backup-policy.utils";
+import { databaseStopped, SCHEDULE_HOLDS_DATA } from "@/server/backups/backup-policy.utils";
 import backupPolicyRemovalService from "@/server/backups/backup-policy-removal.service";
 import backupVerificationService from "@/server/backups/backup-verification.service";
 import volumeBackupService from "@/server/backups/volume-backup.service";
@@ -28,6 +28,7 @@ const scheduledPolicySelect = {
     createdAt: true,
     kind: true,
     appId: true,
+    app: { select: { desiredState: true } },
     volume: { select: { appId: true } },
     runs: {
         where: { trigger: "SCHEDULED", scheduleSlot: { not: null } },
@@ -76,11 +77,11 @@ class BackupSchedulerService {
         return this.turns.run("reconcile", () => this.replaceJobs());
     }
 
-    /** An upgrade holds its database stopped, and its Volume may hold a copy that goes when the upgrade fails. */
-    private async startOnceUpgraded(policy: ScheduledPolicy, slot: Date): Promise<void> {
+    /** Upgrades, restores and moves can hold the source stopped while replacing its data. */
+    private async startWhenFree(policy: ScheduledPolicy, slot: Date): Promise<void> {
         const appId = policy.volume?.appId ?? policy.appId;
         const holds = appId ? await volumeWorkHolds([appId]) : undefined;
-        if (appId && holds?.get(appId) === "UPGRADING") return;
+        if (appId && holds?.has(appId)) return;
         await startScheduled(policy, slot);
     }
 
@@ -121,7 +122,7 @@ class BackupSchedulerService {
         }
         for (const policy of policies) {
             scheduleService.scheduleJob(`${POLICY_PREFIX}${policy.id}`, policy.schedule, (slot) =>
-                this.startOnceUpgraded(policy, slot),
+                this.startWhenFree(policy, slot),
             );
             if (policy.verificationMode === "SCHEDULED" && policy.verificationSchedule)
                 scheduleService.scheduleJob(`${VERIFICATION_PREFIX}${policy.id}`, policy.verificationSchedule, (slot) =>
@@ -136,9 +137,10 @@ class BackupSchedulerService {
             4,
             ({ id }) => `[BackupScheduler] Missed Backup for ${id}.`,
             async (policy) => {
+                if (databaseStopped(policy)) return;
                 const slot = previousSlot(policy.schedule);
                 const last = policy.runs[0]?.scheduleSlot;
-                if (slot >= policy.createdAt && (!last || last < slot)) await this.startOnceUpgraded(policy, slot);
+                if (slot >= policy.createdAt && (!last || last < slot)) await this.startWhenFree(policy, slot);
             },
         );
         await eachApart(

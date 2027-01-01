@@ -78,6 +78,15 @@ it("says what each of a database's schedules is, as the Backups page does", () =
     );
 });
 
+it("keeps Volume Backups available while the database is stopped", () => {
+    render([schedule("POSTGRES_PHYSICAL", "Database", { databaseStopped: true }), schedule("VOLUME", "Files")], {
+        readonly: false,
+    });
+    expect(screen.getByText("Paused while database is stopped")).toBeTruthy();
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Back up Database now" }).disabled).toBe(true);
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Back up Files now" }).disabled).toBe(false);
+});
+
 it("says how each schedule's latest Backup went and when the next one runs, and none while it is paused", () => {
     const hour = 3_600_000;
     render([

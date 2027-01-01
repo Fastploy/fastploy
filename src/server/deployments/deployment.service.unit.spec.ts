@@ -14,7 +14,7 @@ vi.mock("@/server/domains/app-domain.service", () => ({
 vi.mock("@/server/runtime/cron-job-placement.service", () => ({ default: { reconcileForApp: vi.fn() } }));
 vi.mock("./app-deployment.service", () => ({
     default: {
-        cancelPending: vi.fn(async (_id: string, operation: () => Promise<unknown>) => operation()),
+        withAppLock: vi.fn(async (_id: string, operation: () => Promise<unknown>) => operation()),
         withMutableApp: vi.fn(async (_id: string, operation: () => Promise<unknown>) => operation()),
         getRecentRequests: vi.fn(async () => []),
         getRecords: vi.fn(async () => new Map()),

@@ -224,7 +224,7 @@ describe("client-facing reads", () => {
                 (await appService.getById(appId)).environmentId,
                 appId,
             ),
-            appBackups: await backupPolicyService.getForApp(organizationId, appId),
+            appBackups: await backupPolicyService.getForApp(organizationId, await appService.getById(appId)),
             backupRows: await backupCatalogService.getRows(organizationId),
             storageConnections: await objectStorageConnectionService.getAll(organizationId),
             gitConnections: await gitConnectionService.getAll(organizationId),

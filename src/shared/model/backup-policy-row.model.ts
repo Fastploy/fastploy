@@ -79,6 +79,8 @@ export const backupPolicyRowZodModel = z.object({
     kind: z.string(),
     schedule: z.string(),
     enabled: z.boolean(),
+    /** An enabled database schedule waits for the App to start again. */
+    databaseStopped: z.boolean().optional(),
     retentionMode: z.string(),
     retentionCount: z.number().nullable(),
     retentionDays: z.number().nullable(),

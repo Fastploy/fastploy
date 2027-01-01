@@ -122,9 +122,9 @@ function ScheduleWhat({ policy, place }: { policy: BackupPolicyRow; place?: stri
                         {label}
                     </span>
                 )}
-                {!policy.enabled && (
+                {(!policy.enabled || policy.databaseStopped) && (
                     <StatusBadge tone="neutral" size="sm">
-                        Paused
+                        {policy.enabled ? "Paused while database is stopped" : "Paused"}
                     </StatusBadge>
                 )}
                 <ChevronDown aria-hidden="true" className="bk-chev" />
@@ -211,7 +211,7 @@ function ScheduleActions({ policy, actions }: { policy: BackupPolicyRow; actions
                 variant="outline"
                 size="xs"
                 className="bk-act"
-                disabled={actions.busy}
+                disabled={actions.busy || !policy.enabled || policy.databaseStopped}
                 onClick={Actions.handler(() => actions.backUpNow(policy))}
             >
                 <Play /> Back up now
@@ -258,7 +258,10 @@ function ScheduleMenu({
                 </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="min-w-60">
-                <DropdownMenuItem disabled={actions.busy} onSelect={Actions.handler(() => actions.backUpNow(policy))}>
+                <DropdownMenuItem
+                    disabled={actions.busy || !policy.enabled || policy.databaseStopped}
+                    onSelect={Actions.handler(() => actions.backUpNow(policy))}
+                >
                     <Play /> Back up now
                 </DropdownMenuItem>
                 {onRestoreElsewhere && (

@@ -44,7 +44,7 @@ vi.mock("../domains/acme-delegation.service", () => ({
 
 import type { AlertKind } from "@prisma/client";
 import dataAccess from "@/server/adapters/db.client";
-import { SCHEDULE_HOLDS_DATA } from "../backups/backup-policy.utils";
+import { SCHEDULE_HOLDS_DATA, STOPPED_DATABASE_SCHEDULE } from "../backups/backup-policy.utils";
 import type { AlertInput } from "./alert.service";
 import alertDetectionService from "./alert-detection.service";
 
@@ -175,6 +175,7 @@ describe("Backup and Fastploy OS checks", () => {
                     deletedAt: null,
                     enabled: true,
                     ...SCHEDULE_HOLDS_DATA,
+                    NOT: STOPPED_DATABASE_SCHEDULE,
                 },
             }),
         );

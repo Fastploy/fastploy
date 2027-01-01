@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { ServiceException } from "@/shared/model/service.exception.model";
+import { STOPPED_DATABASE_SCHEDULE } from "./backup-policy.utils";
 
 /** The worker deletes a claimed Backup within this long; a claim older than it was abandoned. */
 const ABANDONED_CLAIM_MS = 10 * 60_000;
@@ -73,6 +74,7 @@ export async function claimArtifactForDeletion(tx: Prisma.TransactionClient, art
         where: {
             id: artifactId,
             deletedAt: null,
+            run: { policy: { NOT: STOPPED_DATABASE_SCHEDULE } },
             OR: [
                 { deletionStatus: null },
                 { deletionStatus: "FAILED" },

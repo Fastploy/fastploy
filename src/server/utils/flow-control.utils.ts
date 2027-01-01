@@ -1,4 +1,3 @@
-import type { Socket } from "socket.io";
 import type { RawData, WebSocket } from "ws";
 
 /** What one side may leave unread before the other side waits. */
@@ -20,27 +19,21 @@ export function relay(from: WebSocket, to: WebSocket) {
     to.on("close", () => from.resume());
 }
 
-/**
- * For what a browser gets through Socket.IO, which keeps everything a slow browser has not read: `source` waits until
- * the connection took it. `sending` is called before each send with its bytes, and `stop` once nothing more is sent.
- */
-export function pauseWhileUnread(
-    { conn }: { conn: Pick<Socket["conn"], "on" | "off"> },
-    source: { pause(): void; resume(): void },
-) {
+/** Every shell on the connection drains together, but only a shell with too much unread output needs to pause. */
+export function pauseWhileUnread(source: { pause(): void; resume(): void }) {
     let unread = 0;
-    const taken = () => {
-        if (unread > MAX_UNREAD_BYTES) source.resume();
-        unread = 0;
-    };
-    conn.on("drain", taken);
     return {
+        drained() {
+            const paused = unread > MAX_UNREAD_BYTES;
+            unread = 0;
+            if (paused) source.resume();
+        },
         sending(bytes: number) {
             unread += bytes;
             if (unread > MAX_UNREAD_BYTES) source.pause();
         },
         stop() {
-            conn.off("drain", taken);
+            unread = 0;
             source.resume();
         },
     };

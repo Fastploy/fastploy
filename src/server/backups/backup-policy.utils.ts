@@ -37,6 +37,28 @@ export const SCHEDULE_HOLDS_DATA = {
     ],
 } satisfies Prisma.BackupPolicyWhereInput;
 
+/** Only a database Backup reads the running App. A Volume Backup reads its snapshot. */
+export function databaseStopped(policy: { kind: string; app?: { desiredState: string } | null }) {
+    return policy.kind !== "VOLUME" && policy.app?.desiredState === "STOPPED";
+}
+
+export const STOPPED_DATABASE_SCHEDULE = {
+    kind: { not: "VOLUME" },
+    app: { desiredState: "STOPPED" },
+} satisfies Prisma.BackupPolicyWhereInput;
+
+/** A Volume snapshot and a Test restore can finish independently. A database Backup still needs its source. */
+export async function assertNoDatabaseBackup(tx: Prisma.TransactionClient, appIds: string[]) {
+    const open = await tx.backupRun.findFirst({
+        where: { policy: { appId: { in: appIds }, kind: { not: "VOLUME" } }, status: { in: ["PENDING", "RUNNING"] } },
+        select: { id: true },
+    });
+    if (open)
+        throw new ServiceException(
+            "A database Backup is in progress. Wait for it to finish or cancel it on the Backups page before stopping the database.",
+        );
+}
+
 export const NOTHING_TO_BACK_UP = "This database has not run yet, so it holds nothing to back up. Deploy it first.";
 
 /** A new WAL generation started since, and only that one's Backups restore to the latest data. */

@@ -268,6 +268,18 @@ describe("the fence between retention and Backup readers", () => {
         expect(trim).not.toHaveBeenCalled();
     });
 
+    it("keeps recovery points when Stop commits between planning retention and claiming a Backup", async () => {
+        const { db, app, incremental } = await chain();
+        await db.app.update({ where: { id: app.id }, data: { desiredState: "STOPPED", stoppedAt: new Date() } });
+        expect(await claim(incremental.id)).toBe(false);
+        expect(await db.backupArtifact.findUniqueOrThrow({ where: { id: incremental.id } })).toMatchObject({
+            deletedAt: null,
+            deletionStatus: null,
+        });
+        await db.app.update({ where: { id: app.id }, data: { desiredState: "RUNNING", stoppedAt: null } });
+        expect(await claim(incremental.id)).toBe(true);
+    });
+
     it("resumes a Test restore missed at Backup completion", async () => {
         const { default: backupTasks } = await import("@/worker/jobs/backup-tasks.service");
         const { db, full, incremental } = await chain();

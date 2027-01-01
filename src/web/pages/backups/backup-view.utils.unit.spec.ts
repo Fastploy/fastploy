@@ -229,6 +229,10 @@ describe("the Backups page's summary", () => {
     it("titles the page by the first thing that needs someone, else says how many schedules it checked", () => {
         expect(title([schedule({ runs: [run("FAILED")] })])).toBe("1 schedule needs attention");
         expect(title([schedule({ enabled: false })])).toBe("1 schedule is paused");
+        expect(title([schedule({ databaseStopped: true, runs: [run("COMPLETED", "2026-08-01T03:00:00Z")] })])).toBe(
+            "1 schedule is paused",
+        );
+        expect(title([schedule({ databaseStopped: true, runs: [run("FAILED")] })])).toBe("1 schedule needs attention");
         expect(title([schedule({})], [postgres, { id: "db2", appType: "MYSQL" }])).toBe(
             "1 database has no Backup schedule",
         );

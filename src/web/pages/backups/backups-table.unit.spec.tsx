@@ -243,6 +243,20 @@ describe("a schedule's runs at a glance", () => {
         expect(screen.getByText("in 5 hours").getAttribute("title")).toBeTruthy();
     });
 
+    it("explains why the database schedule waits and disables Back up now", () => {
+        render(
+            <BackupsTable
+                canChange={() => true}
+                databases={databases}
+                environments={environments}
+                data={[{ ...policy, databaseStopped: true, runs: [] }]}
+            />,
+        );
+        expect(screen.getByText("Paused while database is stopped")).toBeTruthy();
+        expect(screen.getByRole<HTMLButtonElement>("button", { name: "Back up now" }).disabled).toBe(true);
+        expect(screen.queryByText(/^Next run:/)).toBeNull();
+    });
+
     it("says a schedule has not run yet, and gives no next run while it is paused", () => {
         render(
             <BackupsTable
