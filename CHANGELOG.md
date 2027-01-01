@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.96.3](https://github.com/Fastploy/fastploy/compare/v0.96.2...v0.96.3) (2027-01-01)
+
+### Bug Fixes
+
+* **backups:** pause scheduled database backups during intentional stops ([#222](https://github.com/Fastploy/fastploy/issues/222)) ([33207a7](https://github.com/Fastploy/fastploy/commit/33207a778ecdb672ac0616e5da6329233c41648a))
+* **runtime:** discard stale scaling decisions after rollout changes ([#223](https://github.com/Fastploy/fastploy/issues/223)) ([480f5dc](https://github.com/Fastploy/fastploy/commit/480f5dc1f00255945dd452045837bdf8dbf40511))
+
 ## [0.96.2](https://github.com/Fastploy/fastploy/compare/v0.96.1...v0.96.2) (2026-12-31)
 
 ### Bug Fixes
