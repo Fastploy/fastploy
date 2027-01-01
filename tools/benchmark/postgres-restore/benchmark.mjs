@@ -236,7 +236,7 @@ async function createBucket({ storage, storageOf }) {
 }
 
 /** The WAL stream, as the Agent runs it: its spool, and its credential in a file. Answers its replication slot. */
-function startWalStream({ runner, policyId, prefix, storageOf, base }) {
+async function startWalStream({ runner, source, policyId, prefix, storageOf, base }) {
     const credential = {
         bucket: storageOf.bucket,
         endpoint: storageOf.endpoint,
@@ -259,6 +259,7 @@ function startWalStream({ runner, policyId, prefix, storageOf, base }) {
             objectPrefix: `${prefix}/wal`,
             generation: 1,
             credentialFile: "/run/credential.json",
+            uploadIntervalSeconds: 5,
         },
     };
     spawnSync("docker", ["exec", "-i", runner, "sh", "-c", "cat > /run/credential.json"], {
@@ -269,9 +270,16 @@ function startWalStream({ runner, policyId, prefix, storageOf, base }) {
     });
     sh(
         runner,
-        "mkdir -p /wal/queue && setsid /usr/local/bin/fastploy-backup-runner --spec /run/stream.json --tools /tools > /tmp/stream.log 2>&1 & echo $! > /tmp/stream.pid",
+        "mkdir -p /wal/queue; setsid /usr/local/bin/fastploy-backup-runner --spec /run/stream.json --tools /tools > /tmp/stream.log 2>&1 & echo $! > /tmp/stream.pid",
     );
-    return streamSpec.wal.slotName;
+    const slot = streamSpec.wal.slotName;
+    for (let attempt = 0; attempt < 60; attempt++) {
+        if (psql(source, `SELECT active FROM pg_replication_slots WHERE slot_name = '${slot}'`) === "t") return slot;
+        if (sh(runner, 'kill -0 "$(cat /tmp/stream.pid)" 2>/dev/null || echo stopped') === "stopped")
+            throw new Error("The WAL stream stopped before replication started.");
+        await sleep(1000);
+    }
+    throw new Error("The WAL stream did not start replicating within one minute.");
 }
 
 /** The full base backup, taken while the WAL streams: its result, artifact and object key, and how long it took. */
@@ -354,6 +362,7 @@ function compareRestored({ runner, source }) {
     );
     const connection = "-h /tmp/restored -U app -d app";
     const restoredLastAt = psql(runner, `SELECT ${ISO("max(mtime)")} FROM pgbench_history`, connection);
+    if (!restoredLastAt) throw new Error("The restore recovered no pgbench transactions after the base backup.");
     const bound = restoredLastAt;
     return {
         restoredLastAt,
@@ -376,7 +385,7 @@ export async function measure(options) {
         sh(bench.source, `pgbench -i -q -s ${scale} -U app app 2>&1 | tail -1`);
         const databaseBytes = Number(psql(bench.source, "SELECT pg_database_size('app')"));
 
-        const backup = takeBaseBackup(bench, startWalStream(bench));
+        const backup = takeBaseBackup(bench, await startWalStream(bench));
         const sourceLastAt = await writeThenLoseServer(bench);
         const { restored, restoreMs } = restoreToEnd(bench, backup);
         const metrics = metricsOf({ databaseBytes, restoreMs, sourceLastAt, ...compareRestored(bench) });
